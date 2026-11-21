@@ -93,7 +93,7 @@
     {
       "id": "claude-fable-5-1",
       "displayName": "Fable 5.1",
-      "description": "For your toughest challenges",
+      "description": "Most capable for your hardest and longest-running tasks",
       "isDefault": false,
       "defaultReasoningEffort": null,
       "supportedReasoningEfforts": [
