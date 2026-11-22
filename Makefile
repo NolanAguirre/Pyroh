@@ -14,6 +14,18 @@
 
 help: ## Show this help
 	@printf '%s\n' '  help                             Show this help'
+	@printf '%s\n' '  services.chatgpt.install          Install chatgpt service dependencies'
+	@printf '%s\n' '  services.chatgpt.build            Run the chatgpt service build if configured'
+	@printf '%s\n' '  services.chatgpt.start            Start the chatgpt API in the foreground'
+	@printf '%s\n' '  services.chatgpt.help             Show chatgpt service commands'
+	@printf '%s\n' '  ui.chatgpt.install                Install chatgpt UI dependencies'
+	@printf '%s\n' '  ui.chatgpt.build                  Build the chatgpt UI'
+	@printf '%s\n' '  ui.chatgpt.start                  Start the chatgpt UI in the foreground'
+	@printf '%s\n' '  ui.chatgpt.help                   Show chatgpt UI commands'
+	@printf '%s\n' '  db.chatgpt.init                   Create the chatgpt PostgreSQL database'
+	@printf '%s\n' '  db.chatgpt.deploy                 Deploy pending chatgpt Sqitch changes'
+	@printf '%s\n' '  db.chatgpt.help                   Show chatgpt database commands'
+	@printf '%s\n' '  infrastructure.chatgpt.reload    Reload nginx with chatgpt routing'
 	@printf '%s\n' '  ui.analytics.install             Install analytics UI dependencies'
 	@printf '%s\n' '  ui.analytics.start               Start the analytics UI in the foreground'
 	@printf '%s\n' '  ui.analytics.build               Build the analytics UI'
@@ -373,9 +385,11 @@ install: ## Install all services and UIs, including python venvs
 	$(MAKE) services.mcp-memory.install
 	$(MAKE) services.memory.install
 	$(MAKE) services.notepad.install
+	$(MAKE) services.chatgpt.install
 	$(MAKE) services.mcpdevid.install
 	$(MAKE) ui.harness.install
 	$(MAKE) ui.analytics.install
+	$(MAKE) ui.chatgpt.install
 
 install.js: ## Install only JS packages across all services and UIs
 	$(MAKE) services.harness.install
@@ -389,9 +403,11 @@ install.js: ## Install only JS packages across all services and UIs
 	$(MAKE) services.mcp-memory.install
 	$(MAKE) services.memory.install
 	$(MAKE) services.notepad.install
+	$(MAKE) services.chatgpt.install
 	$(MAKE) services.mcpdevid.install
 	$(MAKE) ui.harness.install
 	$(MAKE) ui.analytics.install
+	$(MAKE) ui.chatgpt.install
 
 install.py: ## Install python venvs for the GPU services
 	$(MAKE) services.categorizer.install.python
@@ -543,3 +559,36 @@ db.kanban.revert: ## Refuse revert (forward-only)
 
 infrastructure.kanban.register:
 	$(MAKE) -C infrastructure/kanban register
+
+# Sqitch database db/chatgpt
+.PHONY: help db.chatgpt.help db.chatgpt.init db.chatgpt.deploy db.chatgpt.status db.chatgpt.verify db.chatgpt.revert
+
+db.chatgpt.help:
+	@echo 'db/chatgpt: db.chatgpt.init db.chatgpt.deploy db.chatgpt.status db.chatgpt.verify db.chatgpt.revert'
+	@$(MAKE) --no-print-directory -C db/chatgpt help
+
+db.chatgpt.init:
+	$(MAKE) -C db/chatgpt init
+
+db.chatgpt.deploy:
+	$(MAKE) -C db/chatgpt deploy
+
+db.chatgpt.status:
+	$(MAKE) -C db/chatgpt status
+
+db.chatgpt.verify:
+	$(MAKE) -C db/chatgpt verify
+
+db.chatgpt.revert:
+	$(MAKE) -C db/chatgpt revert
+
+.PHONY: services.chatgpt.help services.chatgpt.install services.chatgpt.build services.chatgpt.start ui.chatgpt.help ui.chatgpt.install ui.chatgpt.build ui.chatgpt.start infrastructure.chatgpt.help infrastructure.chatgpt.reload
+
+services.chatgpt.help services.chatgpt.install services.chatgpt.build services.chatgpt.start:
+	$(MAKE) -C services/chatgpt $(patsubst services.chatgpt.%,%,$@)
+
+ui.chatgpt.help ui.chatgpt.install ui.chatgpt.build ui.chatgpt.start:
+	$(MAKE) -C ui/chatgpt $(patsubst ui.chatgpt.%,%,$@)
+
+infrastructure.chatgpt.help infrastructure.chatgpt.reload:
+	$(MAKE) -C infrastructure/chatgpt $(patsubst infrastructure.chatgpt.%,%,$@)
