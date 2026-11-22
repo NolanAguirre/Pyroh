@@ -1,0 +1,38 @@
+#!/bin/sh
+set -e
+##<help>
+## Usage: sh down [all|services.<name>.start|services.categorizer.consumer|ui.harness.dev|ui.analytics.start]
+## Stop selected services and wait up to 25 seconds; keep supervision running.
+## The terminal host and shells remain until make stop or Ctrl+C.
+##</help>
+cd "$(dirname "$0")"
+case "${1:-all}" in
+    all)
+        set -- scan/*
+        [ -d "$1" ] || exit 0
+        ;;
+    *[!a-z0-9._-]*|.*)
+        echo 'down: invalid service name' >&2
+        exit 2
+        ;;
+    *)
+        set -- "scan/$1"
+        ;;
+esac
+for service in "$@"; do
+    if [ ! -f "$service/run" ]; then
+        echo "down: unknown service ${service#scan/}" >&2
+        exit 2
+    fi
+    if ! s6-svok "$service"; then
+        echo "down: ${service#scan/} is not supervised; run make start first" >&2
+        exit 1
+    fi
+done
+s6-svc -wD -T 25000 -d "$@"
+for service in "$@"; do
+    if [ -f "$service/.cleanup-failed" ]; then
+        echo "down: ${service#scan/} left a process group running" >&2
+        exit 1
+    fi
+done

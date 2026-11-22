@@ -1,0 +1,6 @@
+#!/bin/sh
+##<help>
+## Usage: sh scripts/start [make-command]
+## Prepare and supervise the active harness stack; Ctrl+C stops it and its shells.
+##</help>
+exec sh "$(dirname "$0")/../infrastructure/local-stack/start" "$@"

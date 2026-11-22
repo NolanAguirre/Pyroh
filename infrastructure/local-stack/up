@@ -1,0 +1,31 @@
+#!/bin/sh
+set -e
+##<help>
+## Usage: sh up [all|services.<name>.start|services.categorizer.consumer|ui.harness.dev|ui.analytics.start]
+## Request startup under a running supervisor; does not wait for readiness.
+##</help>
+cd "$(dirname "$0")"
+case "${1:-all}" in
+    all)
+        set -- scan/*
+        [ -d "$1" ] || exit 0
+        ;;
+    *[!a-z0-9._-]*|.*)
+        echo 'up: invalid service name' >&2
+        exit 2
+        ;;
+    *)
+        set -- "scan/$1"
+        ;;
+esac
+for service in "$@"; do
+    if [ ! -f "$service/run" ]; then
+        echo "up: unknown service ${service#scan/}" >&2
+        exit 2
+    fi
+    if ! s6-svok "$service"; then
+        echo "up: ${service#scan/} is not supervised; run make start first" >&2
+        exit 1
+    fi
+done
+exec s6-svc -u "$@"

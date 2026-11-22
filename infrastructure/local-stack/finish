@@ -1,0 +1,36 @@
+#!/bin/sh
+##<help>
+## Called from a scan entry after its Make process exits.
+## Give remaining children eight seconds after TERM, then KILL and wait three.
+##</help>
+exec 9>&-
+group=${4:-}
+# Older packaged s6 versions do not pass the process group to finish.
+if [ -z "$group" ] && [ -f .run-pid ]; then
+    group=$(cat .run-pid)
+fi
+case "$group" in
+    ''|*[!0-9]*|0|1)
+        exit 0
+        ;;
+esac
+kill -s TERM -- "-$group" 2>/dev/null || :
+remaining=8
+while kill -s 0 -- "-$group" 2>/dev/null && [ "$remaining" -gt 0 ]; do
+    sleep 1
+    remaining=$((remaining - 1))
+done
+kill -s KILL -- "-$group" 2>/dev/null || :
+remaining=3
+while kill -s 0 -- "-$group" 2>/dev/null && [ "$remaining" -gt 0 ]; do
+    sleep 1
+    remaining=$((remaining - 1))
+    kill -s KILL -- "-$group" 2>/dev/null || :
+done
+if kill -s 0 -- "-$group" 2>/dev/null; then
+    printf 'finish: process group %s did not stop after KILL\n' "$group" >&2
+    : > .cleanup-failed
+    # Do not respawn a component while its previous children remain alive.
+    exit 125
+fi
+rm -f .run-pid .cleanup-failed

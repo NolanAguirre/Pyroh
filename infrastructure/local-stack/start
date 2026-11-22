@@ -1,0 +1,89 @@
+#!/bin/sh
+set -e
+##<help>
+## Usage: sh start [make-command]
+## Run dependency checks, kanban prepare, and existing database deploys before s6.
+## Ctrl+C or loss of the parent stops the stack and the terminal host.
+##</help>
+cd "$(dirname "$0")"
+STACK_MAKE=${1:-make}
+export STACK_MAKE
+stack_parent_pid=$PPID
+
+if ! command -v s6-svscan >/dev/null 2>&1 ||
+    ! command -v s6-supervise >/dev/null 2>&1 ||
+    ! command -v s6-svc >/dev/null 2>&1 ||
+    ! command -v s6-svok >/dev/null 2>&1 ||
+    ! command -v s6-svscanctl >/dev/null 2>&1 ||
+    ! command -v s6-setsid >/dev/null 2>&1 ||
+    ! command -v flock >/dev/null 2>&1; then
+    echo 'start: the full s6 suite and flock are required on PATH' >&2
+    exit 1
+fi
+
+# Cover preparation and terminal-host cleanup as well as the scanner lifetime.
+# The lock file is permanent; application processes close this descriptor.
+exec 9>stack.lock
+if ! flock -n 9; then
+    echo 'start: the stack is starting, running, or stopping; use make up or make stop' >&2
+    exit 1
+fi
+if s6-svscanctl -a scan 2>/dev/null; then
+    echo 'start: the supervisor is already running; use make up or make stop' >&2
+    exit 1
+fi
+
+sh ../../scripts/check-spawn-deps
+"$STACK_MAKE" -C ../.. services.kanban.prepare
+"$STACK_MAKE" -C ../.. db.harness.deploy
+"$STACK_MAKE" -C ../.. db.mcpdevid.deploy
+"$STACK_MAKE" -C ../.. db.kanban.deploy
+
+printf '%s\n' 1 > shutdown-status
+printf '%s\n' 'Logs: services/<name>/start.log, services/categorizer/consumer.log, ui/harness/dev.log, ui/analytics/start.log'
+printf '%s\n' 'Press Ctrl+C to stop the stack, terminal host, and shells.'
+scanner_pid=
+signal_status=0
+trap 'signal_status=130' INT
+trap 'signal_status=143' TERM
+trap 'signal_status=129' HUP
+
+s6-setsid -i s6-svscan scan &
+scanner_pid=$!
+
+# Retain the old launcher behavior when its parent make disappears.
+while [ "$signal_status" -eq 0 ] && kill -s 0 "$scanner_pid" 2>/dev/null; do
+    if ! kill -s 0 "$stack_parent_pid" 2>/dev/null; then
+        signal_status=143
+        break
+    fi
+    sleep 1 || :
+done
+
+trap '' INT TERM HUP
+if [ "$signal_status" -ne 0 ]; then
+    kill -s TERM "$scanner_pid" 2>/dev/null || :
+fi
+status=0
+wait "$scanner_pid" || status=$?
+
+cleanup_status=0
+for entry in scan/*; do
+    if [ -f "$entry/.cleanup-failed" ]; then
+        echo "start: ${entry#scan/} left a process group running" >&2
+        cleanup_status=1
+    fi
+done
+if [ -f scan/services.terminal.start/.cleanup-failed ]; then
+    echo 'start: terminal API group is still present; services.terminal.stop-host was not run' >&2
+else
+    sh ./stop-terminal-host || cleanup_status=1
+fi
+if [ "$status" -eq 0 ]; then
+    status=$cleanup_status
+fi
+printf '%s\n' "$status" > shutdown-status
+if [ "$signal_status" -ne 0 ]; then
+    exit "$signal_status"
+fi
+exit "$status"

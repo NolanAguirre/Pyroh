@@ -99,7 +99,11 @@ help: ## Show this help
 	@printf '%s\n' '  install.system                   Install Ubuntu/Fedora/Amazon Linux/macOS system deps (ARGS="--start-postgres" optional)'
 	@printf '%s\n' '  install.js                       Install only JS packages across all services and UIs'
 	@printf '%s\n' '  install.py                       Install python venvs for the GPU services'
-	@printf '%s\n' '  start                            Start the harness stack; Ctrl+C closes the terminal host and shells'
+	@printf '%s\n' '  start                            Supervise the harness stack; Ctrl+C closes the terminal host and shells'
+	@printf '%s\n' '  up / down                        Start or stop services under a running supervisor (SERVICE=all by default)'
+	@printf '%s\n' '                                   Select services.<name>.start, services.categorizer.consumer, ui.harness.dev, or ui.analytics.start'
+	@printf '%s\n' '  stop                             Stop the supervisor and terminal host; wait up to 45 seconds'
+	@printf '%s\n' '  infrastructure.local-stack.help  Show supervision commands, requirements, and log paths'
 	@printf '%s\n' '  db.analytics.init                Create the analytics database'
 	@printf '%s\n' '  db.analytics.render              Render analytics Sqitch config using env-dir'
 	@printf '%s\n' '  db.analytics.deploy              Deploy pending analytics Sqitch changes'
@@ -393,12 +397,33 @@ install.py: ## Install python venvs for the GPU services
 	$(MAKE) services.categorizer.install.python
 
 start: ## Start the harness stack; Ctrl+C closes the terminal host and shells
-	@sh scripts/check-spawn-deps
-	@$(MAKE) services.kanban.prepare
-	@$(MAKE) db.harness.deploy
-	@$(MAKE) db.mcpdevid.deploy
-	@$(MAKE) db.kanban.deploy
-	@exec sh scripts/start-stack "$(MAKE)"
+	@exec sh scripts/start "$(MAKE)"
+
+.PHONY: up down stop infrastructure.local-stack.help infrastructure.local-stack.start infrastructure.local-stack.up infrastructure.local-stack.down infrastructure.local-stack.stop
+
+up:
+	$(MAKE) -C infrastructure/local-stack up SERVICE="$(SERVICE)"
+
+down:
+	$(MAKE) -C infrastructure/local-stack down SERVICE="$(SERVICE)"
+
+stop:
+	$(MAKE) -C infrastructure/local-stack stop SERVICE="$(SERVICE)"
+
+infrastructure.local-stack.help:
+	$(MAKE) -C infrastructure/local-stack help
+
+infrastructure.local-stack.start:
+	$(MAKE) -C infrastructure/local-stack start
+
+infrastructure.local-stack.up:
+	$(MAKE) -C infrastructure/local-stack up SERVICE="$(SERVICE)"
+
+infrastructure.local-stack.down:
+	$(MAKE) -C infrastructure/local-stack down SERVICE="$(SERVICE)"
+
+infrastructure.local-stack.stop:
+	$(MAKE) -C infrastructure/local-stack stop SERVICE="$(SERVICE)"
 
 # Sqitch database db/analytics
 .PHONY: help db.analytics.help db.analytics.init db.analytics.render db.analytics.deploy db.analytics.status db.analytics.verify db.analytics.revert

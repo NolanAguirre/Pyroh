@@ -1,0 +1,7 @@
+/scan/.s6-svscan/
+/scan/*/supervise/
+/scan/*/event/
+/scan/*/.run-pid
+/scan/*/.cleanup-failed
+/stack.lock
+/shutdown-status

@@ -1,0 +1,51 @@
+#!/bin/sh
+##<help>
+## Stop the terminal host after the supervised terminal API has stopped.
+## Bound the root Make target to ten seconds, then TERM/KILL its process group.
+##</help>
+cd "$(dirname "$0")/../.." || exit 1
+s6-setsid "${STACK_MAKE:-make}" services.terminal.stop-host 9>&- &
+stop_pid=$!
+remaining=10
+while kill -s 0 "$stop_pid" 2>/dev/null && [ "$remaining" -gt 0 ]; do
+    sleep 1
+    remaining=$((remaining - 1))
+done
+status=0
+if kill -s 0 "$stop_pid" 2>/dev/null; then
+    echo 'start: services.terminal.stop-host timed out after 10 seconds' >&2
+    status=1
+fi
+# Also clean up children if the root Make target has already exited.
+kill -s TERM -- "-$stop_pid" 2>/dev/null || :
+kill -s TERM "$stop_pid" 2>/dev/null || :
+kill -s TERM -- "-$stop_pid" 2>/dev/null || :
+remaining=8
+while [ "$remaining" -gt 0 ]; do
+    if ! kill -s 0 -- "-$stop_pid" 2>/dev/null && ! kill -s 0 "$stop_pid" 2>/dev/null; then
+        break
+    fi
+    sleep 1
+    remaining=$((remaining - 1))
+done
+kill -s KILL -- "-$stop_pid" 2>/dev/null || :
+kill -s KILL "$stop_pid" 2>/dev/null || :
+kill -s KILL -- "-$stop_pid" 2>/dev/null || :
+remaining=3
+while [ "$remaining" -gt 0 ]; do
+    if ! kill -s 0 -- "-$stop_pid" 2>/dev/null && ! kill -s 0 "$stop_pid" 2>/dev/null; then
+        break
+    fi
+    sleep 1
+    remaining=$((remaining - 1))
+    kill -s KILL -- "-$stop_pid" 2>/dev/null || :
+done
+if kill -s 0 -- "-$stop_pid" 2>/dev/null || kill -s 0 "$stop_pid" 2>/dev/null; then
+    echo 'start: terminal-host stop process group did not stop after KILL' >&2
+    exit 1
+fi
+wait "$stop_pid" || status=1
+if [ "$status" -ne 0 ]; then
+    echo 'start: services.terminal.stop-host failed' >&2
+fi
+exit "$status"
