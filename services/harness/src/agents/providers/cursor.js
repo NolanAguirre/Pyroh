@@ -13,7 +13,7 @@ const loadSdk = () => require('@cursor/sdk')
 
 const genQid = () => `q_${Date.now().toString(36)}${crypto.randomBytes(3).toString('hex')}`
 
-// Curated set shown in the UI model dropdown. IDs match Cursor SDK model slugs.
+// Fallback models used to select a default. The UI catalog is queried from the SDK.
 const CURSOR_MODELS = [
   { id: 'grok-4.7', displayName: 'Grok 4.7' },
   { id: 'grok-4.6', displayName: 'Grok 4.6' },
@@ -358,7 +358,11 @@ const createDriver = ({ apiKey = config.cursorApiKey, tools = {}, sdkStoreDir } 
     return { cancel, wait, runId, providerRunId: runId }
   }
 
-  const listModels = async () => CURSOR_MODELS.map((m) => ({ ...m }))
+  const listModels = async () => {
+    const { Cursor } = ensureSdk()
+    const models = await Cursor.models.list(apiKey ? { apiKey } : {})
+    return models.map(({ id, displayName }) => ({ id, displayName }))
+  }
 
   const providerAgentId = () => (agent ? agent.agentId || agent.agent_id || null : null)
 
