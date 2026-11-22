@@ -1,7 +1,7 @@
-import StarterPage from './pages/StarterPage.jsx'
+import ChatPage from './pages/ChatPage.jsx'
 
 const App = () => {
-  return <StarterPage />
+  return <ChatPage />
 }
 
 export default App

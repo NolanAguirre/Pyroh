@@ -25,7 +25,7 @@ const ServiceStatus = () => {
 
     const load = async () => {
       try {
-        const response = await fetch('/api/healthz', {
+        const response = await fetch('/chatgpt/api/healthz', {
           signal: controller.signal,
           cache: 'no-store',
         })

@@ -7,6 +7,14 @@ help:
 	@echo "  build     Run the build script, if configured"
 	@echo "  start     Start the service in the foreground"
 	@echo "  help      Show this help message"
+	@echo "Requires Node.js 22+, installed dependencies, PostgreSQL 14, and deployed db/chatgpt Sqitch changes."
+	@echo "DATABASE_URL is required. HOST/PORT default to localhost:6014."
+	@echo "CHATGPT_CALLBACK_PORT defaults to 6016, bound only to 127.0.0.1."
+	@echo "OAuth callback: http://127.0.0.1:6016/auth/callback (use the configured callback port)."
+	@echo "CHATGPT_STATE_DIR defaults to ~/.local/state/harness/chatgpt; keep it private and persistent."
+	@echo "CHATGPT_ALLOWED_ORIGINS accepts comma-separated exact browser origins for the proxy or Vite UI."
+	@echo "Set CHATGPT_COOKIE_SECURE=true when the UI is served over HTTPS."
+	@echo "Run one service instance per database. OAuth uses ChatGPT consent; no API key or client secret."
 
 install:
 	npm install
@@ -16,4 +24,3 @@ build:
 
 start: 
 	s6-envdir ./env-dir/default s6-envdir -I "./env-dir/$${ENV_USER:-$$USER}" npm start
-

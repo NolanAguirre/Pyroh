@@ -1,0 +1,40 @@
+import { randomUUID } from 'node:crypto'
+import { failure, requireUuid } from './errors.js'
+
+export const publicConversation = row => ({ id: row.id, title: row.title, model: row.model, created_at: row.created_at, updated_at: row.updated_at })
+export const publicMessage = row => ({ id: row.id, role: row.role, content: row.content, status: row.status, created_at: row.created_at, ...(row.error ? { error: row.error } : {}) })
+
+export const createConversations = pool => {
+  const get = async (accountId, id, connection = pool) => {
+    requireUuid(id)
+    const result = await connection.query('SELECT * FROM chatgpt.conversations WHERE id = $1 AND account_id = $2 AND NOT deleted', [id, accountId])
+    if (!result.rows[0]) throw failure(404, 'Conversation not found')
+    return result.rows[0]
+  }
+  const messages = async (id, connection = pool) => {
+    const result = await connection.query('SELECT * FROM chatgpt.messages WHERE conversation_id = $1 AND NOT deleted ORDER BY sequence', [id])
+    return result.rows
+  }
+  const list = async accountId => {
+    const result = await pool.query('SELECT * FROM chatgpt.conversations WHERE account_id = $1 AND NOT deleted ORDER BY updated_at DESC, id', [accountId])
+    return result.rows.map(publicConversation)
+  }
+  const create = async (accountId, model) => {
+    const result = await pool.query('INSERT INTO chatgpt.conversations (id, account_id, model) VALUES ($1, $2, $3) RETURNING *', [randomUUID(), accountId, model])
+    return publicConversation(result.rows[0])
+  }
+  const detail = async (accountId, id) => {
+    const conversation = await get(accountId, id)
+    return { conversation: publicConversation(conversation), messages: (await messages(id)).map(publicMessage) }
+  }
+  const exported = async (accountId, id) => {
+    const conversation = await get(accountId, id)
+    const rows = await messages(id)
+    return {
+      exported_at: new Date().toISOString(),
+      conversation: publicConversation(conversation),
+      messages: rows.map(row => ({ ...publicMessage(row), updated_at: row.updated_at, provider_response: row.provider_response, usage: row.usage }))
+    }
+  }
+  return { get, messages, list, create, detail, exported }
+}

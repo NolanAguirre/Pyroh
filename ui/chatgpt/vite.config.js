@@ -18,10 +18,10 @@ export default defineConfig({
     strictPort: true,
     watch: { usePolling: true, interval: 500 },
     proxy: {
-      '/api': {
+      '/chatgpt/api': {
         target: API_TARGET,
         changeOrigin: true,
-        rewrite: (path) => path.replace(/^\/api/, ''),
+        rewrite: (path) => path.replace(/^\/chatgpt\/api/, ''),
       },
     },
   },

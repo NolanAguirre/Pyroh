@@ -1,57 +1,152 @@
 import express from 'express'
 import pg from 'pg'
+import { config } from './lib/config.js'
+import { createCredentials } from './lib/credentials.js'
+import { createSessions } from './lib/sessions.js'
+import { createOAuth } from './lib/oauth.js'
+import { createProvider } from './lib/provider.js'
+import { createConversations } from './lib/conversations.js'
+import { createTurns } from './lib/turns.js'
+import { failure, publicError } from './lib/errors.js'
 import health from './routes/health.js'
-
-const HOST = process.env.HOST || 'localhost'
-const PORT = Number(process.env.PORT || 6014)
-const DATABASE_URL = process.env.DATABASE_URL
+import auth from './routes/auth.js'
+import authStart from './routes/authStart.js'
+import authSelect from './routes/authSelect.js'
+import authLogout from './routes/authLogout.js'
+import authCallback from './routes/authCallback.js'
+import models from './routes/models.js'
+import conversations from './routes/conversations.js'
+import conversationCreate from './routes/conversationCreate.js'
+import conversation from './routes/conversation.js'
+import conversationExport from './routes/conversationExport.js'
+import messageCreate from './routes/messageCreate.js'
 
 const pool = new pg.Pool({
-  connectionString: DATABASE_URL,
-  max: 5,
-  connectionTimeoutMillis: 3000,
+  connectionString: config.databaseUrl,
+  max: 12,
+  connectionTimeoutMillis: 5000,
   idleTimeoutMillis: 10000,
-  query_timeout: 3000,
-  statement_timeout: 3000,
+  query_timeout: 10000,
+  statement_timeout: 10000
 })
 
 pool.on('error', () => console.error('Database connection unavailable'))
 
+const credentials = createCredentials(config.stateDir)
+const sessions = createSessions(pool, config)
+const oauth = createOAuth(pool, credentials, sessions, config)
+const provider = createProvider(oauth, config)
+const store = createConversations(pool)
+const turns = createTurns(pool, store, oauth, provider)
 const app = express()
-app.disable('x-powered-by')
-app.get('/healthz', health(pool))
-
-const server = app.listen(PORT, HOST, () => {
-  console.log(`chatgpt listening on ${HOST}:${PORT}`)
-})
-
+const callbackApp = express()
+let runtimeConnection
+let ready = false
 let stopping = false
+let server
+let callbackServer
 
-const shutdown = () => {
+app.disable('x-powered-by')
+callbackApp.disable('x-powered-by')
+app.get('/healthz', health(pool))
+app.use(sessions.guard)
+app.use(express.json({ limit: '1mb' }))
+app.use((request, response, next) => {
+  if (!ready) return next(failure(503, 'ChatGPT setup is incomplete. Check the database, Sqitch deployment, and protected state directory, then restart the service.'))
+  next()
+})
+app.use(sessions.load)
+app.get('/auth', auth(oauth))
+app.post('/auth/start', authStart(oauth))
+app.post('/auth/select', authSelect(oauth))
+app.post('/auth/logout', authLogout(oauth))
+app.get('/models', models(sessions, provider))
+app.get('/conversations', conversations(sessions, store))
+app.post('/conversations', conversationCreate(sessions, store, provider))
+app.get('/conversations/:id', conversation(sessions, store))
+app.get('/conversations/:id/export', conversationExport(sessions, store))
+app.post('/conversations/:id/messages', messageCreate(sessions, turns))
+app.use((request, response) => response.status(404).json({ error: 'Route not found' }))
+app.use((error, request, response, next) => {
+  if (response.headersSent) return next(error)
+  const malformed = error.type === 'entity.parse.failed'
+  const tooLarge = error.type === 'entity.too.large'
+  response.status(malformed ? 400 : tooLarge ? 413 : error.safe ? error.status : 500).json({
+    error: malformed ? 'Send a valid JSON request' : tooLarge ? 'The request is too large' : publicError(error),
+    ...(error.safe && error.code ? { code: error.code } : {}),
+    ...(request.path === '/auth' ? { authenticated: false, account: null, accounts: [] } : {})
+  })
+})
+callbackApp.get('/auth/callback', authCallback(oauth, config.callbackPort))
+callbackApp.use((request, response) => response.status(404).type('text').send('Not found'))
+
+const shutdown = async () => {
   if (stopping) return
   stopping = true
-
-  const timeout = setTimeout(() => process.exit(1), 10000)
+  ready = false
+  oauth.stop()
+  const timeout = setTimeout(() => process.exit(1), 20000)
   timeout.unref()
-
-  server.close(async (error) => {
-    try {
-      await pool.end()
-      process.exitCode = error ? 1 : 0
-    } catch {
-      console.error('Service shutdown failed')
-      process.exitCode = 1
-    } finally {
-      clearTimeout(timeout)
-    }
+  const close = listener => new Promise(resolve => {
+    if (!listener?.listening) return resolve()
+    listener.close(() => resolve())
+    listener.closeIdleConnections()
   })
-  server.closeIdleConnections()
+  try {
+    const closed = Promise.all([close(server), close(callbackServer)])
+    await turns.stop()
+    await closed
+    runtimeConnection?.release()
+    await pool.end()
+  } catch {
+    process.exitCode = 1
+    console.error('ChatGPT shutdown failed')
+  } finally {
+    clearTimeout(timeout)
+  }
 }
 
+try {
+  if (!config.databaseUrl) throw new Error('Missing database configuration')
+  runtimeConnection = await pool.connect()
+  const lock = await runtimeConnection.query("SELECT pg_try_advisory_lock(hashtextextended('chatgpt.runtime', 0)) AS acquired")
+  if (!lock.rows[0].acquired) throw new Error('Another chatgpt runtime is active')
+  runtimeConnection.on('error', () => {
+    console.error('ChatGPT runtime database lock was lost')
+    process.exitCode = 1
+    shutdown()
+  })
+  await credentials.initialize()
+  // The runtime lock prevents startup recovery or rotating refreshes racing another service process.
+  await runtimeConnection.query("WITH repaired AS (UPDATE chatgpt.messages SET status = 'interrupted', error = 'The service stopped before this response completed', updated_at = NOW() WHERE status IN ('pending', 'streaming') RETURNING conversation_id) UPDATE chatgpt.conversations SET updated_at = NOW() WHERE id IN (SELECT conversation_id FROM repaired)")
+  ready = true
+} catch {
+  console.error('ChatGPT setup incomplete: check database deployment, state directory, and single-instance startup')
+  runtimeConnection?.release(true)
+  runtimeConnection = null
+}
+
+if (ready) {
+  await new Promise(resolve => {
+    callbackServer = callbackApp.listen(config.callbackPort, '127.0.0.1', () => {
+      oauth.setCallbackAvailable(true)
+      resolve()
+    })
+    callbackServer.on('error', () => {
+      oauth.setCallbackAvailable(false)
+      console.error('ChatGPT OAuth callback listener unavailable')
+      resolve()
+    })
+  })
+}
+
+server = app.listen(config.port, config.host, () => {
+  console.log(`chatgpt listening on ${config.host}:${config.port}`)
+})
 server.on('error', () => {
-  console.error('Service could not listen')
+  console.error('ChatGPT service could not listen')
+  process.exitCode = 1
   shutdown()
 })
-
 process.on('SIGINT', shutdown)
 process.on('SIGTERM', shutdown)
