@@ -30,6 +30,7 @@ const ChatWorkspace = () => {
     try {
       const result = await api.get('/auth')
       setAuth(result)
+      if (result.error) setError(result.error)
       if (!result.pending) setLoginUrl('')
     } catch (failure) {
       setError(failure.message)
