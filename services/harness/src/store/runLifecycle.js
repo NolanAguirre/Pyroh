@@ -1,13 +1,13 @@
 const fs = require('fs')
 const path = require('path')
 const { randomUUID } = require('crypto')
-const { connect, JSONCodec } = require('nats')
 const config = require('../config')
 const { readJson, writeJson, ensureDir } = require('./jsonFile')
 const { loadSession } = require('./sessionRecord')
 const locks = require('./sessionLock')
 const fileLock = require('./fileLock')
 const { natsConfig } = require('../harness/natsConfig')
+const { createLifecyclePublisher } = require('../harness/lifecyclePublisher')
 
 const pumps = new Map()
 const typeOf = (run) => {
@@ -71,16 +71,13 @@ const publishPending = async (writeDir) => {
     if (error.code === 'LOCK_BUSY') return
     throw error
   }
-  let connection
-  let monitor
-  let serverError
-  let timer
+  const publisher = createLifecyclePublisher({ transport, subject: transport.lifecycleSubject,
+    name: 'harness-run-lifecycle-publisher' })
   const published = []
   try {
     const pending = fs.readdirSync(directory).filter(name => name.endsWith('.json'))
       .map(name => ({ name, ...readJson(path.join(directory, name)) }))
       .sort((a, b) => a.queuedAt - b.queuedAt || a.event.sequence - b.event.sequence)
-    const codec = JSONCodec()
     for (const item of pending) {
       const { event, file } = item
       const run = readJson(file)
@@ -115,41 +112,17 @@ const publishPending = async (writeDir) => {
         payload = { ...event, sessionStatus: session?.status || null,
           sessionUpdatedAt: session?.updatedAt || null, publishedAt: Date.now() }
       } finally { sessionLease?.release() }
-      if (!connection) {
-        connection = await connect({ servers: transport.servers, name: 'harness-run-lifecycle-publisher',
-          timeout: Math.min(transport.timeout, 5000), reconnect: false })
-        monitor = (async () => {
-          for await (const status of connection.status()) {
-            if (status.type === 'error') serverError = new Error(String(status.data))
-          }
-        })().catch(error => { serverError = error })
-        connection.closed().then(error => { if (error) serverError = error }).catch(error => { serverError = error })
-      }
-      connection.publish(transport.lifecycleSubject, codec.encode(payload))
-      try {
-        await Promise.race([
-          connection.flush(),
-          new Promise((resolve, reject) => {
-            timer = setTimeout(() => reject(new Error('NATS lifecycle publish timed out')), Math.min(transport.timeout, 5000))
-          }),
-        ])
-      } finally { clearTimeout(timer) }
-      if (serverError) throw serverError
+      await publisher.publish(payload)
       published.push(item.name)
     }
-    await connection?.close()
-    await monitor
-    if (serverError) throw serverError
+    await publisher.close()
     for (const name of published) fs.rmSync(path.join(directory, name), { force: true })
   } catch (cause) {
     throw Object.assign(new Error(`Publish to ${transport.lifecycleSubject} failed: ${cause.message}. Pending events retained for retry.`, { cause }),
       { code: 'RUN_LIFECYCLE_PUBLISH_FAILED' })
   } finally {
-    clearTimeout(timer)
-    try {
-      await connection?.close()
-      await monitor
-    } finally { lease.release() }
+    try { publisher.dispose() }
+    finally { lease.release() }
   }
 }
 

@@ -102,7 +102,7 @@ const findPending = (sessionId, runId, text, writeDir) =>
 
 // Complete an answer interrupted between the answer file and question writes.
 // The per-question lock also serializes API answers against daemon cancellation.
-const withQuestion = (sessionId, qid, writeDir, change) =>
+const withQuestion = (sessionId, qid, writeDir, change, options) =>
   withQuestionLock(sessionId, qid, writeDir, () => {
     let question = loadQuestion(sessionId, qid, writeDir)
     const saved = question?.status === 'pending' && readJson(paths.answerFile(sessionId, qid, writeDir))
@@ -112,7 +112,7 @@ const withQuestion = (sessionId, qid, writeDir, change) =>
       }, writeDir)
     }
     return change(question)
-  })
+  }, options)
 
 const closeQuestion = (sessionId, qid, status, writeDir) =>
   withQuestion(sessionId, qid, writeDir, question => {
@@ -157,8 +157,10 @@ const awaitAnswer = (sessionId, qid, writeDir = config.writeDir, { signal, signa
     const abortSignals = [...new Set([signal, ...signals].filter(Boolean))]
     let settled = false
     let consumer = null
+    let timer = null
 
     const cleanup = () => {
+      clearInterval(timer)
       for (const current of abortSignals) current.removeEventListener('abort', onAbort)
       consumer?.stop().catch(error => process.stderr.write(`question waiter shutdown: ${error.message}\n`))
     }
@@ -171,7 +173,16 @@ const awaitAnswer = (sessionId, qid, writeDir = config.writeDir, { signal, signa
     }
     const check = () => {
       if (settled) return
-      const question = withQuestion(sessionId, qid, writeDir, current => current)
+      let question = loadQuestion(sessionId, qid, writeDir)
+      if (question?.status === 'pending') {
+        if (!readJson(paths.answerFile(sessionId, qid, writeDir))) return
+        try {
+          question = withQuestion(sessionId, qid, writeDir, current => current, { nonblock: true })
+        } catch (error) {
+          if (error.code === 'LOCK_BUSY') return
+          throw error
+        }
+      }
       if (!question) return finish(new Error('Question no longer exists'))
       if (question.status === 'answered') {
         const saved = readJson(paths.answerFile(sessionId, qid, writeDir))
@@ -198,6 +209,11 @@ const awaitAnswer = (sessionId, qid, writeDir = config.writeDir, { signal, signa
       // Fast path for already settled disk records, even while NATS is down.
       check()
       if (settled) return
+      // Disk is authoritative even when lifecycle delivery stalls or is lost.
+      timer = setInterval(() => {
+        try { check() }
+        catch (error) { finish(error) }
+      }, 1000)
       consumer = createQuestionLifecycleConsumer({
         transport: natsConfig({ writeDir, dbPath: config.dbPath }),
         name: `harness-question-waiter-${qid}`,
