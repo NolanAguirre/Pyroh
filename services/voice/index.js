@@ -1,0 +1,35 @@
+const express = require('express')
+const config = require('./config')
+const transcriptions = require('./routes/transcriptions')
+
+const createVoiceService = () => {
+  const app = express()
+  app.post('/api/voice/transcriptions', transcriptions)
+
+  const start = () => {
+    const server = app.listen(config.port, config.host, () => {
+      process.stdout.write(`voice API listening on http://${config.host}:${config.port}\n`)
+    })
+    const stop = () => {
+      server.close()
+      server.closeAllConnections()
+    }
+    server.once('error', err => {
+      process.stderr.write(`${err.message}\n`)
+      process.exitCode = 1
+    })
+    process.once('SIGINT', stop)
+    process.once('SIGTERM', stop)
+    server.once('close', () => {
+      process.removeListener('SIGINT', stop)
+      process.removeListener('SIGTERM', stop)
+    })
+    return server
+  }
+
+  return { start }
+}
+
+if (require.main === module) createVoiceService().start()
+
+module.exports = createVoiceService

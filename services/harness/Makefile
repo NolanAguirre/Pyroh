@@ -2,11 +2,6 @@
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_.-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-16s %s\n", $$1, $$2}'
-	@printf '%s\n' '  Dictation: set OPENAI_API_KEY in the service environment or env-dir/$${ENV_USER:-$$USER}/OPENAI_API_KEY, then restart.'
-	@printf '%s\n' '  Do not add an empty default OPENAI_API_KEY file: env-dir files override inherited values.'
-	@printf '%s\n' '  Optional model: env-dir/$${ENV_USER:-$$USER}/HARNESS_TRANSCRIPTION_MODEL (default: gpt-transcribe).'
-	@printf '%s\n' '  From the repo root with s6 running: make -C infrastructure/local-stack down SERVICE=services.harness.start'
-	@printf '%s\n' '  Then: make -C infrastructure/local-stack up SERVICE=services.harness.start'
 
 install: ## Install dependencies
 	npm install

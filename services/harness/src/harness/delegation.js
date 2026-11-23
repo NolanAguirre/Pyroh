@@ -369,32 +369,57 @@ const retryableDelivery = (child) => {
   // latest-turn rule. This history read is only for the rare unstarted receipt.
   return store.listRuns(child.parentSessionId, config.writeDir).at(-1)?.id === run.id
 }
-const settled = (state) => state?.closed && Object.values(state.children || {}).every(child => {
-  if (!['delivered', 'suppressed'].includes(child.delivery?.status) || retryableDelivery(child)) return false
-  return !childHasWork(child)
-})
+const childPending = (child) => !['delivered', 'suppressed'].includes(child.delivery?.status) ||
+  retryableDelivery(child) || childHasWork(child) || !describe(child).done
+const settled = (state) => state?.closed && Object.values(state.children || {}).every(child => !childPending(child))
 const maintenanceLock = (sessionId, runId, fn) => withLock(sessionId, runId, fn, { nonblock: true })
 let seeded = false
-let recovering = false
-const seedPending = async () => {
-  if (seeded) return
-  // Upgrade old records once per worker start, including archived parents.
-  for (const session of require('../store/sessionIndex').query({ includeArchived: true })) {
-    for (const { runId } of statesFor(session.id)) {
-      try {
-        maintenanceLock(session.id, runId, file => {
-          const state = readJson(file)
-          if (state && !settled(state)) trackRun(session.id, runId)
-        })
-      } catch (err) {
-        if (err.status !== 409) throw err
-        // The live writer owns its record; keeping a marker is safe and idempotent.
-        trackRun(session.id, runId)
-      }
-    }
-    await new Promise(resolve => setImmediate(resolve))
+let seedSessions = null
+let seedSessionAt = 0
+let seedRunNames = null
+let seedRunAt = 0
+const recordNamesFor = (sessionId) => listNames(path.join(paths.sessionDir(sessionId, config.writeDir), 'delegation'))
+  .filter(name => name.endsWith('.json'))
+const seedRecord = (sessionId, runId) => {
+  try {
+    maintenanceLock(sessionId, runId, file => {
+      const state = readJson(file)
+      if (state && !settled(state)) trackRun(sessionId, runId)
+    })
+  } catch (err) {
+    if (err.status !== 409) throw err
+    // The live writer owns its record; keeping a marker is safe and idempotent.
+    trackRun(sessionId, runId)
   }
-  seeded = true
+}
+const seedPending = async (checkpoint) => {
+  if (seeded) return
+  // Backfill history in bounded slices after current work, including archives.
+  seedSessions ||= require('../store/sessionIndex').query({ includeArchived: true })
+  const discovered = new Set()
+  for (let count = 0; count < 32 && seedSessionAt < seedSessions.length; count += 1) {
+    const sessionId = seedSessions[seedSessionAt].id
+    seedRunNames ||= recordNamesFor(sessionId)
+    if (seedRunAt < seedRunNames.length) {
+      seedRecord(sessionId, seedRunNames[seedRunAt].slice(0, -5))
+      seedRunAt += 1
+      discovered.add(sessionId)
+    }
+    if (seedRunAt >= seedRunNames.length) {
+      seedSessionAt += 1
+      seedRunNames = null
+      seedRunAt = 0
+    }
+    await checkpoint()
+  }
+  if (seedSessionAt >= seedSessions.length) {
+    seeded = true
+    seedSessions = null
+  }
+  for (const sessionId of discovered) {
+    recoverPendingParent(sessionId)
+    await checkpoint()
+  }
 }
 const recoverIdleOwner = (session) => {
   const owner = readJson(paths.daemonPid(session.id, config.writeDir))
@@ -424,63 +449,138 @@ const recoverChild = (child, state) => {
   recoverIdleOwner(session)
 }
 const settleSubagentParent = (sessionId) => {
-  if (store.loadSession(sessionId, config.writeDir)?.status !== 'subagent' || hasPendingChildren(sessionId)) return
+  if (store.loadSession(sessionId, config.writeDir)?.status !== 'subagent') return true
+  if (hasPendingChildren(sessionId) || locks.holds(sessionId, config.writeDir)) return false
   let lock
   try {
     lock = locks.acquire(sessionId, config.writeDir)
-    if (store.loadSession(sessionId, config.writeDir)?.status === 'subagent' && !hasPendingChildren(sessionId)) {
+    if (store.loadSession(sessionId, config.writeDir)?.status === 'subagent') {
+      if (hasPendingChildren(sessionId)) return false
       store.updateSession(sessionId, { status: 'idle' }, config.writeDir)
     }
+    return true
   } catch (err) { if (err.status !== 409) throw err }
   finally { lock?.release() }
+  return false
 }
 
-// The queue is independent of archive/idle state: later messages stay cheap,
-// while child results and interrupted deliveries survive server restarts.
-const recover = async ({ sessionIds } = {}) => {
-  if (recovering) return
-  recovering = true
+const recoverPendingParent = (sessionId) => {
   try {
-    await seedPending()
-    for (const session of require('../store/sessionIndex').query({ statuses: ['running', 'awaiting_input'], includeArchived: true })) {
-      if (sessionIds && !sessionIds.includes(session.id)) continue
-      recoverIdleOwner(session)
-      await new Promise(resolve => setImmediate(resolve))
-    }
-    for (const sessionId of sessionIds || listNames(pendingDir())) {
-      try {
-        if (!store.loadSession(sessionId, config.writeDir)) continue
-        for (const { runId, state } of pendingStatesFor(sessionId)) {
-          if (!state) continue
-          const run = store.loadRun(sessionId, runId, config.writeDir)
-          if (!state.closed && run?.endedAt) maintenanceLock(sessionId, runId, file => {
-            const current = readJson(file)
-            if (!current || current.closed) return
-            closeState(current)
-            writeJson(file, current)
-          })
-          for (const child of Object.values(state.children || {})) recoverChild(child, state)
+    const session = store.loadSession(sessionId, config.writeDir)
+    if (!session) return
+    if (['running', 'awaiting_input'].includes(session.status)) recoverIdleOwner(session)
+    for (const { runId, state } of pendingStatesFor(sessionId)) {
+      if (!state) continue
+      maintenanceLock(sessionId, runId, file => {
+        const current = readJson(file)
+        if (!current) return
+        let changed = false
+        if (!current.closed && store.loadRun(sessionId, runId, config.writeDir)?.endedAt) {
+          closeState(current)
+          changed = true
         }
-        require('./delegationDelivery').recoverParent(sessionId, {
-          withLock: maintenanceLock, statesFor: pendingStatesFor, describe, retryableDelivery,
-        })
-        for (const { runId } of pendingStatesFor(sessionId)) maintenanceLock(sessionId, runId, file => {
-          const state = readJson(file)
-          if (!state || settled(state)) fs.rmSync(pendingFile(sessionId, runId), { force: true })
-        })
-        settleSubagentParent(sessionId)
-        try { fs.rmdirSync(path.join(pendingDir(), sessionId)) }
-        catch (err) { if (!['ENOENT', 'ENOTEMPTY'].includes(err.code)) throw err }
-      } catch (err) { if (err.status !== 409) throw err }
-      await new Promise(resolve => setImmediate(resolve))
+        // Suppressed spawns need the same interrupted-launch repair as returns.
+        // A live spawn holds this record lock until its run or error is saved.
+        for (const child of Object.values(current.children || {})) {
+          if (!child.runId && !child.error && !child.cancelRequestedAt) {
+            child.error = 'Spawn was interrupted before launch; retry with a new key.'
+            changed = true
+          }
+        }
+        if (changed) writeJson(file, current)
+      })
+      for (const child of Object.values(state.children || {})) recoverChild(child, state)
     }
-  } finally { recovering = false }
+    require('./delegationDelivery').recoverParent(sessionId, {
+      withLock: maintenanceLock, statesFor: pendingStatesFor, describe, retryableDelivery,
+    })
+    // Keep durable retry work when parent settlement loses the session lock.
+    if (!settleSubagentParent(sessionId)) return
+    for (const { runId } of pendingStatesFor(sessionId)) maintenanceLock(sessionId, runId, file => {
+      const state = readJson(file)
+      if (!state || settled(state)) fs.rmSync(pendingFile(sessionId, runId), { force: true })
+    })
+    try { fs.rmdirSync(path.join(pendingDir(), sessionId)) }
+    catch (err) { if (!['ENOENT', 'ENOTEMPTY'].includes(err.code)) throw err }
+  } catch (err) { if (err.status !== 409) throw err }
+}
+
+const recoveryTargets = new Map()
+let recoverySweep = null
+let recoveryWorker = null
+const yieldRecovery = () => new Promise(resolve => setImmediate(resolve))
+const recoverTarget = async (sessionId) => {
+  recoverPendingParent(sessionId)
+  // Completion events also repair discoverability for this particular parent.
+  for (const name of recordNamesFor(sessionId)) {
+    seedRecord(sessionId, name.slice(0, -5))
+    await yieldRecovery()
+  }
+  recoverPendingParent(sessionId)
+}
+const drainRecoveryTargets = async () => {
+  while (recoveryTargets.size) {
+    const [sessionId, waiters] = recoveryTargets.entries().next().value
+    // A request arriving during this attempt gets a fresh attempt afterward.
+    recoveryTargets.delete(sessionId)
+    try {
+      await recoverTarget(sessionId)
+      for (const waiter of waiters) waiter.resolve()
+    } catch (err) {
+      for (const waiter of waiters) waiter.reject(err)
+    }
+  }
+}
+const recoveryCheckpoint = async () => {
+  await yieldRecovery()
+  await drainRecoveryTargets()
+}
+const recoverSweep = async () => {
+  // Current durable work must never wait for the historical backfill.
+  for (const sessionId of listNames(pendingDir())) {
+    recoverPendingParent(sessionId)
+    await recoveryCheckpoint()
+  }
+  for (const session of require('../store/sessionIndex').query({ statuses: ['running', 'awaiting_input', 'subagent'], includeArchived: true })) {
+    // Revisit subagent status on every sweep, even with no pending marker:
+    // a daemon can finalize after cleanup, or an older worker lost the marker.
+    if (session.status === 'subagent') await recoverTarget(session.id)
+    else recoverIdleOwner(session)
+    await recoveryCheckpoint()
+  }
+  await seedPending(recoveryCheckpoint)
+}
+const drainRecovery = async () => {
+  try {
+    while (recoveryTargets.size || recoverySweep) {
+      await drainRecoveryTargets()
+      if (!recoverySweep) continue
+      const waiters = recoverySweep
+      recoverySweep = null
+      try {
+        await recoverSweep()
+        for (const waiter of waiters) waiter.resolve()
+      } catch (err) {
+        for (const waiter of waiters) waiter.reject(err)
+      }
+    }
+  } finally { recoveryWorker = null }
+}
+// Callers await their own recovery attempt, not an unrelated startup scan.
+const recover = ({ sessionIds } = {}) => {
+  const pending = sessionIds ? [...new Set(sessionIds)].map(sessionId => new Promise((resolve, reject) => {
+    if (!recoveryTargets.has(sessionId)) recoveryTargets.set(sessionId, [])
+    recoveryTargets.get(sessionId).push({ resolve, reject })
+  })) : [new Promise((resolve, reject) => {
+    recoverySweep ||= []
+    recoverySweep.push({ resolve, reject })
+  })]
+  recoveryWorker ||= Promise.resolve().then(drainRecovery)
+  return Promise.all(pending)
 }
 
 const hasPendingChildren = (sessionId) => statesFor(sessionId).some(({ state }) =>
-  Object.values(state.children || {}).some(child => child.childKind !== 'workflow' &&
-    (!['delivered', 'suppressed'].includes(child.delivery?.status) || retryableDelivery(child) ||
-      childHasWork(child) || !describe(child).done)))
+  Object.values(state.children || {}).some(child => child.childKind !== 'workflow' && childPending(child)))
 
 const workflowDescription = (session, run, pendingQuestions) => {
   const description = describeRecords({
