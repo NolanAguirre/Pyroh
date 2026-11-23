@@ -154,7 +154,9 @@ const useDictation = ({ sessionId, mode, onFinal }) => {
         ? 'The transcription server rejected the audio size. Record a shorter message.'
         : error?.name === 'AbortError'
           ? 'Transcription was interrupted. Try recording again.'
-          : 'Could not transcribe the audio. Check your connection and try again.'
+          : typeof error?.body?.error === 'string' && error.body.error.trim()
+            ? error.body.error
+            : 'Could not transcribe the audio. Check your connection and try again.'
       finish(operation, message)
       return
     }
