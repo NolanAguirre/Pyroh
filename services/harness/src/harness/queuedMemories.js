@@ -2,15 +2,27 @@ const config = require('../config')
 const provenance = require('../prompt/provenance')
 
 const MEMORY_LIMIT = 5
-const QUERY_LIMIT = 8000
+const QUERY_LIMIT = 4000
 const CONTEXT_LIMIT = 12000
+
+const limitQuery = text => {
+  let query = ''
+  let bytes = 0
+  for (const character of text.trim()) {
+    const size = Buffer.byteLength(character, 'utf8')
+    if (bytes + size > QUERY_LIMIT) break
+    query += character
+    bytes += size
+  }
+  return query
+}
 
 const prependMemories = async (query, prompt) => {
   if (!config.memoryUrl || !query.trim()) return prompt
   const response = await fetch(`${config.memoryUrl}/api/memory/search`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ query: query.trim().slice(0, QUERY_LIMIT), limit: MEMORY_LIMIT }),
+    body: JSON.stringify({ query: limitQuery(query), limit: MEMORY_LIMIT }),
     signal: AbortSignal.timeout(config.memoryTimeoutMs),
   })
   if (!response.ok) {

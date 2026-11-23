@@ -119,7 +119,7 @@ const config: HarnessConfiguration = {
   memoryMcpUrl: (process.env.HARNESS_MEMORY_MCP_URL || '').trim().replace(/\/+$/, '') || null,
   // Memory search for queued messages. Unset disables retrieval.
   memoryUrl: (HARNESS_MEMORY_URL || '').trim().replace(/\/+$/, '') || null,
-  memoryTimeoutMs: positiveInteger(HARNESS_MEMORY_TIMEOUT_MS, 30000, 'HARNESS_MEMORY_TIMEOUT_MS'),
+  memoryTimeoutMs: positiveInteger(HARNESS_MEMORY_TIMEOUT_MS, 75000, 'HARNESS_MEMORY_TIMEOUT_MS'),
   // mcpdevid base URL. Unset disables dev id allocation on prompts that ask for dev ids.
   devIdMcpUrl: (process.env.HARNESS_DEVID_MCP_URL || '').trim().replace(/\/+$/, '') || null,
   // Callbacks and MCP use nginx: Node fetch blocks the backend's port 6000.
