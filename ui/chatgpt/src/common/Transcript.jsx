@@ -31,7 +31,7 @@ const Transcript = ({ devId, messages, busy }) => {
                 <strong>{message.role === 'user' ? 'You' : 'Assistant'}</strong>
                 <span>{message.status === 'streaming' || message.status === 'pending' ? 'Writing…' : message.status !== 'completed' ? message.status : ''}</span>
               </div>
-              <ToolActivity activity={message.tool_activity} />
+              <ToolActivity devId="9leqilq" activity={message.tool_activity} />
               <div className="message__content">{message.content || (busy ? 'Waiting for a reply…' : message.tool_activity?.length ? 'File activity is shown above.' : 'No text was returned.')}</div>
               {message.error && <p className="message__error">{message.error}</p>}
             </article>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Badge, Card, CardHeader, CardSection } from 'component-library'
+import { Badge, Card, CardHeader, CardSection, DevScope } from 'component-library'
 
 const labels = {
   checking: 'Checking',
@@ -52,24 +52,26 @@ const ServiceStatus = () => {
   }, [])
 
   return (
-    <section className="chatgpt__status" aria-label="Readiness" aria-live="polite">
-      <Card>
-        <CardHeader>Connection status</CardHeader>
-        <CardSection>
-          <div className="column card-section">
-            <div className="row">
-              <span>Service</span>
-              <Badge variant={tones[status.service]} size="small">{labels[status.service]}</Badge>
+    <DevScope id="425z782" state={{ service: status.service, database: status.database }}>
+      <section className="chatgpt__status" aria-label="Readiness" aria-live="polite">
+        <Card>
+          <CardHeader>Connection status</CardHeader>
+          <CardSection>
+            <div className="column card-section">
+              <div className="row">
+                <span>Service</span>
+                <Badge variant={tones[status.service]} size="small">{labels[status.service]}</Badge>
+              </div>
+              <div className="row">
+                <span>Database</span>
+                <Badge variant={tones[status.database]} size="small">{labels[status.database]}</Badge>
+              </div>
+              <p className="chatgpt__hint">Status is checked when this page opens. Reload to check again.</p>
             </div>
-            <div className="row">
-              <span>Database</span>
-              <Badge variant={tones[status.database]} size="small">{labels[status.database]}</Badge>
-            </div>
-            <p className="chatgpt__hint">Status is checked when this page opens. Reload to check again.</p>
-          </div>
-        </CardSection>
-      </Card>
-    </section>
+          </CardSection>
+        </Card>
+      </section>
+    </DevScope>
   )
 }
 
