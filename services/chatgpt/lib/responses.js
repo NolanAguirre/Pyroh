@@ -1,0 +1,128 @@
+import { failure } from './errors.js'
+import { fileTools, fileInstructions } from './files.js'
+
+const ROUND_LIMIT = 8
+const CALL_LIMIT = 32
+const INPUT_LIMIT = 8 * 1024 * 1024
+
+const addUsage = (total, value) => {
+  const result = { ...total }
+  for (const [key, item] of Object.entries(value || {})) {
+    if (typeof item === 'number') result[key] = (typeof result[key] === 'number' ? result[key] : 0) + item
+    else if (item && typeof item === 'object' && !Array.isArray(item)) result[key] = addUsage(result[key], item)
+  }
+  return result
+}
+
+export const createResponses = (provider, files) => {
+  const run = async ({ token, model, input, signal, accountId, filesEnabled, onDelta, onState, onTool }) => {
+    const session = filesEnabled ? files.createSession(accountId) : null
+    const activity = []
+    const rounds = []
+    const seenCalls = new Set()
+    let usage = null
+    let raw = null
+    let status = 'interrupted'
+    const snapshot = () => filesEnabled ? { ...raw, tool_activity: activity, tool_rounds: rounds } : raw
+    const update = async () => onState({ raw: snapshot(), usage, status })
+
+    try {
+      for (let round = 0; round <= ROUND_LIMIT; round += 1) {
+        signal.throwIfAborted()
+        status = 'interrupted'
+        let terminal
+        let roundText = ''
+        if (filesEnabled && Buffer.byteLength(JSON.stringify(input)) > INPUT_LIMIT) throw failure(502, 'The file tool context limit was reached. Send another message to continue.', 'tool_context_limit')
+        const options = filesEnabled ? {
+          tools: fileTools,
+          instructions: fileInstructions,
+          include: ['reasoning.encrypted_content'],
+          parallel_tool_calls: false,
+          ...(round === ROUND_LIMIT || seenCalls.size >= CALL_LIMIT ? { tool_choice: 'none' } : {})
+        } : {}
+        const body = await provider.open(token, model, input, signal, options)
+        await provider.consume(body, async (type, event) => {
+          signal.throwIfAborted()
+          if (type === 'response.output_text.delta' && typeof event.delta === 'string') {
+            roundText += event.delta
+            await onDelta(event.delta)
+          }
+          if (event.response) raw = event.response
+          if (type === 'error') raw = event
+          if (['response.completed', 'response.incomplete', 'response.failed'].includes(type) && event.response) {
+            const response = event.response
+            usage = response.usage ? addUsage(usage, response.usage) : usage
+            rounds.push({ id: response.id, status: response.status, usage: response.usage || null })
+            const finalText = (response.output || []).flatMap(item => item.type === 'message' ? item.content || [] : []).map(item => item.type === 'output_text' ? item.text || '' : item.type === 'refusal' ? item.refusal || '' : '').join('')
+            if (finalText.startsWith(roundText) && finalText.length > roundText.length) await onDelta(finalText.slice(roundText.length))
+          }
+          if (type === 'response.completed') {
+            if (event.response?.status !== 'completed' || !Array.isArray(event.response.output)) throw failure(502, 'OpenAI did not confirm a completed response', 'stream_interrupted')
+            terminal = event.response
+            await update()
+            return true
+          }
+          if (type === 'response.incomplete') {
+            status = 'incomplete'
+            throw failure(502, 'OpenAI returned an incomplete response. The partial reply was saved.', event.response?.incomplete_details?.reason || 'response_incomplete')
+          }
+          if (type === 'response.failed' || type === 'error') {
+            status = 'failed'
+            throw failure(502, 'OpenAI could not complete this response. The partial reply was saved.', event.response?.error?.code || event.code || 'response_failed')
+          }
+          return false
+        })
+        signal.throwIfAborted()
+        const calls = terminal.output.filter(item => item.type === 'function_call')
+        if (!calls.length) {
+          status = 'completed'
+          await update()
+          return
+        }
+        if (!filesEnabled || round === ROUND_LIMIT || seenCalls.size + calls.length > CALL_LIMIT) throw failure(502, 'The file tool call limit was reached. Send another message to continue.', 'tool_call_limit')
+        for (const call of calls) {
+          if (!call.call_id || typeof call.call_id !== 'string' || seenCalls.has(call.call_id) || typeof call.name !== 'string' || typeof call.arguments !== 'string' || (call.status && call.status !== 'completed')) throw failure(502, 'OpenAI returned an invalid or duplicate file call', 'invalid_tool_call')
+          seenCalls.add(call.call_id)
+        }
+        // store:false requires every output item, including encrypted reasoning, on continuation.
+        input.push(...terminal.output)
+        for (const call of calls) {
+          signal.throwIfAborted()
+          let args
+          try {
+            args = JSON.parse(call.arguments)
+          } catch {
+            args = null
+          }
+          const item = {
+            call_id: call.call_id,
+            name: call.name.slice(0, 100),
+            path: typeof args?.path === 'string' ? args.path.slice(0, 1024) : null,
+            ...(typeof args?.mode === 'string' ? { mode: args.mode.slice(0, 20) } : {}),
+            status: 'running'
+          }
+          activity.push(item)
+          await update()
+          await onTool(item)
+          const result = await session.execute(call.name, args, signal)
+          const { content, ...metadata } = result
+          item.status = result.ok ? 'completed' : 'failed'
+          item.result = metadata
+          await update()
+          await onTool(item)
+          input.push({ type: 'function_call_output', call_id: call.call_id, output: JSON.stringify(result) })
+        }
+      }
+    } catch (error) {
+      for (const item of activity) {
+        if (item.status !== 'running') continue
+        item.status = 'interrupted'
+        item.result = { ok: false, error: 'The operation was interrupted. Read the file before retrying a write.' }
+        await onTool(item).catch(() => {})
+      }
+      await update()
+      throw error
+    }
+  }
+  return { run }
+}

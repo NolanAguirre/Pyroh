@@ -86,13 +86,13 @@ export const createProvider = (oauth, config) => {
     if (!Array.isArray(data?.models)) throw associate(failure(502, 'OpenAI returned an invalid model catalog'), metadata(response))
     return data.models.filter(model => model.visibility === 'list' && typeof model.slug === 'string').map(model => ({ id: model.slug, name: model.display_name || model.slug }))
   }
-  const open = async (token, model, input, signal) => {
+  const open = async (token, model, input, signal, options = {}) => {
     let response
     try {
       response = await fetch(`${config.resource}/responses`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-        body: JSON.stringify({ model, input, store: false, stream: true }),
+        body: JSON.stringify({ model, input, store: false, stream: true, ...options }),
         signal,
         redirect: 'error'
       })

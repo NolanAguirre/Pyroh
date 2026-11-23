@@ -2,7 +2,17 @@ import { randomUUID } from 'node:crypto'
 import { failure, requireUuid } from './errors.js'
 
 export const publicConversation = row => ({ id: row.id, title: row.title, model: row.model, created_at: row.created_at, updated_at: row.updated_at })
-export const publicMessage = row => ({ id: row.id, role: row.role, content: row.content, status: row.status, created_at: row.created_at, ...(row.error ? { error: row.error } : {}) })
+export const publicMessage = row => ({
+  id: row.id,
+  role: row.role,
+  content: row.content,
+  status: row.status,
+  created_at: row.created_at,
+  tool_activity: (row.provider_response?.tool_activity || []).map(item => item.status === 'running' && row.status !== 'streaming'
+    ? { ...item, status: 'interrupted', result: { ok: false, error: 'The operation was interrupted. Read the file before retrying a write.' } }
+    : item),
+  ...(row.error ? { error: row.error } : {})
+})
 
 export const createConversations = pool => {
   const get = async (accountId, id, connection = pool) => {

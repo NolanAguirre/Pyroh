@@ -12,6 +12,8 @@ help:
 	@echo "CHATGPT_CALLBACK_PORT defaults to 6016, bound only to 127.0.0.1."
 	@echo "OAuth callback: http://127.0.0.1:6016/auth/callback (use the configured callback port)."
 	@echo "CHATGPT_STATE_DIR defaults to ~/.local/state/harness/chatgpt; keep it private and persistent."
+	@echo "CHATGPT_FILES_DIR defaults to CHATGPT_STATE_DIR/files, with a private directory per account."
+	@echo "File tools require Linux /proc/self/fd, limit text files to 256 KiB, and list up to 100 entries."
 	@echo "CHATGPT_ALLOWED_ORIGINS accepts comma-separated exact browser origins for the proxy or Vite UI."
 	@echo "Defaults allow HTTP on localhost, www.localhost, and this machine's IP addresses at ports 6060 and 6015."
 	@echo "Set CHATGPT_COOKIE_SECURE=true when the UI is served over HTTPS."

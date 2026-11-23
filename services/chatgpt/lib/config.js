@@ -6,6 +6,7 @@ const PORT = Number(process.env.PORT || 6014)
 const DATABASE_URL = process.env.DATABASE_URL
 const CHATGPT_CALLBACK_PORT = Number(process.env.CHATGPT_CALLBACK_PORT || 6016)
 const CHATGPT_STATE_DIR = process.env.CHATGPT_STATE_DIR || join(homedir(), '.local', 'state', 'harness', 'chatgpt')
+const CHATGPT_FILES_DIR = process.env.CHATGPT_FILES_DIR || join(CHATGPT_STATE_DIR, 'files')
 const CHATGPT_ALLOWED_ORIGINS = process.env.CHATGPT_ALLOWED_ORIGINS
 const CHATGPT_COOKIE_SECURE = process.env.CHATGPT_COOKIE_SECURE === 'true'
 
@@ -23,6 +24,7 @@ export const config = {
   callbackPort: CHATGPT_CALLBACK_PORT,
   redirectUri: `http://127.0.0.1:${CHATGPT_CALLBACK_PORT}/auth/callback`,
   stateDir: CHATGPT_STATE_DIR,
+  filesDir: CHATGPT_FILES_DIR,
   allowedOrigins: new Set(allowedOrigins.map(value => new URL(value.trim()).origin)),
   cookieSecure: CHATGPT_COOKIE_SECURE,
   agentName: 'Harness ChatGPT',

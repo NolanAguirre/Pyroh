@@ -7,6 +7,7 @@ import { createOAuth } from './lib/oauth.js'
 import { createProvider } from './lib/provider.js'
 import { createConversations } from './lib/conversations.js'
 import { createTurns } from './lib/turns.js'
+import { createFiles } from './lib/files.js'
 import { failure, publicError } from './lib/errors.js'
 import health from './routes/health.js'
 import auth from './routes/auth.js'
@@ -37,7 +38,8 @@ const sessions = createSessions(pool, config)
 const oauth = createOAuth(pool, credentials, sessions, config)
 const provider = createProvider(oauth, config)
 const store = createConversations(pool)
-const turns = createTurns(pool, store, oauth, provider)
+const files = createFiles(config.filesDir)
+const turns = createTurns(pool, store, oauth, provider, files)
 const app = express()
 const callbackApp = express()
 let runtimeConnection

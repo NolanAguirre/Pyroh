@@ -1,13 +1,16 @@
 import { randomUUID } from 'node:crypto'
 import { failure, publicError } from './errors.js'
 import { publicConversation, publicMessage } from './conversations.js'
+import { createResponses } from './responses.js'
 
-export const createTurns = (pool, conversations, oauth, provider) => {
+export const createTurns = (pool, conversations, oauth, provider, files) => {
   const active = new Map()
+  const responses = createResponses(provider, files)
   let stopping = false
 
-  const send = async (request, response, account, id, content) => {
+  const send = async (request, response, account, id, content, filesEnabled = true) => {
     if (stopping) throw failure(503, 'The service is stopping')
+    if (typeof filesEnabled !== 'boolean') throw failure(400, 'files_enabled must be a boolean')
     if (typeof content !== 'string' || !content.trim() || content.length > 200000) throw failure(400, 'Enter a message between 1 and 200000 characters')
     await conversations.get(account.id, id)
     if (active.has(id)) throw failure(409, 'This conversation already has a response in progress')
@@ -99,37 +102,25 @@ export const createTurns = (pool, conversations, oauth, provider) => {
       // Only completed replies become context. Partial and failed replies stay in the transcript.
       const input = history.filter(message => message.status === 'completed' && ['user', 'assistant', 'developer'].includes(message.role)).map(message => ({ role: message.role, content: message.content }))
       input.push({ role: 'user', content })
-      const body = await provider.open(token, conversation.model, input, controller.signal)
-      await provider.consume(body, async (type, event) => {
-        if (type === 'response.output_text.delta' && typeof event.delta === 'string') {
-          partial += event.delta
-          emit('delta', { id: assistant.id, delta: event.delta })
+      await responses.run({
+        token,
+        model: conversation.model,
+        input,
+        signal: controller.signal,
+        accountId: account.id,
+        filesEnabled,
+        onDelta: async delta => {
+          partial += delta
+          emit('delta', { id: assistant.id, delta })
           await persistPartial(false)
-        }
-        if (event.response) {
-          raw = event.response
-          usage = event.response.usage || usage
-        }
-        if (type === 'error') raw = event
-        if (['response.completed', 'response.incomplete', 'response.failed'].includes(type) && event.response) {
-          const finalText = (event.response.output || []).flatMap(item => item.type === 'message' ? item.content || [] : []).map(item => item.type === 'output_text' ? item.text || '' : item.type === 'refusal' ? item.refusal || '' : '').join('')
-          if (finalText.startsWith(partial) && finalText.length > partial.length) emit('delta', { id: assistant.id, delta: finalText.slice(partial.length) })
-          if (finalText || !partial) partial = finalText
-        }
-        if (type === 'response.completed') {
-          if (event.response?.status !== 'completed') throw failure(502, 'OpenAI did not confirm a completed response', 'stream_interrupted')
-          terminalStatus = 'completed'
-          return true
-        }
-        if (type === 'response.incomplete') {
-          terminalStatus = 'incomplete'
-          throw failure(502, 'OpenAI returned an incomplete response. The partial reply was saved.', event.response?.incomplete_details?.reason || 'response_incomplete')
-        }
-        if (type === 'response.failed' || type === 'error') {
-          terminalStatus = 'failed'
-          throw failure(502, 'OpenAI could not complete this response. The partial reply was saved.', event.response?.error?.code || event.code || 'response_failed')
-        }
-        return false
+        },
+        onState: async state => {
+          raw = state.raw
+          usage = state.usage
+          terminalStatus = state.status
+          await persistPartial(true)
+        },
+        onTool: async activity => { emit('tool', { id: assistant.id, activity }) }
       })
       await finalize('completed')
       emit('done', { conversation: publicConversation(conversation), message: publicMessage(assistant) })
@@ -139,7 +130,7 @@ export const createTurns = (pool, conversations, oauth, provider) => {
         transactionOpen = false
       }
       if (!streamStarted) throw error
-      if (error.providerStatus !== undefined || error.providerResponse) raw = { body: error.providerResponse ?? raw, http_status: error.providerStatus ?? error.status, request_id: error.requestId, content_type: error.contentType }
+      if (error.providerStatus !== undefined || error.providerResponse) raw = { body: error.providerResponse ?? raw, http_status: error.providerStatus ?? error.status, request_id: error.requestId, content_type: error.contentType, ...(raw?.tool_activity ? { tool_activity: raw.tool_activity, tool_rounds: raw.tool_rounds } : {}) }
       const message = controller.signal.aborted ? 'The response was interrupted. The partial reply was saved.' : publicError(error)
       if (error.providerResponse && !controller.signal.aborted && terminalStatus === 'interrupted') terminalStatus = 'failed'
       if (terminalStatus === 'completed') terminalStatus = 'interrupted'
