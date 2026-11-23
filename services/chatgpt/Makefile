@@ -13,6 +13,7 @@ help:
 	@echo "OAuth callback: http://127.0.0.1:6016/auth/callback (use the configured callback port)."
 	@echo "CHATGPT_STATE_DIR defaults to ~/.local/state/harness/chatgpt; keep it private and persistent."
 	@echo "CHATGPT_ALLOWED_ORIGINS accepts comma-separated exact browser origins for the proxy or Vite UI."
+	@echo "Defaults allow HTTP on localhost and this machine's IP addresses at ports 6060 and 6015."
 	@echo "Set CHATGPT_COOKIE_SECURE=true when the UI is served over HTTPS."
 	@echo "Run one service instance per database. OAuth uses ChatGPT consent; no API key or client secret."
 
