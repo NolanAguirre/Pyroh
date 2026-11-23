@@ -220,5 +220,33 @@ export const createFiles = root => {
     })
     return { execute }
   }
-  return { createSession }
+
+  // Uploads create or overwrite a file, so they skip the read-before-replace rule the model follows.
+  const upload = async (accountId, path, buffer, signal) => serial.run(accountId, async () => {
+    try {
+      const parts = pathParts(path)
+      const bytes = textBuffer(decode(buffer))
+      const basename = parts.pop()
+      return await within(accountId, parts, true, signal, async directory => {
+        const temporary = `${directory}/${TEMP_PREFIX}${randomUUID()}`
+        let handle
+        try {
+          handle = await open(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600)
+          await handle.writeFile(bytes, { signal })
+          await handle.sync()
+          signal.throwIfAborted()
+          await rename(temporary, `${directory}/${basename}`)
+        } finally {
+          await handle?.close().catch(() => {})
+          await unlink(temporary).catch(() => {})
+        }
+        return { path, bytes: bytes.length }
+      })
+    } catch (error) {
+      if (signal.aborted) throw error
+      throw failure(400, fileError(error), 'file_error')
+    }
+  })
+
+  return { createSession, upload, FILE_LIMIT }
 }

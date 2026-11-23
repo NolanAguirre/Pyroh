@@ -35,6 +35,8 @@ select { min-width: 0; max-width: 100%; padding: 0.5rem; border: 0.0625rem solid
 .chatgpt__model { min-width: 0; font-size: 0.85rem; }
 .chatgpt__files { justify-content: flex-start; gap: 0.4rem; font-size: 0.85rem; white-space: nowrap; cursor: pointer; }
 .chatgpt__files input { width: 1rem; height: 1rem; margin: 0; accent-color: #91ddc4; }
+.chatgpt__upload { gap: 0.4rem; }
+.chatgpt__upload-input { display: none; }
 .chatgpt__alert { margin-top: 1rem; padding: 0.8rem 1rem; background: #202e3e; border: 0.0625rem solid #3b5269; border-radius: 0.5rem; font-size: 0.9rem; }
 .chatgpt__alert--error { background: #36212a; border-color: #764452; color: #ffc6cf; }
 .chatgpt__welcome { margin-top: 1rem; border: 0.0625rem solid #3f7d69; border-radius: 0.6rem; background: #18352e; align-items: flex-start; }

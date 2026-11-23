@@ -8,6 +8,7 @@ import { createProvider } from './lib/provider.js'
 import { createConversations } from './lib/conversations.js'
 import { createTurns } from './lib/turns.js'
 import { createFiles } from './lib/files.js'
+import { createUploads } from './lib/uploads.js'
 import { failure, publicError } from './lib/errors.js'
 import health from './routes/health.js'
 import auth from './routes/auth.js'
@@ -21,6 +22,8 @@ import conversationCreate from './routes/conversationCreate.js'
 import conversation from './routes/conversation.js'
 import conversationExport from './routes/conversationExport.js'
 import messageCreate from './routes/messageCreate.js'
+import uploadCreate from './routes/uploadCreate.js'
+import upload from './routes/upload.js'
 
 const pool = new pg.Pool({
   connectionString: config.databaseUrl,
@@ -39,6 +42,7 @@ const oauth = createOAuth(pool, credentials, sessions, config)
 const provider = createProvider(oauth, config)
 const store = createConversations(pool)
 const files = createFiles(config.filesDir)
+const uploads = createUploads(files)
 const turns = createTurns(pool, store, oauth, provider, files)
 const app = express()
 const callbackApp = express()
@@ -68,6 +72,8 @@ app.post('/conversations', conversationCreate(sessions, store, provider))
 app.get('/conversations/:id', conversation(sessions, store))
 app.get('/conversations/:id/export', conversationExport(sessions, store))
 app.post('/conversations/:id/messages', messageCreate(sessions, turns))
+app.post('/uploads', uploadCreate(sessions, uploads))
+app.put('/uploads/*key', upload(uploads))
 app.use((request, response) => response.status(404).json({ error: 'Route not found' }))
 app.use((error, request, response, next) => {
   if (response.headersSent) return next(error)
