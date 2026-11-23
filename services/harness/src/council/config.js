@@ -33,6 +33,7 @@ const normalizeMember = (value, index) => {
   const model = text(value.model, 'model', 200).trim()
   for (const name of ['codex', 'grok', 'claude']) {
     if (value[name] !== undefined && name !== value.provider) throw fail(`${name} options require the ${name} provider`)
+    if (value[name] !== undefined) object(value[name], `${name} options`)
   }
   const normalizers = { codex: normalizeCodexOptions, grok: normalizeGrokOptions, claude: normalizeClaudeOptions }
   let options = {}

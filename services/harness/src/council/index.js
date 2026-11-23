@@ -35,12 +35,20 @@ const createCouncil = () => {
     run.updatedAt = Date.now()
     store.write(run)
   }
+  const stopMember = (member) => {
+    if (!member.sessionId || !member.activeRunId) return
+    try {
+      const latest = sessions.listRuns(member.sessionId, config.writeDir).at(-1)
+      // A human may have resumed this session after a member failure.
+      if (latest?.id !== member.activeRunId) {
+        member.stopError = 'Session now belongs to a different turn. Inspect it manually.'
+        return
+      }
+      Harness.stop(member.sessionId)
+    } catch (error) { member.stopError = errorText(error) }
+  }
   const stopMembers = (run) => {
-    for (const member of run.members) {
-      if (!member.sessionId || !member.activeRunId) continue
-      try { Harness.stop(member.sessionId) }
-      catch (error) { member.stopError = errorText(error) }
-    }
+    for (const member of run.members) stopMember(member)
   }
   const finish = (run, status, reason, message = null) => {
     if (run.status !== 'running') return
@@ -80,6 +88,9 @@ const createCouncil = () => {
         const current = sessions.loadSession(member.sessionId, config.writeDir)
         const record = sessions.loadRun(member.sessionId, started.id, config.writeDir)
         if (!current || !record) throw interrupted(`${member.id}: session or turn disappeared`)
+        if (sessions.listRuns(member.sessionId, config.writeDir).at(-1)?.id !== started.id) {
+          throw interrupted(`${member.id}: session was changed by another turn`)
+        }
         if (current.status === 'awaiting_input') throw interrupted(`${member.id}: awaiting human input`)
         if (record.status !== 'running' && record.status !== 'completed') {
           throw interrupted(`${member.id}: ${record.status}: ${record.error || 'member turn failed'}`)
@@ -111,9 +122,7 @@ const createCouncil = () => {
       attempt.error = errorText(error)
       attempt.endedAt = Date.now()
       member.error = attempt.error
-      if (member.activeRunId) {
-        try { Harness.stop(member.sessionId) } catch (stopError) { member.stopError = errorText(stopError) }
-      }
+      stopMember(member)
       save(run)
       throw error
     }
@@ -136,7 +145,7 @@ const createCouncil = () => {
       if (failures.length) throw interrupted(failures.map(result => errorText(result.reason)).join('\n'))
       const answers = run.members.map(({ id, provider, model, answer }) => ({ id, provider, model, answer }))
       let proposalText = run.members[0].answer
-      for (let roundNumber = 1; roundNumber <= run.configuration.maxRounds; roundNumber += 1) {
+      for (const roundNumber of Array.from({ length: run.configuration.maxRounds }, (_, index) => index + 1)) {
         check(run)
         if (roundNumber > 1) {
           const proposer = run.members[(roundNumber - 1) % run.members.length]

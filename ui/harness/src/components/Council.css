@@ -1,0 +1,75 @@
+.council {
+  overflow: auto;
+  padding: 1.5rem;
+  min-width: 0;
+  width: 100%;
+}
+
+.council__content,
+.council__settings,
+.council__result {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.council__row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.council__settings {
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.council__members {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  gap: 1rem;
+}
+
+.council__member,
+.council__result {
+  border: 0.0625rem solid var(--border);
+  border-radius: 0.5rem;
+  padding: 1rem;
+  min-width: 0;
+}
+
+.council__input {
+  font: inherit;
+  color: inherit;
+  background: var(--bg-elev);
+  border: 0.0625rem solid var(--border);
+  border-radius: 0.25rem;
+  padding: 0.5rem;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.council__prompt {
+  min-height: 8rem;
+  resize: vertical;
+}
+
+.council__text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+  margin: 0.75rem 0;
+}
+
+.council__hash {
+  overflow-wrap: anywhere;
+}
+
+.council__ballot {
+  margin: 1rem 0;
+  padding-left: 0.75rem;
+  border-left: 0.125rem solid var(--border);
+}

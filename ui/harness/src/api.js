@@ -108,6 +108,13 @@ const tagGroup = (group, machine) => (machine && group ? {
   machine,
 } : group)
 
+const tagCouncil = (run, machine) => (machine && run ? {
+  ...run,
+  id: tagId(run.id, machine),
+  workspaceId: tagId(run.workspaceId, machine),
+  ...(run.members ? { members: run.members.map(member => ({ ...member, sessionId: tagId(member.sessionId, machine) })) } : {}),
+} : run)
+
 // Runs `fn(machine)` on every machine; unreachable machines are skipped.
 const eachMachine = async (fn) => {
   const { self, machines } = await loadMachines()
@@ -208,7 +215,31 @@ const api = {
   // Tags a record streamed from `sessionId`'s machine (SSE payloads).
   adoptSession: (sessionId, session) => tagSession(session, splitId(sessionId).machine),
   adoptSubmission: (sessionId, submission) => tagSubmission(submission, splitId(sessionId).machine),
-  getProviders: () => fetch(at(null, '/api/providers')).then(json),
+  getProviders: (workspaceId) => fetch(at(splitId(workspaceId).machine, '/api/providers')).then(json),
+  getCouncilConfig: (workspaceId, { signal } = {}) =>
+    fetch(at(splitId(workspaceId).machine, '/api/council/config'), { signal, cache: 'no-store' }).then(json),
+  saveCouncilConfig: (workspaceId, config) =>
+    send('PUT', at(splitId(workspaceId).machine, '/api/council/config'), config).then(json),
+  startCouncil: (body) => {
+    const { id, machine } = splitId(body.workspaceId)
+    return post(at(machine, '/api/council/runs'), { ...body, workspaceId: id })
+      .then(data => ({ run: tagCouncil(data.run, machine) }))
+  },
+  listCouncilRuns: (workspaceId, { signal } = {}) => {
+    const { id, machine } = splitId(workspaceId)
+    return fetch(at(machine, `/api/council/runs?${new URLSearchParams({ workspaceId: id })}`), { signal, cache: 'no-store' })
+      .then(json).then(data => ({ runs: data.runs.map(run => tagCouncil(run, machine)) }))
+  },
+  getCouncilRun: (runId, { signal } = {}) => {
+    const { id, machine } = splitId(runId)
+    return fetch(at(machine, `/api/council/runs/${encodeURIComponent(id)}`), { signal, cache: 'no-store' })
+      .then(json).then(data => ({ run: tagCouncil(data.run, machine) }))
+  },
+  stopCouncilRun: (runId) => {
+    const { id, machine } = splitId(runId)
+    return post(at(machine, `/api/council/runs/${encodeURIComponent(id)}/stop`))
+      .then(data => ({ run: tagCouncil(data.run, machine) }))
+  },
   getPromptTriggers: () => fetch(at(null, '/api/prompt-triggers')).then(json),
   evaluatePrompt: (sessionId, body, { signal } = {}) => {
     const { id, machine } = splitId(sessionId)
