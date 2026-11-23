@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Button } from 'component-library'
+import { Button, DevScope } from 'component-library'
 import { attachmentUrl, listAttachments, removeAttachment } from './attachmentApi'
 import AttachmentUploads from './AttachmentUploads'
 import useAttachmentUploads, { ATTACHMENT_ADDED } from './useAttachmentUploads'

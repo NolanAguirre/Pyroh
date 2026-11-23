@@ -7,21 +7,23 @@ import { STATUS_LABEL, formatAgo } from './gitFormat'
 const CommitFile = ({ file, selected, onSelect }) => {
   const dir = parentOf(file.path)
   return (
-    <div
-      className={`git-file git-file--commit${selected ? ' git-file--selected' : ''}`}
-      role="button"
-      tabIndex={0}
-      title={`${file.origPath ? `${file.origPath} → ` : ''}${file.path} — ${STATUS_LABEL[file.status] || file.status}`}
-      onClick={() => onSelect(file)}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter') onSelect(file)
-      }}
-    >
-      <FileIcon name={baseName(file.path)} size={14} />
-      <span className="git-file__name">{baseName(file.path)}</span>
-      {dir && <span className="git-file__dir">{dir}</span>}
-      <span className={`git-file__status git-file__status--${file.status}`}>{file.status}</span>
-    </div>
+    <DevScope id="od55dgq" state={{ path: file.path, selected }}>
+      <div
+        className={`git-file git-file--commit${selected ? ' git-file--selected' : ''}`}
+        role="button"
+        tabIndex={0}
+        title={`${file.origPath ? `${file.origPath} → ` : ''}${file.path} — ${STATUS_LABEL[file.status] || file.status}`}
+        onClick={() => onSelect(file)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') onSelect(file)
+        }}
+      >
+        <FileIcon name={baseName(file.path)} size={14} />
+        <span className="git-file__name">{baseName(file.path)}</span>
+        {dir && <span className="git-file__dir">{dir}</span>}
+        <span className={`git-file__status git-file__status--${file.status}`}>{file.status}</span>
+      </div>
+    </DevScope>
   )
 }
 
