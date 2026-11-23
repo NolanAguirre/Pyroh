@@ -164,8 +164,8 @@ const CodeStatsView = ({ devId, workspace, providers, onCreated, onClose, onOpen
 
         <div className="code-stats__body">
           {!workspace && <p className="hint">Select a workspace to analyze its code.</p>}
-          {workspace && error && <p className="code-stats__error">{error}</p>}
-          {workspace && !stats && !error && <p className="hint">Scanning workspace files…</p>}
+          {workspace && error && <DevScope id="43b6toz"><p className="code-stats__error">{error}</p></DevScope>}
+          {workspace && !stats && !error && <DevScope id="njbpgik"><p className="hint">Scanning workspace files…</p></DevScope>}
           {stats && summary.files === 0 && <p className="hint">No text files match the current filters.</p>}
 
           {stats && summary.files > 0 && (

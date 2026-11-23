@@ -73,14 +73,14 @@ const SavedAttachments = ({ cardId, busy }) => {
   }
 
   return <>
-    {loading && <p className="kanban__attachments-hint" role="status">Loading attachments…</p>}
-    {error && <div className="kanban__attachments-error" role="alert">
+    {loading && <DevScope id="yjdlbju"><p className="kanban__attachments-hint" role="status">Loading attachments…</p></DevScope>}
+    {error && <DevScope id="n0hqvol"><div className="kanban__attachments-error" role="alert">
       <p>{error}</p>
       <Button type="button" variant="secondary" size="sm" disabled={busy || working || loading} onClick={() => load(controller.current.signal)} devId="attachments-reload">Reload attachments</Button>
-    </div>}
+    </div></DevScope>}
     {!loading && !error && !attachments.length && <p className="kanban__attachments-hint">No attachments yet.</p>}
     <ul className="kanban__attachment-list column">
-      {attachments.map((attachment) => <li className="kanban__attachment card-section" key={attachment.id}>
+      {attachments.map((attachment) => <DevScope key={attachment.id} id="1amj1e5" state={{ attachment: attachment.id }}><li className="kanban__attachment card-section">
         <a className="kanban__attachment-name" href={attachmentUrl(attachment.id)} target="_blank" rel="noopener noreferrer" aria-label={`Open ${attachment.filename}`}>{attachment.filename}</a>
         <div className="kanban__attachment-meta row">
           <span>{formatSize(attachment.size)}</span>
@@ -90,11 +90,11 @@ const SavedAttachments = ({ cardId, busy }) => {
           <a href={attachmentUrl(attachment.id)} download={attachment.filename}>Download</a>
           <Button type="button" variant="danger" size="sm" disabled={busy || working || loading} onClick={() => remove(attachment)} aria-label={`Remove ${attachment.filename}`} devId="attachment-remove">Remove</Button>
         </div>
-      </li>)}
+      </li></DevScope>)}
     </ul>
-    <label className="kanban__attachments-picker">Add files
+    <DevScope id="v7kdac9"><label className="kanban__attachments-picker">Add files
       <input type="file" multiple disabled={busy || working || loading} onChange={selectFiles} />
-    </label>
+    </label></DevScope>
     <p className="kanban__attachments-hint">Files upload one at a time. Keep this editor open until uploads finish.</p>
     <AttachmentUploads uploads={uploads} disabled={busy || working || loading} onRetry={retry} />
   </>

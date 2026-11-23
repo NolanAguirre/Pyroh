@@ -109,9 +109,9 @@ const AnalyticsView = ({ devId, workspaces = [], providers = [], onBack, onOpenS
         />
 
         <main className="analytics__body">
-          {error && <p className="analytics__error">{error}</p>}
-          {checkpointError && <p className="analytics__error" role="alert">{checkpointError}</p>}
-          {!stats && !error && <p className="hint">Loading tool-call metrics…</p>}
+          {error && <DevScope id="y5rnfsr"><p className="analytics__error">{error}</p></DevScope>}
+          {checkpointError && <DevScope id="ew5lkgo"><p className="analytics__error" role="alert">{checkpointError}</p></DevScope>}
+          {!stats && !error && <DevScope id="0283wnb"><p className="hint">Loading tool-call metrics…</p></DevScope>}
           {stats && totals.calls === 0 && !stats.byMode?.runs && !stats.subagents?.harness?.count && <p className="hint">No tool calls in this range.</p>}
 
           {stats && (totals.calls > 0 || stats.subagents?.harness?.count > 0 || stats.byMode?.runs > 0) && (

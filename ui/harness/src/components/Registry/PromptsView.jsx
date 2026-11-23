@@ -54,40 +54,48 @@ const PromptsView = ({ providers = [] }) => {
           <p className="hint">Edit template text, message targets, and include-once settings for a shared, provider, model, or model + mode scope. Targets describe the source of the incoming message: user or agent, not the model role or mode. Select both, either, or neither. Neither disables the prompt for both sources. Changes apply across workspaces.</p>
         </div>
         <div className="registry__prompts-actions">
-          <div className="registry__prompt-search">
-            <FormSearch
-              field={{
-                value: query,
-                onChange: (event) => {
-                  if (!busy) setQuery(event.target.value)
-                },
-              }}
-              placeholder="Paste prompt text to find it"
-              aria-label="Search prompts"
-              disabled={busy}
-              onKeyDown={(event) => {
-                if (event.key === 'Escape' && !busy) {
-                  event.preventDefault()
-                  setQuery('')
-                }
-              }}
-            />
-          </div>
+          <DevScope id="narvrk7" state={{ search: needle.length }}>
+            <div className="registry__prompt-search">
+              <FormSearch
+                field={{
+                  value: query,
+                  onChange: (event) => {
+                    if (!busy) setQuery(event.target.value)
+                  },
+                }}
+                placeholder="Paste prompt text to find it"
+                aria-label="Search prompts"
+                disabled={busy}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape' && !busy) {
+                    event.preventDefault()
+                    setQuery('')
+                  }
+                }}
+              />
+            </div>
+          </DevScope>
           <Button variant="secondary" size="sm" onClick={refresh} disabled={loading || busy}>
             {loading ? 'Loading…' : 'Refresh prompts'}
           </Button>
         </div>
       </div>
       <div className="registry__filters">
-        <label>Model{' '}
-          <SelectDisplay className="registry__select" aria-label="Prompt model" selected={selectedOption(modelOptions, model)} options={scopeOptions(modelOptions, 'All models')} disabled={busy} select={(value) => { setModel(modelOptions[Number(value) - 1]?.id || null); setMode(null) }} />
-        </label>
-        <label>Mode{' '}
-          <SelectDisplay className="registry__select" aria-label="Prompt mode" selected={selectedOption(modeOptions, mode)} options={scopeOptions(modeOptions, 'All modes')} disabled={busy || !model} select={(value) => setMode(modeOptions[Number(value) - 1]?.id || null)} />
-        </label>
-        <label>{model ? 'Provider preview' : 'Provider'}{' '}
-          <SelectDisplay className="registry__select" aria-label={model ? 'Inherited provider preview' : 'Prompt provider'} selected={selectedOption(providers, provider)} options={scopeOptions(providers, model ? 'Shared preview' : 'Shared default')} disabled={busy} select={(value) => setProvider(providers[Number(value) - 1]?.id || null)} />
-        </label>
+        <DevScope id="9c46ell" state={{ model }}>
+          <label>Model{' '}
+            <SelectDisplay className="registry__select" aria-label="Prompt model" selected={selectedOption(modelOptions, model)} options={scopeOptions(modelOptions, 'All models')} disabled={busy} select={(value) => { setModel(modelOptions[Number(value) - 1]?.id || null); setMode(null) }} />
+          </label>
+        </DevScope>
+        <DevScope id="jzsxyro" state={{ mode }}>
+          <label>Mode{' '}
+            <SelectDisplay className="registry__select" aria-label="Prompt mode" selected={selectedOption(modeOptions, mode)} options={scopeOptions(modeOptions, 'All modes')} disabled={busy || !model} select={(value) => setMode(modeOptions[Number(value) - 1]?.id || null)} />
+          </label>
+        </DevScope>
+        <DevScope id="8wo9bpl" state={{ provider }}>
+          <label>{model ? 'Provider preview' : 'Provider'}{' '}
+            <SelectDisplay className="registry__select" aria-label={model ? 'Inherited provider preview' : 'Prompt provider'} selected={selectedOption(providers, provider)} options={scopeOptions(providers, model ? 'Shared preview' : 'Shared default')} disabled={busy} select={(value) => setProvider(providers[Number(value) - 1]?.id || null)} />
+          </label>
+        </DevScope>
       </div>
       <p className="hint">
         {model

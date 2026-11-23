@@ -48,8 +48,12 @@ const RegistryView = ({ devId, workspaces = [], providers = [], workspaceId = nu
           </Button>
           <strong className="registry__title">Registry</strong>
           {section !== PROMPTS_TAB && <div className="registry__filters">
-            <SelectDisplay className="registry__select" aria-label="Workspace" selected={scope} options={scopeOptions} select={setScope} />
-            <SelectDisplay className="registry__select" aria-label="Provider" selected={provider} options={providerOptions} select={setProvider} />
+            <DevScope id="timzcno" state={{ scope }}>
+              <SelectDisplay className="registry__select" aria-label="Workspace" selected={scope} options={scopeOptions} select={setScope} />
+            </DevScope>
+            <DevScope id="e2xjw4g" state={{ provider }}>
+              <SelectDisplay className="registry__select" aria-label="Provider" selected={provider} options={providerOptions} select={setProvider} />
+            </DevScope>
             <Button devId="r2w5y8g" variant="secondary" size="sm" onClick={refresh} disabled={loading}>
               {loading ? 'Loading…' : 'Refresh'}
             </Button>
@@ -65,8 +69,8 @@ const RegistryView = ({ devId, workspaces = [], providers = [], workspaceId = nu
 
         <main className="registry__body">
           {section === PROMPTS_TAB && <PromptsView providers={providers} />}
-          {section !== PROMPTS_TAB && error && <p className="registry__error">{error}</p>}
-          {section !== PROMPTS_TAB && !data && !error && <p className="hint">Loading registry…</p>}
+          {section !== PROMPTS_TAB && error && <DevScope id="u0589gi"><p className="registry__error">{error}</p></DevScope>}
+          {section !== PROMPTS_TAB && !data && !error && <DevScope id="mqywtwk"><p className="hint">Loading registry…</p></DevScope>}
           {data && section === FLAGS_TAB && <FlagsView flags={data.flags || []} modes={data.modes} />}
           {data && section !== FLAGS_TAB && section !== PROMPTS_TAB && (
             <>
