@@ -139,9 +139,9 @@ export const createTurns = (pool, conversations, oauth, provider) => {
         transactionOpen = false
       }
       if (!streamStarted) throw error
-      if (error.providerResponse) raw = { body: error.providerResponse, http_status: error.status, request_id: error.requestId }
+      if (error.providerStatus !== undefined || error.providerResponse) raw = { body: error.providerResponse ?? raw, http_status: error.providerStatus ?? error.status, request_id: error.requestId, content_type: error.contentType }
       const message = controller.signal.aborted ? 'The response was interrupted. The partial reply was saved.' : publicError(error)
-      if (error.providerResponse) terminalStatus = 'failed'
+      if (error.providerResponse && !controller.signal.aborted && terminalStatus === 'interrupted') terminalStatus = 'failed'
       if (terminalStatus === 'completed') terminalStatus = 'interrupted'
       try {
         await finalize(terminalStatus, message)
