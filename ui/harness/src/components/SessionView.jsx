@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Button, DevScope, ImageAttachments, Popup, SplitPane } from 'component-library'
+import { Button, DevScope, ImageAttachments, Popup, SplitPane, useSubmitShortcut } from 'component-library'
 import { INPUT_COMMANDS, parseInputCommand } from 'prompt-triggers'
 import PromptInput from '../common/PromptInput'
 import useSessionEvents from '../useSessionEvents'
@@ -68,6 +68,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
   const [savedSubmission] = useState(() => loadPromptSubmission(sessionId))
   const [mode, setMode] = useState(() => savedSubmission?.context.mode || loadComposer(sessionId, defaultMode).mode)
   const [prompt, setPromptState] = useState(() => savedSubmission?.request.prompt ?? loadComposer(sessionId, defaultMode).prompt)
+  const promptRef = useRef(prompt)
   const [initialImages] = useState(() => savedSubmission ? {
     attachments: (savedSubmission.request.images || []).map((image) => ({ key: image.id, name: image.name, image })),
   } : loadComposer(sessionId, defaultMode))
@@ -90,17 +91,20 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
   const [runAfterSessionId, setRunAfterSessionId] = useState('')
   const [runsKnown, setRunsKnown] = useState(false)
   const setPrompt = (value) => {
-    setPromptState((prev) => {
-      const next = typeof value === 'function' ? value(prev) : value
-      return next === prev ? prev : next
-    })
+    const next = typeof value === 'function' ? value(promptRef.current) : value
+    promptRef.current = next
+    setPromptState(next)
   }
 
   const dictation = useDictation({
     sessionId,
     mode,
-    onFinal: (text) => {
-      if (!promptLocked.current && text.trim()) setPrompt((prev) => (prev && !/\s$/.test(prev) ? `${prev} ${text.trim()}` : `${prev}${text.trim()}`))
+    onFinal: (text, delivery) => {
+      if (promptLocked.current || !text.trim()) return
+      const prev = promptRef.current
+      const combined = prev && !/\s$/.test(prev) ? `${prev} ${text.trim()}` : `${prev}${text.trim()}`
+      setPrompt(combined)
+      if (delivery) submitMessage(delivery, combined, true)
     },
   })
 
@@ -187,24 +191,28 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
   const steering = isBusy && active?.steerable !== false && !spawnsSession
   const canQueue = submitted && session?.childKind !== 'workflow' && !spawnsSession && !isNewChat && !isFork
     && ['turn', 'plugin'].includes(active?.kind)
-  const inputCommand = parseInputCommand(prompt)
-  const commandEntry = INPUT_COMMANDS.find((item) => item.type === inputCommand?.type)
   const hasImages = attachments.items.length > 0
-  const hasContent = Boolean(prompt.trim()) || hasImages
-  const imageModeError = hasImages && (inputCommand
-    ? 'Commands cannot include images. Remove the images or change the prompt.'
-    : isDecompose || active?.kind === 'workflow' || session?.workflowPlugin || session?.childKind === 'workflow'
-      ? 'Images are not supported in this workflow. Use an ordinary session or remove the images.'
-      : '')
-  const imagesBlocked = attachments.blocked || Boolean(imageModeError)
-  const queueDisabled = imagesBlocked || Boolean(inputCommand) || !canQueue || queued || !hasContent
   const spawnEntry = providers.find((item) => item.id === spawnProvider)
   const spawnModelId = spawnModel || spawnEntry?.models?.[0]?.id || null
   const spawnBlocked = picksSpawnTarget && Boolean(spawnEntry) && (spawnEntry.implemented === false || spawnEntry.error)
   const runAfterBlocked = showRunAfter && runAfterOn && !dependencyId
-  const sendDisabled = imagesBlocked || (!inputCommand && (queued || runAfterBlocked || nativeForkUnavailable || (isFork && !submitted) || (steering
-    ? !hasContent
-    : (blocksWhileBusy && isBusy) || (promptRequired && !hasContent) || spawnBlocked)))
+  const getComposerState = (value) => {
+    const inputCommand = parseInputCommand(value)
+    const hasContent = Boolean(value.trim()) || hasImages
+    const imageModeError = hasImages && (inputCommand
+      ? 'Commands cannot include images. Remove the images or change the prompt.'
+      : isDecompose || active?.kind === 'workflow' || session?.workflowPlugin || session?.childKind === 'workflow'
+        ? 'Images are not supported in this workflow. Use an ordinary session or remove the images.'
+        : '')
+    const imagesBlocked = attachments.blocked || Boolean(imageModeError)
+    const queueDisabled = imagesBlocked || Boolean(inputCommand) || !canQueue || queued || !hasContent
+    const sendDisabled = imagesBlocked || (!inputCommand && (queued || runAfterBlocked || nativeForkUnavailable || (isFork && !submitted) || (steering
+      ? !hasContent
+      : (blocksWhileBusy && isBusy) || (promptRequired && !hasContent) || spawnBlocked)))
+    return { inputCommand, imageModeError, queueDisabled, sendDisabled }
+  }
+  const { inputCommand, imageModeError, queueDisabled, sendDisabled } = getComposerState(prompt)
+  const commandEntry = INPUT_COMMANDS.find((item) => item.type === inputCommand?.type)
 
   useEffect(() => {
     if (!eligible.length) {
@@ -290,8 +298,11 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
   promptLocked.current = Boolean(submission.pending)
   const composerBusy = busy || Boolean(submission.pending) || submission.requestBusy
 
-  const submitMessage = (delivery) => {
-    if (composerBusy || promptLocked.current || (delivery === 'queue' ? queueDisabled : sendDisabled)) return
+  const submitMessage = (delivery, prompt = promptRef.current, transcribed = false) => {
+    if (composerBusy || promptLocked.current) return
+    if (!transcribed && dictation.finishForSubmit(delivery)) return
+    const { inputCommand, queueDisabled, sendDisabled } = getComposerState(prompt)
+    if (delivery === 'queue' ? queueDisabled : sendDisabled) return
     promptLocked.current = true
     dictation.discard()
     setActionError('')
@@ -325,6 +336,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
 
   const send = () => submitMessage('send')
   const queueMessage = () => submitMessage('queue')
+  useSubmitShortcut(send, { enabled: dictation.recording || dictation.pending })
 
   const act = (fn) => async () => {
     setBusy(true)
@@ -622,6 +634,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
                   {inputCommand ? commandEntry?.label || 'Run command' : steering ? 'Send' : active?.sendLabel || 'Send'}
                 </Button>
                   <Button
+                    type="button"
                     variant={dictation.recording ? 'danger' : 'secondary'}
                     size="sm"
                     onClick={dictation.toggle}

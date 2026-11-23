@@ -482,7 +482,7 @@ const recoverPendingParent = (sessionId) => {
         // Suppressed spawns need the same interrupted-launch repair as returns.
         // A live spawn holds this record lock until its run or error is saved.
         for (const child of Object.values(current.children || {})) {
-          if (!child.runId && !child.error && !child.cancelRequestedAt) {
+          if (child.childKind !== 'workflow' && !child.runId && !child.error && !child.cancelRequestedAt) {
             child.error = 'Spawn was interrupted before launch; retry with a new key.'
             changed = true
           }
@@ -509,12 +509,12 @@ const recoveryTargets = new Map()
 let recoverySweep = null
 let recoveryWorker = null
 const yieldRecovery = () => new Promise(resolve => setImmediate(resolve))
-const recoverTarget = async (sessionId) => {
+const recoverTarget = async (sessionId, checkpoint = yieldRecovery) => {
   recoverPendingParent(sessionId)
   // Completion events also repair discoverability for this particular parent.
   for (const name of recordNamesFor(sessionId)) {
     seedRecord(sessionId, name.slice(0, -5))
-    await yieldRecovery()
+    await checkpoint()
   }
   recoverPendingParent(sessionId)
 }
@@ -544,7 +544,7 @@ const recoverSweep = async () => {
   for (const session of require('../store/sessionIndex').query({ statuses: ['running', 'awaiting_input', 'subagent'], includeArchived: true })) {
     // Revisit subagent status on every sweep, even with no pending marker:
     // a daemon can finalize after cleanup, or an older worker lost the marker.
-    if (session.status === 'subagent') await recoverTarget(session.id)
+    if (session.status === 'subagent') await recoverTarget(session.id, recoveryCheckpoint)
     else recoverIdleOwner(session)
     await recoveryCheckpoint()
   }

@@ -165,7 +165,7 @@ const useDictation = ({ sessionId, mode, onFinal }) => {
       return
     }
     try {
-      callback.current?.(result.text)
+      callback.current?.(result.text, operation.delivery)
     } catch {
       finish(operation, 'Audio was transcribed, but the text could not be added to the composer.')
       return
@@ -228,10 +228,7 @@ const useDictation = ({ sessionId, mode, onFinal }) => {
     }
   }
 
-  const toggle = () => {
-    if (!scope.current || scope.current.sessionId !== sessionId || scope.current.mode !== mode) return
-    const operation = active.current
-    if (operation) {
+  const stop = (operation) => {
       if (operation.phase !== 'recording') return
       if (tooLong(operation)) {
         finish(operation, durationError)
@@ -259,6 +256,23 @@ const useDictation = ({ sessionId, mode, onFinal }) => {
       } catch {
         finish(operation, 'Could not finish recording. The audio was discarded. Try again.')
       }
+  }
+
+  const finishForSubmit = (delivery) => {
+    const operation = active.current
+    if (!operation) return false
+    if (['recording', 'stopping', 'transcribing'].includes(operation.phase)) {
+      if (!operation.delivery) operation.delivery = delivery
+      if (operation.phase === 'recording') stop(operation)
+    }
+    return true
+  }
+
+  const toggle = () => {
+    if (!scope.current || scope.current.sessionId !== sessionId || scope.current.mode !== mode) return
+    const operation = active.current
+    if (operation) {
+      stop(operation)
       return
     }
     const reason = unavailableReason()
@@ -292,6 +306,7 @@ const useDictation = ({ sessionId, mode, onFinal }) => {
     status: unsupported ? 'Dictation unavailable.' : state.status,
     error: unsupported || state.error,
     toggle,
+    finishForSubmit,
     discard,
   }
 }
