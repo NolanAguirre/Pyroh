@@ -587,8 +587,6 @@ router.patch('/ui', (req, res) => {
   }
 })
 
-router.get('/config', (_req, res) => {
-  res.json({ spellcheck: Boolean(config.spellcheckUrl), sessionNaming: Boolean(config.categorizerUrl) })
-})
+router.get('/config', require('../routes/config'))
 
 module.exports = router

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Button, DevScope, ImageAttachments, Popup, SplitPane, useSpeechRecognition } from 'component-library'
+import { Button, DevScope, ImageAttachments, Popup, SplitPane } from 'component-library'
 import { INPUT_COMMANDS, parseInputCommand } from 'prompt-triggers'
 import PromptInput from '../common/PromptInput'
 import useSessionEvents from '../useSessionEvents'
@@ -11,6 +11,7 @@ import { Icon, ICONS } from './Session/icons'
 import { readDrafts, replyMode, loadComposer, saveComposer } from './Session/composerDrafts'
 import usePromptSubmission, { loadPromptSubmission } from './Session/usePromptSubmission'
 import useSessionImages from './Session/useSessionImages'
+import useDictation from './Session/useDictation'
 import SessionImagePreviews from './Session/SessionImagePreviews'
 import NewChatTarget from './Session/NewChatTarget'
 import ModeToggle from './Session/ModeToggle'
@@ -72,7 +73,6 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
   } : loadComposer(sessionId, defaultMode))
   const attachments = useSessionImages(sessionId, initialImages)
   const promptLocked = useRef(Boolean(savedSubmission))
-  const acceptSpeech = useRef(true)
   const forkRetry = useRef({ sessionId, retry: loadForkRetry(sessionId) })
   const scrollRef = useRef(null)
   const savedScroll = useRef(sessionScroll.get(sessionId) || null)
@@ -96,15 +96,17 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
     })
   }
 
-  const speech = useSpeechRecognition({
+  const dictation = useDictation({
+    sessionId,
+    mode,
     onFinal: (text) => {
-      if (!promptLocked.current && acceptSpeech.current) setPrompt((prev) => (prev && !prev.endsWith(' ') ? `${prev} ${text.trim()}` : `${prev}${text.trim()}`))
+      if (!promptLocked.current && text.trim()) setPrompt((prev) => (prev && !/\s$/.test(prev) ? `${prev} ${text.trim()}` : `${prev}${text.trim()}`))
     },
   })
 
   const changeMode = (next) => {
     if (promptLocked.current || next === mode) return
-    speech.stop()
+    dictation.discard()
     setMode(next)
   }
 
@@ -291,8 +293,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
   const submitMessage = (delivery) => {
     if (composerBusy || promptLocked.current || (delivery === 'queue' ? queueDisabled : sendDisabled)) return
     promptLocked.current = true
-    acceptSpeech.current = false
-    speech.stop()
+    dictation.discard()
     setActionError('')
     setCommandNotice('')
     saveComposer(sessionId, mode, prompt, defaultMode, attachments.draftItems, attachments.error)
@@ -542,7 +543,10 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
                 onModel={setSpawnModel}
                 modes={isNewChat ? modes : undefined}
                 targetMode={isNewChat ? spawnMode : undefined}
-                onTargetMode={isNewChat ? setSpawnMode : undefined}
+                onTargetMode={isNewChat ? (next) => {
+                  if (next !== spawnMode) dictation.discard()
+                  setSpawnMode(next)
+                } : undefined}
                 disabled={composerBusy}
               />
             )}
@@ -574,7 +578,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
                       ? 'Send to interrupt, or Queue for after this turn (⌘↵ to send)…'
                       : active?.placeholder || 'Prompt…'
                   }
-                  value={!submission.pending && acceptSpeech.current && speech.interim ? `${prompt} ${speech.interim}` : prompt}
+                  value={prompt}
                   readOnly={Boolean(submission.pending)}
                   aria-busy={Boolean(submission.pending)}
                   onChange={(e) => { if (!promptLocked.current) setPrompt(e.target.value) }}
@@ -617,23 +621,21 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
                 >
                   {inputCommand ? commandEntry?.label || 'Run command' : steering ? 'Send' : active?.sendLabel || 'Send'}
                 </Button>
-                {speech.supported && (
                   <Button
-                    variant={speech.listening ? 'danger' : 'secondary'}
+                    variant={dictation.recording ? 'danger' : 'secondary'}
                     size="sm"
-                    onClick={() => { acceptSpeech.current = true; speech.toggle() }}
-                    disabled={composerBusy}
-                    aria-pressed={speech.listening}
+                    onClick={dictation.toggle}
+                    disabled={composerBusy || dictation.pending || !dictation.supported}
+                    aria-pressed={dictation.recording}
                     devId="hr5v2m8"
-                    title={speech.preparing ? 'Cancel dictation setup' : speech.listening ? 'Stop dictation' : 'Start dictation'}
-                    aria-label={speech.preparing ? 'Cancel dictation setup' : speech.listening ? 'Stop dictation' : 'Start dictation'}
-                    aria-busy={speech.preparing}
+                    title={dictation.status || (dictation.recording ? 'Stop and transcribe' : 'Start dictation')}
+                    aria-label={dictation.pending ? dictation.status : dictation.recording ? 'Stop and transcribe' : 'Start dictation'}
+                    aria-busy={dictation.pending}
                   >
-                    <span className={`composer__mic${speech.listening ? ' composer__mic--listening' : ''}`}>
+                    <span className={`composer__mic${dictation.recording ? ' composer__mic--listening' : ''}`}>
                       <Icon d={ICONS.mic} />
                     </span>
                   </Button>
-                )}
               </div>
             </div>
             )}
@@ -654,8 +656,8 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
             )}
             {commandNotice ? <p className="hint" role="status">{commandNotice}</p> : null}
             {commandEntry ? <p className="hint">Command: {commandEntry.usage}</p> : null}
-            {speech.status ? <p className="hint" role="status">{speech.status}</p> : null}
-            {speech.error ? <p className="composer__error hint hint--error" role="alert">Dictation error: {speech.error}</p> : null}
+            {dictation.status ? <p className="hint" role="status">{dictation.status}</p> : null}
+            {dictation.error ? <p className="composer__error hint hint--error" role="alert">Dictation error: {dictation.error}</p> : null}
           </footer>
         </DevScope>
         </SplitPane>

@@ -3,6 +3,8 @@ import os = require('node:os')
 import fs = require('node:fs')
 
 const HARNESS_DB_PATH = process.env.HARNESS_DB_PATH
+const OPENAI_API_KEY = process.env.OPENAI_API_KEY
+const HARNESS_TRANSCRIPTION_MODEL = process.env.HARNESS_TRANSCRIPTION_MODEL
 
 // Expand a leading `~` to the current user's home dir. Env-dir files are
 // exported verbatim, so `~` would otherwise stay literal.
@@ -79,6 +81,8 @@ interface HarnessConfiguration {
   analyticsUrl: string | null
   spellcheckUrl: string | null
   spellcheckTimeoutMs: number
+  openaiApiKey: string
+  transcriptionModel: string
   memoryMcpUrl: string | null
   devIdMcpUrl: string | null
   publicUrl: string
@@ -111,6 +115,8 @@ const config: HarnessConfiguration = {
   // Spellcheck base URL. Unset disables spellchecking.
   spellcheckUrl: (process.env.HARNESS_SPELLCHECK_URL || '').trim().replace(/\/+$/, '') || null,
   spellcheckTimeoutMs: positiveInteger(process.env.HARNESS_SPELLCHECK_TIMEOUT_MS, 20000, 'HARNESS_SPELLCHECK_TIMEOUT_MS'),
+  openaiApiKey: (OPENAI_API_KEY || '').trim(),
+  transcriptionModel: (HARNESS_TRANSCRIPTION_MODEL || '').trim() || 'gpt-transcribe',
   // mcp-memory base URL. Unset disables the create_memory tool.
   memoryMcpUrl: (process.env.HARNESS_MEMORY_MCP_URL || '').trim().replace(/\/+$/, '') || null,
   // mcpdevid base URL. Unset disables dev id allocation on prompts that ask for dev ids.
