@@ -15,7 +15,7 @@ const addUsage = (total, value) => {
 }
 
 export const createResponses = (provider, files) => {
-  const run = async ({ token, model, input, signal, accountId, filesEnabled, onDelta, onState, onTool }) => {
+  const run = async ({ token, model, input, signal, accountId, filesEnabled, onDelta, onText, onState, onTool }) => {
     const session = filesEnabled ? files.createSession(accountId) : null
     const activity = []
     const rounds = []
@@ -27,7 +27,7 @@ export const createResponses = (provider, files) => {
     const update = async () => onState({ raw: snapshot(), usage, status })
 
     try {
-      for (let round = 0; round <= ROUND_LIMIT; round += 1) {
+      for (const round of Array.from({ length: ROUND_LIMIT + 1 }, (_, index) => index)) {
         signal.throwIfAborted()
         status = 'interrupted'
         let terminal
@@ -55,6 +55,8 @@ export const createResponses = (provider, files) => {
             rounds.push({ id: response.id, status: response.status, usage: response.usage || null })
             const finalText = (response.output || []).flatMap(item => item.type === 'message' ? item.content || [] : []).map(item => item.type === 'output_text' ? item.text || '' : item.type === 'refusal' ? item.refusal || '' : '').join('')
             if (finalText.startsWith(roundText) && finalText.length > roundText.length) await onDelta(finalText.slice(roundText.length))
+            else if (finalText && finalText !== roundText) await onText(finalText, roundText.length)
+            if (finalText) roundText = finalText
           }
           if (type === 'response.completed') {
             if (event.response?.status !== 'completed' || !Array.isArray(event.response.output)) throw failure(502, 'OpenAI did not confirm a completed response', 'stream_interrupted')
@@ -112,6 +114,7 @@ export const createResponses = (provider, files) => {
           await onTool(item)
           input.push({ type: 'function_call_output', call_id: call.call_id, output: JSON.stringify(result) })
         }
+        if (roundText) await onDelta('\n\n')
       }
     } catch (error) {
       for (const item of activity) {

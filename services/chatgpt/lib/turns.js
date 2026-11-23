@@ -114,6 +114,10 @@ export const createTurns = (pool, conversations, oauth, provider, files) => {
           emit('delta', { id: assistant.id, delta })
           await persistPartial(false)
         },
+        onText: async (text, length) => {
+          partial = partial.slice(0, partial.length - length) + text
+          emit('message', { ...publicMessage(assistant), content: partial, tool_activity: raw?.tool_activity || [] })
+        },
         onState: async state => {
           raw = state.raw
           usage = state.usage

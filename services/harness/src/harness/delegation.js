@@ -116,14 +116,24 @@ const stateFor = (context) => {
 }
 
 const targetFor = (parent, state, args) => {
-  if (Object.hasOwn(args, 'provider')) fail('Choose a model; the provider is selected automatically')
   if (args.model !== undefined && (typeof args.model !== 'string' || !args.model.trim())) fail('model must be a nonempty model ID or inherit')
+  if (args.provider !== undefined && (typeof args.provider !== 'string' || !args.provider.trim())) fail('provider must be a nonempty provider ID')
   const parentModel = require('../prompt/context').sessionModel(parent)
-  const model = args.model === undefined || args.model === 'inherit' ? parentModel : args.model
-  // Inheritance keeps the provider/model pair together; only a different model needs routing.
+  const models = readJson(path.join(__dirname, '..', 'agents', 'models.json'), {})
   let provider = parent.provider
-  if (model !== parentModel) {
-    const models = readJson(path.join(__dirname, '..', 'agents', 'models.json'), {})
+  let model = args.model === undefined || args.model === 'inherit' ? parentModel : args.model
+  if (args.provider !== undefined) {
+    // An explicit provider uses its default model unless a model is also given.
+    provider = args.provider
+    if (!require('../agents/driver').listProviders().includes(provider)) fail(`Unknown provider: ${provider}`)
+    if (args.model === 'inherit' && provider !== parent.provider) fail('inherit keeps the parent provider; omit model to use the provider default')
+    if (args.model === undefined) {
+      const fallback = models[provider]?.find(item => item.isDefault) || models[provider]?.[0]
+      if (!fallback) fail(`No default model for provider: ${provider}`)
+      model = fallback.id
+    } else if (args.model !== 'inherit' && !models[provider]?.some(item => item.id === model)) fail(`Unknown model for ${provider}: ${model}`)
+  } else if (model !== parentModel) {
+    // Inheritance keeps the provider/model pair together; only a different model needs routing.
     const candidates = require('../agents/driver').listProviders().filter(id => models[id]?.some(item => item.id === model))
     if (!candidates.length) fail(`Unknown model: ${model}`)
     provider = candidates.includes(parent.provider) ? parent.provider : candidates[0]
@@ -203,7 +213,7 @@ const spawn = (context, args) => withLock(context.sessionId, context.runId, (fil
   if (args.dontReturn !== undefined && typeof args.dontReturn !== 'boolean') fail('dontReturn must be a boolean')
   const dontReturn = args.dontReturn === true
   const key = hashOf(args.retryKey)
-  const requestHash = hashOf(JSON.stringify([args.task, null, args.model || null, args.mode || null]))
+  const requestHash = hashOf(JSON.stringify([args.task, args.provider || null, args.model || null, args.mode || null]))
   const prior = state.children[key]
   if (prior) {
     if (prior.requestHash !== requestHash || (prior.dontReturn === true) !== dontReturn) fail('retryKey was already used for a different request')
