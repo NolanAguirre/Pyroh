@@ -62,7 +62,7 @@ const readSessionScroll = (node) => {
 }
 
 const SessionView = ({ devId, sessionId, initialSession, providers = [], workspaces = [], sessions = [], modes: registryModes, onChanged, onCreated, onOpenFile, transcriptFontSize }) => {
-  const { events, session: liveSession, runs, children, queuedMessages, submissions, questions, pendingQuestions, connected } = useSessionEvents(sessionId)
+  const { events, session: liveSession, runs, children, queuedMessages, submissions, questions, pendingQuestions, answerQuestion, connected } = useSessionEvents(sessionId)
   const session = liveSession || initialSession
   const defaultMode = replyMode(session)
   const [savedSubmission] = useState(() => loadPromptSubmission(sessionId))
@@ -373,7 +373,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
   }
 
   const answer = (qid, value) =>
-    api.answerQuestion(sessionId, qid, value).then(refresh)
+    answerQuestion(qid, value).then(refresh)
 
   if (!session) {
     return (

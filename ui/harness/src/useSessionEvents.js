@@ -78,7 +78,14 @@ const useSessionEvents = (sessionId) => {
       const tagged = api.adoptSession(sessionId, { id: child.sessionId, workspaceId: child.workspaceId })
       return { ...child, sessionId: tagged.id, workspaceId: tagged.workspaceId }
     })))
-    source.addEventListener('questions', (e) => setQuestions(JSON.parse(e.data)))
+    source.addEventListener('questions', (e) => {
+      const snapshot = JSON.parse(e.data)
+      setQuestions(previous => {
+        const settled = new Map(previous.filter(q => q.status !== 'pending').map(q => [q.id, q]))
+        // An older SSE snapshot must not reopen a question just answered here.
+        return snapshot.map(q => q.status === 'pending' ? settled.get(q.id) || q : q)
+      })
+    })
     source.addEventListener('ready', () => {
       flushEvents()
       setConnected(true)
@@ -94,7 +101,14 @@ const useSessionEvents = (sessionId) => {
 
   const pendingQuestions = questions.filter((q) => q.status === 'pending')
 
-  return { events, session, runs, children, queuedMessages, submissions, questions, pendingQuestions, connected }
+  const answerQuestion = async (qid, value) => {
+    const result = await api.answerQuestion(sessionId, qid, value)
+    setQuestions(previous => previous.map(q => q.id === qid
+      ? { ...q, status: 'answered', answer: result.answer } : q))
+    return result
+  }
+
+  return { events, session, runs, children, queuedMessages, submissions, questions, pendingQuestions, answerQuestion, connected }
 }
 
 export default useSessionEvents

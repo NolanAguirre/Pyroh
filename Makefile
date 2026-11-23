@@ -8,6 +8,7 @@
 	services.mcp-memory.install services.mcp-memory.build services.mcp-memory.start services.mcp-memory.help \
 	services.memory.install services.memory.build services.memory.start services.memory.help \
 	services.notepad.install services.notepad.build services.notepad.start services.notepad.help \
+	services.voice.install services.voice.build services.voice.start services.voice.help infrastructure.voice.reload \
 	services.mcpdevid.install services.mcpdevid.build services.mcpdevid.start services.mcpdevid.import services.mcpdevid.reclaim services.mcpdevid.help \
 	ui.harness.setup ui.harness.install ui.harness.dev ui.harness.build ui.harness.lint ui.harness.preview \
 	services.nginx.start services.nginx.stop services.nginx.reload services.nginx.status services.nginx.test services.nginx.render
@@ -75,6 +76,11 @@ help: ## Show this help
 	@printf '%s\n' '  services.notepad.build           notepad: Run the configured build'
 	@printf '%s\n' '  services.notepad.start           notepad: Start the foreground notepad API'
 	@printf '%s\n' '  services.notepad.help            notepad: Show service help'
+	@printf '%s\n' '  services.voice.install           Install voice service dependencies'
+	@printf '%s\n' '  services.voice.build             Run the voice service build if configured'
+	@printf '%s\n' '  services.voice.start             Start the voice transcription API'
+	@printf '%s\n' '  services.voice.help              Show voice service commands'
+	@printf '%s\n' '  infrastructure.voice.reload      Reload nginx with voice routing'
 	@printf '%s\n' '  services.mcpdevid.install        mcpdevid: Install dependencies'
 	@printf '%s\n' '  services.mcpdevid.build          mcpdevid: Run the configured build'
 	@printf '%s\n' '  services.mcpdevid.start          mcpdevid: Start the dev id MCP server'
@@ -263,6 +269,21 @@ services.notepad.start: ## notepad: Start the foreground notepad API
 services.notepad.help: ## notepad: Show service help
 	$(MAKE) -C services/notepad help
 
+services.voice.install: ## Install voice service dependencies
+	$(MAKE) -C services/voice install
+
+services.voice.build: ## Run the voice service build if configured
+	$(MAKE) -C services/voice build
+
+services.voice.start: ## Start the voice transcription API
+	$(MAKE) -C services/voice start
+
+services.voice.help: ## Show voice service commands
+	$(MAKE) -C services/voice help
+
+infrastructure.voice.reload: ## Reload nginx with voice routing
+	$(MAKE) -C infrastructure/voice reload
+
 services.mcpdevid.install: ## mcpdevid: Install dependencies
 	$(MAKE) -C services/mcpdevid install
 
@@ -375,6 +396,7 @@ install.system: ## Install Ubuntu/Fedora/Amazon Linux/macOS system dependencies
 
 install: ## Install all services and UIs, including python venvs
 	$(MAKE) services.harness.install
+	$(MAKE) services.voice.install
 	$(MAKE) services.agent-spawn.install
 	$(MAKE) services.terminal.install
 	$(MAKE) services.editor.install
@@ -393,6 +415,7 @@ install: ## Install all services and UIs, including python venvs
 
 install.js: ## Install only JS packages across all services and UIs
 	$(MAKE) services.harness.install
+	$(MAKE) services.voice.install
 	$(MAKE) services.agent-spawn.install
 	$(MAKE) services.terminal.install
 	$(MAKE) services.editor.install

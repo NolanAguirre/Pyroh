@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Badge, Button, CheckboxDisplay, DevScope, Fold, FoldTrigger, FoldContent } from 'component-library'
 
 const draftKey = (questionId) => `harness.question.${questionId}.text`
@@ -39,6 +39,7 @@ const QuestionCard = ({ devId, question, onAnswer }) => {
   const [selected, setSelected] = useState(() => new Set())
   const [other, setOther] = useState(() => draft ? readDraft(question.id) : '')
   const [busy, setBusy] = useState(false)
+  const submitted = useRef(false)
   const [error, setError] = useState('')
 
   useEffect(() => {
@@ -47,6 +48,8 @@ const QuestionCard = ({ devId, question, onAnswer }) => {
   }, [draft, question.id, other])
 
   const submit = async (value) => {
+    if (submitted.current) return
+    submitted.current = true
     setBusy(true)
     setError('')
     try {
@@ -57,7 +60,7 @@ const QuestionCard = ({ devId, question, onAnswer }) => {
       }
     } catch (err) {
       setError(err.message)
-    } finally {
+      submitted.current = false
       setBusy(false)
     }
   }

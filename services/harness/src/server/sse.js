@@ -27,6 +27,7 @@ const createFeed = (sessionId, writeDir, initialSession, onDispose) => {
   const locations = {
     session: paths.sessionFile(sessionId, writeDir),
     runs: paths.runsDir(sessionId, writeDir),
+    questions: paths.questionsDir(sessionId, writeDir),
     children: path.join(dir, 'delegation'),
     queuedMessages: queuedMessageStore.fileFor(sessionId, writeDir),
     submissions: submissionStore.fileFor(sessionId, writeDir),
@@ -37,7 +38,7 @@ const createFeed = (sessionId, writeDir, initialSession, onDispose) => {
   const stamps = new Map()
   const frames = new Map()
   const childQuestions = new Map()
-  const dirty = new Set([...Object.keys(locations), 'questions'])
+  const dirty = new Set(Object.keys(locations))
   let session = initialSession
   let runs = []
   let children = []
@@ -79,7 +80,7 @@ const createFeed = (sessionId, writeDir, initialSession, onDispose) => {
         else if (name === 'session.json') dirty.add('session')
         else if (name === 'queued-messages.json') dirty.add('queuedMessages')
         else if (name === 'submissions.json') dirty.add('submissions')
-        else if (name && !['events.jsonl', 'runs', 'delegation'].includes(name)) return
+        else if (name && !['events.jsonl', 'runs', 'questions', 'delegation'].includes(name)) return
         schedule()
       })
       watcher.on('error', () => {
@@ -146,7 +147,7 @@ const createFeed = (sessionId, writeDir, initialSession, onDispose) => {
           updated = true
         }
         stamps.set(type, stamp)
-        if (stat && ['runs', 'children'].includes(type)) watch(locations[type], type)
+        if (stat && ['runs', 'questions', 'children'].includes(type)) watch(locations[type], type)
       }
       stamps.set('workspace', workspaceStamp)
       watch(dir)

@@ -221,7 +221,7 @@ const api = {
   },
   getUiSettings: () => fetch(at(null, '/api/ui')).then(json),
   getConfig: () => fetch(at(null, '/api/config')).then(json),
-  transcribeAudio: (audio, { signal } = {}) => fetch(at(null, '/api/transcriptions'), {
+  transcribeAudio: (audio, { signal } = {}) => fetch(at(null, '/api/voice/transcriptions'), {
     method: 'POST',
     headers: { 'Content-Type': audio.type },
     body: audio,
