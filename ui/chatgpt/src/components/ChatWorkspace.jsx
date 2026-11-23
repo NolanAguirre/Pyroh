@@ -20,6 +20,7 @@ const ChatWorkspace = () => {
   const [loading, setLoading] = useState(false)
   const [acting, setActing] = useState(false)
   const [sending, setSending] = useState(false)
+  const [filesEnabled, setFilesEnabled] = useState(true)
   const [welcome, setWelcome] = useState(false)
   const selection = useRef(0)
   const busy = useRef(false)
@@ -196,11 +197,23 @@ const ChatWorkspace = () => {
         if (type === 'delta') {
           setMessages(current => current.map(item => item.id === data.id ? { ...item, content: item.content + data.delta } : item))
         }
+        if (type === 'tool') {
+          setMessages(current => current.map(item => {
+            if (item.id !== data.id) return item
+            const activity = item.tool_activity || []
+            return {
+              ...item,
+              tool_activity: activity.some(tool => tool.call_id === data.activity.call_id)
+                ? activity.map(tool => tool.call_id === data.activity.call_id ? data.activity : tool)
+                : [...activity, data.activity]
+            }
+          }))
+        }
         if (type === 'done') {
           upsertMessage(data.message)
           setConversation(data.conversation)
         }
-      })
+      }, filesEnabled)
     } catch (failure) {
       setError(failure.message)
       if (activeConversation) {
@@ -300,6 +313,10 @@ const ChatWorkspace = () => {
               </select>
             </label>
           </DevScope>
+          <label className="row chatgpt__files" title="Allow reading saved notes and saving files when you ask">
+            <input type="checkbox" checked={filesEnabled} onChange={event => setFilesEnabled(event.target.checked)} disabled={sending} />
+            Files
+          </label>
           {conversation && <Button devId="qglxpk0" type="button" variant="ghost" size="sm" disabled={sending || loading} onClick={() => openConversation(conversation.id)}>Reload chat</Button>}
         </div>
         {error && <DevScope id="bjla4cf"><div className="chatgpt__alert chatgpt__alert--error" role="alert">{error}</div></DevScope>}

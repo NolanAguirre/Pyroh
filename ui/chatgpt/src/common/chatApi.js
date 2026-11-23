@@ -23,10 +23,10 @@ const createChatApi = () => {
     return (await request(path, { method: 'POST', body: JSON.stringify(body) })).json()
   }
 
-  const sendMessage = async (id, content, onEvent) => {
+  const sendMessage = async (id, content, onEvent, filesEnabled = true) => {
     const response = await request(`/conversations/${encodeURIComponent(id)}/messages`, {
       method: 'POST',
-      body: JSON.stringify({ content }),
+      body: JSON.stringify({ content, files_enabled: filesEnabled }),
     })
     if (!response.body || !response.headers.get('content-type')?.includes('text/event-stream')) {
       throw new Error('The reply stream is unavailable. Reload the saved chat.')
