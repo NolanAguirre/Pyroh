@@ -9,7 +9,7 @@ const CHATGPT_STATE_DIR = process.env.CHATGPT_STATE_DIR || join(homedir(), '.loc
 const CHATGPT_ALLOWED_ORIGINS = process.env.CHATGPT_ALLOWED_ORIGINS
 const CHATGPT_COOKIE_SECURE = process.env.CHATGPT_COOKIE_SECURE === 'true'
 
-const localHosts = new Set(['localhost', '127.0.0.1', '[::1]'])
+const localHosts = new Set(['localhost', 'www.localhost', '127.0.0.1', '[::1]'])
 for (const { address } of Object.values(networkInterfaces()).flat().filter(Boolean)) {
   if (!address.includes('%')) localHosts.add(address.includes(':') ? `[${address}]` : address)
 }
