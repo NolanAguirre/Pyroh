@@ -6,6 +6,8 @@ const queue = require('../store/queuedMessageStore')
 const steerStore = require('../store/steerStore')
 const locks = require('../store/sessionLock')
 const registry = require('../registry')
+const provenance = require('../prompt/provenance')
+const { prependMemories } = require('./queuedMemories')
 
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), { status }) }
 const withDeliveryLock = (sessionId, fn) => require('./delegation').withDeliveryLock(sessionId, fn)
@@ -81,8 +83,9 @@ const prepare = async (session, message) => {
       plugin = prepared.plugin
     }
   }
-  return { mode: message.mode, prompt, plugin, images: message.images,
-    promptProvenance: require('../prompt/provenance').supplied(prompt, promptProvenance) }
+  const preparedPrompt = await prependMemories(message.text, provenance.supplied(prompt, promptProvenance))
+  return { mode: message.mode, prompt: preparedPrompt.text, plugin, images: message.images,
+    promptProvenance: preparedPrompt }
 }
 
 const withIdle = (sessionId, fn) => withDeliveryLock(sessionId, () => {

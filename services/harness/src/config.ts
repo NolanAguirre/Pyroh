@@ -3,6 +3,8 @@ import os = require('node:os')
 import fs = require('node:fs')
 
 const HARNESS_DB_PATH = process.env.HARNESS_DB_PATH
+const HARNESS_MEMORY_URL = process.env.HARNESS_MEMORY_URL
+const HARNESS_MEMORY_TIMEOUT_MS = process.env.HARNESS_MEMORY_TIMEOUT_MS
 
 // Expand a leading `~` to the current user's home dir. Env-dir files are
 // exported verbatim, so `~` would otherwise stay literal.
@@ -80,6 +82,8 @@ interface HarnessConfiguration {
   spellcheckUrl: string | null
   spellcheckTimeoutMs: number
   memoryMcpUrl: string | null
+  memoryUrl: string | null
+  memoryTimeoutMs: number
   devIdMcpUrl: string | null
   publicUrl: string
 }
@@ -113,6 +117,9 @@ const config: HarnessConfiguration = {
   spellcheckTimeoutMs: positiveInteger(process.env.HARNESS_SPELLCHECK_TIMEOUT_MS, 20000, 'HARNESS_SPELLCHECK_TIMEOUT_MS'),
   // mcp-memory base URL. Unset disables the create_memory tool.
   memoryMcpUrl: (process.env.HARNESS_MEMORY_MCP_URL || '').trim().replace(/\/+$/, '') || null,
+  // Memory search for queued messages. Unset disables retrieval.
+  memoryUrl: (HARNESS_MEMORY_URL || '').trim().replace(/\/+$/, '') || null,
+  memoryTimeoutMs: positiveInteger(HARNESS_MEMORY_TIMEOUT_MS, 30000, 'HARNESS_MEMORY_TIMEOUT_MS'),
   // mcpdevid base URL. Unset disables dev id allocation on prompts that ask for dev ids.
   devIdMcpUrl: (process.env.HARNESS_DEVID_MCP_URL || '').trim().replace(/\/+$/, '') || null,
   // Callbacks and MCP use nginx: Node fetch blocks the backend's port 6000.
