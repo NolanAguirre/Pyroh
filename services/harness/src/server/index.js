@@ -34,6 +34,7 @@ const start = async () => {
   sessionIndex.waitForInitialSeed(new Promise(resolve => { reconciled = resolve }))
   const app = createApp()
   const stopLifecycle = require('./sse').startLifecycle()
+  const stopCouncil = require('../council').startLifecycle()
   let stopMaintenance = () => {}
   const server = app.listen(config.port, config.host, (err) => {
     if (err) throw err
@@ -42,6 +43,7 @@ const start = async () => {
     stopMaintenance = startMaintenance({ onReconciled: reconciled })
   })
   const stop = () => {
+    stopCouncil()
     stopLifecycle().catch(err => process.stderr.write(`SSE lifecycle shutdown: ${err.message}\n`))
     stopMaintenance()
     server.close()
@@ -51,6 +53,7 @@ const start = async () => {
   process.once('SIGTERM', stop)
   process.once('exit', () => stopMaintenance())
   server.once('close', () => {
+    stopCouncil()
     stopLifecycle().catch(err => process.stderr.write(`SSE lifecycle shutdown: ${err.message}\n`))
     stopMaintenance()
     process.removeListener('SIGINT', stop)

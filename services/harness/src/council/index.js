@@ -89,6 +89,7 @@ const createCouncil = () => {
         }
         const pid = await Harness.daemonPidOfAsync(member.sessionId)
         check(run)
+        if (Date.now() >= deadline) throw interrupted(`${member.id}: turn timed out`)
         if (record.status === 'completed' && !pid) {
           if (typeof record.result !== 'string' || !record.result.trim() || record.result.length > MAX_ANSWER) {
             throw interrupted(`${member.id}: empty or oversized answer (maximum ${MAX_ANSWER} characters)`)
@@ -103,7 +104,6 @@ const createCouncil = () => {
         if (!pid && record.status === 'running' && Date.now() - attempt.startedAt > 10000) {
           throw interrupted(`${member.id}: member process exited without a result`)
         }
-        if (Date.now() >= deadline) throw interrupted(`${member.id}: turn timed out`)
         await new Promise(resolve => setTimeout(resolve, 500))
       }
     } catch (error) {

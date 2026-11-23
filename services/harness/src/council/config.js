@@ -38,7 +38,8 @@ const normalizeMember = (value, index) => {
   let options = {}
   try {
     if (Object.hasOwn(normalizers, value.provider)) options = {
-      [value.provider]: normalizers[value.provider](value[value.provider]),
+      [value.provider]: normalizers[value.provider](value.provider === 'codex'
+        ? { sandbox: 'read-only', ...value.codex } : value[value.provider]),
     }
   } catch (error) { throw fail(error.message) }
   return { id, provider: value.provider, model, ...options }

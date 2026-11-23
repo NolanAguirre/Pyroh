@@ -27,6 +27,13 @@ const remotes = require('./remotes')
 
 const router = express.Router()
 
+router.get('/council/config', require('../routes/getCouncilConfig'))
+router.put('/council/config', require('../routes/saveCouncilConfig'))
+router.post('/council/runs', require('../routes/startCouncilRun'))
+router.get('/council/runs', require('../routes/listCouncilRuns'))
+router.get('/council/runs/:id', require('../routes/getCouncilRun'))
+router.post('/council/runs/:id/stop', require('../routes/stopCouncilRun'))
+
 router.get('/remotes', (_req, res) => {
   res.set('Cache-Control', 'no-store').json({ config: remotes.read() })
 })

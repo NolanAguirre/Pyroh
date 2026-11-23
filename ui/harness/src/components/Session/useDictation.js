@@ -229,33 +229,33 @@ const useDictation = ({ sessionId, mode, onFinal }) => {
   }
 
   const stop = (operation) => {
-      if (operation.phase !== 'recording') return
-      if (tooLong(operation)) {
-        finish(operation, durationError)
-        return
-      }
-      if (operation.recorder.state !== 'recording') {
-        finish(operation, 'Recording stopped unexpectedly and was discarded. Try recording again.')
-        return
-      }
-      if (operation.stream.getAudioTracks().some((track) => track.readyState !== 'live')) {
-        finish(operation, 'The microphone disconnected or access was revoked. The recording was discarded.')
-        return
-      }
-      operation.phase = 'stopping'
-      operation.explicitStop = true
-      operation.stoppedAt = Date.now()
-      clearTimeout(operation.durationTimer)
-      setState({ ...IDLE, pending: true, status: 'Finishing recording…' })
-      operation.stopTimer = setTimeout(() => {
-        finish(operation, 'The browser could not finish recording. The audio was discarded. Try again.')
-      }, STOP_TIMEOUT_MS)
-      try {
-        operation.recorder.stop()
-        stopTracks(operation)
-      } catch {
-        finish(operation, 'Could not finish recording. The audio was discarded. Try again.')
-      }
+    if (operation.phase !== 'recording') return
+    if (tooLong(operation)) {
+      finish(operation, durationError)
+      return
+    }
+    if (operation.recorder.state !== 'recording') {
+      finish(operation, 'Recording stopped unexpectedly and was discarded. Try recording again.')
+      return
+    }
+    if (operation.stream.getAudioTracks().some((track) => track.readyState !== 'live')) {
+      finish(operation, 'The microphone disconnected or access was revoked. The recording was discarded.')
+      return
+    }
+    operation.phase = 'stopping'
+    operation.explicitStop = true
+    operation.stoppedAt = Date.now()
+    clearTimeout(operation.durationTimer)
+    setState({ ...IDLE, pending: true, status: 'Finishing recording…' })
+    operation.stopTimer = setTimeout(() => {
+      finish(operation, 'The browser could not finish recording. The audio was discarded. Try again.')
+    }, STOP_TIMEOUT_MS)
+    try {
+      operation.recorder.stop()
+      stopTracks(operation)
+    } catch {
+      finish(operation, 'Could not finish recording. The audio was discarded. Try again.')
+    }
   }
 
   const finishForSubmit = (delivery) => {
