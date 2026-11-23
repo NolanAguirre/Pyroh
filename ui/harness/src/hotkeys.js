@@ -2,6 +2,13 @@ export const DEFAULT_HOTKEYS = {
   newChat: { key: ' ', ctrl: true, alt: false, shift: false, meta: false },
 }
 
+export const DEFAULT_NEW_SESSION_HOTKEYS = {
+  q: 'codex',
+  w: 'claude',
+  e: 'cursor',
+  r: 'grok',
+}
+
 export const hotkeyFromEvent = (event) => {
   if (event.isComposing || event.repeat || event.getModifierState?.('AltGraph')) return null
   if (['Control', 'Alt', 'Shift', 'Meta', 'Dead', 'Unidentified'].includes(event.key)) return null

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Button } from 'component-library'
-import { DEFAULT_HOTKEYS, formatHotkey, hotkeyFromEvent } from '../hotkeys'
+import { DEFAULT_HOTKEYS, DEFAULT_NEW_SESSION_HOTKEYS, formatHotkey, hotkeyFromEvent } from '../hotkeys'
 
 const HotkeySettings = ({ hotkeys, changeHotkey, ready, saving, error }) => {
   const [recording, setRecording] = useState(false)
@@ -29,6 +29,7 @@ const HotkeySettings = ({ hotkeys, changeHotkey, ready, saving, error }) => {
     <div className="ui-settings__hotkeys" data-hotkey-recorder>
       <span className="field__label">New chat in current workspace</span>
       <p className="hint">Uses the default model and settings. Available on the chat page.</p>
+      <p className="hint">Hold Tab and press {Object.entries(DEFAULT_NEW_SESSION_HOTKEYS).map(([key, provider]) => `${key.toUpperCase()} for ${provider[0].toUpperCase() + provider.slice(1)}`).join(', ')} to start a new session.</p>
       <Button
         variant="secondary"
         disabled={!ready || saving}
