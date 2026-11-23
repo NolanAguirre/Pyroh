@@ -61,8 +61,12 @@ const NewSessionForm = ({
     displayValue: m.displayName || m.id,
   }))
 
+  const defaultModelId = provider === 'cursor'
+    ? (current?.models?.find((entry) => entry.id === 'grok-4.7')?.id || current?.models?.[0]?.id || '')
+    : (current?.models?.[0]?.id || '')
+
   const implemented = current ? current.implemented : true
-  const selectedModel = current?.models?.find((entry) => entry.id === model) || current?.models?.[0]
+  const selectedModel = current?.models?.find((entry) => entry.id === model) || current?.models?.find((entry) => entry.id === defaultModelId) || current?.models?.[0]
 
   const submit = async () => {
     if (submissionLock.current) return
@@ -75,7 +79,7 @@ const NewSessionForm = ({
     onBusyChange?.(true)
     setError(null)
     try {
-      const chosenModel = model || current?.models?.[0]?.id || null
+      const chosenModel = model || defaultModelId || null
       const { session } = createdSession ? { session: createdSession } : await api.createSession({
         workspaceId: selectedWorkspace.id,
         provider,
@@ -151,7 +155,7 @@ const NewSessionForm = ({
             <span className="field__label">Model</span>
             <DropdownTypeahead
               key={provider}
-              defaultValue={model || modelOptions[0]?.value || ''}
+              defaultValue={model || defaultModelId}
               options={modelOptions.length ? modelOptions : [{ value: '', displayValue: 'default' }]}
               change={(value) => {
                 setModel(value)
