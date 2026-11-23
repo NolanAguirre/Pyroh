@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Button } from 'component-library'
+import { Button, DevScope } from 'component-library'
 import api from '../../api'
 import TabStrip from '../TabStrip/tabStrip'
 import TerminalPanel from './TerminalPanel'
@@ -75,70 +75,78 @@ const WorkspaceTerminal = ({ workspace }) => {
   }
 
   return (
-    <section className="workspace-terminal" aria-label={`${workspace.name} terminal`}>
-      <header className="workspace-terminal__header">
-        <span className="workspace-terminal__title" title={cwd}>{workspace.name} · Terminal</span>
-        {(error || status?.exited) ? (
+    <DevScope id="pmsv67n" state={{ active: activeId, tabs: terminals.length, loading, error: Boolean(error) }}>
+      <section className="workspace-terminal" aria-label={`${workspace.name} terminal`}>
+        <header className="workspace-terminal__header">
+          <span className="workspace-terminal__title" title={cwd}>{workspace.name} · Terminal</span>
+          {(error || status?.exited) ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={loading || creating}
+              onClick={terminals.length ? create : () => setAttempt((value) => value + 1)}
+            >
+              {error ? 'Retry' : 'New shell'}
+            </Button>
+          ) : (
+            <span className="workspace-terminal__status" title={connectionLabel(status)}>
+              {status?.connected ? '' : connectionLabel(status)}
+            </span>
+          )}
+        </header>
+        <div className="workspace-terminal__tabs">
+          <TabStrip
+            devId="uw0m178"
+            className="workspace-terminal__strip"
+            orientation="horizontal"
+            items={terminals.map((item, index) => ({
+              id: item.id,
+              label: `${item.name || `Terminal ${index + 1}`}${statuses[item.id]?.exited ? ' (exited)' : ''}`,
+              title: item.cwd,
+            }))}
+            activeId={activeId}
+            select={setActiveId}
+          />
           <Button
             variant="ghost"
             size="sm"
+            className="workspace-terminal__add"
+            title="New terminal"
+            aria-label="New terminal"
             disabled={loading || creating}
-            onClick={terminals.length ? create : () => setAttempt((value) => value + 1)}
+            onClick={create}
           >
-            {error ? 'Retry' : 'New shell'}
+            +
           </Button>
-        ) : (
-          <span className="workspace-terminal__status" title={connectionLabel(status)}>
-            {status?.connected ? '' : connectionLabel(status)}
-          </span>
+        </div>
+        {error && (
+          <DevScope id="k4pex4k" state={{ error: true }}>
+            <p className="workspace-terminal__message" role="alert">{error}</p>
+          </DevScope>
         )}
-      </header>
-      <div className="workspace-terminal__tabs">
-        <TabStrip
-          className="workspace-terminal__strip"
-          orientation="horizontal"
-          items={terminals.map((item, index) => ({
-            id: item.id,
-            label: `${item.name || `Terminal ${index + 1}`}${statuses[item.id]?.exited ? ' (exited)' : ''}`,
-            title: item.cwd,
-          }))}
-          activeId={activeId}
-          select={setActiveId}
-        />
-        <Button
-          variant="ghost"
-          size="sm"
-          className="workspace-terminal__add"
-          title="New terminal"
-          aria-label="New terminal"
-          disabled={loading || creating}
-          onClick={create}
-        >
-          +
-        </Button>
-      </div>
-      {error && <p className="workspace-terminal__message" role="alert">{error}</p>}
-      {activeTerminal?.preparedState && (
-        <PreparedTerminalCommand
-          key={activeTerminal.id}
-          terminal={activeTerminal}
-          disabled={!status?.connected || status?.exited}
-          onChange={(next) => setTerminals((current) => current.map((item) => item.id === next.id ? next : item))}
-        />
-      )}
-      <div className="workspace-terminal__body">
-        {terminals.map((terminal) => (
-          <TerminalPanel
-            key={terminal.id}
-            terminal={terminal}
-            active={terminal.id === activeId}
-            focused={false}
-            onStatus={onStatus}
-            onName={onName}
+        {activeTerminal?.preparedState && (
+          <PreparedTerminalCommand
+            key={activeTerminal.id}
+            devId="609053s"
+            terminal={activeTerminal}
+            disabled={!status?.connected || status?.exited}
+            onChange={(next) => setTerminals((current) => current.map((item) => item.id === next.id ? next : item))}
           />
-        ))}
-      </div>
-    </section>
+        )}
+        <div className="workspace-terminal__body">
+          {terminals.map((terminal) => (
+            <TerminalPanel
+              key={terminal.id}
+              terminal={terminal}
+              active={terminal.id === activeId}
+              focused={false}
+              onStatus={onStatus}
+              onName={onName}
+            />
+          ))}
+        </div>
+      </section>
+    </DevScope>
   )
 }
 

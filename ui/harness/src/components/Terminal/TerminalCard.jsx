@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Button } from 'component-library'
+import { Button, DevScope } from 'component-library'
 import api from '../../api'
 import { urlWithSelection } from '../../appUrl'
 import TerminalPanel from './TerminalPanel'
@@ -67,37 +67,47 @@ const TerminalCard = ({ view }) => {
   const ended = expired || terminal?.exited || status?.exited
 
   return (
-    <section className="terminal-card column" aria-label={terminal?.name || view.name || 'Terminal'}>
-      <header className="terminal-card__header row card-section">
-        <strong className="terminal-card__title">{terminal?.name || view.name || 'Terminal'}</strong>
-        <span className="terminal-card__status">{expired ? 'Terminal closed or expired' : ended ? 'Exited' : expanded && terminal ? connectionLabel(status) : expanded ? 'Loading…' : 'Collapsed'}</span>
-        <Button variant="ghost" size="sm" onClick={() => setExpanded((value) => !value)} aria-expanded={expanded}>
-          {expanded ? 'Collapse' : 'Expand'}
-        </Button>
-        {!expired && <a className="terminal-card__open" href={href} target="_blank" rel="noreferrer">Open terminal view</a>}
-        {terminal && !expired && <Button variant="ghost" size="sm" disabled={closing} onClick={close}>Close terminal</Button>}
-      </header>
-      {expanded && (
-        <>
-          <div className="terminal-card__cwd card-section">{terminal?.cwd || view.cwd}</div>
-          {error && (
-            <div className="terminal-card__error row card-section" role="alert">
-              <span>{error}</span>
-              <Button variant="secondary" size="sm" onClick={() => setAttempt((value) => value + 1)}>Retry</Button>
-            </div>
-          )}
-          {expired && <p className="terminal-card__message card-section">This terminal is no longer available.</p>}
-          {terminal && !expired && (
-            <>
-              <PreparedTerminalCommand terminal={terminal} disabled={!status?.connected || Boolean(ended) || closing} onChange={setTerminal} />
-              <div className="terminal-card__body">
-                <TerminalPanel terminal={terminal} active focused={false} onStatus={onStatus} onName={onName} />
-              </div>
-            </>
-          )}
-        </>
-      )}
-    </section>
+    <DevScope id="1sczzxp" state={{ expanded, expired, error: Boolean(error) }}>
+      <section className="terminal-card column" aria-label={terminal?.name || view.name || 'Terminal'}>
+        <header className="terminal-card__header row card-section">
+          <strong className="terminal-card__title">{terminal?.name || view.name || 'Terminal'}</strong>
+          <span className="terminal-card__status">{expired ? 'Terminal closed or expired' : ended ? 'Exited' : expanded && terminal ? connectionLabel(status) : expanded ? 'Loading…' : 'Collapsed'}</span>
+          <DevScope id="nn3bgvu" state={{ expanded, expired, closing }}>
+            <Button variant="ghost" size="sm" onClick={() => setExpanded((value) => !value)} aria-expanded={expanded}>
+              {expanded ? 'Collapse' : 'Expand'}
+            </Button>
+            {!expired && <a className="terminal-card__open" href={href} target="_blank" rel="noreferrer">Open terminal view</a>}
+            {terminal && !expired && <Button variant="ghost" size="sm" disabled={closing} onClick={close}>Close terminal</Button>}
+          </DevScope>
+        </header>
+        {expanded && (
+          <>
+            <div className="terminal-card__cwd card-section">{terminal?.cwd || view.cwd}</div>
+            {error && (
+              <DevScope id="1b2z9m8" state={{ error: true }}>
+                <div className="terminal-card__error row card-section" role="alert">
+                  <span>{error}</span>
+                  <Button variant="secondary" size="sm" onClick={() => setAttempt((value) => value + 1)}>Retry</Button>
+                </div>
+              </DevScope>
+            )}
+            {expired && (
+              <DevScope id="1b2z9m8" state={{ expired: true }}>
+                <p className="terminal-card__message card-section">This terminal is no longer available.</p>
+              </DevScope>
+            )}
+            {terminal && !expired && (
+              <>
+                <PreparedTerminalCommand devId="609053s" terminal={terminal} disabled={!status?.connected || Boolean(ended) || closing} onChange={setTerminal} />
+                <div className="terminal-card__body">
+                  <TerminalPanel terminal={terminal} active focused={false} onStatus={onStatus} onName={onName} />
+                </div>
+              </>
+            )}
+          </>
+        )}
+      </section>
+    </DevScope>
   )
 }
 

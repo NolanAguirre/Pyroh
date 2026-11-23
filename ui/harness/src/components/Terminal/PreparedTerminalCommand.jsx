@@ -1,10 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
-import { Button } from 'component-library'
+import { Button, DevScope } from 'component-library'
 import api from '../../api'
 import { errorText } from './terminalUtils'
 import './PreparedTerminalCommand.css'
 
-const PreparedTerminalCommand = ({ terminal, disabled = false, onChange }) => {
+const PreparedTerminalCommand = ({
+  devId = '609053s',
+  terminal,
+  disabled = false,
+  onChange,
+}) => {
   const [command, setCommand] = useState(terminal.preparedCommand || '')
   const [running, setRunning] = useState(false)
   const [error, setError] = useState(null)
@@ -39,32 +44,38 @@ const PreparedTerminalCommand = ({ terminal, disabled = false, onChange }) => {
   }
 
   return (
-    <form className="prepared-terminal column card-section" onSubmit={run}>
-      {terminal.preparedState === 'pending' ? (
-        <>
-          <label className="prepared-terminal__label">
-            Command
-            <textarea
-              className="text-input prepared-terminal__command"
-              value={command}
-              onChange={(event) => setCommand(event.target.value)}
-              disabled={disabled || running || terminal.exited}
-              spellCheck={false}
-              rows={2}
-            />
-          </label>
-          <div className="prepared-terminal__actions row">
-            <span className="prepared-terminal__hint">Ready when you are. Enter passwords directly in the terminal.</span>
-            <Button type="submit" variant="primary" size="sm" disabled={disabled || running || terminal.exited || !command.trim()}>
-              {running ? 'Sending…' : 'Run'}
-            </Button>
-          </div>
-        </>
-      ) : (
-        <p className="prepared-terminal__hint">Command sent. Continue in the terminal below.</p>
-      )}
-      {error && <p className="prepared-terminal__error" role="alert">{error}</p>}
-    </form>
+    <DevScope id={devId} state={{ prepared: terminal.preparedState, running, error: Boolean(error) }}>
+      <form className="prepared-terminal column card-section" onSubmit={run}>
+        {terminal.preparedState === 'pending' ? (
+          <>
+            <label className="prepared-terminal__label">
+              Command
+              <textarea
+                className="text-input prepared-terminal__command"
+                value={command}
+                onChange={(event) => setCommand(event.target.value)}
+                disabled={disabled || running || terminal.exited}
+                spellCheck={false}
+                rows={2}
+              />
+            </label>
+            <div className="prepared-terminal__actions row">
+              <span className="prepared-terminal__hint">Ready when you are. Enter passwords directly in the terminal.</span>
+              <Button type="submit" variant="primary" size="sm" disabled={disabled || running || terminal.exited || !command.trim()}>
+                {running ? 'Sending…' : 'Run'}
+              </Button>
+            </div>
+          </>
+        ) : (
+          <p className="prepared-terminal__hint">Command sent. Continue in the terminal below.</p>
+        )}
+        {error && (
+          <DevScope id="3glculu" state={{ error: true }}>
+            <p className="prepared-terminal__error" role="alert">{error}</p>
+          </DevScope>
+        )}
+      </form>
+    </DevScope>
   )
 }
 
