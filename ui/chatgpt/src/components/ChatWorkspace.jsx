@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Badge, Button, DevScope } from 'component-library'
+import { Badge, Button, DevScope, Skeleton } from 'component-library'
 import createChatApi from '../common/chatApi.js'
 import Composer from '../common/Composer.jsx'
 import Transcript from '../common/Transcript.jsx'
@@ -14,6 +14,38 @@ const formatChatDate = value => {
   const sameDay = date.toDateString() === now.toDateString()
   if (sameDay) return date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
   return date.toLocaleDateString([], { month: 'short', day: 'numeric' })
+}
+
+const getChatGroup = value => {
+  if (!value) return 'Older'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return 'Older'
+  const now = new Date()
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  const startOfYesterday = new Date(startOfToday.getTime() - 86400000)
+  const startOfWeek = new Date(startOfToday.getTime() - 6 * 86400000)
+  const startOfMonth = new Date(startOfToday.getTime() - 29 * 86400000)
+  if (date >= startOfToday) return 'Today'
+  if (date >= startOfYesterday) return 'Yesterday'
+  if (date >= startOfWeek) return 'Previous 7 days'
+  if (date >= startOfMonth) return 'Previous 30 days'
+  return 'Older'
+}
+
+const groupConversations = items => {
+  const groups = []
+  const byLabel = new Map()
+  for (const chat of items) {
+    const label = getChatGroup(chat.updated_at || chat.created_at)
+    let group = byLabel.get(label)
+    if (!group) {
+      group = { label, items: [] }
+      byLabel.set(label, group)
+      groups.push(group)
+    }
+    group.items.push(chat)
+  }
+  return groups
 }
 
 const ChatWorkspace = () => {
@@ -281,8 +313,9 @@ const ChatWorkspace = () => {
 
   const query = search.trim().toLowerCase()
   const visibleConversations = query
-    ? conversations.filter(chat => (chat.title || 'New chat').toLowerCase().includes(query))
+    ? conversations.filter(chat => (chat.title || 'New chat').toLowerCase().includes(query) || (chat.model || '').toLowerCase().includes(query))
     : conversations
+  const groupedConversations = groupConversations(visibleConversations)
 
   const connectionTone = !auth
     ? 'neutral'
@@ -347,32 +380,64 @@ const ChatWorkspace = () => {
             <div className="chatgpt__history column">
               <div className="row chatgpt__history-header">
                 <h2 className="chatgpt__section-title">Saved chats</h2>
-                <span className="chatgpt__count">{conversations.length}</span>
+                <span className="chatgpt__count">{query ? `${visibleConversations.length} / ${conversations.length}` : conversations.length}</span>
               </div>
               {conversations.length > 0 && (
                 <DevScope id="fcxnq67">
-                  <div className="chatgpt__search">
+                  <div className="chatgpt__search row">
                     <input type="search" className="chatgpt__search-input" value={search} onChange={event => setSearch(event.target.value)} placeholder="Filter saved chats…" aria-label="Filter saved chats" />
+                    {query && <Button devId="x4p9m2k" type="button" variant="ghost" size="sm" onClick={() => setSearch('')}>Clear</Button>}
                   </div>
                 </DevScope>
               )}
               <DevScope id="6tnjmg9" state={{ chatCount: visibleConversations.length, loading }}>
                 <nav className="chat-list column" aria-label="Saved chats">
-                  {visibleConversations.map(chat => (
-                    <DevScope id="rnpvzst" key={chat.id} state={{ chatId: chat.id, active: conversation?.id === chat.id }}>
-                      <button type="button" className={`chat-list__item column${conversation?.id === chat.id ? ' chat-list__item--active' : ''}`} aria-current={conversation?.id === chat.id ? 'page' : undefined} onClick={() => openConversation(chat.id)} disabled={sending || acting}>
-                        <div className="row chat-list__row">
-                          <span className="chat-list__title">{chat.title || 'New chat'}</span>
-                          <span className="chat-list__date">{formatChatDate(chat.updated_at || chat.created_at)}</span>
-                        </div>
-                        {chat.model && <span className="chat-list__meta">{chat.model}</span>}
-                      </button>
-                    </DevScope>
+                  {groupedConversations.map(group => (
+                    <div key={group.label} className="chat-list__group column">
+                      <div className="row chat-list__group-header">
+                        <span className="chat-list__group-label">{group.label}</span>
+                        <span className="chat-list__group-count">{group.items.length}</span>
+                      </div>
+                      <div className="chat-list__group-items column">
+                        {group.items.map(chat => {
+                          const isActive = conversation?.id === chat.id
+                          const modelLabel = models.find(item => item.id === chat.model)?.name || chat.model
+                          return (
+                            <DevScope id="rnpvzst" key={chat.id} state={{ chatId: chat.id, active: isActive }}>
+                              <button type="button" className={`chat-list__item column${isActive ? ' chat-list__item--active' : ''}`} aria-current={isActive ? 'page' : undefined} onClick={() => openConversation(chat.id)} disabled={sending || acting}>
+                                <div className="row chat-list__row">
+                                  <span className="chat-list__indicator" aria-hidden="true" />
+                                  <span className="chat-list__title">{chat.title || 'New chat'}</span>
+                                  <span className="chat-list__date">{formatChatDate(chat.updated_at || chat.created_at)}</span>
+                                </div>
+                                {(modelLabel || isActive) && (
+                                  <div className="row chat-list__footer">
+                                    {modelLabel && <span className="chat-list__meta">{modelLabel}</span>}
+                                    {isActive && <Badge variant={sending ? 'info' : 'success'} size="small">{sending ? 'Streaming' : 'Active'}</Badge>}
+                                  </div>
+                                )}
+                              </button>
+                            </DevScope>
+                          )
+                        })}
+                      </div>
+                    </div>
                   ))}
                   {!visibleConversations.length && (
                     <DevScope id="6nf1ylg" state={{ loading }}>
-                      <div className="chat-list__empty column">
-                        <p className="chatgpt__hint">{loading ? 'Loading chats…' : query ? 'No saved chats match your filter.' : 'Your saved chats will appear here.'}</p>
+                      <div className="chat-list__empty column card-section">
+                        {loading ? (
+                          <div className="chat-list__skeletons column">
+                            <Skeleton shape="row" count={3} />
+                            <p className="chatgpt__hint">Loading saved chats…</p>
+                          </div>
+                        ) : (
+                          <>
+                            <strong className="chat-list__empty-title">{query ? 'No matching chats' : 'No saved chats yet'}</strong>
+                            <p className="chatgpt__hint">{query ? 'No saved chats match your filter.' : 'Start a conversation to save it locally in your workspace.'}</p>
+                            {query && <Button devId="c8v2n1q" type="button" variant="secondary" size="sm" onClick={() => setSearch('')}>Reset filter</Button>}
+                          </>
+                        )}
                       </div>
                     </DevScope>
                   )}
