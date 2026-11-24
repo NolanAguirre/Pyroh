@@ -1,8 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Button, DevScope } from 'component-library'
-import createEditorApi from '../common/editorApi.js'
-
-const api = createEditorApi()
+import createFilesApi from '../common/filesApi.js'
 
 const formatSize = bytes => {
   if (bytes < 1024) return `${bytes} B`
@@ -19,7 +17,7 @@ const Breadcrumbs = ({ path, onOpen }) => {
   return (
     <div className="row file-explorer__crumbs">
       <DevScope id="akx5y8l" state={{ path: '' }}>
-        <button type="button" className="file-explorer__crumb" onClick={() => onOpen('')}>{api.root}</button>
+        <button type="button" className="file-explorer__crumb" onClick={() => onOpen('')}>Account files</button>
       </DevScope>
       {segments.map((segment, index) => {
         const crumbPath = segments.slice(0, index + 1).join('/')
@@ -51,7 +49,8 @@ const FileRow = ({ entry, onOpen }) => {
   )
 }
 
-const FileExplorer = ({ active, devId }) => {
+const FileExplorer = ({ active, accountId, devId }) => {
+  const api = useMemo(() => createFilesApi(accountId), [accountId])
   const [path, setPath] = useState('')
   const [entries, setEntries] = useState([])
   const [loading, setLoading] = useState(false)
@@ -59,25 +58,43 @@ const FileExplorer = ({ active, devId }) => {
   const [dragging, setDragging] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [truncated, setTruncated] = useState(false)
   const input = useRef(null)
+  const requests = useRef(null)
+  const listing = useRef(0)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    requests.current = controller
+    return () => controller.abort()
+  }, [])
 
   const load = useCallback(async target => {
+    const signal = requests.current.signal
+    if (signal.aborted) return
+    const version = ++listing.current
     setLoading(true)
     setError('')
     try {
-      const result = await api.list(target)
+      const result = await api.list(target, signal)
+      if (signal.aborted || version !== listing.current) return
       setEntries(result.entries)
       setPath(result.path)
+      setTruncated(result.truncated)
     } catch (failure) {
-      setError(failure.message)
+      if (!signal.aborted && version === listing.current) {
+        setEntries([])
+        setTruncated(false)
+        setError(failure.message)
+      }
     } finally {
-      setLoading(false)
+      if (!signal.aborted && version === listing.current) setLoading(false)
     }
-  }, [])
+  }, [api])
 
   useEffect(() => {
     if (active) load(path)
-  }, [active])
+  }, [active, load])
 
   const open = target => {
     setNotice('')
@@ -85,18 +102,23 @@ const FileExplorer = ({ active, devId }) => {
   }
 
   const send = async files => {
-    if (!files.length) return
+    const signal = requests.current.signal
+    if (!files.length || signal.aborted) return
     setUploading(true)
     setError('')
     setNotice('')
     try {
-      const result = await api.upload(path, files)
+      const result = await api.upload(path, files, signal)
+      if (signal.aborted) return
       setNotice(`Uploaded ${result.files.map(file => file.name).join(', ')}.`)
       await load(path)
     } catch (failure) {
-      setError(failure.message)
+      if (!signal.aborted) {
+        await load(path)
+        if (!signal.aborted) setError(failure.message)
+      }
     } finally {
-      setUploading(false)
+      if (!signal.aborted) setUploading(false)
     }
   }
 
@@ -137,13 +159,14 @@ const FileExplorer = ({ active, devId }) => {
         </header>
         {error && <DevScope id="y4n1pvk"><div className="file-explorer__alert file-explorer__alert--error" role="alert">{error}</div></DevScope>}
         {notice && <DevScope id="za7bl9f"><div className="file-explorer__alert">{notice}</div></DevScope>}
+        {truncated && <div className="file-explorer__alert">This folder listing is limited. Chat uses the same listing limit.</div>}
         <div
           className={`column file-explorer__list${dragging ? ' file-explorer__list--dragging' : ''}`}
           onDragOver={dragOver}
           onDragLeave={dragLeave}
           onDrop={drop}
         >
-          {!loading && !entries.length && <p className="file-explorer__empty">This folder is empty. Drop files here to upload.</p>}
+          {!loading && !error && !entries.length && <p className="file-explorer__empty">This folder is empty. Drop text files here to upload (up to 256 KiB each).</p>}
           {entries.length > 0 && (
             <ul className="column file-explorer__entries">
               {entries.map(entry => <FileRow entry={entry} onOpen={open} key={entry.path} />)}

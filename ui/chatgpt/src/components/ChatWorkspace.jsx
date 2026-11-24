@@ -48,8 +48,7 @@ const groupConversations = items => {
   return groups
 }
 
-const ChatWorkspace = () => {
-  const [auth, setAuth] = useState(null)
+const ChatWorkspace = ({ auth, setAuth }) => {
   const [models, setModels] = useState([])
   const [model, setModel] = useState('')
   const [conversations, setConversations] = useState([])
@@ -81,7 +80,7 @@ const ChatWorkspace = () => {
     } catch (failure) {
       setError(failure.message)
     }
-  }, [])
+  }, [setAuth])
 
   useEffect(() => {
     refreshAuth()

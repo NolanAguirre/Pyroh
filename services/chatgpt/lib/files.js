@@ -164,7 +164,7 @@ export const createFiles = root => {
               }
               const stat = await lstat(`${directory}/${entry.name}`)
               if (!stat.isDirectory() && (!stat.isFile() || stat.nlink !== 1)) continue
-              entries.push({ path: [...parts, entry.name].join('/'), type: stat.isDirectory() ? 'directory' : 'file', ...(stat.isFile() ? { bytes: stat.size } : {}) })
+              entries.push({ path: [...parts, entry.name].join('/'), type: stat.isDirectory() ? 'directory' : 'file', mtime: stat.mtimeMs, ...(stat.isFile() ? { bytes: stat.size } : {}) })
             }
             entries.sort((left, right) => left.path.localeCompare(right.path))
             return { ok: true, path: args.path, entries, truncated }

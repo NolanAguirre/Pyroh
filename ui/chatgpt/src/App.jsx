@@ -14,16 +14,17 @@ const TABS = [
 
 const App = () => {
   const [tab, setTab] = useState('chat')
+  const [auth, setAuth] = useState(null)
 
   return (
     <DevInspector enabled={import.meta.env.DEV} forms={harnessPlugin.forms} views={harnessPlugin.views}>
       <div className="chatgpt__shell column">
         <Tabs devId="wwev06a" tabs={TABS} active={tab} onSelect={setTab} />
         <div className="chatgpt__pane" hidden={tab !== 'chat'}>
-          <ChatPage />
+          <ChatPage auth={auth} setAuth={setAuth} />
         </div>
         <div className="chatgpt__pane" hidden={tab !== 'files'}>
-          <FilesPage active={tab === 'files'} />
+          <FilesPage active={tab === 'files'} accountId={auth?.account?.id} />
         </div>
       </div>
     </DevInspector>

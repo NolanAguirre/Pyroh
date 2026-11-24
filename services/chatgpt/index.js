@@ -24,6 +24,7 @@ import conversationExport from './routes/conversationExport.js'
 import messageCreate from './routes/messageCreate.js'
 import uploadCreate from './routes/uploadCreate.js'
 import upload from './routes/upload.js'
+import listFiles from './routes/files.js'
 
 const pool = new pg.Pool({
   connectionString: config.databaseUrl,
@@ -73,6 +74,7 @@ app.get('/conversations/:id', conversation(sessions, store))
 app.get('/conversations/:id/export', conversationExport(sessions, store))
 app.post('/conversations/:id/messages', messageCreate(sessions, turns))
 app.post('/uploads', uploadCreate(sessions, uploads))
+app.get('/files', listFiles(sessions, files))
 app.put('/uploads/*key', upload(uploads))
 app.use((request, response) => response.status(404).json({ error: 'Route not found' }))
 app.use((error, request, response, next) => {
