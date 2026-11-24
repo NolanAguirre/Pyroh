@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { failure, publicError } from './errors.js'
+import { failure, logUnexpectedError, publicError } from './errors.js'
 import { publicConversation, publicMessage } from './conversations.js'
 import { createResponses } from './responses.js'
 
@@ -134,6 +134,7 @@ export const createTurns = (pool, conversations, oauth, provider, files) => {
         transactionOpen = false
       }
       if (!streamStarted) throw error
+      logUnexpectedError(error, { boundary: 'stream', action: 'send message', route: '/conversations/:id/messages' })
       if (error.providerStatus !== undefined || error.providerResponse) raw = { body: error.providerResponse ?? raw, http_status: error.providerStatus ?? error.status, request_id: error.requestId, content_type: error.contentType, ...(raw?.tool_activity ? { tool_activity: raw.tool_activity, tool_rounds: raw.tool_rounds } : {}) }
       const message = controller.signal.aborted ? 'The response was interrupted. The partial reply was saved.' : publicError(error)
       if (error.providerResponse && !controller.signal.aborted && terminalStatus === 'interrupted') terminalStatus = 'failed'

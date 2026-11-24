@@ -9,7 +9,7 @@ import { createConversations } from './lib/conversations.js'
 import { createTurns } from './lib/turns.js'
 import { createFiles } from './lib/files.js'
 import { createUploads } from './lib/uploads.js'
-import { failure, publicError } from './lib/errors.js'
+import { failure, logUnexpectedError, publicError } from './lib/errors.js'
 import health from './routes/health.js'
 import auth from './routes/auth.js'
 import authStart from './routes/authStart.js'
@@ -80,9 +80,10 @@ app.get('/files', listFiles(sessions, files))
 app.put('/uploads/*key', upload(uploads))
 app.use((request, response) => response.status(404).json({ error: 'Route not found' }))
 app.use((error, request, response, next) => {
-  if (response.headersSent) return next(error)
   const malformed = error.type === 'entity.parse.failed'
   const tooLarge = error.type === 'entity.too.large'
+  if (!malformed && !tooLarge) logUnexpectedError(error, { boundary: 'http', route: request.route?.path || '<middleware>', method: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'].includes(request.method) ? request.method : '<other>' })
+  if (response.headersSent) return next(error)
   response.status(malformed ? 400 : tooLarge ? 413 : error.safe ? error.status : 500).json({
     error: malformed ? 'Send a valid JSON request' : tooLarge ? 'The request is too large' : publicError(error),
     ...(error.safe && error.code ? { code: error.code } : {}),
