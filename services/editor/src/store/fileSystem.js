@@ -128,8 +128,8 @@ const compareEntries = (a, b) => {
     || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
 }
 
-const listDir = async ({ workspace, path: value }) => {
-  const root = await resolveRoot(workspace)
+const listDir = async ({ workspace, rootName, path: value }) => {
+  const root = await resolveRoot(workspace, rootName)
   const loc = locate(root, value)
   const dir = await resolveExisting(loc)
   const stat = await fs.promises.stat(dir)
@@ -141,8 +141,8 @@ const listDir = async ({ workspace, path: value }) => {
   return { root, path: loc.rel, entries }
 }
 
-const readFile = async ({ workspace, path: value }) => {
-  const loc = locate(await resolveRoot(workspace), value)
+const readFile = async ({ workspace, rootName, path: value }) => {
+  const loc = locate(await resolveRoot(workspace, rootName), value)
   const real = await resolveExisting(loc)
   const stat = await fs.promises.stat(real)
   if (!stat.isFile()) throw httpError(400, 'Not a file')
@@ -163,8 +163,8 @@ const readFile = async ({ workspace, path: value }) => {
   }
 }
 
-const mediaPath = async ({ workspace, path: value }) => {
-  const loc = locate(await resolveRoot(workspace), value)
+const mediaPath = async ({ workspace, rootName, path: value }) => {
+  const loc = locate(await resolveRoot(workspace, rootName), value)
   if (!isMediaName(loc.name)) throw httpError(400, 'Not a media file')
   const real = await resolveExisting(loc)
   const stat = await fs.promises.stat(real)
@@ -172,12 +172,12 @@ const mediaPath = async ({ workspace, path: value }) => {
   return real
 }
 
-const writeFile = async ({ workspace, path: value, content, mtime }) => {
+const writeFile = async ({ workspace, rootName, path: value, content, mtime }) => {
   if (typeof content !== 'string') throw httpError(400, 'content must be a string')
   if (mtime !== undefined && mtime !== null && !Number.isFinite(mtime)) {
     throw httpError(400, 'mtime must be a number')
   }
-  const loc = locate(await resolveRoot(workspace), value)
+  const loc = locate(await resolveRoot(workspace, rootName), value)
   let target = await resolveTarget(loc)
   const existing = await lstatOrNull(target)
   if (existing) {
@@ -200,22 +200,22 @@ const writeFile = async ({ workspace, path: value, content, mtime }) => {
   return { path: loc.rel, size: stat.size, mtime: stat.mtimeMs }
 }
 
-const createFile = async ({ workspace, path: value }) => {
-  const loc = locate(await resolveRoot(workspace), value)
+const createFile = async ({ workspace, rootName, path: value }) => {
+  const loc = locate(await resolveRoot(workspace, rootName), value)
   const target = await resolveTarget(loc)
   await fs.promises.writeFile(target, '', { flag: 'wx' })
   return toEntry(loc.name, loc.rel, await fs.promises.stat(target))
 }
 
-const createDir = async ({ workspace, path: value }) => {
-  const loc = locate(await resolveRoot(workspace), value)
+const createDir = async ({ workspace, rootName, path: value }) => {
+  const loc = locate(await resolveRoot(workspace, rootName), value)
   const target = await resolveTarget(loc)
   await fs.promises.mkdir(target)
   return toEntry(loc.name, loc.rel, await fs.promises.stat(target))
 }
 
-const rename = async ({ workspace, from, to }) => {
-  const root = await resolveRoot(workspace)
+const rename = async ({ workspace, rootName, from, to }) => {
+  const root = await resolveRoot(workspace, rootName)
   const fromLoc = locate(root, from, 'from')
   const toLoc = locate(root, to, 'to')
   if (!fromLoc.segments.length) throw httpError(400, 'Cannot rename root')
@@ -347,21 +347,46 @@ const runRg = (root, query) => new Promise((resolve, reject) => {
   })
 })
 
-const search = async ({ workspace, query }) => {
+const search = async ({ workspace, rootName, query }) => {
   if (query !== undefined && query !== null && typeof query !== 'string') {
     throw httpError(400, 'query must be a string')
   }
   const q = String(query || '').trim()
   if (!q) return { query: '', truncated: false, files: [] }
   if (q.length > MAX_QUERY) throw httpError(400, 'Query too long')
-  return runRg(await resolveRoot(workspace), q)
+  return runRg(await resolveRoot(workspace, rootName), q)
 }
 
-const remove = async ({ workspace, path: value }) => {
-  const loc = locate(await resolveRoot(workspace), value)
+const remove = async ({ workspace, rootName, path: value }) => {
+  const loc = locate(await resolveRoot(workspace, rootName), value)
   if (!loc.segments.length) throw httpError(400, 'Cannot delete root')
   const { target } = await resolveLink(loc)
   await fs.promises.rm(target, { recursive: true, force: false })
+}
+
+const uploadName = (raw) => {
+  const name = path.basename(String(raw || '').replace(/\\/g, '/'))
+  if (!name || name === '.' || name === '..' || name.includes('\0')) throw httpError(400, 'Invalid file name')
+  return name
+}
+
+// Writes uploaded buffers into an existing directory; same-named files are overwritten.
+const uploadFiles = async ({ workspace, rootName, path: value, files }) => {
+  if (!files || !files.length) throw httpError(400, 'No files uploaded')
+  const loc = locate(await resolveRoot(workspace, rootName), value)
+  const dir = await resolveExisting(loc)
+  const stat = await fs.promises.stat(dir)
+  if (!stat.isDirectory()) throw httpError(400, 'Not a directory')
+  const written = []
+  for (const file of files) {
+    const name = uploadName(file.originalname)
+    const target = path.join(dir, name)
+    const existing = await lstatOrNull(target)
+    if (existing && !existing.isFile()) throw httpError(409, `${name} exists and is not a regular file`)
+    await fs.promises.writeFile(target, file.buffer)
+    written.push(toEntry(name, joinRel(loc.rel, name), await fs.promises.stat(target)))
+  }
+  return { files: written }
 }
 
 module.exports = {
@@ -376,4 +401,5 @@ module.exports = {
   rename,
   remove,
   search,
+  uploadFiles,
 }

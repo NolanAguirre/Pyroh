@@ -1,9 +1,11 @@
 const express = require('express')
 const config = require('../config')
 const fsRoutes = require('./fsRoutes')
+const uploadRoute = require('./routes/upload')
 
 const createApp = () => {
   const app = express()
+  app.use('/api/editor', uploadRoute)
   app.use('/api/editor', fsRoutes)
   app.use((err, _req, res, _next) => {
     res.status(err.status || 500).json({ error: err.message || String(err) })

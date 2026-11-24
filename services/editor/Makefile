@@ -6,6 +6,8 @@ help:
 	@echo "  build     Run the build script, if configured"
 	@echo "  start     Start the service in the foreground"
 	@echo "  help      Show this help message"
+	@echo ""
+	@echo "Env: EDITOR_ROOTS=name=/abs/path,name2=~/path  named roots selected with root=<name>"
 
 install:
 	npm install

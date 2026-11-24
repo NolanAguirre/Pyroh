@@ -16,7 +16,17 @@ const loadWorkspace = (id) => {
 
 const isAbsent = (value) => value === undefined || value === null || value === ''
 
-const resolveRoot = async (workspace) => {
+const resolveNamedRoot = async (rootName) => {
+  if (typeof rootName !== 'string') throw httpError(400, 'root must be a string')
+  if (!config.roots.has(rootName)) throw httpError(404, 'Root not found')
+  return fs.promises.realpath(config.roots.get(rootName))
+}
+
+const resolveRoot = async (workspace, rootName) => {
+  if (!isAbsent(rootName)) {
+    if (!isAbsent(workspace)) throw httpError(400, 'Pass root or workspace, not both')
+    return resolveNamedRoot(rootName)
+  }
   if (isAbsent(workspace)) return fs.promises.realpath(config.workBase)
   if (typeof workspace !== 'string') throw httpError(400, 'workspace must be a string')
   const found = WORKSPACE_ID.test(workspace)

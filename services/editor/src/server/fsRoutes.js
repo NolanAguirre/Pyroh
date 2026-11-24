@@ -1,40 +1,11 @@
 const express = require('express')
 const fileSystem = require('../store/fileSystem')
 const { messageFiles } = require('../store/messageFiles')
+const { sendError, route } = require('./sendError')
 
 const router = express.Router()
 
 router.use(express.json({ limit: '16mb' }))
-
-const CODE_ERRORS = {
-  ENOENT: [404, 'Not found'],
-  ENOTDIR: [404, 'Not found'],
-  EEXIST: [409, 'Already exists'],
-  ENOTEMPTY: [409, 'Already exists'],
-  EISDIR: [400, 'Not a file'],
-  EINVAL: [400, 'Invalid path'],
-  ENAMETOOLONG: [400, 'Name too long'],
-  EACCES: [403, 'Permission denied'],
-  EPERM: [403, 'Permission denied'],
-}
-
-const sendError = (res, err) => {
-  if (err && err.httpStatus) {
-    return res.status(err.httpStatus).json({ error: err.message, ...err.extra })
-  }
-  const mapped = err && CODE_ERRORS[err.code]
-  if (mapped) return res.status(mapped[0]).json({ error: mapped[1] })
-  console.error(err)
-  res.status(500).json({ error: err && err.message ? err.message : String(err) })
-}
-
-const route = (fn) => async (req, res) => {
-  try {
-    await fn(req, res)
-  } catch (err) {
-    sendError(res, err)
-  }
-}
 
 const bodyOf = (req) => (req.body && typeof req.body === 'object' ? req.body : {})
 
@@ -46,23 +17,25 @@ router.post('/message-files', route(async (req, res) => {
   res.json(await messageFiles({ workspace, text }))
 }))
 
+const scopeOf = (source) => ({ workspace: source.workspace, rootName: source.root })
+
 router.get('/search', route(async (req, res) => {
   noStore(res)
-  res.json(await fileSystem.search({ workspace: req.query.workspace, query: req.query.q }))
+  res.json(await fileSystem.search({ ...scopeOf(req.query), query: req.query.q }))
 }))
 
 router.get('/list', route(async (req, res) => {
   noStore(res)
-  res.json(await fileSystem.listDir({ workspace: req.query.workspace, path: req.query.path }))
+  res.json(await fileSystem.listDir({ ...scopeOf(req.query), path: req.query.path }))
 }))
 
 router.get('/file', route(async (req, res) => {
   noStore(res)
-  res.json(await fileSystem.readFile({ workspace: req.query.workspace, path: req.query.path }))
+  res.json(await fileSystem.readFile({ ...scopeOf(req.query), path: req.query.path }))
 }))
 
 router.get('/raw', route(async (req, res) => {
-  const filePath = await fileSystem.mediaPath({ workspace: req.query.workspace, path: req.query.path })
+  const filePath = await fileSystem.mediaPath({ ...scopeOf(req.query), path: req.query.path })
   noStore(res)
   res.sendFile(filePath, { dotfiles: 'allow' }, (err) => {
     if (!err) return
@@ -72,27 +45,29 @@ router.get('/raw', route(async (req, res) => {
 }))
 
 router.put('/file', route(async (req, res) => {
-  const { workspace, path, content, mtime } = bodyOf(req)
-  res.json(await fileSystem.writeFile({ workspace, path, content, mtime }))
+  const body = bodyOf(req)
+  const { path, content, mtime } = body
+  res.json(await fileSystem.writeFile({ ...scopeOf(body), path, content, mtime }))
 }))
 
 router.post('/file', route(async (req, res) => {
-  const { workspace, path } = bodyOf(req)
-  res.status(201).json(await fileSystem.createFile({ workspace, path }))
+  const body = bodyOf(req)
+  res.status(201).json(await fileSystem.createFile({ ...scopeOf(body), path: body.path }))
 }))
 
 router.post('/dir', route(async (req, res) => {
-  const { workspace, path } = bodyOf(req)
-  res.status(201).json(await fileSystem.createDir({ workspace, path }))
+  const body = bodyOf(req)
+  res.status(201).json(await fileSystem.createDir({ ...scopeOf(body), path: body.path }))
 }))
 
 router.post('/rename', route(async (req, res) => {
-  const { workspace, from, to } = bodyOf(req)
-  res.json(await fileSystem.rename({ workspace, from, to }))
+  const body = bodyOf(req)
+  const { from, to } = body
+  res.json(await fileSystem.rename({ ...scopeOf(body), from, to }))
 }))
 
 router.delete('/', route(async (req, res) => {
-  await fileSystem.remove({ workspace: req.query.workspace, path: req.query.path })
+  await fileSystem.remove({ ...scopeOf(req.query), path: req.query.path })
   res.status(204).end()
 }))
 

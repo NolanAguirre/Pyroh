@@ -65,24 +65,9 @@ const createChatApi = () => {
     }
   }
 
-  // Mirrors an S3 presigned upload: ask for a PUT url, then send the raw file bytes to it.
-  const uploadFile = async (path, file) => {
-    const { url } = await post('/uploads', { path })
-    const response = await fetch(`${base}${url}`, {
-      method: 'PUT',
-      credentials: 'same-origin',
-      cache: 'no-store',
-      headers: { 'Content-Type': 'application/octet-stream' },
-      body: file,
-    })
-    const result = await response.json().catch(() => ({}))
-    if (!response.ok) throw new Error(typeof result.error === 'string' ? result.error : 'The upload could not be completed.')
-    return result
-  }
-
   const exportUrl = id => `${base}/conversations/${encodeURIComponent(id)}/export`
 
-  return { get, post, sendMessage, uploadFile, exportUrl }
+  return { get, post, sendMessage, exportUrl }
 }
 
 export default createChatApi

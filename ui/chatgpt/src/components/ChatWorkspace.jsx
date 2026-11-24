@@ -65,8 +65,6 @@ const ChatWorkspace = () => {
   const [sending, setSending] = useState(false)
   const [filesEnabled, setFilesEnabled] = useState(true)
   const [welcome, setWelcome] = useState(false)
-  const [uploading, setUploading] = useState(false)
-  const uploadInput = useRef(null)
   const selection = useRef(0)
   const busy = useRef(false)
   const accountId = auth?.authenticated ? auth.account?.id : null
@@ -285,23 +283,6 @@ const ChatWorkspace = () => {
     }
   }
 
-  const upload = async event => {
-    const chosen = [...event.target.files]
-    event.target.value = ''
-    if (!chosen.length) return
-    setUploading(true)
-    setError('')
-    setNotice('')
-    try {
-      for (const file of chosen) await api.uploadFile(file.name, file)
-      setNotice(`Uploaded ${chosen.map(file => file.name).join(', ')} to your files.`)
-    } catch (failure) {
-      setError(failure.message)
-    } finally {
-      setUploading(false)
-    }
-  }
-
   const dismissWelcome = () => {
     try {
       localStorage.setItem(`chatgpt-plan-welcome:${accountId}`, '1')
@@ -474,12 +455,6 @@ const ChatWorkspace = () => {
                       <input type="checkbox" checked={filesEnabled} onChange={event => setFilesEnabled(event.target.checked)} disabled={sending} />
                       <span>Workspace files</span>
                     </label>
-                  </DevScope>
-                  <DevScope id="k4w9zrf" state={{ uploading }}>
-                    <div className="row chatgpt__upload">
-                      <input ref={uploadInput} type="file" className="chatgpt__upload-input" multiple onChange={upload} />
-                      <Button devId="m7c2xha" type="button" variant="secondary" size="sm" disabled={!accountId || uploading} loading={uploading} onClick={() => uploadInput.current?.click()}>Upload file</Button>
-                    </div>
                   </DevScope>
                   {conversation && <Button devId="qglxpk0" type="button" variant="ghost" size="sm" disabled={sending || loading} onClick={() => openConversation(conversation.id)}>Reload</Button>}
                   {conversation && <DevScope id="s486mp5" state={{ conversationId: conversation.id }}><a className="chatgpt__export" href={api.exportUrl(conversation.id)} download>Export JSON</a></DevScope>}
