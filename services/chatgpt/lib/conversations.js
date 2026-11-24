@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { failure, requireUuid } from './errors.js'
 
-export const publicConversation = row => ({ id: row.id, title: row.title, model: row.model, created_at: row.created_at, updated_at: row.updated_at })
+export const publicConversation = row => ({ id: row.id, title: row.title, model: row.model, archived: Boolean(row.archived), created_at: row.created_at, updated_at: row.updated_at })
 export const publicMessage = row => ({
   id: row.id,
   role: row.role,
@@ -25,9 +25,15 @@ export const createConversations = pool => {
     const result = await connection.query('SELECT * FROM chatgpt.messages WHERE conversation_id = $1 AND NOT deleted ORDER BY sequence', [id])
     return result.rows
   }
-  const list = async accountId => {
-    const result = await pool.query('SELECT * FROM chatgpt.conversations WHERE account_id = $1 AND NOT deleted ORDER BY updated_at DESC, id', [accountId])
+  const list = async (accountId, archived = false) => {
+    const result = await pool.query('SELECT * FROM chatgpt.conversations WHERE account_id = $1 AND archived = $2 AND NOT deleted ORDER BY updated_at DESC, id', [accountId, archived])
     return result.rows.map(publicConversation)
+  }
+  const archive = async (accountId, id, archived) => {
+    requireUuid(id)
+    const result = await pool.query('UPDATE chatgpt.conversations SET archived = $3 WHERE id = $1 AND account_id = $2 AND NOT deleted RETURNING *', [id, accountId, archived])
+    if (!result.rows[0]) throw failure(404, 'Conversation not found')
+    return publicConversation(result.rows[0])
   }
   const create = async (accountId, model) => {
     const result = await pool.query('INSERT INTO chatgpt.conversations (id, account_id, model) VALUES ($1, $2, $3) RETURNING *', [randomUUID(), accountId, model])
@@ -46,5 +52,5 @@ export const createConversations = pool => {
       messages: rows.map(row => ({ ...publicMessage(row), updated_at: row.updated_at, provider_response: row.provider_response, usage: row.usage }))
     }
   }
-  return { get, messages, list, create, detail, exported }
+  return { get, messages, list, archive, create, detail, exported }
 }

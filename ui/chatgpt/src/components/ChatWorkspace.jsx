@@ -6,6 +6,8 @@ import Transcript from '../common/Transcript.jsx'
 
 const api = createChatApi()
 
+const listPath = archived => archived ? '/conversations?archived=true' : '/conversations'
+
 const formatChatDate = value => {
   if (!value) return ''
   const date = new Date(value)
@@ -64,6 +66,7 @@ const ChatWorkspace = ({ auth, setAuth }) => {
   const [sending, setSending] = useState(false)
   const [filesEnabled, setFilesEnabled] = useState(true)
   const [welcome, setWelcome] = useState(false)
+  const [showArchived, setShowArchived] = useState(false)
   const selection = useRef(0)
   const busy = useRef(false)
   const accountId = auth?.authenticated ? auth.account?.id : null
@@ -102,6 +105,7 @@ const ChatWorkspace = ({ auth, setAuth }) => {
     setDraft('')
     setSearch('')
     setWelcome(false)
+    setShowArchived(false)
     if (!accountId) {
       setLoading(false)
       return () => { active = false }
@@ -272,13 +276,47 @@ const ChatWorkspace = ({ auth, setAuth }) => {
       }
     } finally {
       try {
-        const result = await api.get('/conversations')
+        const result = await api.get(listPath(showArchived))
         setConversations(result.conversations)
       } catch {
         setNotice('Chat list could not be refreshed. Reopen the page to reconnect.')
       }
       busy.current = false
       setSending(false)
+    }
+  }
+
+  const toggleArchived = async () => {
+    if (busy.current) return
+    const next = !showArchived
+    setActing(true)
+    setError('')
+    try {
+      const result = await api.get(listPath(next))
+      setConversations(result.conversations)
+      setShowArchived(next)
+      setSearch('')
+    } catch (failure) {
+      setError(failure.message)
+    } finally {
+      setActing(false)
+    }
+  }
+
+  const archiveConversation = async chat => {
+    if (busy.current) return
+    const archived = !chat.archived
+    setActing(true)
+    setError('')
+    try {
+      await api.post(`/conversations/${encodeURIComponent(chat.id)}/archive`, { archived })
+      setConversations(current => current.filter(item => item.id !== chat.id))
+      setConversation(current => current?.id === chat.id ? { ...current, archived } : current)
+      setNotice(archived ? 'Chat archived.' : 'Chat restored.')
+    } catch (failure) {
+      setError(failure.message)
+    } finally {
+      setActing(false)
     }
   }
 
@@ -359,8 +397,9 @@ const ChatWorkspace = ({ auth, setAuth }) => {
             </div>
             <div className="chatgpt__history column">
               <div className="row chatgpt__history-header">
-                <h2 className="chatgpt__section-title">Saved chats</h2>
+                <h2 className="chatgpt__section-title">{showArchived ? 'Archived chats' : 'Saved chats'}</h2>
                 <span className="chatgpt__count">{query ? `${visibleConversations.length} / ${conversations.length}` : conversations.length}</span>
+                {accountId && <Button devId="k3w8z5d" type="button" variant="ghost" size="sm" onClick={toggleArchived} disabled={sending || acting || loading}>{showArchived ? 'Back' : 'Archived'}</Button>}
               </div>
               {conversations.length > 0 && (
                 <DevScope id="fcxnq67">
@@ -383,20 +422,25 @@ const ChatWorkspace = ({ auth, setAuth }) => {
                           const isActive = conversation?.id === chat.id
                           const modelLabel = models.find(item => item.id === chat.model)?.name || chat.model
                           return (
-                            <DevScope id="rnpvzst" key={chat.id} state={{ chatId: chat.id, active: isActive }}>
-                              <button type="button" className={`chat-list__item column${isActive ? ' chat-list__item--active' : ''}`} aria-current={isActive ? 'page' : undefined} onClick={() => openConversation(chat.id)} disabled={sending || acting}>
-                                <div className="row chat-list__row">
-                                  <span className="chat-list__indicator" aria-hidden="true" />
-                                  <span className="chat-list__title">{chat.title || 'New chat'}</span>
-                                  <span className="chat-list__date">{formatChatDate(chat.updated_at || chat.created_at)}</span>
-                                </div>
-                                {(modelLabel || isActive) && (
-                                  <div className="row chat-list__footer">
-                                    {modelLabel && <span className="chat-list__meta">{modelLabel}</span>}
-                                    {isActive && <Badge variant={sending ? 'info' : 'success'} size="small">{sending ? 'Streaming' : 'Active'}</Badge>}
+                            <DevScope id="rnpvzst" key={chat.id} state={{ chatId: chat.id, active: isActive, archived: Boolean(chat.archived) }}>
+                              <div className="chat-list__entry">
+                                <button type="button" className={`chat-list__item column${isActive ? ' chat-list__item--active' : ''}`} aria-current={isActive ? 'page' : undefined} onClick={() => openConversation(chat.id)} disabled={sending || acting}>
+                                  <div className="row chat-list__row">
+                                    <span className="chat-list__indicator" aria-hidden="true" />
+                                    <span className="chat-list__title">{chat.title || 'New chat'}</span>
+                                    <span className="chat-list__date">{formatChatDate(chat.updated_at || chat.created_at)}</span>
                                   </div>
-                                )}
-                              </button>
+                                  {(modelLabel || isActive) && (
+                                    <div className="row chat-list__footer">
+                                      {modelLabel && <span className="chat-list__meta">{modelLabel}</span>}
+                                      {isActive && <Badge variant={sending ? 'info' : 'success'} size="small">{sending ? 'Streaming' : 'Active'}</Badge>}
+                                    </div>
+                                  )}
+                                </button>
+                                <span className="chat-list__archive">
+                                  <Button devId="m7r2q9t" type="button" variant="ghost" size="sm" onClick={() => archiveConversation(chat)} disabled={sending || acting} aria-label={`${chat.archived ? 'Restore' : 'Archive'} ${chat.title || 'New chat'}`}>{chat.archived ? 'Restore' : 'Archive'}</Button>
+                                </span>
+                              </div>
                             </DevScope>
                           )
                         })}
@@ -413,7 +457,7 @@ const ChatWorkspace = ({ auth, setAuth }) => {
                           </div>
                         ) : (
                           <>
-                            <strong className="chat-list__empty-title">{query ? 'No matching chats' : 'No saved chats yet'}</strong>
+                            <strong className="chat-list__empty-title">{query ? 'No matching chats' : showArchived ? 'No archived chats' : 'No saved chats yet'}</strong>
                             <p className="chatgpt__hint">{query ? 'No saved chats match your filter.' : 'Start a conversation to save it locally in your workspace.'}</p>
                             {query && <Button devId="c8v2n1q" type="button" variant="secondary" size="sm" onClick={() => setSearch('')}>Reset filter</Button>}
                           </>

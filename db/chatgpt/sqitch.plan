@@ -3,3 +3,4 @@
 
 v1.000.0 2026-11-22T02:44:44Z Toolkit <toolkit@localhost> # initial database
 v1.001.0 [v1.000.0] 2026-11-22T05:40:22Z nolan <nolan@nolan> # add chatgpt service schema
+v1.002.0 [v1.001.0] 2026-11-24T03:10:00Z nolan <nolan@nolan> # add conversation archiving

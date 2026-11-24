@@ -487,6 +487,23 @@ select:focus,
   gap: 0.15rem;
 }
 
+.chat-list__entry {
+  position: relative;
+}
+
+.chat-list__archive {
+  position: absolute;
+  top: 0.25rem;
+  right: 0.25rem;
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+
+.chat-list__entry:hover .chat-list__archive,
+.chat-list__archive:focus-within {
+  opacity: 1;
+}
+
 .chat-list__item {
   position: relative;
   text-align: left;
