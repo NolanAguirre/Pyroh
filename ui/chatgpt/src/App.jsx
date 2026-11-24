@@ -18,7 +18,7 @@ const App = () => {
   return (
     <DevInspector enabled={import.meta.env.DEV} forms={harnessPlugin.forms} views={harnessPlugin.views}>
       <div className="chatgpt__shell column">
-        <Tabs tabs={TABS} active={tab} onSelect={setTab} />
+        <Tabs devId="wwev06a" tabs={TABS} active={tab} onSelect={setTab} />
         <div className="chatgpt__pane" hidden={tab !== 'chat'}>
           <ChatPage />
         </div>

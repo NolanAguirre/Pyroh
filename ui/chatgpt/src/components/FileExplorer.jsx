@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Button } from 'component-library'
+import { Button, DevScope } from 'component-library'
 import createEditorApi from '../common/editorApi.js'
 
 const api = createEditorApi()
@@ -18,13 +18,20 @@ const Breadcrumbs = ({ path, onOpen }) => {
   const segments = path ? path.split('/') : []
   return (
     <div className="row file-explorer__crumbs">
-      <button type="button" className="file-explorer__crumb" onClick={() => onOpen('')}>{api.root}</button>
-      {segments.map((segment, index) => (
-        <span className="row file-explorer__crumb-item" key={segments.slice(0, index + 1).join('/')}>
-          <span className="file-explorer__crumb-separator">/</span>
-          <button type="button" className="file-explorer__crumb" onClick={() => onOpen(segments.slice(0, index + 1).join('/'))}>{segment}</button>
-        </span>
-      ))}
+      <DevScope id="akx5y8l" state={{ path: '' }}>
+        <button type="button" className="file-explorer__crumb" onClick={() => onOpen('')}>{api.root}</button>
+      </DevScope>
+      {segments.map((segment, index) => {
+        const crumbPath = segments.slice(0, index + 1).join('/')
+        return (
+          <DevScope id="475c0g3" key={crumbPath} state={{ path: crumbPath }}>
+            <span className="row file-explorer__crumb-item">
+              <span className="file-explorer__crumb-separator">/</span>
+              <button type="button" className="file-explorer__crumb" onClick={() => onOpen(crumbPath)}>{segment}</button>
+            </span>
+          </DevScope>
+        )
+      })}
     </div>
   )
 }
@@ -32,17 +39,19 @@ const Breadcrumbs = ({ path, onOpen }) => {
 const FileRow = ({ entry, onOpen }) => {
   const isDir = entry.type === 'dir'
   return (
-    <li className={`row file-explorer__entry${isDir ? ' file-explorer__entry--dir' : ''}`}>
-      {isDir
-        ? <button type="button" className="file-explorer__name file-explorer__name--dir" onClick={() => onOpen(entry.path)}>{entry.name}/</button>
-        : <span className="file-explorer__name">{entry.name}</span>}
-      <span className="file-explorer__size">{isDir ? '' : formatSize(entry.size)}</span>
-      <span className="file-explorer__time">{formatTime(entry.mtime)}</span>
-    </li>
+    <DevScope id="1b9tac5" state={{ path: entry.path, type: entry.type }}>
+      <li className={`row file-explorer__entry${isDir ? ' file-explorer__entry--dir' : ''}`}>
+        {isDir
+          ? <button type="button" className="file-explorer__name file-explorer__name--dir" onClick={() => onOpen(entry.path)}>{entry.name}/</button>
+          : <span className="file-explorer__name">{entry.name}</span>}
+        <span className="file-explorer__size">{isDir ? '' : formatSize(entry.size)}</span>
+        <span className="file-explorer__time">{formatTime(entry.mtime)}</span>
+      </li>
+    </DevScope>
   )
 }
 
-const FileExplorer = ({ active }) => {
+const FileExplorer = ({ active, devId }) => {
   const [path, setPath] = useState('')
   const [entries, setEntries] = useState([])
   const [loading, setLoading] = useState(false)
@@ -113,32 +122,36 @@ const FileExplorer = ({ active }) => {
   }
 
   return (
-    <section className="column file-explorer">
-      <header className="row file-explorer__toolbar">
-        <Breadcrumbs path={path} onOpen={open} />
-        <div className="row file-explorer__actions">
-          <Button type="button" variant="ghost" size="sm" disabled={!path || loading} onClick={() => open(parentOf(path))}>Up</Button>
-          <Button type="button" variant="ghost" size="sm" disabled={loading} onClick={() => load(path)}>Refresh</Button>
-          <input ref={input} type="file" className="file-explorer__input" multiple onChange={choose} />
-          <Button type="button" variant="secondary" size="sm" disabled={uploading} loading={uploading} onClick={() => input.current?.click()}>Upload files</Button>
+    <DevScope id={devId} state={{ path, loading, uploading, dragging }}>
+      <section className="column file-explorer">
+        <header className="row file-explorer__toolbar">
+          <Breadcrumbs path={path} onOpen={open} />
+          <div className="row file-explorer__actions">
+            <Button devId="ckgf5op" type="button" variant="ghost" size="sm" disabled={!path || loading} onClick={() => open(parentOf(path))}>Up</Button>
+            <Button devId="vedsd71" type="button" variant="ghost" size="sm" disabled={loading} onClick={() => load(path)}>Refresh</Button>
+            <DevScope id="xm76dyy" state={{ uploading }}>
+              <input ref={input} type="file" className="file-explorer__input" multiple onChange={choose} />
+            </DevScope>
+            <Button devId="1jtk1wr" type="button" variant="secondary" size="sm" disabled={uploading} loading={uploading} onClick={() => input.current?.click()}>Upload files</Button>
+          </div>
+        </header>
+        {error && <DevScope id="y4n1pvk"><div className="file-explorer__alert file-explorer__alert--error" role="alert">{error}</div></DevScope>}
+        {notice && <DevScope id="za7bl9f"><div className="file-explorer__alert">{notice}</div></DevScope>}
+        <div
+          className={`column file-explorer__list${dragging ? ' file-explorer__list--dragging' : ''}`}
+          onDragOver={dragOver}
+          onDragLeave={dragLeave}
+          onDrop={drop}
+        >
+          {!loading && !entries.length && <p className="file-explorer__empty">This folder is empty. Drop files here to upload.</p>}
+          {entries.length > 0 && (
+            <ul className="column file-explorer__entries">
+              {entries.map(entry => <FileRow entry={entry} onOpen={open} key={entry.path} />)}
+            </ul>
+          )}
         </div>
-      </header>
-      {error && <div className="file-explorer__alert file-explorer__alert--error" role="alert">{error}</div>}
-      {notice && <div className="file-explorer__alert">{notice}</div>}
-      <div
-        className={`column file-explorer__list${dragging ? ' file-explorer__list--dragging' : ''}`}
-        onDragOver={dragOver}
-        onDragLeave={dragLeave}
-        onDrop={drop}
-      >
-        {!loading && !entries.length && <p className="file-explorer__empty">This folder is empty. Drop files here to upload.</p>}
-        {entries.length > 0 && (
-          <ul className="column file-explorer__entries">
-            {entries.map(entry => <FileRow entry={entry} onOpen={open} key={entry.path} />)}
-          </ul>
-        )}
-      </div>
-    </section>
+      </section>
+    </DevScope>
   )
 }
 
