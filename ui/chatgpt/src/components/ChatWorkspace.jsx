@@ -1,10 +1,80 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Badge, Button, DevScope, Skeleton } from 'component-library'
+import { Badge, Button, DevScope, Popup, Skeleton } from 'component-library'
 import createChatApi from '../common/chatApi.js'
 import Composer from '../common/Composer.jsx'
 import Transcript from '../common/Transcript.jsx'
 
 const api = createChatApi()
+
+const AccountTrigger = ({ accountName, connectionTone, connectionLabel, popup, onClick }) => {
+  return (
+    <button
+      type="button"
+      className="account__trigger row"
+      onClick={onClick}
+      aria-haspopup="dialog"
+      aria-expanded={Boolean(popup?.isOpen)}
+    >
+      <div className="row account__summary">
+        <span className={`account__dot account__dot--${connectionTone}`} aria-hidden="true" />
+        <div className="column account__identity">
+          <strong className="account__name">{accountName}</strong>
+          <span className="account__status">{connectionLabel}</span>
+        </div>
+      </div>
+      <span className="account__manage">Options</span>
+    </button>
+  )
+}
+
+const AccountPopup = ({
+  auth,
+  accountId,
+  accountName,
+  planEnabled,
+  connectionTone,
+  connectionLabel,
+  acting,
+  sending,
+  loading,
+  loginUrl,
+  onSelectAccount,
+  onStartSignIn,
+  onRefreshAuth,
+  onSignOut,
+}) => {
+  return (
+    <div className="account__popup-body column">
+      <div className="row account__header">
+        <div className="column account__identity">
+          <span className="account__label">ChatGPT Account</span>
+          <strong className="account__title">{accountName}</strong>
+        </div>
+        <Badge variant={connectionTone} size="small">{connectionLabel}</Badge>
+      </div>
+      {auth?.authenticated && !planEnabled && <p className="chatgpt__hint">Sign in again and allow ChatGPT plan use to send messages.</p>}
+      {!auth?.authenticated && <p className="chatgpt__hint">Sign in with your ChatGPT account to use your plan and saved chats.</p>}
+      {auth?.accounts?.length > 0 && (
+        <DevScope id="ao528pg" state={{ accountId }}>
+          <label className="column account__field">
+            <span>Saved accounts</span>
+            <select value={auth?.account?.id || ''} onChange={event => onSelectAccount(event.target.value)} disabled={acting || sending || loading}>
+              <option value="" disabled>Select an account</option>
+              {auth.accounts.map(account => <option key={account.id} value={account.id}>{account.label || account.email || account.id}</option>)}
+            </select>
+          </label>
+        </DevScope>
+      )}
+      {(!auth?.authenticated || !planEnabled) && <Button devId="b6e2uhr" type="button" variant="primary" data-oai-siwc-button="" disabled={acting || sending || !auth} onClick={() => onStartSignIn(auth?.account?.id)}>Continue with ChatGPT</Button>}
+      {loginUrl && <DevScope id="xsi3blg"><a className="account__signin-link" href={loginUrl} target="_blank" rel="noreferrer">Open sign-in page</a></DevScope>}
+      <div className="row account__actions">
+        <Button devId="i79oyzl" type="button" variant="secondary" size="sm" onClick={onRefreshAuth} disabled={acting || sending}>Refresh</Button>
+        {auth?.accounts?.length > 0 && <Button devId="8h4ynxs" type="button" variant="ghost" size="sm" onClick={() => onStartSignIn()} disabled={acting || sending}>Add account</Button>}
+        {auth?.authenticated && <Button devId="tj073yh" type="button" variant="ghost" size="sm" onClick={onSignOut} disabled={acting || sending}>Sign out</Button>}
+      </div>
+    </div>
+  )
+}
 
 const listPath = archived => archived ? '/conversations?archived=true' : '/conversations'
 
@@ -351,6 +421,8 @@ const ChatWorkspace = ({ auth, setAuth }) => {
         ? 'Plan required'
         : 'Not connected'
 
+  const accountName = auth?.account?.email || auth?.account?.label || 'Connect ChatGPT'
+
   return (
     <DevScope id="tzqky7w" state={{ accountId, loading, sending, acting }}>
       <main className="chatgpt">
@@ -365,33 +437,30 @@ const ChatWorkspace = ({ auth, setAuth }) => {
                 <Button devId="p5afy22" type="button" variant="primary" size="sm" onClick={newConversation} disabled={!accountId || sending || acting}>New chat</Button>
               </header>
               <DevScope id="13vxs3u" state={{ accountId, authenticated: Boolean(auth?.authenticated), planEnabled, acting }}>
-                <section className="account column card-section" aria-label="ChatGPT account">
-                  <div className="row account__header">
-                    <div className="column account__identity">
-                      <span className="account__label">Account</span>
-                      <strong className="account__name">{auth?.account?.email || auth?.account?.label || 'Connect ChatGPT'}</strong>
-                    </div>
-                    <Badge variant={connectionTone} size="small">{connectionLabel}</Badge>
-                  </div>
-                  {auth?.accounts?.length > 0 && (
-                    <DevScope id="ao528pg" state={{ accountId }}>
-                      <label className="column account__field">
-                        <span>Saved accounts</span>
-                        <select value={auth?.account?.id || ''} onChange={event => selectAccount(event.target.value)} disabled={acting || sending || loading}>
-                          <option value="" disabled>Select an account</option>
-                          {auth.accounts.map(account => <option key={account.id} value={account.id}>{account.label || account.email || account.id}</option>)}
-                        </select>
-                      </label>
-                    </DevScope>
-                  )}
-                  {auth?.authenticated && !planEnabled && <p className="chatgpt__hint">Sign in again and allow ChatGPT plan use to send messages.</p>}
-                  {(!auth?.authenticated || !planEnabled) && <Button devId="b6e2uhr" type="button" variant="primary" data-oai-siwc-button="" disabled={acting || sending || !auth} onClick={() => startSignIn(auth?.account?.id)}>Continue with ChatGPT</Button>}
-                  <div className="row account__actions">
-                    <Button devId="i79oyzl" type="button" variant="secondary" size="sm" onClick={refreshAuth} disabled={acting || sending}>Refresh</Button>
-                    {auth?.accounts?.length > 0 && <Button devId="8h4ynxs" type="button" variant="ghost" size="sm" onClick={() => startSignIn()} disabled={acting || sending}>Add account</Button>}
-                    {auth?.authenticated && <Button devId="tj073yh" type="button" variant="ghost" size="sm" onClick={signOut} disabled={acting || sending}>Sign out</Button>}
-                  </div>
-                  {loginUrl && <DevScope id="xsi3blg"><a className="account__signin-link" href={loginUrl} target="_blank" rel="noreferrer">Open sign-in page</a></DevScope>}
+                <section className="account" aria-label="ChatGPT account">
+                  <Popup devId="ac8p2m4" triggerDevId="ac4t9k2" panelClassName="account__popup">
+                    <AccountPopup
+                      auth={auth}
+                      accountId={accountId}
+                      accountName={accountName}
+                      planEnabled={planEnabled}
+                      connectionTone={connectionTone}
+                      connectionLabel={connectionLabel}
+                      acting={acting}
+                      sending={sending}
+                      loading={loading}
+                      loginUrl={loginUrl}
+                      onSelectAccount={selectAccount}
+                      onStartSignIn={startSignIn}
+                      onRefreshAuth={refreshAuth}
+                      onSignOut={signOut}
+                    />
+                    <AccountTrigger
+                      accountName={accountName}
+                      connectionTone={connectionTone}
+                      connectionLabel={connectionLabel}
+                    />
+                  </Popup>
                 </section>
               </DevScope>
             </div>
