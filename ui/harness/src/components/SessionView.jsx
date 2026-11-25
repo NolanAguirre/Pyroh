@@ -632,6 +632,18 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
                 >
                   {readAloud.active ? 'Stop reading' : 'Read aloud'}
                 </Button>
+                <Button
+                  type="button"
+                  variant={readAloud.active ? 'danger' : 'secondary'}
+                  size="sm"
+                  onClick={readAloud.toggleFull}
+                  disabled={!readAloud.active && !readAloud.hasFullText}
+                  aria-pressed={readAloud.active}
+                  title={readAloud.active ? 'Stop reading' : 'Read the first user prompt after rewriting, then the latest chat message aloud'}
+                  devId="hr8f4r2"
+                >
+                  {readAloud.active ? 'Stop reading' : 'Read full'}
+                </Button>
                 <span className="composer__shortcut-hint">⌘↵ / Ctrl↵</span>
                 {canQueue && (
                   <Button
