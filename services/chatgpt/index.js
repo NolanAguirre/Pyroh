@@ -22,6 +22,7 @@ import conversationCreate from './routes/conversationCreate.js'
 import conversation from './routes/conversation.js'
 import conversationExport from './routes/conversationExport.js'
 import conversationArchive from './routes/conversationArchive.js'
+import conversationPin from './routes/conversationPin.js'
 import messageCreate from './routes/messageCreate.js'
 import uploadCreate from './routes/uploadCreate.js'
 import upload from './routes/upload.js'
@@ -74,6 +75,7 @@ app.post('/conversations', conversationCreate(sessions, store, provider))
 app.get('/conversations/:id', conversation(sessions, store))
 app.get('/conversations/:id/export', conversationExport(sessions, store))
 app.post('/conversations/:id/archive', conversationArchive(sessions, store))
+app.post('/conversations/:id/pin', conversationPin(sessions, store))
 app.post('/conversations/:id/messages', messageCreate(sessions, turns))
 app.post('/uploads', uploadCreate(sessions, uploads))
 app.get('/files', listFiles(sessions, files))
