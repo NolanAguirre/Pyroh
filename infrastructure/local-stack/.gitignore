@@ -5,3 +5,4 @@
 /scan/*/.cleanup-failed
 /stack.lock
 /shutdown-status
+/scan/services.kokoro.start/down

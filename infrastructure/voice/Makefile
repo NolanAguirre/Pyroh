@@ -2,6 +2,8 @@
 .PHONY: help reload piper-install piper-download piper-start piper-up piper-down piper-restart
 
 help:
+	@echo 'Speech synthesis uses services/kokoro. Setup: make -C ../../services/kokoro help'
+	@echo 'The Piper commands below are legacy manual tools, excluded from stack startup.'
 	@echo 'reload  Reload nginx with voice API routing'
 	@echo 'API     /api/voice/transcriptions and /api/voice/speech (also under /harness)'
 	@echo 'piper-install   Install Piper 1.8.0 with HTTP support and the five-voice bundle (Python 3.9+)'
@@ -21,8 +23,8 @@ help:
 	@printf '%s\n' '  Use environment variables or services/voice/env-dir/$${ENV_USER:-$$USER}/{PIPER_VOICE,PIPER_PORT,TTS_ENABLED}.'
 	@printf '%s\n' '  Piper targets load services/voice/env-dir; env-dir values override inherited variables.'
 	@printf '%s\n' '  Install and download never start Piper. Use a separate start command when ready.'
-	@printf '%s\n' '  PIPER_PORT defaults to 5000; use the same setting for Piper and the voice API.'
-	@printf '%s\n' '  Start the voice API separately with TTS_ENABLED=true. No cloud API key is needed.'
+	@printf '%s\n' '  PIPER_PORT defaults to 5000 for the legacy standalone engine.'
+	@printf '%s\n' '  The voice API uses KOKORO_URL. Piper settings no longer configure its speech provider.'
 	@printf '%s\n' '  CPU inference only. Request cancellation closes HTTP but may not stop Piper inference already running.'
 
 reload:

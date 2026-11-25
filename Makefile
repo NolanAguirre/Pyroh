@@ -107,6 +107,7 @@ help: ## Show this help
 	@printf '%s\n' '  services.notepad.build           notepad: Run the configured build'
 	@printf '%s\n' '  services.notepad.start           notepad: Start the foreground notepad API'
 	@printf '%s\n' '  services.notepad.help            notepad: Show service help'
+	@printf '%s\n' '  services.kokoro.help              Kokoro setup, CPU/CUDA options, model download and startup'
 	@printf '%s\n' '  services.voice.install           Install voice service dependencies'
 	@printf '%s\n' '  services.voice.build             Run the voice service build if configured'
 	@printf '%s\n' '  services.voice.start             Start the voice transcription API'
@@ -473,6 +474,8 @@ install.system: ## Install Ubuntu/Fedora/Amazon Linux/macOS system dependencies
 install: ## Install all services and UIs, including python venvs
 	$(MAKE) services.harness.install
 	$(MAKE) services.voice.install
+	$(MAKE) services.kokoro.install.js
+	$(MAKE) services.kokoro.install
 	$(MAKE) services.agent-spawn.install
 	$(MAKE) services.terminal.install
 	$(MAKE) services.editor.install
@@ -508,7 +511,8 @@ install.js: ## Install only JS packages across all services and UIs
 	$(MAKE) ui.analytics.install
 	$(MAKE) ui.chatgpt.install
 
-install.py: ## Install python venvs for the GPU services
+install.py: ## Install python venvs for the ML services
+	$(MAKE) services.kokoro.install.python
 	$(MAKE) services.categorizer.install.python
 
 start: ## Start the harness stack; Ctrl+C closes the terminal host and shells
@@ -691,3 +695,8 @@ ui.chatgpt.help ui.chatgpt.install ui.chatgpt.build ui.chatgpt.start:
 
 infrastructure.chatgpt.help infrastructure.chatgpt.reload:
 	$(MAKE) -C infrastructure/chatgpt $(patsubst infrastructure.chatgpt.%,%,$@)
+
+.PHONY: services.kokoro.help services.kokoro.install services.kokoro.install.js services.kokoro.install.python services.kokoro.install.model services.kokoro.build services.kokoro.start services.kokoro.bounce
+
+services.kokoro.help services.kokoro.install services.kokoro.install.js services.kokoro.install.python services.kokoro.install.model services.kokoro.build services.kokoro.start services.kokoro.bounce:
+	$(MAKE) -C services/kokoro $(patsubst services.kokoro.%,%,$@)

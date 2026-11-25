@@ -1,0 +1,5 @@
+#!/bin/sh
+# The Node service owns this persistent worker through stdin/stdout.
+set -e
+cd "$(dirname "$0")"
+exec cli/.venv/bin/python3 cli/consumer.py

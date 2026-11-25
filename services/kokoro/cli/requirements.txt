@@ -1,0 +1,10 @@
+# Select CPU or cu126 wheels with scripts/install-python before installing these.
+# Keep the public version pinned so dependency resolution preserves that wheel.
+torch==2.14.1
+kokoro==0.9.4
+misaki[en]==0.9.4
+transformers==4.51.3
+numpy==2.2.6
+spacy==3.8.7
+# Install English G2P data here so serving never invokes spaCy's pip downloader.
+en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl

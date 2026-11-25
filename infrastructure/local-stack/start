@@ -39,6 +39,10 @@ sh ../../scripts/check-spawn-deps
 "$STACK_MAKE" -C ../.. db.mcpdevid.deploy
 "$STACK_MAKE" -C ../.. db.kanban.deploy
 
+# Kokoro may be staged down while an existing stack is running. Enable it only
+# on this explicit fresh stack start. Legacy Piper stays opt-in via its down file.
+rm -f scan/services.kokoro.start/down
+
 printf '%s\n' 1 > shutdown-status
 printf '%s\n' 'Logs: services/<name>/start.log, services/categorizer/consumer.log, ui/harness/dev.log, ui/<name>/start.log'
 printf '%s\n' 'Press Ctrl+C to stop the stack, terminal host, and shells.'
