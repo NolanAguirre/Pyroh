@@ -9,10 +9,10 @@ const tools = [
   { name: 'notes_read', description: 'Read a global UI note. Defaults to notepad.txt. Returns file and text.',
     inputSchema: schema({ file: fileProperty }) },
   { name: 'notes_write', description: 'Replace all text in a global UI note, creating the filename if missing. Empty text clears it. Existing display names are preserved.',
-    inputSchema: schema({ file: fileProperty, text: { type: 'string' } }, ['file', 'text']) },
+    inputSchema: schema({ file: { ...fileProperty, description: 'Existing or new note filename, not its display name. A missing filename is created.' }, text: { type: 'string' } }, ['file', 'text']) },
   { name: 'notes_create', description: 'Create an empty global UI note. Omit name for the next note-N.txt filename. An existing filename is an error. Returns file and text.',
-    inputSchema: schema({ name: fileProperty }) },
-  { name: 'notes_search', description: 'Search global UI note contents for literal text, case-insensitive by default. Returns matching lines (1-based) with snippets capped at 400 characters. Defaults: 50 matches, 100 files per call. If next is present, pass its fileOffset/lineOffset with the same query and options to continue. Concurrent edits can shift results.',
+    inputSchema: schema({ name: { ...fileProperty, description: 'New note filename. Must not already exist. Omit for the next note-N.txt filename.' } }) },
+  { name: 'notes_search', description: 'Search global UI note contents for literal text, case-insensitive by default. Returns matches with file, displayName, line (1-based), text (snippet capped at 400 characters), and truncated (whether the snippet omits part of the line). Also returns searchedFiles (files read in this call), top-level truncated (whether more search input remains), and next. Defaults: 50 matches, 100 files per call. Continue while next is non-null, passing its fileOffset/lineOffset with the same query and options, even after empty pages. Concurrent edits can shift results.',
     inputSchema: schema({
       query: { type: 'string', minLength: 1, maxLength: 200 },
       file: fileProperty,

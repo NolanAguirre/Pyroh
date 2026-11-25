@@ -6,7 +6,10 @@ const title = { type: 'string', minLength: 1, maxLength: 200 }
 const description = { type: 'string', maxLength: 20000 }
 const offset = { type: 'integer', minimum: 0, maximum: 2147483647 }
 const pagination = { limit: { type: 'integer', minimum: 1, maximum: 100 }, offset }
-const parentId = { ...nullableId, description: 'Parent card ID. Must be a top-level epic, possibly on another board. Omit to preserve on edits or to list all parents. Null removes the parent or lists top-level cards.' }
+const parentId = { ...nullableId, description: 'Parent card ID. Must be a top-level epic, possibly on another board.' }
+const createParentId = { ...parentId, description: parentId.description + ' Omit or use null to create a top-level card.' }
+const editParentId = { ...parentId, description: parentId.description + ' Omit to preserve the current parent. Use null to remove the parent.' }
+const listParentId = { ...parentId, description: parentId.description + ' Omit to list cards regardless of parent. Use null to list only top-level cards.' }
 const schema = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false })
 const paged = ' Defaults to 50, maximum 100. Pass next.offset with the same filters until next is null. Concurrent changes can shift pages.'
 const tool = (name, operation, description, properties, required = []) => ({
@@ -28,17 +31,17 @@ const entries = [
   tool('delete_column', 'deleteColumn', 'Permanently delete a column and its cards, comments, replies and attachments using existing backend deletion rules. Move cards first to keep them.', { columnId: id }, ['columnId']),
   tool('list_items', 'listItems',
     'List Kanban items (UI cards) on any board, optionally filtering column, parent, epic flag or archive state. Returns summaries without descriptions, ordered by column then card position/ID. Reads one column page per call, at most limit cards (default 50, maximum 100). Pass next.columnOffset and next.itemOffset with the same board and filters until next is null, even after empty pages. Archived-only filtering may yield empty pages. Concurrent changes can shift pages. For children on other boards call this tool on those boards too.',
-    { boardId: id, columnId: id, parentId, epic: { type: 'boolean' },
+    { boardId: id, columnId: id, parentId: listParentId, epic: { type: 'boolean' },
       archived: { type: 'string', enum: ['active', 'archived', 'all'], description: 'Default active.' },
       limit: pagination.limit, columnOffset: offset, itemOffset: offset }, ['boardId']),
   tool('get_item', 'getItem', 'Read a Kanban item (UI card), including its full description, board, column, parent, epic flag, author and archive state.', { itemId: id }, ['itemId']),
   tool('create_item', 'createItem', 'Create a Kanban item (UI card) in an explicit board and column, appended in its scope. Set epic: true for an epic or parentId for a child task. Defaults: empty description, no parent, epic false. Author name defaults to Harness and uses the UI self-reported name operation, creating the author if needed.',
-    { boardId: id, columnId: id, title, description, parentId, epic: { type: 'boolean' },
+    { boardId: id, columnId: id, title, description, parentId: createParentId, epic: { type: 'boolean' },
       authorName: { type: 'string', minLength: 1, maxLength: 100 } }, ['boardId', 'columnId', 'title']),
-  tool('update_item', 'updateItem', 'Edit a Kanban item (UI card) atomically through save_card_with_parent. Omitted fields are preserved from the current read. Set parentId: null to unparent. Column may be on another board. Scope changes append. Cards with children must remain top-level epics. Restore before moving archived cards. Concurrent edits between the read and save can be overwritten.',
-    { itemId: id, title, description, columnId: id, parentId, epic: { type: 'boolean' } }, ['itemId']),
+  tool('update_item', 'updateItem', 'Edit a Kanban item (UI card) by reading its current fields, then saving through save_card_with_parent. The save is atomic, but the read and save are separate operations: concurrent edits between them can be overwritten. Omitted fields are preserved from that read. Set parentId: null to unparent. Column may be on another board. Scope changes append. Cards with children must remain top-level epics. Restore before moving archived cards.',
+    { itemId: id, title, description, columnId: id, parentId: editParentId, epic: { type: 'boolean' } }, ['itemId']),
   tool('move_item', 'moveItem', 'Move or reorder a Kanban item (UI card) between columns, boards or task parents using move_card/move_task. Omitted column/parent preserves it. Null parent removes it. Omit beforeItemId or use null to append. The before item must share the target column and parent/epic scope. Restore archived items first. For a top-level epic parent change use update_item first. This moves one card, not its children. Epic row order uses move_epic.',
-    { itemId: id, columnId: id, parentId, beforeItemId: nullableId }, ['itemId']),
+    { itemId: id, columnId: id, parentId: editParentId, beforeItemId: nullableId }, ['itemId']),
   tool('archive_item', 'archiveItem', 'Archive a Kanban item (UI card) using the existing UI archive operation without deleting it.', { itemId: id }, ['itemId']),
   tool('restore_item', 'restoreItem', 'Restore an archived Kanban item (UI card), appending it in its column and parent scope.', { itemId: id }, ['itemId']),
   tool('list_epics', 'listEpics', 'List persistent epic rows in board order with epic card summaries. Includes parents referenced by tasks on this board even when the parent is on another board. The backend retains inactive or archived rows, so this is ordering metadata, not a filtered list of active epics. Use list_items for active cards and children.' + paged,
