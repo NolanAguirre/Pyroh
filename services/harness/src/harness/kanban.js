@@ -139,7 +139,7 @@ const createKanban = () => {
     if ([title, description, columnId, parentId, epic].every(value => value === undefined)) throw new Error('Provide at least one item field to update')
     const item = await getItem({ itemId })
     if (item.archivedAt && ((columnId !== undefined && columnId.toLowerCase() !== item.columnId)
-      || (parentId !== undefined && parentId?.toLowerCase() !== item.parentId))) {
+      || (parentId !== undefined && (parentId === null ? null : parentId.toLowerCase()) !== item.parentId))) {
       throw new Error('Restore this item before moving it')
     }
     return mutate('saveCardWithParent', 'SaveCardWithParentInput', {
