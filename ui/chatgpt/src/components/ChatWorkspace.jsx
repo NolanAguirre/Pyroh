@@ -78,7 +78,12 @@ const AccountPopup = ({
   )
 }
 
-const listPath = archived => archived ? '/conversations?archived=true' : '/conversations'
+const listPath = (archived, workspaceId) => {
+  const query = new URLSearchParams()
+  if (archived) query.set('archived', 'true')
+  if (workspaceId) query.set('workspace_id', workspaceId)
+  return `/conversations${query.size ? `?${query}` : ''}`
+}
 
 const formatChatDate = value => {
   if (!value) return ''
@@ -125,7 +130,7 @@ const groupConversations = items => {
   return groups
 }
 
-const ChatWorkspace = ({ auth, setAuth }) => {
+const ChatWorkspace = ({ auth, setAuth, workspaceId, workspaceBusy, onBusy }) => {
   const [models, setModels] = useState([])
   const [model, setModel] = useState('')
   const [conversations, setConversations] = useState([])
@@ -142,22 +147,46 @@ const ChatWorkspace = ({ auth, setAuth }) => {
   const [notice, setNotice] = useState('')
   const [loginUrl, setLoginUrl] = useState('')
   const [loading, setLoading] = useState(false)
-  const [acting, setActing] = useState(false)
+  const [actingState, setActingState] = useState(false)
+  const activity = useRef(false)
+  const acting = actingState || workspaceBusy
+  const setActing = value => {
+    activity.current = value
+    setActingState(value)
+  }
   const [sending, setSending] = useState(false)
   const [filesEnabled, setFilesEnabled] = useState(true)
   const [welcome, setWelcome] = useState(false)
   const [showArchived, setShowArchived] = useState(false)
   const selection = useRef(0)
   const busy = useRef(false)
+  const requests = useRef(null)
+  const authentication = useRef(0)
   const accountId = auth?.authenticated ? auth.account?.id : null
   const planEnabled = Boolean(auth?.authenticated && auth.account?.plan_enabled)
   const activeModel = conversation?.model || model
   const activeModelName = models.find(item => item.id === activeModel)?.name || activeModel
 
+  useEffect(() => {
+    const controller = new AbortController()
+    requests.current = controller
+    return () => {
+      controller.abort()
+      selection.current += 1
+      authentication.current += 1
+    }
+  }, [])
+
+  useEffect(() => {
+    onBusy(sending || actingState)
+    return () => onBusy(false)
+  }, [sending, actingState, onBusy])
+
   const dictation = useDictation({
     sessionId: conversation?.id || 'new',
-    mode: `${accountId}:${planEnabled}`,
+    mode: `${accountId}:${workspaceId || '_default'}:${planEnabled}`,
     onFinal: (text, delivery) => {
+      if (requests.current?.signal.aborted) return
       const current = draftRef.current
       const combined = current && !/\s$/.test(current) ? `${current} ${text}` : `${current}${text}`
       setDraft(combined)
@@ -165,14 +194,18 @@ const ChatWorkspace = ({ auth, setAuth }) => {
     },
   })
 
-  const refreshAuth = useCallback(async () => {
+  const refreshAuth = useCallback(async (force = false) => {
+    if (busy.current || (activity.current && force !== true)) return
+    const signal = requests.current.signal
+    const version = ++authentication.current
     try {
-      const result = await api.get('/auth')
+      const result = await api.get('/auth', { signal })
+      if (signal.aborted || version !== authentication.current) return
       setAuth(result)
       if (result.error) setError(result.error)
       if (!result.pending) setLoginUrl('')
     } catch (failure) {
-      setError(failure.message)
+      if (!signal.aborted && version === authentication.current) setError(failure.message)
     }
   }, [setAuth])
 
@@ -187,6 +220,7 @@ const ChatWorkspace = ({ auth, setAuth }) => {
 
   useEffect(() => {
     let active = true
+    const signal = requests.current.signal
     selection.current += 1
     setConversation(null)
     setMessages([])
@@ -205,10 +239,10 @@ const ChatWorkspace = ({ auth, setAuth }) => {
       setLoading(true)
       setError('')
       const results = await Promise.allSettled([
-        api.get('/conversations'),
-        planEnabled ? api.get('/models') : Promise.resolve({ models: [] }),
+        api.get(listPath(false, workspaceId), { signal }),
+        planEnabled ? api.get('/models', { signal }) : Promise.resolve({ models: [] }),
       ])
-      if (!active) return
+      if (!active || signal.aborted) return
       const [chats, catalog] = results
       if (chats.status === 'fulfilled') setConversations(chats.value.conversations)
       if (catalog.status === 'fulfilled') {
@@ -228,10 +262,12 @@ const ChatWorkspace = ({ auth, setAuth }) => {
     }
     load()
     return () => { active = false }
-  }, [accountId, planEnabled])
+  }, [accountId, planEnabled, workspaceId])
 
   const startSignIn = async savedId => {
-    if (busy.current) return
+    if (busy.current || acting) return
+    const signal = requests.current.signal
+    authentication.current += 1
     dictation.discard()
     setActing(true)
     setError('')
@@ -239,70 +275,78 @@ const ChatWorkspace = ({ auth, setAuth }) => {
     const popup = window.open('about:blank', '_blank')
     if (popup) popup.opener = null
     try {
-      const result = await api.post('/auth/start', savedId ? { account_id: savedId } : {})
+      const result = await api.post('/auth/start', savedId ? { account_id: savedId } : {}, { signal })
+      if (signal.aborted) return
       setLoginUrl(result.url)
       if (popup) popup.location.href = result.url
       setNotice('Finish signing in, then return here and refresh the connection.')
     } catch (failure) {
       popup?.close()
-      setError(failure.message)
+      if (!signal.aborted) setError(failure.message)
     } finally {
-      setActing(false)
+      if (!signal.aborted) setActing(false)
     }
   }
 
   const selectAccount = async id => {
-    if (!id || busy.current) return
+    if (!id || busy.current || acting) return
+    const signal = requests.current.signal
+    const version = ++authentication.current
     dictation.discard()
     setActing(true)
     setError('')
     setNotice('')
     try {
-      setAuth(await api.post('/auth/select', { account_id: id }))
+      const result = await api.post('/auth/select', { account_id: id }, { signal })
+      if (!signal.aborted && version === authentication.current) setAuth(result)
     } catch (failure) {
-      setError(failure.message)
+      if (!signal.aborted) setError(failure.message)
     } finally {
-      setActing(false)
+      if (!signal.aborted) setActing(false)
     }
   }
 
   const signOut = async () => {
-    if (busy.current) return
+    if (busy.current || acting) return
+    const signal = requests.current.signal
+    authentication.current += 1
     dictation.discard()
     setActing(true)
     setError('')
     try {
-      const result = await api.post('/auth/logout')
+      const result = await api.post('/auth/logout', {}, { signal })
+      if (signal.aborted) return
       setNotice(result.message || 'Signed out. Your saved chats are kept.')
-      await refreshAuth()
+      await refreshAuth(true)
     } catch (failure) {
-      setError(failure.message)
+      if (!signal.aborted) setError(failure.message)
     } finally {
-      setActing(false)
+      if (!signal.aborted) setActing(false)
     }
   }
 
   const openConversation = async id => {
-    if (busy.current) return
+    if (busy.current || acting) return
+    const signal = requests.current.signal
     dictation.discard()
     const version = ++selection.current
     setLoading(true)
     setError('')
     try {
-      const result = await api.get(`/conversations/${encodeURIComponent(id)}`)
-      if (version !== selection.current) return
+      const result = await api.get(`/conversations/${encodeURIComponent(id)}`, { signal })
+      if (signal.aborted || version !== selection.current) return
       setConversation(result.conversation)
       setMessages(result.messages)
       setDraft('')
     } catch (failure) {
-      if (version === selection.current) setError(failure.message)
+      if (!signal.aborted && version === selection.current) setError(failure.message)
     } finally {
-      if (version === selection.current) setLoading(false)
+      if (!signal.aborted && version === selection.current) setLoading(false)
     }
   }
 
   const newConversation = () => {
-    if (busy.current) return
+    if (busy.current || acting) return
     dictation.discard()
     selection.current += 1
     setConversation(null)
@@ -324,6 +368,8 @@ const ChatWorkspace = ({ auth, setAuth }) => {
     if (transcribedDraft === undefined && dictation.finishForSubmit('send')) return
     const content = (transcribedDraft ?? draftRef.current).trim()
     if (!content) return
+    const signal = requests.current.signal
+    if (signal.aborted) return
     busy.current = true
     setSending(true)
     setError('')
@@ -331,12 +377,14 @@ const ChatWorkspace = ({ auth, setAuth }) => {
     let activeConversation = conversation
     try {
       if (!activeConversation) {
-        const result = await api.post('/conversations', { model })
+        const result = await api.post('/conversations', { model, workspace_id: workspaceId || null }, { signal })
+        if (signal.aborted) return
         activeConversation = result.conversation
         setConversation(activeConversation)
         setConversations(current => [activeConversation, ...current])
       }
       await api.sendMessage(activeConversation.id, content, (type, data) => {
+        if (signal.aborted) return
         if (type === 'message') {
           upsertMessage(data)
           if (data.role === 'user') setDraft('')
@@ -360,77 +408,89 @@ const ChatWorkspace = ({ auth, setAuth }) => {
           upsertMessage(data.message)
           setConversation(data.conversation)
         }
-      }, filesEnabled)
+      }, filesEnabled, { signal })
     } catch (failure) {
+      if (signal.aborted) return
       setError(failure.message)
       if (activeConversation) {
         try {
-          const saved = await api.get(`/conversations/${encodeURIComponent(activeConversation.id)}`)
+          const saved = await api.get(`/conversations/${encodeURIComponent(activeConversation.id)}`, { signal })
+          if (signal.aborted) return
           setConversation(saved.conversation)
           setMessages(saved.messages)
         } catch {
-          setNotice('The saved transcript could not be loaded. Use Reload chat to try again.')
+          if (!signal.aborted) setNotice('The saved transcript could not be loaded. Use Reload chat to try again.')
         }
       }
     } finally {
-      try {
-        const result = await api.get(listPath(showArchived))
-        setConversations(result.conversations)
-      } catch {
-        setNotice('Chat list could not be refreshed. Reopen the page to reconnect.')
+      if (!signal.aborted) {
+        try {
+          const result = await api.get(listPath(showArchived, workspaceId), { signal })
+          if (!signal.aborted) setConversations(result.conversations)
+        } catch {
+          if (!signal.aborted) setNotice('Chat list could not be refreshed. Reopen the page to reconnect.')
+        }
+        if (!signal.aborted) {
+          busy.current = false
+          setSending(false)
+        }
       }
-      busy.current = false
-      setSending(false)
     }
   }
 
   const toggleArchived = async () => {
-    if (busy.current) return
+    if (busy.current || acting || loading) return
+    const signal = requests.current.signal
     const next = !showArchived
     setActing(true)
     setError('')
     try {
-      const result = await api.get(listPath(next))
+      const result = await api.get(listPath(next, workspaceId), { signal })
+      if (signal.aborted) return
       setConversations(result.conversations)
       setShowArchived(next)
       setSearch('')
     } catch (failure) {
-      setError(failure.message)
+      if (!signal.aborted) setError(failure.message)
     } finally {
-      setActing(false)
+      if (!signal.aborted) setActing(false)
     }
   }
 
   const archiveConversation = async chat => {
     if (busy.current || acting || loading) return
+    const signal = requests.current.signal
     const archived = !chat.archived
     setActing(true)
     setError('')
     try {
-      await api.post(`/conversations/${encodeURIComponent(chat.id)}/archive`, { archived })
+      await api.post(`/conversations/${encodeURIComponent(chat.id)}/archive`, { archived }, { signal })
+      if (signal.aborted) return
       setConversations(current => current.filter(item => item.id !== chat.id))
       setConversation(current => current?.id === chat.id ? { ...current, archived } : current)
       setNotice(archived ? 'Chat archived.' : 'Chat restored.')
     } catch (failure) {
-      setError(failure.message)
+      if (!signal.aborted) setError(failure.message)
     } finally {
-      setActing(false)
+      if (!signal.aborted) setActing(false)
     }
   }
 
   const pinConversation = async chat => {
     if (busy.current || acting || loading) return
+    const signal = requests.current.signal
     setActing(true)
     setError('')
     try {
-      const result = await api.post(`/conversations/${encodeURIComponent(chat.id)}/pin`, { pinned: !chat.pinned })
+      const result = await api.post(`/conversations/${encodeURIComponent(chat.id)}/pin`, { pinned: !chat.pinned }, { signal })
+      if (signal.aborted) return
       setConversations(current => current.map(item => item.id === chat.id ? result.conversation : item))
       setConversation(current => current?.id === chat.id ? { ...current, pinned: result.conversation.pinned } : current)
       setNotice(result.conversation.pinned ? 'Chat pinned.' : 'Chat unpinned.')
     } catch (failure) {
-      setError(failure.message)
+      if (!signal.aborted) setError(failure.message)
     } finally {
-      setActing(false)
+      if (!signal.aborted) setActing(false)
     }
   }
 
