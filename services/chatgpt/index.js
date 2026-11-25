@@ -6,6 +6,7 @@ import { createSessions } from './lib/sessions.js'
 import { createOAuth } from './lib/oauth.js'
 import { createProvider } from './lib/provider.js'
 import { createConversations } from './lib/conversations.js'
+import { createWorkspaces } from './lib/workspaces.js'
 import { createTurns } from './lib/turns.js'
 import { createFiles } from './lib/files.js'
 import { createUploads } from './lib/uploads.js'
@@ -27,6 +28,8 @@ import messageCreate from './routes/messageCreate.js'
 import uploadCreate from './routes/uploadCreate.js'
 import upload from './routes/upload.js'
 import listFiles from './routes/files.js'
+import workspaces from './routes/workspaces.js'
+import workspaceCreate from './routes/workspaceCreate.js'
 
 const pool = new pg.Pool({
   connectionString: config.databaseUrl,
@@ -43,7 +46,8 @@ const credentials = createCredentials(config.stateDir)
 const sessions = createSessions(pool, config)
 const oauth = createOAuth(pool, credentials, sessions, config)
 const provider = createProvider(oauth, config)
-const store = createConversations(pool)
+const workspaceStore = createWorkspaces(pool)
+const store = createConversations(pool, workspaceStore)
 const files = createFiles(config.filesDir)
 const uploads = createUploads(files)
 const turns = createTurns(pool, store, oauth, provider, files)
@@ -70,6 +74,8 @@ app.post('/auth/start', authStart(oauth))
 app.post('/auth/select', authSelect(oauth))
 app.post('/auth/logout', authLogout(oauth))
 app.get('/models', models(sessions, provider))
+app.get('/workspaces', workspaces(sessions, workspaceStore))
+app.post('/workspaces', workspaceCreate(sessions, workspaceStore))
 app.get('/conversations', conversations(sessions, store))
 app.post('/conversations', conversationCreate(sessions, store, provider))
 app.get('/conversations/:id', conversation(sessions, store))
@@ -77,9 +83,9 @@ app.get('/conversations/:id/export', conversationExport(sessions, store))
 app.post('/conversations/:id/archive', conversationArchive(sessions, store))
 app.post('/conversations/:id/pin', conversationPin(sessions, store))
 app.post('/conversations/:id/messages', messageCreate(sessions, turns))
-app.post('/uploads', uploadCreate(sessions, uploads))
-app.get('/files', listFiles(sessions, files))
-app.put('/uploads/*key', upload(uploads))
+app.post('/uploads', uploadCreate(sessions, uploads, workspaceStore, store))
+app.get('/files', listFiles(sessions, files, workspaceStore, store))
+app.put('/uploads/*key', upload(sessions, uploads))
 app.use((request, response) => response.status(404).json({ error: 'Route not found' }))
 app.use((error, request, response, next) => {
   const malformed = error.type === 'entity.parse.failed'

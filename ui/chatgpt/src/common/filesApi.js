@@ -1,4 +1,4 @@
-const createFilesApi = accountId => {
+const createFilesApi = (accountId, workspaceId = null, conversationId = null) => {
   const base = '/chatgpt/api'
 
   const request = async (path, options = {}) => {
@@ -14,6 +14,7 @@ const createFilesApi = accountId => {
 
   const list = (path = '', signal) => {
     const query = new URLSearchParams({ account_id: accountId, path })
+    if (workspaceId) query.set('workspace_id', workspaceId)
     return request(`/files?${query}`, { signal })
   }
 
@@ -24,7 +25,12 @@ const createFilesApi = accountId => {
       const token = await request('/uploads', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ account_id: accountId, path: target }),
+        body: JSON.stringify({
+          account_id: accountId,
+          path: target,
+          ...(workspaceId ? { workspace_id: workspaceId } : {}),
+          ...(conversationId ? { conversation_id: conversationId } : {})
+        }),
         signal
       })
       await request(token.url, {

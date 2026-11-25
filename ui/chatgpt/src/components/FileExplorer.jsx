@@ -17,7 +17,7 @@ const Breadcrumbs = ({ path, onOpen }) => {
   return (
     <div className="row file-explorer__crumbs">
       <DevScope id="akx5y8l" state={{ path: '' }}>
-        <button type="button" className="file-explorer__crumb" onClick={() => onOpen('')}>Account files</button>
+        <button type="button" className="file-explorer__crumb" onClick={() => onOpen('')}>Workspace files</button>
       </DevScope>
       {segments.map((segment, index) => {
         const crumbPath = segments.slice(0, index + 1).join('/')
@@ -49,8 +49,8 @@ const FileRow = ({ entry, onOpen }) => {
   )
 }
 
-const FileExplorer = ({ active, accountId, devId }) => {
-  const api = useMemo(() => createFilesApi(accountId), [accountId])
+const ScopedFileExplorer = ({ active, accountId, workspaceId, conversationId, devId }) => {
+  const api = useMemo(() => createFilesApi(accountId, workspaceId, conversationId), [accountId, workspaceId, conversationId])
   const [path, setPath] = useState('')
   const [entries, setEntries] = useState([])
   const [loading, setLoading] = useState(false)
@@ -176,6 +176,10 @@ const FileExplorer = ({ active, accountId, devId }) => {
       </section>
     </DevScope>
   )
+}
+
+const FileExplorer = ({ active, accountId, workspaceId = null, conversationId = null, devId }) => {
+  return <ScopedFileExplorer key={`${accountId}:${workspaceId || '_default'}:${conversationId || ''}`} active={active} accountId={accountId} workspaceId={workspaceId} conversationId={conversationId} devId={devId} />
 }
 
 export default FileExplorer

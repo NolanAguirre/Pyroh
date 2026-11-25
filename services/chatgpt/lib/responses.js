@@ -15,8 +15,8 @@ const addUsage = (total, value) => {
 }
 
 export const createResponses = (provider, files) => {
-  const run = async ({ token, model, input, signal, accountId, filesEnabled, onDelta, onText, onState, onTool }) => {
-    const session = filesEnabled ? files.createSession(accountId) : null
+  const run = async ({ token, model, input, signal, accountId, workspaceId, filesEnabled, onDelta, onText, onState, onTool }) => {
+    const session = filesEnabled ? files.createSession(accountId, workspaceId) : null
     const activity = []
     const rounds = []
     const seenCalls = new Set()

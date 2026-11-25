@@ -15,16 +15,17 @@ const createChatApi = () => {
     return response
   }
 
-  const get = async path => {
-    return (await request(path)).json()
+  const get = async (path, options = {}) => {
+    return (await request(path, options)).json()
   }
 
-  const post = async (path, body = {}) => {
-    return (await request(path, { method: 'POST', body: JSON.stringify(body) })).json()
+  const post = async (path, body = {}, options = {}) => {
+    return (await request(path, { ...options, method: 'POST', body: JSON.stringify(body) })).json()
   }
 
-  const sendMessage = async (id, content, onEvent, filesEnabled = true) => {
+  const sendMessage = async (id, content, onEvent, filesEnabled = true, options = {}) => {
     const response = await request(`/conversations/${encodeURIComponent(id)}/messages`, {
+      ...options,
       method: 'POST',
       body: JSON.stringify({ content, files_enabled: filesEnabled }),
     })

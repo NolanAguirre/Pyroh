@@ -108,6 +108,7 @@ export const createTurns = (pool, conversations, oauth, provider, files) => {
         input,
         signal: controller.signal,
         accountId: account.id,
+        workspaceId: conversation.workspace_id,
         filesEnabled,
         onDelta: async delta => {
           partial += delta

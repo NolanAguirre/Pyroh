@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { failure, requireUuid } from './errors.js'
 
-export const publicConversation = row => ({ id: row.id, title: row.title, model: row.model, archived: Boolean(row.archived), pinned: Boolean(row.pinned), created_at: row.created_at, updated_at: row.updated_at })
+export const publicConversation = row => ({ id: row.id, workspace_id: row.workspace_id ?? null, title: row.title, model: row.model, archived: Boolean(row.archived), pinned: Boolean(row.pinned), created_at: row.created_at, updated_at: row.updated_at })
 export const publicMessage = row => ({
   id: row.id,
   role: row.role,
@@ -14,7 +14,7 @@ export const publicMessage = row => ({
   ...(row.error ? { error: row.error } : {})
 })
 
-export const createConversations = pool => {
+export const createConversations = (pool, workspaces) => {
   const get = async (accountId, id, connection = pool) => {
     requireUuid(id)
     const result = await connection.query('SELECT * FROM chatgpt.conversations WHERE id = $1 AND account_id = $2 AND NOT deleted', [id, accountId])
@@ -25,8 +25,9 @@ export const createConversations = pool => {
     const result = await connection.query('SELECT * FROM chatgpt.messages WHERE conversation_id = $1 AND NOT deleted ORDER BY sequence', [id])
     return result.rows
   }
-  const list = async (accountId, archived = false) => {
-    const result = await pool.query('SELECT * FROM chatgpt.conversations WHERE account_id = $1 AND archived = $2 AND NOT deleted ORDER BY pinned DESC, updated_at DESC, id', [accountId, archived])
+  const list = async (accountId, archived = false, workspaceId = null) => {
+    const scope = await workspaces.resolve(accountId, workspaceId)
+    const result = await pool.query('SELECT * FROM chatgpt.conversations WHERE account_id = $1 AND archived = $2 AND workspace_id IS NOT DISTINCT FROM $3::UUID AND NOT deleted ORDER BY pinned DESC, updated_at DESC, id', [accountId, archived, scope])
     return result.rows.map(publicConversation)
   }
   const archive = async (accountId, id, archived) => {
@@ -41,8 +42,9 @@ export const createConversations = pool => {
     if (!result.rows[0]) throw failure(404, 'Conversation not found')
     return publicConversation(result.rows[0])
   }
-  const create = async (accountId, model) => {
-    const result = await pool.query('INSERT INTO chatgpt.conversations (id, account_id, model) VALUES ($1, $2, $3) RETURNING *', [randomUUID(), accountId, model])
+  const create = async (accountId, model, workspaceId = null) => {
+    const scope = await workspaces.resolve(accountId, workspaceId)
+    const result = await pool.query('INSERT INTO chatgpt.conversations (id, account_id, workspace_id, model) VALUES ($1, $2, $3, $4) RETURNING *', [randomUUID(), accountId, scope, model])
     return publicConversation(result.rows[0])
   }
   const detail = async (accountId, id) => {
