@@ -33,11 +33,11 @@ const createTranscriptionsRoute = () => {
   }
 
   const validateRequest = (req, res, next) => {
+    if (!config.speechAvailable) {
+      return res.status(503).json({ error: 'Dictation is unavailable. Enable VOICE_ENABLED=true and configure OPENAI_API_KEY for services/voice, then restart the service' })
+    }
     if (!audioType(req)) {
       return res.status(415).json({ error: 'Send recorded audio with a supported Content-Type: audio/webm, audio/mp4, audio/ogg, audio/wav, or audio/mpeg' })
-    }
-    if (!config.openaiApiKey) {
-      return res.status(503).json({ error: 'Dictation is not configured. Set OPENAI_API_KEY for services/voice and restart the service' })
     }
     return next()
   }

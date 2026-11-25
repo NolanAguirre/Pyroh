@@ -5,7 +5,7 @@ import FilesPage from './pages/FilesPage.jsx'
 import Tabs from './common/Tabs.jsx'
 
 const HARNESS_WORKSPACE = { name: 'harness', cwdPatterns: [/\/harness\/?$/], label: 'harness' }
-const harnessPlugin = createHarnessPlugin({ baseUrl: '/harness/api', workspace: HARNESS_WORKSPACE })
+const harnessPlugin = createHarnessPlugin({ speech: true, baseUrl: '/harness/api', workspace: HARNESS_WORKSPACE })
 
 const TABS = [
   { id: 'chat', label: 'Chat' },

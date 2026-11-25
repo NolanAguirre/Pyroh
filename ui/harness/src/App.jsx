@@ -27,7 +27,7 @@ import api from './api'
 import './App.css'
 
 const HARNESS_WORKSPACE = { name: 'harness', cwdPatterns: [/\/harness\/?$/], label: 'harness' }
-const harnessPlugin = createHarnessPlugin({ client: api, workspace: HARNESS_WORKSPACE })
+const harnessPlugin = createHarnessPlugin({ speech: true, client: api, workspace: HARNESS_WORKSPACE })
 const MOBILE_QUERY = '(max-width: 768px)'
 
 restoreStoredWorkspace()
