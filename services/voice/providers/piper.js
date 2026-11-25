@@ -31,13 +31,13 @@ const isWav = audio => {
 }
 
 const createPiper = ({ url }) => {
-  const synthesize = async (text, signal) => {
+  const synthesize = async (text, signal, speed = 1) => {
     let response
     try {
       response = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify({ text, length_scale: 1 / speed }),
         redirect: 'error',
         signal,
       })

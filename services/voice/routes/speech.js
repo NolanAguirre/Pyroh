@@ -19,6 +19,10 @@ const createSpeechRoute = () => {
     if (req.body.text.length > 4000 || Buffer.byteLength(req.body.text, 'utf8') > 16000) {
       return res.status(413).json({ error: 'text exceeds the limit of 4000 UTF-16 code units or 16000 UTF-8 bytes' })
     }
+    const speed = req.body.speed === undefined ? 1 : req.body.speed
+    if (!Number.isFinite(speed) || speed < 0.5 || speed > 2) {
+      return res.status(400).json({ error: 'speed must be a number from 0.5 to 2' })
+    }
     if (!config.ttsAvailable) return res.status(503).json({ error: 'Text to speech is disabled. Set TTS_ENABLED to true and start Piper' })
     if (req.aborted || res.destroyed) return
     if (busy) {
@@ -38,7 +42,7 @@ const createSpeechRoute = () => {
     }, config.ttsTimeoutMs)
 
     try {
-      const audio = await piper.synthesize(req.body.text, controller.signal)
+      const audio = await piper.synthesize(req.body.text, controller.signal, speed)
       if (req.aborted || res.destroyed) return
       res.set('Content-Type', 'audio/wav')
       return res.status(200).send(audio)

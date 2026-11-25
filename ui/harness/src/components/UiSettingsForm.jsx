@@ -8,7 +8,7 @@ import SessionDefaultsSettings from './SessionDefaultsSettings'
 const MIN_TRANSCRIPT_FONT_SIZE = 12
 const MAX_TRANSCRIPT_FONT_SIZE = 24
 
-const UiSettingsForm = ({ devId, transcriptFontSize, onTranscriptFontSize, maxSubagentDepth, onMaxSubagentDepth, audioAutoSubmit = false, onAudioAutoSubmit, audioAutoSubmitSaving, error, hotkeySettings }) => {
+const UiSettingsForm = ({ devId, transcriptFontSize, onTranscriptFontSize, maxSubagentDepth, onMaxSubagentDepth, ttsSpeed = 1, onTtsSpeed, audioAutoSubmit = false, onAudioAutoSubmit, audioAutoSubmitSaving, error, hotkeySettings }) => {
   const [tab, setTab] = useState(0)
   const [spellcheck, setSpellcheck] = useState(null)
   // Whether the categorizer is configured, and the saved on/off choice.
@@ -55,7 +55,7 @@ const UiSettingsForm = ({ devId, transcriptFontSize, onTranscriptFontSize, maxSu
   }
 
   return (
-    <DevScope id={devId} state={{ tab, transcriptFontSize, maxSubagentDepth, audioAutoSubmit, spellcheck, namingAvailable, sessionNaming }}>
+    <DevScope id={devId} state={{ tab, transcriptFontSize, maxSubagentDepth, ttsSpeed, audioAutoSubmit, spellcheck, namingAvailable, sessionNaming }}>
       <form className="ui-settings" onSubmit={(event) => event.preventDefault()}>
         <div className="ui-settings__header">
           <h2>Settings</h2>
@@ -96,6 +96,19 @@ const UiSettingsForm = ({ devId, transcriptFontSize, onTranscriptFontSize, maxSu
             field={{ value: audioAutoSubmit, onChange: (event) => onAudioAutoSubmit(event.target.checked) }}
           />
           <span className="hint">Send the prompt, including existing text, after recording finishes transcribing.</span>
+        </label>
+        <label className="field">
+          <span className="field__label">Text-to-speech speed: {ttsSpeed}×</span>
+          <FormRange
+            min={0.5}
+            max={2}
+            step={0.1}
+            showValue={false}
+            aria-label="Text-to-speech speed"
+            aria-valuetext={`${ttsSpeed} times normal speed`}
+            field={{ name: 'ttsSpeed', value: ttsSpeed, onChange: (event) => onTtsSpeed(event.target.value) }}
+          />
+          <span className="hint">1× is normal. Higher is faster. Applies to all new speech, including read-aloud and briefings.</span>
         </label>
         <DevScope id="d8w1j4r" state={{ transcriptFontSize }}>
           <label className="field">

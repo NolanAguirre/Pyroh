@@ -65,6 +65,8 @@ const SessionsSidebar = ({
   onTranscriptFontSize,
   maxSubagentDepth = 2,
   onMaxSubagentDepth,
+  ttsSpeed,
+  onTtsSpeed,
   audioAutoSubmit = false,
   onAudioAutoSubmit,
   audioAutoSubmitSaving,
@@ -191,6 +193,8 @@ const SessionsSidebar = ({
           onTranscriptFontSize={onTranscriptFontSize}
           maxSubagentDepth={maxSubagentDepth}
           onMaxSubagentDepth={onMaxSubagentDepth}
+          ttsSpeed={ttsSpeed}
+          onTtsSpeed={onTtsSpeed}
           audioAutoSubmit={audioAutoSubmit}
           onAudioAutoSubmit={onAudioAutoSubmit}
           audioAutoSubmitSaving={audioAutoSubmitSaving}

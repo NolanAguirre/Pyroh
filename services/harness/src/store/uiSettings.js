@@ -6,6 +6,9 @@ const MAX_TRANSCRIPT_FONT_SIZE = 24
 const DEFAULT_TRANSCRIPT_FONT_SIZE = 13
 const DEFAULT_MAX_SUBAGENT_DEPTH = 2
 const MAX_SUBAGENT_DEPTH = 10
+const MIN_TTS_SPEED = 0.5
+const MAX_TTS_SPEED = 2
+const DEFAULT_TTS_SPEED = 1
 const DEFAULT_NEW_CHAT_HOTKEY = { key: ' ', ctrl: true, alt: false, shift: false, meta: false }
 const HOTKEY_ACTIONS = ['newChat', 'workspace', 'editor', 'terminal', 'kanban', 'notes', 'git', 'analytics']
 
@@ -47,6 +50,9 @@ const parseMaxSubagentDepth = (value) =>
 
 const parseBoolean = (value) => (typeof value === 'boolean' ? value : null)
 
+const parseTtsSpeed = (value) =>
+  Number.isFinite(value) && value >= MIN_TTS_SPEED && value <= MAX_TTS_SPEED ? value : null
+
 const parseTranscriptFontSize = (value) => {
   if (typeof value !== 'number' || !Number.isInteger(value)) return null
   if (value < MIN_TRANSCRIPT_FONT_SIZE || value > MAX_TRANSCRIPT_FONT_SIZE) return null
@@ -68,11 +74,13 @@ const normalize = (stored) => {
   const depth = parseMaxSubagentDepth(stored && stored.maxSubagentDepth)
   const naming = parseBoolean(stored && stored.sessionNaming)
   const audioAutoSubmit = parseBoolean(stored && stored.audioAutoSubmit)
+  const ttsSpeed = parseTtsSpeed(stored && stored.ttsSpeed)
   return {
     transcriptFontSize: size == null ? DEFAULT_TRANSCRIPT_FONT_SIZE : size,
     maxSubagentDepth: depth == null ? DEFAULT_MAX_SUBAGENT_DEPTH : depth,
     sessionNaming: naming == null ? true : naming,
     audioAutoSubmit: audioAutoSubmit == null ? false : audioAutoSubmit,
+    ttsSpeed: ttsSpeed == null ? DEFAULT_TTS_SPEED : ttsSpeed,
     hotkeys: parseHotkeys(stored && stored.hotkeys) || { newChat: { ...DEFAULT_NEW_CHAT_HOTKEY } },
   }
 }
@@ -86,10 +94,11 @@ const updateUiSettings = (patch, writeDir) => {
     ['maxSubagentDepth', parseMaxSubagentDepth, 0, MAX_SUBAGENT_DEPTH],
     ['sessionNaming', parseBoolean],
     ['audioAutoSubmit', parseBoolean],
+    ['ttsSpeed', parseTtsSpeed, MIN_TTS_SPEED, MAX_TTS_SPEED],
     ['hotkeys', parseHotkeys],
   ]
   if (!fields.some(([key]) => Object.prototype.hasOwnProperty.call(patch || {}, key))) {
-    const err = new Error('transcriptFontSize, maxSubagentDepth, sessionNaming, audioAutoSubmit, or hotkeys is required')
+    const err = new Error('transcriptFontSize, maxSubagentDepth, sessionNaming, audioAutoSubmit, ttsSpeed, or hotkeys is required')
     err.status = 400
     throw err
   }
@@ -99,7 +108,7 @@ const updateUiSettings = (patch, writeDir) => {
     if (value == null) {
       const message = key === 'hotkeys'
         ? `hotkeys must include a supported action (${HOTKEY_ACTIONS.join(', ')}), set to null or a key with boolean ctrl, alt, shift, and meta modifiers; newChat requires Ctrl, Alt, Meta, or F1–F12`
-        : min == null ? `${key} must be a boolean` : `${key} must be an integer from ${min} to ${max}`
+        : min == null ? `${key} must be a boolean` : `${key} must be ${key === 'ttsSpeed' ? 'a number' : 'an integer'} from ${min} to ${max}`
       const err = new Error(message)
       err.status = 400
       throw err

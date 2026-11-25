@@ -53,6 +53,8 @@ const MoreMenu = ({
   onTranscriptFontSize,
   maxSubagentDepth,
   onMaxSubagentDepth,
+  ttsSpeed,
+  onTtsSpeed,
   audioAutoSubmit,
   onAudioAutoSubmit,
   audioAutoSubmitSaving,
@@ -79,6 +81,8 @@ const MoreMenu = ({
           onTranscriptFontSize={onTranscriptFontSize}
           maxSubagentDepth={maxSubagentDepth}
           onMaxSubagentDepth={onMaxSubagentDepth}
+          ttsSpeed={ttsSpeed}
+          onTtsSpeed={onTtsSpeed}
           audioAutoSubmit={audioAutoSubmit}
           onAudioAutoSubmit={onAudioAutoSubmit}
           audioAutoSubmitSaving={audioAutoSubmitSaving}
@@ -107,6 +111,8 @@ const SidebarHeader = ({
   onTranscriptFontSize,
   maxSubagentDepth,
   onMaxSubagentDepth,
+  ttsSpeed,
+  onTtsSpeed,
   audioAutoSubmit,
   onAudioAutoSubmit,
   audioAutoSubmitSaving,
@@ -158,6 +164,8 @@ const SidebarHeader = ({
             onTranscriptFontSize={onTranscriptFontSize}
             maxSubagentDepth={maxSubagentDepth}
             onMaxSubagentDepth={onMaxSubagentDepth}
+            ttsSpeed={ttsSpeed}
+            onTtsSpeed={onTtsSpeed}
             audioAutoSubmit={audioAutoSubmit}
             onAudioAutoSubmit={onAudioAutoSubmit}
             audioAutoSubmitSaving={audioAutoSubmitSaving}
