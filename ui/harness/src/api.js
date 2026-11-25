@@ -296,6 +296,10 @@ const api = {
     const { id, machine } = splitId(workspaceId)
     return fetch(at(machine, `/api/workspaces/${encodeURIComponent(id)}/registry`)).then(json)
   },
+  listPromptAutomations: ({ signal } = {}) => fetch(at(null, '/api/prompt-automations'), { signal, cache: 'no-store' }).then(json),
+  savePromptAutomation: (rule) => send('PUT', at(null, `/api/prompt-automations/${encodeURIComponent(rule.id)}`), rule).then(json),
+  deletePromptAutomation: (id) => fetch(at(null, `/api/prompt-automations/${encodeURIComponent(id)}`), { method: 'DELETE' }).then(json),
+  listPromptAutomationExecutions: ({ signal } = {}) => fetch(at(null, '/api/prompt-automations/executions'), { signal, cache: 'no-store' }).then(json),
   // Built-in prompt templates with the vars each one interpolates.
   listPrompts: ({ signal, provider, model, mode } = {}) => {
     const params = new URLSearchParams()
