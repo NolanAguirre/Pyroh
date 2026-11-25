@@ -82,7 +82,7 @@ const parentActive = (sessionId, runId) => {
   return canDelegate(session) && activeOwner(session, run, owner)
 }
 
-const open = (session, runId, baseMode) => withLock(session.id, runId, (file) => {
+const open = (session, runId, baseMode, { delegationAllowed = false } = {}) => withLock(session.id, runId, (file) => {
   if (!parentActive(session.id, runId)) fail('Delegation requires an active parent run that may delegate')
   const previous = readJson(file)
   if (previous?.closed) fail('Delegation is closed for this run')
@@ -90,7 +90,7 @@ const open = (session, runId, baseMode) => withLock(session.id, runId, (file) =>
   const hash = hashOf(token)
   // Persist discoverability before state: a crash must not orphan child work.
   trackRun(session.id, runId)
-  writeJson(file, { ...previous, sessionId: session.id, runId, baseMode, credentialHash: hash, children: previous?.children || {} })
+  writeJson(file, { ...previous, sessionId: session.id, runId, baseMode, delegationAllowed, credentialHash: hash, children: previous?.children || {} })
   writeJson(credentialFile(hash), { sessionId: session.id, runId })
   return { name: 'harness_agents', url: `${config.publicUrl}/mcp/agents/${token}` }
 })
@@ -104,7 +104,7 @@ const authenticate = (token) => {
   if (!state || state.credentialHash !== hash || state.closed || !parentActive(binding.sessionId, binding.runId)) {
     fail('Parent run is no longer active')
   }
-  return { ...binding, hash }
+  return { ...binding, hash, delegationAllowed: state.delegationAllowed !== false }
 }
 
 const stateFor = (context) => {
@@ -112,6 +112,7 @@ const stateFor = (context) => {
   if (!state || state.closed || state.credentialHash !== context.hash || !parentActive(context.sessionId, context.runId)) {
     fail('Parent run is no longer active')
   }
+  if (state.delegationAllowed === false) fail('Delegation is unavailable for this turn')
   return state
 }
 

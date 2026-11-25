@@ -1,5 +1,5 @@
 // Shared definitions for MCP discovery and provider prompt versions.
-const childProperties = { sessionId: { type: 'string' }, runId: { type: 'string' } }
+const childProperties = { sessionId: { type: 'string', minLength: 1 }, runId: { type: 'string', minLength: 1 } }
 const childSchema = { type: 'object', properties: childProperties, required: ['sessionId', 'runId'], additionalProperties: false }
 const tools = [
   { name: 'terminal_prepare', description: 'Use for commands requiring sudo so the user can enter their password and run the command themselves, or when the user explicitly asks for a terminal card. Use normal execution tools for other authorized commands. Prepare a live terminal card for the user to review, edit, and run once. Does not execute the command. Use a stable retryKey for retries. Workspace and session come from this authenticated MCP connection. Terminal keystrokes and output stay outside the conversation.', inputSchema: {
@@ -11,7 +11,7 @@ const tools = [
     }, required: ['command', 'retryKey'], additionalProperties: false,
   } },
   { name: 'spawn', description: 'Delegate a bounded task with context, scope, expected output, and stopping point. Assign separate files for parallel edits. Provider is chosen from the model unless given; mode defaults to the parent. At most four active children. The harness enforces depth limits. Continue independent work or end your turn; results resume you automatically.', inputSchema: {
-    type: 'object', properties: { task: { type: 'string' }, retryKey: { type: 'string', minLength: 1, maxLength: 256, description: 'Stable task key; reuse only when retrying the same task.' },
+    type: 'object', properties: { task: { type: 'string', minLength: 1 }, retryKey: { type: 'string', minLength: 1, maxLength: 256, description: 'Stable task key; reuse only when retrying the same task.' },
       dontReturn: { type: 'boolean', description: 'Default false. True suppresses automatic results and parent resumption. Use only when neither results nor completion notice are needed; status/wait remain available.' },
       model: { type: 'string', description: 'Default inherit preserves parent provider, model, and settings. Use grok-4.7 only for fact-finding; inherit for all judgment and implementation, including read-only review. Omit when provider is given to use that provider default.' },
       provider: { type: 'string', enum: ['claude', 'codex', 'cursor', 'grok'], description: 'Optional. Without model, uses the provider default model. claude or codex defaults are also suitable for judgment and implementation, for example when inherit fails.' }, mode: { type: 'string', enum: ['agent', 'plan', 'ask'] } },

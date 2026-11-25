@@ -14,7 +14,7 @@ const snapshot = (provider, settings, tools, extras = {}) => ({
   settings,
   tools: { ...tools, askUser: undefined, askUserEnabled: typeof tools.askUser === 'function' },
   delegationDefinitions: tools.mcpServers?.some(server => server.name === 'harness_agents')
-    ? fingerprint(require('./delegationTools').tools) : null,
+    ? fingerprint(require('./mcpTools').tools) : null,
   ...extras,
 })
 
