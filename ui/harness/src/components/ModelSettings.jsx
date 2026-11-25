@@ -14,9 +14,7 @@ const describeTarget = (target, providers) => {
   if (target.model === 'inherit') return 'Inherit from session'
   const provider = providers.find(item => item.id === target.provider)
   const model = provider?.models?.find(item => item.id === target.model)
-  const options = target[target.provider]
-  const details = options ? Object.entries(options).map(([key, value]) => `${key}: ${value || 'default'}`).join(', ') : ''
-  return `${provider?.displayName || provider?.label || provider?.name || target.provider} / ${target.model ? model?.displayName || target.model : 'Provider default'}${details ? ` (${details})` : ''}`
+  return `${provider?.displayName || provider?.label || provider?.name || target.provider} / ${target.model ? model?.displayName || target.model : 'Provider default'}`
 }
 
 const ModelSettings = ({ workspaceId }) => {
@@ -62,7 +60,7 @@ const ModelSettings = ({ workspaceId }) => {
   }
 
   const settings = config?.settings || []
-  const groups = [...new Set(settings.map(setting => setting.group || setting.pluginId || 'Models'))]
+  const groups = [...new Set(settings.map(setting => setting.group || 'Other models'))]
   const changedIds = Object.keys(changes)
   const invalid = settings.some(setting => Object.hasOwn(changes, setting.id) && changes[setting.id] !== null && getModelSettingTargetError(changes[setting.id], setting))
 
@@ -88,7 +86,7 @@ const ModelSettings = ({ workspaceId }) => {
 
   return (
     <div className="model-settings column" aria-busy={loading || saving}>
-      <p className="hint">Choose models for registered settings{workspaceId ? ' in this workspace' : ''}. Reset removes an override and restores its default when saved.</p>
+      <p className="hint">Choose models for workflows and background tasks. Reset restores the default when saved.</p>
       {loading ? <p className="hint" role="status">Loading model settings…</p> : null}
       {!loading && config ? (
         <fieldset className="model-settings__fields column" disabled={saving}>
@@ -97,7 +95,7 @@ const ModelSettings = ({ workspaceId }) => {
               <section key={group} className="model-settings__group column" aria-label={group}>
                 <h3 className="model-settings__heading">{group}</h3>
                 <div className="model-settings__cards">
-                  {settings.filter(setting => (setting.group || setting.pluginId || 'Models') === group).map(setting => {
+                  {settings.filter(setting => (setting.group || 'Other models') === group).map(setting => {
                     const changed = Object.hasOwn(changes, setting.id)
                     const override = changed ? changes[setting.id] : config.values?.[setting.id]
                     const value = changed ? changes[setting.id] ?? setting.default : setting.value ?? override ?? setting.default
@@ -108,7 +106,6 @@ const ModelSettings = ({ workspaceId }) => {
                           <Button type="button" size="sm" disabled={saving || override == null} onClick={() => change(setting.id, null)} aria-label={`Reset ${setting.label}`}>Reset</Button>
                         </div>
                         {setting.description ? <p className="hint">{setting.description}</p> : null}
-                        {setting.mode ? <p className="hint">Mode: {setting.mode}</p> : null}
                         <p className="hint model-settings__default">Default: {describeTarget(setting.default, providers)}</p>
                         <p className="hint">{changed ? 'Unsaved change' : override == null ? 'Using default' : 'Override saved'}</p>
                         <ModelSettingTarget value={value} onChange={next => change(setting.id, next)} providers={providers} allowInherit={setting.allowInherit} supportedProviders={setting.supportedProviders} mode={setting.mode} disabled={saving} label={setting.label} devId={`modelsetting-${setting.id}`} />

@@ -30,7 +30,10 @@ export const patchModelSettings = (workspaceId, values, { signal } = {}) => {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ values }),
     signal,
-  }).then(readResponse)
+  }).then(readResponse).then(result => {
+    window.dispatchEvent(new CustomEvent('harness:model-settings-changed', { detail: { workspaceId } }))
+    return result
+  })
 }
 
 const api = { ...existingApi, getModelSettings, patchModelSettings }

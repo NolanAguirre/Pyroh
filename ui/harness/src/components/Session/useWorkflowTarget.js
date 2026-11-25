@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import api from '../../api'
+import api from '../../api/index.js'
 
 const parentTarget = (session) => {
   const configuration = session?.providerConfiguration
@@ -14,7 +14,7 @@ const describeTarget = (target, providers) => {
   if (!target?.provider) return 'Unavailable'
   const provider = providers.find(item => item.id === target.provider)
   const model = provider?.models?.find(item => item.id === target.model)
-  return `${provider?.label || provider?.name || target.provider} · ${model?.displayName || target.model || 'Provider default'}`
+  return `${provider?.displayName || provider?.label || provider?.name || target.provider} · ${model?.displayName || target.model || 'Provider default'}`
 }
 
 const useWorkflowTarget = ({ active, session, providers, enabled, isFork, targetMode }) => {
