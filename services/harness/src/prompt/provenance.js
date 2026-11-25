@@ -12,7 +12,7 @@ const assemble = (sections, metadata = {}) => ({
 const supplied = (text, provenance) => {
   text = text == null ? '' : String(text)
   const metadata = {}
-  for (const key of ['originalText', 'rewrittenText', 'userItemId']) {
+  for (const key of ['originalText', 'rewrittenText', 'userItemId', 'promptAutomationId']) {
     if (typeof provenance?.[key] === 'string') metadata[key] = provenance[key]
   }
   if (['user', 'agent'].includes(provenance?.messageType)) metadata.messageType = provenance.messageType
@@ -53,6 +53,7 @@ const slice = (prompt, start, end) => {
 
 const capture = (prompt, fields = {}) => {
   const snapshot = supplied(prompt.text, prompt)
+  delete snapshot.promptAutomationId
   // Options can be mutated by an SDK after send. Persist a detached JSON value,
   // matching the event log format, without retaining callbacks or live objects.
   const event = { ...JSON.parse(JSON.stringify(fields)), ...snapshot, type: 'provider_prompt', captureId: crypto.randomUUID(), capturedAt: Date.now() }

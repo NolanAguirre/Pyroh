@@ -25,13 +25,16 @@ const evaluatePromptRoute = async (req, res) => {
     }
     const session = sessionStore.loadSession(req.params.id, config.writeDir)
     if (!session) return res.status(404).json({ error: 'session not found' })
-    const command = parseInputCommand(body.prompt)
+    const stripped = require('../prompt/automations').stripPrompt(userPrompt(body.prompt), { messageType: 'user', writeDir: config.writeDir })
+    const automationMatches = stripped.matches.map(match => ({ id: match.ruleId, start: match.start, end: match.end }))
+    const command = parseInputCommand(stripped.prompt.text)
     if (command) {
       const entry = INPUT_COMMANDS.find(entry => entry.type === command.type)
-      return res.json({ prompt: body.prompt, highlights: [], triggered: [{
+      return res.json({ prompt: stripped.prompt.text, automationMatches, highlights: [], triggered: [{
         id: command.type, label: entry.label, description: entry.description, effect: 'command', matches: [],
       }] })
     }
+    if (!stripped.prompt.text.trim()) return res.json({ prompt: '', triggered: [], highlights: [], automationMatches })
     const workspace = registry.sessionWorkspace(session)
     const selected = registry.requireMode(workspace, body.mode || Harness.replyMode(session), { provider: session.provider })
     const continuation = selected.interaction === 'continuation'
@@ -55,13 +58,13 @@ const evaluatePromptRoute = async (req, res) => {
       messageType: 'user',
     }
     // Evaluate rewrites without starting agents, allocating ids, or attaching tools.
-    const result = await evaluatePrompt(userPrompt(body.prompt), context)
+    const result = await evaluatePrompt(stripped.prompt, context)
     const fired = result.triggered.filter(entry => entry.target === 'action' && entry.effect === 'applied')
       .map(entry => actions[entry.id]).filter(Boolean)
     const preview = await prependNotesWithProvenance(fired, { ...session, ...context }, result.prompt, { preview: true, context })
     // Feedback shows changes from the default; prompt assembly still uses every applied condition.
     const triggered = result.triggered.filter(entry => (entry.effect === 'applied') !== entry.defaultOn)
-    return res.json({ prompt: preview.text, triggered, highlights: highlightsFor(triggered) })
+    return res.json({ prompt: preview.text, triggered, highlights: highlightsFor(triggered), automationMatches, highlightSource: stripped.prompt.text })
   } catch (err) {
     return res.status(err.status || 400).json({ error: err.message || String(err) })
   }

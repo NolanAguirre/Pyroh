@@ -69,6 +69,7 @@ const runMaintenance = () => {
   const lifecycle = createRunLifecycleConsumer({
     transport, name: 'harness-parent-lifecycle',
     onEvent: async event => {
+      require('../store/promptAutomations').enqueueEvent(event, 'run', config.writeDir)
       if (event.type === 'started' || event.scope === 'step') return
       await initiallyReconciled
       await require('../harness/delegation').recover({
@@ -80,8 +81,14 @@ const runMaintenance = () => {
       await require('../harness/delegation').recover()
     },
   })
+  const questions = require('../harness/questionLifecycleConsumer').createQuestionLifecycleConsumer({
+    transport, name: 'harness-prompt-automation-questions',
+    onEvent: async event => require('../store/promptAutomations').enqueueEvent(event, 'question', config.writeDir),
+  })
+  questions.start()
   lifecycle.start()
-  process.once('disconnect', () => { lifecycle.stop().finally(() => process.exit(0)) })
+  process.once('disconnect', () => { Promise.all([lifecycle.stop(), questions.stop()]).finally(() => process.exit(0)) })
+  schedule('prompt automations', 1000, () => require('../store/promptAutomations').pump(config.writeDir))
   schedule('run lifecycle publish', 1000, () => require('../store/runLifecycle').flush(config.writeDir))
   schedule('question lifecycle publish', 1000, () => require('../store/questionLifecycle').flush(config.writeDir))
   schedule('session index reconcile', 60000, async () => {

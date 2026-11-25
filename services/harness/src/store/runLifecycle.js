@@ -29,6 +29,7 @@ const writeRun = (file, record, writeDir = config.writeDir) => {
   const events = sameRun ? previous.lifecycleEvents || [] : []
   const type = typeOf(record)
   const changed = type && (!sameRun || type !== typeOf(previous))
+  let automationEvent
   const next = { ...record, ...(events.length ? { lifecycleEvents: events } : {}) }
   if (changed) {
     const session = loadSession(record.sessionId, writeDir)
@@ -51,12 +52,16 @@ const writeRun = (file, record, writeDir = config.writeDir) => {
       durationMs: record.durationMs || 0, error: record.error || null,
       localCommand: record.localCommand || null,
     }
+    automationEvent = event
     next.lifecycleEvents = [...events, { eventId, sequence, type, at }]
     writeJson(path.join(queueDir(writeDir, transport.storageKey), `${eventId}.json`), {
       file: path.resolve(file), event, queuedAt: Date.now(),
     })
   }
   writeJson(file, next)
+  const automations = require('./promptAutomations')
+  automations.bind(next.promptProvenance?.promptAutomationId, next.sessionId, next.id, writeDir)
+  if (automationEvent) automations.enqueueEvent(automationEvent, 'run', writeDir)
   if (changed) setImmediate(() => { flush(writeDir).catch(report) })
   return next
 }
@@ -112,6 +117,7 @@ const publishPending = async (writeDir) => {
         payload = { ...event, sessionStatus: session?.status || null,
           sessionUpdatedAt: session?.updatedAt || null, publishedAt: Date.now() }
       } finally { sessionLease?.release() }
+      require('./promptAutomations').enqueueEvent(event, 'run', writeDir)
       await publisher.publish(payload)
       published.push(item.name)
     }

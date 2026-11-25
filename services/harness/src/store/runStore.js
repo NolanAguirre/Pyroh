@@ -10,6 +10,9 @@ const { isDelegatedChild, detachDelegation } = require('./delegationBoundary')
 const { writeRun } = require('./runLifecycle')
 
 const createRun = (sessionId, { mode, prompt, images, promptProvenance, handoff, plugin, delegationDelivery, queuedMessage, localCommand, userSentAt }, writeDir) => {
+  const prepared = require('./promptAutomations').prepare(sessionId, require('../prompt/provenance').supplied(prompt, promptProvenance), writeDir)
+  prompt = prepared.prompt.text
+  promptProvenance = prepared.prompt
   let session = loadSession(sessionId, writeDir)
   if (isDelegatedChild(session) && !localCommand) {
     const runs = listRuns(sessionId, writeDir).filter(run => !run.localCommand)

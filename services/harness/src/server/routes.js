@@ -198,6 +198,11 @@ router.get('/registry/explain', (req, res) => {
 })
 
 // RegExps become { source, flags } so clients can rebuild them.
+router.get('/prompt-automations', require('../routes/listPromptAutomations'))
+router.put('/prompt-automations/:id', require('../routes/savePromptAutomation'))
+router.delete('/prompt-automations/:id', require('../routes/deletePromptAutomation'))
+router.get('/prompt-automations/executions', require('../routes/listPromptAutomationExecutions'))
+
 router.get('/prompt-triggers', (_req, res) => {
   res.json({
     triggers: TRIGGERS.map(({ id, label, description, scope, patterns }) => ({

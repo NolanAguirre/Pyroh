@@ -127,7 +127,13 @@ const runOneTurn = async ({
   const includedPromptIds = new Set(appliedPromptIds(session, writeDir, { fresh }))
   // Retries may carry an already assembled prompt. Keep unsent instructions,
   // but remove once-only inserts that the conversation already received.
-  const sourcePrompt = provenance.supplied(prompt, { ...promptProvenance, messageType })
+  const automation = require('../store/promptAutomations').prepare(session.id,
+    provenance.supplied(prompt, { ...promptProvenance, messageType }), writeDir)
+  const sourcePrompt = automation.prompt
+  require('../store/promptAutomations').replayStart(sourcePrompt.promptAutomationId, session.id, runId, writeDir)
+  if ((automation.stripped || sourcePrompt.promptAutomationId) && !sourcePrompt.text.trim() && !images?.length) {
+    return { result: { status: 'completed', result: '', durationMs: 0 }, providerAgentId: session.providerAgentId }
+  }
   promptProvenance = provenance.assemble(sourcePrompt.sections.filter(part => !(part.promptId
     && includedPromptIds.has(part.promptId) && prompts.includeOnce(part.promptId, session.provider,
       { model: settings.model, mode: logicalMode }))), sourcePrompt)
@@ -410,18 +416,22 @@ const runOneTurn = async ({
       const sources = []
       const pendingPromptIds = new Set(includedPromptIds)
       for (const steer of steers) {
-        const source = provenance.supplied(steer.text, { ...steer.promptProvenance,
-          messageType: steer.promptProvenance?.messageType ?? 'user' })
+        const automation = require('../store/promptAutomations').prepare(session.id, provenance.supplied(steer.text, { ...steer.promptProvenance,
+          messageType: steer.promptProvenance?.messageType ?? 'user' }), writeDir)
+        const source = automation.prompt
+        require('../store/promptAutomations').replayStart(source.promptAutomationId, session.id, runId, writeDir)
+        if (!source.text.trim() && !steer.images?.length) continue
         const context = { ...promptContext(), terse, messageType: source.messageType, appliedPromptIds: [...pendingPromptIds] }
         const rewritten = await rewritePromptWithProvenance(source,
           { cwd: settings.cwd, first: false, provider: session.provider, workspaceId: session.workspaceId, textOnly, ...context })
-        const actions = actionsForPrompt(steer.text, { ...context, first: false, textOnly,
+        const actions = actionsForPrompt(source.text, { ...context, first: false, textOnly,
           provider: session.provider, workspaceId: session.workspaceId })
         const prepared = await prependNotesWithProvenance(actions, { ...session, ...context }, rewritten,
           { context: { ...context, first: false, textOnly, provider: session.provider } })
         sources.push(prepared)
         for (const id of promptIds(prepared)) pendingPromptIds.add(id)
       }
+      if (!sources.length) break
       messageType = sources.some(source => source.messageType === 'user') ? 'user' : 'agent'
       const sections = sources.flatMap((source, index) => source.sections.map((part, partIndex) => ({
         ...part, text: part.text + (index < sources.length - 1 && partIndex === source.sections.length - 1 ? '\n\n' : ''),

@@ -47,6 +47,7 @@ const writeRecord = (sessionId, record, writeDir = config.writeDir, beforeCommit
   })
   beforeCommit()
   writeJson(file, next)
+  require('./promptAutomations').enqueueEvent(event, 'question', writeDir)
   setImmediate(() => { flush(writeDir).catch(report) })
   return next
 }
@@ -96,6 +97,7 @@ const publishPending = async writeDir => {
         continue
       }
       if (!committed) continue
+      require('./promptAutomations').enqueueEvent(event, 'question', writeDir)
       await publisher.publish({ ...event, publishedAt: Date.now() })
       published.push(name)
     }

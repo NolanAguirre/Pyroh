@@ -162,7 +162,10 @@ const PromptAutomations = () => {
       </div>
       {error && <p className="registry__error" role="alert">{error}</p>}
       {actionError && <p className="registry__error" role="alert">{actionError}</p>}
-      {draft && <AutomationEditor key={draft.id} initial={draft} events={catalog.events} argumentTypes={catalog.argumentTypes} onSaved={rule => { saved(rule); setDraft(null) }} onCancel={() => setDraft(null)} />}
+      {draft && <AutomationEditor key={draft.id} initial={draft} events={catalog.events} argumentTypes={catalog.argumentTypes} onSaved={rule => {
+        saved(rule)
+        setDraft(null)
+      }} onCancel={() => setDraft(null)} />}
       {catalog?.rules.length === 0 && !draft && <p className="hint">No automations configured. Add a phrase, its arguments, a program, and an event.</p>}
       {catalog?.rules.map(rule => (
         <Card key={rule.id}>
@@ -173,13 +176,22 @@ const PromptAutomations = () => {
               <span>{catalog.events.find(event => event.id === rule.event)?.label || rule.event}</span>
               <code className="prompt-automations__syntax">{[rule.program, ...rule.programArgs].map(value => JSON.stringify(value)).join(' ')}</code>
               <div className="prompt-automations__actions row">
-                <Button variant="secondary" size="sm" disabled={busy || loading || Boolean(draft)} onClick={() => { setDraft(rule); setDeleting(null) }}>Edit</Button>
-                <Button variant="secondary" size="sm" disabled={busy || loading || Boolean(draft)} onClick={() => mutate(async () => { const result = await api.savePromptAutomation({ ...rule, enabled: !rule.enabled }); saved(result.rule) })}>{rule.enabled ? 'Disable' : 'Enable'}</Button>
+                <Button variant="secondary" size="sm" disabled={busy || loading || Boolean(draft)} onClick={() => {
+                  setDraft(rule)
+                  setDeleting(null)
+                }}>Edit</Button>
+                <Button variant="secondary" size="sm" disabled={busy || loading || Boolean(draft)} onClick={() => mutate(async () => {
+                  const result = await api.savePromptAutomation({ ...rule, enabled: !rule.enabled })
+                  saved(result.rule)
+                })}>{rule.enabled ? 'Disable' : 'Enable'}</Button>
                 <Button variant="secondary" size="sm" disabled={busy || loading || Boolean(draft)} onClick={() => setDeleting(rule.id)}>Delete</Button>
               </div>
               {deleting === rule.id && <div className="prompt-automations__actions row">
                 <span>Delete {rule.name}?</span>
-                <Button size="sm" disabled={busy} onClick={() => mutate(async () => { await api.deletePromptAutomation(rule.id); removed(rule.id) })}>Delete automation</Button>
+                <Button size="sm" disabled={busy} onClick={() => mutate(async () => {
+                  await api.deletePromptAutomation(rule.id)
+                  removed(rule.id)
+                })}>Delete automation</Button>
                 <Button variant="secondary" size="sm" disabled={busy} onClick={() => setDeleting(null)}>Cancel</Button>
               </div>}
             </div>

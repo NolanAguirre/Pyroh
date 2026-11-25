@@ -6,12 +6,13 @@ const registry = require('../registry')
 const { INPUT_COMMANDS, parseInputCommand } = require('../prompt/triggers')
 const { executeInputCommand } = require('../harness/inputCommands')
 const { correctText } = require('../spellcheck')
+const automations = require('../store/promptAutomations')
 const { userPrompt } = require('../prompt/provenance')
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status })
 
 // Shared by the original HTTP routes and durable background submissions.
-const inputCommand = async (sessionId, { prompt, images } = {}) => {
+const inputCommand = async (sessionId, { prompt, images, promptProvenance } = {}) => {
   const command = parseInputCommand(prompt)
   if (!command) return null
   if (images !== undefined && (!Array.isArray(images) || images.length)) throw fail('local commands do not accept images')
@@ -19,14 +20,14 @@ const inputCommand = async (sessionId, { prompt, images } = {}) => {
   try {
     const session = sessionStore.loadSession(sessionId, config.writeDir)
     if (!session) throw fail('session not found', 404)
-    return { status: 200, body: await executeInputCommand({ session, prompt, command, at }) }
+    return { status: 200, body: await executeInputCommand({ session, prompt, command, at, promptProvenance }) }
   } catch (err) {
     if (!err.status) err.status = err.httpStatus || 500
     throw err
   }
 }
 
-const startRun = async (sessionId, requested, { prompt, images, provider, model, targetMode, runAfterSessionId, forkRetryKey }) => {
+const startRun = async (sessionId, requested, { prompt, images, provider, model, targetMode, runAfterSessionId, forkRetryKey, promptProvenance }) => {
   const session = sessionStore.loadSession(sessionId, config.writeDir)
   if (!session) throw fail('session not found', 404)
   const mode = requested || Harness.replyMode(session)
@@ -37,7 +38,7 @@ const startRun = async (sessionId, requested, { prompt, images, provider, model,
   try {
     const corrected = await correctText(prompt)
     const run = await Harness.run(sessionId, {
-      prompt: corrected, images, promptProvenance: typeof prompt === 'string' ? userPrompt(corrected, prompt) : undefined, mode, provider, model, targetMode, runAfterSessionId, forkRetryKey,
+      prompt: corrected, images, promptProvenance: typeof prompt === 'string' ? { ...userPrompt(corrected, prompt), promptAutomationId: promptProvenance?.promptAutomationId } : undefined, mode, provider, model, targetMode, runAfterSessionId, forkRetryKey,
     })
     if (run && run.queued) return { status: 202, body: { session: run.session } }
     if (entry.pipeline) return { status: 202, body: run }
@@ -50,6 +51,22 @@ const startRun = async (sessionId, requested, { prompt, images, provider, model,
 }
 
 const execute = async (sessionId, action, body = {}) => {
+  if (typeof body.prompt === 'string') {
+    const prepared = automations.prepare(sessionId, userPrompt(body.prompt), config.writeDir)
+    body = { ...body, prompt: prepared.prompt.text, promptProvenance: prepared.prompt }
+    if (prepared.stripped && !body.prompt.trim() && !body.images?.length) {
+      const session = sessionStore.loadSession(sessionId, config.writeDir)
+      if (!session) throw fail('session not found', 404)
+      if (action === 'steer') {
+        const run = sessionStore.listRuns(sessionId, config.writeDir).findLast(run => run.status === 'running' && !run.endedAt)
+        if (!run) throw fail('session has no running turn', 409)
+        automations.replayStart(prepared.prompt.promptAutomationId, sessionId, run.id, config.writeDir)
+        return { status: 202, body: { automation: { id: prepared.prompt.promptAutomationId, sessionId, runId: run.id, status: 'scheduled' } } }
+      }
+      return { status: 200, body: await require('../harness/inputCommands').writeReply(session, '',
+        'Prompt automation scheduled.', 'prompt-automation', prepared.prompt) }
+    }
+  }
   const command = await inputCommand(sessionId, body)
   if (command) return command
   if (action === 'commands') throw fail(`Expected command: ${INPUT_COMMANDS.map(command => command.usage).join(', ')}`)
@@ -57,23 +74,23 @@ const execute = async (sessionId, action, body = {}) => {
   if (['run', 'plan', 'decompose'].includes(action)) {
     return startRun(sessionId, action === 'run' ? body.mode : action, body)
   }
-  const { prompt, mode, images } = body
+  const { prompt, mode, images, promptProvenance } = body
   if (prompt != null && typeof prompt !== 'string') throw fail('prompt must be a string')
   if (action === 'resume') {
     const corrected = await correctText(prompt)
     const result = Harness.resume(sessionId, { prompt: corrected, mode, images,
-      promptProvenance: typeof prompt === 'string' ? userPrompt(corrected, prompt) : undefined })
+      promptProvenance: typeof prompt === 'string' ? { ...userPrompt(corrected, prompt), promptAutomationId: promptProvenance?.promptAutomationId } : undefined })
     return { status: 202, body: result && Object.hasOwn(result, 'resume') ? result : { run: result } }
   }
   if (!prompt?.trim() && !images.length) throw fail('prompt is required')
   if (action === 'steer') {
     const corrected = await correctText(prompt || '', { first: false })
-    return { status: 202, body: { steer: await Harness.steer(sessionId, corrected, { images, promptProvenance: userPrompt(corrected, prompt || '') }) } }
+    return { status: 202, body: { steer: await Harness.steer(sessionId, corrected, { images, promptProvenance: { ...userPrompt(corrected, prompt || ''), promptAutomationId: promptProvenance?.promptAutomationId } }) } }
   }
   if (action === 'queue') {
     if (mode != null && typeof mode !== 'string') throw fail('mode must be a string')
     const corrected = await correctText(prompt || '')
-    const message = await Harness.queue(sessionId, { prompt: corrected, images, promptProvenance: userPrompt(corrected, prompt || ''), mode })
+    const message = await Harness.queue(sessionId, { prompt: corrected, images, promptProvenance: { ...userPrompt(corrected, prompt || ''), promptAutomationId: promptProvenance?.promptAutomationId }, mode })
     return { status: 202, body: { message } }
   }
   throw fail('unknown submission action')

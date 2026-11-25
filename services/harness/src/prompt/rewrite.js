@@ -63,8 +63,10 @@ const rewritePrompt = async (text, context = {}) => {
 // Use the same full-string matches and replacements as rewritePrompt. Section
 // boundaries describe sources; they must never change regex matching behavior.
 const evaluatePrompt = async (prompt, context = {}) => {
-  let out = prompt
   context = { messageType: prompt.messageType, ...context }
+  const stripped = require('./automations').stripPrompt(prompt, context)
+  let out = stripped.prompt
+  if (!out.text.trim()) return { prompt: out, triggered: [], highlights: [] }
   const overlay = overlays.resolve(context)
   let triggered = evaluateConditions(out.text, context)
   for (const { trigger: { id, patterns }, rewrite } of applicableRules(triggered)) {
