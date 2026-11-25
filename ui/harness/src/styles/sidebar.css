@@ -43,6 +43,16 @@
   padding: 2.75rem 1rem 1rem;
 }
 
+.popup__panel.sidebar__toolbar-popup {
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 0;
+  width: 80vw;
+  height: calc(100dvh - 4rem);
+  max-width: min(80vw, calc(100vw - 2rem));
+  max-height: calc(100dvh - 4rem);
+}
+
 .sidebar__more-menu {
   display: grid;
   grid-template-columns: repeat(2, auto);

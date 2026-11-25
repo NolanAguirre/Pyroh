@@ -65,14 +65,14 @@ const MoreMenu = ({
 
   return (
     <div className="sidebar__more-menu">
-      <Popup devId="hr8v4j2" panelClassName="new-session-panel new-workspace-panel">
+      <Popup devId="hr8v4j2" panelClassName="new-session-panel new-workspace-panel sidebar__toolbar-popup">
         <NewWorkspaceForm devId="hr0k6t2" onCreated={onWorkspaceCreated} />
         <Button variant="secondary" size="sm" devId="hr2p9x5" title="Create a new workspace" aria-label="New workspace">
           <Icon d={ICONS.workspace} />
           <span className="sidebar__more-menu-label">New workspace</span>
         </Button>
       </Popup>
-      <Popup devId="n7p3v6c" panelClassName="ui-settings-panel">
+      <Popup devId="n7p3v6c" panelClassName="ui-settings-panel sidebar__toolbar-popup">
         <UiSettingsForm
           devId="b2x9t5h"
           transcriptFontSize={transcriptFontSize}
@@ -146,7 +146,7 @@ const SidebarHeader = ({
           closeDevId="c5r9t2h"
           contentDevId="n6v1d8s"
           triggerDevId="t4y7f3a"
-          panelClassName="sidebar__more-panel"
+          panelClassName="sidebar__more-panel sidebar__toolbar-popup"
         >
           <MoreMenu
             panels={panels}
@@ -168,7 +168,7 @@ const SidebarHeader = ({
             <Icon d={ICONS.more} />
           </Button>
         </Popup>
-        <Popup devId="hr6d3q8" panelClassName="new-session-panel">
+        <Popup devId="hr6d3q8" panelClassName="new-session-panel sidebar__toolbar-popup">
           <NewSessionForm
             devId="hr4q8c0"
             providers={providers}

@@ -360,16 +360,16 @@ const App = () => {
         ) : (
           <DesktopLayout sidebar={sidebar} main={mainPane} jobs={jobsNav} jobsCollapsed={jobsCollapsed} />
         )}
-        <PopupDisplay devId="yxkyepe" isOpen={notesOpen} close={() => setNotesOpen(false)} panelClassName="notepad-panel">
+        <PopupDisplay devId="yxkyepe" isOpen={notesOpen} close={() => setNotesOpen(false)} panelClassName="notepad-panel sidebar__toolbar-popup">
           <Notepad devId="x72v4pe" />
         </PopupDisplay>
-        <PopupDisplay devId="b8r2f6g" isOpen={briefing.isOpen} close={briefing.close} showClose={false} lockScroll panelClassName="briefing__popup">
+        <PopupDisplay devId="b8r2f6g" isOpen={briefing.isOpen} close={briefing.close} showClose={false} lockScroll panelClassName="briefing__popup sidebar__toolbar-popup">
           <Briefing briefing={briefing} onOpenSession={(workspaceId, sessionId) => {
             briefing.close()
             openSession(workspaceId, sessionId)
           }} />
         </PopupDisplay>
-        <PopupDisplay isOpen={kanbanOpen} close={() => setKanbanOpen(false)} closeOnEscape={false} showClose={false} lockScroll panelClassName="kanban__popup">
+        <PopupDisplay isOpen={kanbanOpen} close={() => setKanbanOpen(false)} closeOnEscape={false} showClose={false} lockScroll panelClassName="kanban__popup sidebar__toolbar-popup">
           <DevScope id="8rkeenj">
             <KanbanView key={activeWorkspaceId || 'no-workspace'} devId="wkboard" scoped workspace={workspace} providers={providers} onCreated={onCreated} onBack={() => setKanbanOpen(false)} />
           </DevScope>
