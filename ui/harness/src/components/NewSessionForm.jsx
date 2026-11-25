@@ -10,6 +10,7 @@ import api from '../api'
 import CodexSettings from './CodexSettings'
 import GrokSettings from './GrokSettings'
 import ClaudeSettings from './ClaudeSettings'
+import ProviderPicker from '../common/ProviderPicker'
 import { DEFAULT_PROVIDER, DEFAULT_CODEX_SETTINGS, DEFAULT_GROK_SETTINGS, DEFAULT_CLAUDE_SETTINGS } from '../newSessionDefaults'
 
 const NewSessionForm = ({
@@ -39,11 +40,6 @@ const NewSessionForm = ({
 
   const selectedWorkspace = workspaces?.find((item) => item.id === workspaceId) || workspace
   const workspaceOptions = (workspaces || []).map((item) => ({ value: item.id, displayValue: item.name }))
-
-  const providerOptions = providers.map((p) => ({
-    value: p.id,
-    displayValue: p.implemented ? p.id : `${p.id} (unavailable)`,
-  }))
 
   const current = useMemo(
     () => providers.find((p) => p.id === provider),
@@ -133,20 +129,17 @@ const NewSessionForm = ({
         <DevScope id="hr9d2h5" state={{ provider }}>
           <div className="field">
             <span className="field__label">Provider</span>
-            <DropdownTypeahead
-              defaultValue={provider}
-              options={providerOptions}
-              change={(value) => {
+            <ProviderPicker
+              value={provider}
+              providers={providers}
+              onChange={(value) => {
                 setProvider(value)
                 setModel('')
                 setCodex((prev) => ({ ...prev, reasoningEffort: '' }))
                 setGrok((prev) => ({ ...prev, reasoningEffort: '' }))
                 setClaude((prev) => ({ ...prev, reasoningEffort: '' }))
               }}
-            >
-              <DropdownTypeaheadTrigger />
-              <DropdownTypeaheadMenu />
-            </DropdownTypeahead>
+            />
           </div>
         </DevScope>
 

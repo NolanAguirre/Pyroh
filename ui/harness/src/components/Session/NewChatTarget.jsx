@@ -1,11 +1,8 @@
 import { DevScope, DropdownTypeahead, DropdownTypeaheadMenu, DropdownTypeaheadTrigger } from 'component-library'
+import ProviderPicker from '../../common/ProviderPicker'
 
 const NewChatTarget = ({ providers, provider, model, onProvider, onModel, modes, targetMode, onTargetMode, disabled = false }) => {
   const current = providers.find((item) => item.id === provider)
-  const providerOptions = providers.map((item) => ({
-    value: item.id,
-    displayValue: item.implemented ? item.id : `${item.id} (unavailable)`,
-  }))
   const listed = (current?.models || []).map((entry) => ({
     value: entry.id,
     displayValue: entry.displayName || entry.id,
@@ -41,14 +38,13 @@ const NewChatTarget = ({ providers, provider, model, onProvider, onModel, modes,
         <DevScope id="n2v6h4q" state={{ provider }}>
           <div className="field composer__spawn-field">
             <span className="field__label">Spawn provider</span>
-            <DropdownTypeahead
-              defaultValue={provider}
-              options={providerOptions}
-              change={onProvider}
-            >
-              <DropdownTypeaheadTrigger disabled={disabled} />
-              {!disabled && <DropdownTypeaheadMenu />}
-            </DropdownTypeahead>
+            <ProviderPicker
+              value={provider}
+              providers={providers}
+              onChange={onProvider}
+              disabled={disabled}
+              label="Spawn provider"
+            />
           </div>
         </DevScope>
         <DevScope id="n7m1c5d" state={{ model }}>
