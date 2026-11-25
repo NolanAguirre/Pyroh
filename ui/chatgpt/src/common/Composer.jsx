@@ -1,6 +1,6 @@
 import { Button, DevScope, TextArea } from 'component-library'
 
-const Composer = ({ devId, draft, onDraft, onSend, disabled, sending, planEnabled, modelName, filesEnabled }) => {
+const Composer = ({ devId, draft, onDraft, onSend, dictation, disabled, sending, planEnabled, modelName, filesEnabled }) => {
   return (
     <DevScope id={devId} state={{ disabled, sending, planEnabled }}>
       <form className="composer column card-section" onSubmit={onSend}>
@@ -18,8 +18,30 @@ const Composer = ({ devId, draft, onDraft, onSend, disabled, sending, planEnable
             <span className="composer__sep" aria-hidden="true">·</span>
             <DevScope id="g0kk4su"><a href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer">Manage usage</a></DevScope>
           </div>
-          <Button devId="6rexqjb" type="submit" variant="primary" size="sm" disabled={disabled || !draft.trim()} loading={sending}>Send message</Button>
+          <div className="row composer__actions">
+            <Button
+              type="button"
+              variant={dictation.recording ? 'danger' : 'secondary'}
+              size="sm"
+              onClick={dictation.toggle}
+              disabled={disabled || sending || dictation.pending || !dictation.supported}
+              aria-label={dictation.pending ? dictation.status : dictation.recording ? 'Stop and transcribe' : 'Start dictation'}
+              aria-pressed={dictation.recording}
+              aria-busy={dictation.pending}
+              aria-describedby="chat-dictation-status"
+              title={dictation.error || dictation.status || 'Start dictation'}
+            >
+              <svg className={`composer__mic${dictation.recording ? ' composer__mic--recording' : ''}`} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M6 2.5h4v6.5h-4zM3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2M5.5 14h5" />
+              </svg>
+              {dictation.pending ? 'Processing audio…' : dictation.recording ? 'Stop recording' : 'Dictate'}
+            </Button>
+            {(dictation.recording || dictation.pending) && <Button type="button" variant="ghost" size="sm" onClick={dictation.discard}>Cancel dictation</Button>}
+            <Button devId="6rexqjb" type="submit" variant="primary" size="sm" disabled={disabled || sending || (!draft.trim() && !dictation.recording && !dictation.pending)} loading={sending}>Send message</Button>
+          </div>
         </div>
+        <p id="chat-dictation-status" className="composer__dictation-status" role="status">{dictation.status}</p>
+        {dictation.error && <p className="composer__dictation-error" role="alert">{dictation.error}</p>}
       </form>
     </DevScope>
   )

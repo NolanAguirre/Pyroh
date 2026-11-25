@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Badge, Button, DevScope, Popup, Skeleton } from 'component-library'
 import createChatApi from '../common/chatApi.js'
 import Composer from '../common/Composer.jsx'
+import useDictation from '../common/useDictation.js'
 import Transcript from '../common/Transcript.jsx'
 import { PinIcon, RestoreIcon, TrashIcon } from '../common/ConversationIcons.jsx'
 
@@ -130,7 +131,12 @@ const ChatWorkspace = ({ auth, setAuth }) => {
   const [conversations, setConversations] = useState([])
   const [conversation, setConversation] = useState(null)
   const [messages, setMessages] = useState([])
-  const [draft, setDraft] = useState('')
+  const [draft, setDraftState] = useState('')
+  const draftRef = useRef('')
+  const setDraft = value => {
+    draftRef.current = value
+    setDraftState(value)
+  }
   const [search, setSearch] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -147,6 +153,17 @@ const ChatWorkspace = ({ auth, setAuth }) => {
   const planEnabled = Boolean(auth?.authenticated && auth.account?.plan_enabled)
   const activeModel = conversation?.model || model
   const activeModelName = models.find(item => item.id === activeModel)?.name || activeModel
+
+  const dictation = useDictation({
+    sessionId: conversation?.id || 'new',
+    mode: `${accountId}:${planEnabled}`,
+    onFinal: (text, delivery) => {
+      const current = draftRef.current
+      const combined = current && !/\s$/.test(current) ? `${current} ${text}` : `${current}${text}`
+      setDraft(combined)
+      if (delivery) void send(null, combined)
+    },
+  })
 
   const refreshAuth = useCallback(async () => {
     try {
@@ -215,6 +232,7 @@ const ChatWorkspace = ({ auth, setAuth }) => {
 
   const startSignIn = async savedId => {
     if (busy.current) return
+    dictation.discard()
     setActing(true)
     setError('')
     setNotice('')
@@ -235,6 +253,7 @@ const ChatWorkspace = ({ auth, setAuth }) => {
 
   const selectAccount = async id => {
     if (!id || busy.current) return
+    dictation.discard()
     setActing(true)
     setError('')
     setNotice('')
@@ -249,6 +268,7 @@ const ChatWorkspace = ({ auth, setAuth }) => {
 
   const signOut = async () => {
     if (busy.current) return
+    dictation.discard()
     setActing(true)
     setError('')
     try {
@@ -264,6 +284,7 @@ const ChatWorkspace = ({ auth, setAuth }) => {
 
   const openConversation = async id => {
     if (busy.current) return
+    dictation.discard()
     const version = ++selection.current
     setLoading(true)
     setError('')
@@ -282,6 +303,7 @@ const ChatWorkspace = ({ auth, setAuth }) => {
 
   const newConversation = () => {
     if (busy.current) return
+    dictation.discard()
     selection.current += 1
     setConversation(null)
     setMessages([])
@@ -296,10 +318,12 @@ const ChatWorkspace = ({ auth, setAuth }) => {
       : [...current, message])
   }
 
-  const send = async event => {
-    event.preventDefault()
-    const content = draft.trim()
-    if (!content || busy.current || loading || acting || !planEnabled || !activeModel) return
+  const send = async (event, transcribedDraft) => {
+    event?.preventDefault()
+    if (busy.current || loading || acting || !planEnabled || !activeModel) return
+    if (transcribedDraft === undefined && dictation.finishForSubmit('send')) return
+    const content = (transcribedDraft ?? draftRef.current).trim()
+    if (!content) return
     busy.current = true
     setSending(true)
     setError('')
@@ -657,7 +681,7 @@ const ChatWorkspace = ({ auth, setAuth }) => {
               onSuggestion={text => setDraft(text)}
             />
             <div className="chatgpt__composer-shell">
-              <Composer devId="2twlua9" draft={draft} onDraft={setDraft} onSend={send} disabled={!planEnabled || loading || acting || !activeModel} sending={sending} planEnabled={planEnabled} modelName={activeModelName} filesEnabled={filesEnabled} />
+              <Composer devId="2twlua9" draft={draft} onDraft={setDraft} onSend={send} dictation={dictation} disabled={!planEnabled || loading || acting || !activeModel} sending={sending} planEnabled={planEnabled} modelName={activeModelName} filesEnabled={filesEnabled} />
             </div>
           </section>
         </DevScope>

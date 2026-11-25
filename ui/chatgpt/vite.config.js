@@ -10,6 +10,7 @@ const API_TARGET = process.env.API_TARGET || readFileSync(new URL('./env-dir/def
 const EDITOR_API_TARGET = process.env.EDITOR_API_TARGET || readFileSync(new URL('./env-dir/default/EDITOR_API_TARGET', import.meta.url), 'utf8').trim()
 const VOICE_API_TARGET = process.env.VOICE_API_TARGET || 'http://127.0.0.1:6016'
 const HARNESS_API_TARGET = process.env.HARNESS_API_TARGET || 'http://127.0.0.1:6000'
+const VOICE_API_TARGET = process.env.VOICE_API_TARGET || 'http://127.0.0.1:6016'
 
 export default defineConfig({
   base: '/chatgpt/',
@@ -21,6 +22,11 @@ export default defineConfig({
     strictPort: true,
     watch: { usePolling: true, interval: 500 },
     proxy: {
+      '^/api/voice(?:/|$)': {
+        target: VOICE_API_TARGET,
+        changeOrigin: true,
+        proxyTimeout: 150000,
+      },
       '^/api/voice(?:/|$)': {
         target: VOICE_API_TARGET,
         changeOrigin: true,

@@ -1238,6 +1238,47 @@ select:focus,
   color: var(--text-dim);
 }
 
+.composer__actions {
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.composer__mic {
+  width: 1rem;
+  height: 1rem;
+  flex-shrink: 0;
+}
+
+.composer__mic--recording {
+  animation: composer-mic-pulse 1.2s ease-in-out infinite;
+}
+
+.composer__dictation-status,
+.composer__dictation-error {
+  margin: 0;
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.composer__dictation-status:empty {
+  margin-top: -0.6rem;
+}
+
+.composer__dictation-error {
+  color: var(--danger-text);
+}
+
+@keyframes composer-mic-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer__mic--recording {
+    animation: none;
+  }
+}
+
 /* Starter / Readiness Page */
 .chatgpt__status {
   max-width: 32rem;

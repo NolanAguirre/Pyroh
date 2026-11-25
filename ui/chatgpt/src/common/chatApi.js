@@ -67,7 +67,25 @@ const createChatApi = () => {
 
   const exportUrl = id => `${base}/conversations/${encodeURIComponent(id)}/export`
 
-  return { get, post, sendMessage, exportUrl }
+  const transcribeAudio = async (audio, { signal } = {}) => {
+    const response = await fetch('/api/voice/transcriptions', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': audio.type },
+      body: audio,
+      signal,
+    })
+    const result = await response.json().catch(() => ({}))
+    if (!response.ok) {
+      const error = new Error(typeof result.error === 'string' ? result.error : 'Audio transcription failed.')
+      error.status = response.status
+      error.body = result
+      throw error
+    }
+    return result
+  }
+
+  return { get, post, sendMessage, exportUrl, transcribeAudio }
 }
 
 export default createChatApi
