@@ -150,10 +150,10 @@ const PromptAutomations = () => {
   }
 
   return (
-    <section className="prompt-automations column" aria-label="Prompt automations">
+    <section className="prompt-automations column" aria-label="Automation">
       <div className="prompt-automations__heading row">
         <div>
-          <h3>Prompt automations</h3>
+          <h3>Automation</h3>
           <p className="hint">Say <code>automatically run deploy service foo</code> to capture a phrase and run a program at a chosen event. Rules apply across workspaces on this Harness machine. Start and end events refer to an agent turn.</p>
         </div>
         <div className="prompt-automations__actions row">

@@ -2,7 +2,6 @@ import { useCallback, useState } from 'react'
 import { Button, DevScope, FormSearch, SelectDisplay } from 'component-library'
 import PromptCard from './PromptCard'
 import usePrompts from './usePrompts'
-import PromptAutomations from './PromptAutomations'
 
 const compact = (value) => String(value ?? '').toLowerCase().replace(/\s+/g, ' ').trim()
 
@@ -49,7 +48,6 @@ const PromptsView = ({ providers = [] }) => {
 
   return (
     <DevScope id="r8q4w1v" state={{ provider, model, mode, search: needle.length, shown: visible.length }}>
-      <PromptAutomations />
       <div className="registry__prompts-intro">
         <div>
           <strong>Prompt templates</strong>

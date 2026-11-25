@@ -11,6 +11,7 @@ import FlagsView from './FlagsView'
 import ModesCard from './ModesCard'
 import PanelsCard from './PanelsCard'
 import PromptsView from './PromptsView'
+import PromptAutomations from './PromptAutomations'
 import RulesCard from './RulesCard'
 import SourcesCard from './SourcesCard'
 import ToolsCard from './ToolsCard'
@@ -20,14 +21,17 @@ import './Registry.css'
 const GLOBAL = '__global'
 const ANY = '__any'
 
-const SECTIONS = ['Overview', 'Flags', 'Prompts']
+const SECTIONS = ['Overview', 'Flags', 'Prompts', 'Automation']
+const OVERVIEW_TAB = SECTIONS.indexOf('Overview')
 const FLAGS_TAB = SECTIONS.indexOf('Flags')
 const PROMPTS_TAB = SECTIONS.indexOf('Prompts')
+const AUTOMATION_TAB = SECTIONS.indexOf('Automation')
 
 const RegistryView = ({ devId, workspaces = [], providers = [], workspaceId = null, onBack }) => {
   const [scope, setScope] = useState(workspaceId || GLOBAL)
   const [provider, setProvider] = useState(ANY)
   const [section, setSection] = useState(0)
+  const scopedSection = section === OVERVIEW_TAB || section === FLAGS_TAB
   const { data, error, loading, refresh } = useExplain(scope === GLOBAL ? null : scope, provider === ANY ? null : provider)
 
   const scopeOptions = [
@@ -47,7 +51,7 @@ const RegistryView = ({ devId, workspaces = [], providers = [], workspaceId = nu
             ← Sessions
           </Button>
           <strong className="registry__title">Registry</strong>
-          {section !== PROMPTS_TAB && <div className="registry__filters">
+          {scopedSection && <div className="registry__filters">
             <DevScope id="timzcno" state={{ scope }}>
               <SelectDisplay className="registry__select" aria-label="Workspace" selected={scope} options={scopeOptions} select={setScope} />
             </DevScope>
@@ -69,10 +73,11 @@ const RegistryView = ({ devId, workspaces = [], providers = [], workspaceId = nu
 
         <main className="registry__body">
           {section === PROMPTS_TAB && <PromptsView providers={providers} />}
-          {section !== PROMPTS_TAB && error && <DevScope id="u0589gi"><p className="registry__error">{error}</p></DevScope>}
-          {section !== PROMPTS_TAB && !data && !error && <DevScope id="mqywtwk"><p className="hint">Loading registry…</p></DevScope>}
+          {section === AUTOMATION_TAB && <PromptAutomations />}
+          {scopedSection && error && <DevScope id="u0589gi"><p className="registry__error">{error}</p></DevScope>}
+          {scopedSection && !data && !error && <DevScope id="mqywtwk"><p className="hint">Loading registry…</p></DevScope>}
           {data && section === FLAGS_TAB && <FlagsView flags={data.flags || []} modes={data.modes} />}
-          {data && section !== FLAGS_TAB && section !== PROMPTS_TAB && (
+          {data && section === OVERVIEW_TAB && (
             <>
               {data.workspace && (
                 <p className="hint">
