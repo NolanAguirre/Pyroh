@@ -29,6 +29,8 @@ const router = express.Router()
 
 router.get('/briefing', require('../routes/getBriefing'))
 router.post('/briefing', require('../routes/requestBriefing'))
+router.post('/kanban/requests', require('../routes/requestKanbanAssistant'))
+router.get('/kanban/requests/:id', require('../routes/getKanbanAssistant'))
 
 router.get('/session-defaults', require('../routes/getSessionDefaults'))
 router.put('/session-defaults', require('../routes/saveSessionDefaults'))

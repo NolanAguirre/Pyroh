@@ -85,10 +85,15 @@ const runOneTurn = async ({
   delegationEligible,
 }) => {
   const summarizer = ['session-summarizer', 'harness-briefing'].includes(session.internalRole)
-  if (summarizer && (fresh || session.provider !== 'claude')) {
+  const kanbanAssistant = session.internalRole === 'kanban-assistant'
+  const promptFree = summarizer || kanbanAssistant
+  if (promptFree && (fresh || session.provider !== 'claude')) {
     throw new Error('Internal summaries and briefings require their persistent Claude conversation')
   }
-  if (summarizer) {
+  if (kanbanAssistant && (session.workspaceId !== workspaceStore.KANBAN_WORKSPACE_ID || !session.kanbanTarget?.boardId)) {
+    throw new Error('Kanban assistant target is missing')
+  }
+  if (promptFree) {
     tools = []
     harnessTools = []
     delegationEligible = false
@@ -112,7 +117,7 @@ const runOneTurn = async ({
     outputSchema = session.fork.sourceConfiguration.outputSchema
   }
   const child = Boolean(session.parentRunId) && session.childKind !== 'workflow' && !session.delegationDetached
-  const managed = !summarizer && (primitive || child)
+  const managed = !promptFree && (primitive || child)
   const depth = session.depth ?? sessionStore.loadSession(session.id, writeDir)?.depth ?? 0
   const delegation = require('./delegation')
   const delegationSession = { ...session, depth }
@@ -122,7 +127,7 @@ const runOneTurn = async ({
   const inheritedConfiguration = nativeFork ? session.fork.sourceConfiguration : null
   if (tools === undefined && inheritedConfiguration?.settings.tools !== undefined) tools = inheritedConfiguration.settings.tools
   const settings = { model: model || sessionModel(session) || inheritedConfiguration?.settings.model, cwd: workspaceStore.resolveSessionCwd(session, writeDir), mode, logicalMode, tools,
-    ...(summarizer && session.providerAgentId ? { requireExisting: true } : {}),
+    ...(promptFree && session.providerAgentId ? { requireExisting: true } : {}),
     ...(nativeFork ? { requireExisting: true, reasoningEffort: inheritedConfiguration?.settings.reasoningEffort } : {}) }
   // Each daemon owns one session. Set its cwd before loading SDKs so shell
   // initialization and provider subprocesses inherit the workspace directory.
@@ -132,7 +137,7 @@ const runOneTurn = async ({
   const sdkStoreDir = session.provider === 'cursor'
     ? await require('../store/cursorStore').prepare(session, writeDir, { fresh })
     : undefined
-  const textOnly = Array.isArray(tools) && tools.length === 0
+  const textOnly = !kanbanAssistant && Array.isArray(tools) && tools.length === 0
   // Each trigger declares whether it applies only to the first prompt or every message.
   const includedPromptIds = new Set(appliedPromptIds(session, writeDir, { fresh }))
   // Retries may carry an already assembled prompt. Keep unsent instructions,
@@ -149,10 +154,10 @@ const runOneTurn = async ({
       { model: settings.model, mode: logicalMode }))), sourcePrompt)
   prompt = promptProvenance.text
   const initialPromptIds = [...new Set([...includedPromptIds, ...promptIds(promptProvenance)])]
-  const fired = summarizer ? [] : actionsForPrompt(prompt, { first, textOnly, provider: session.provider, appliedPromptIds: initialPromptIds,
+  const fired = promptFree ? [] : actionsForPrompt(prompt, { first, textOnly, provider: session.provider, appliedPromptIds: initialPromptIds,
     cwd: settings.cwd, workspaceId: session.workspaceId, model: settings.model, mode: logicalMode, messageType })
   const previousTools = session.providerConfiguration?.tools
-  const extraMcpServers = [...(previousTools?.mcpServers || []).filter(server => !['harness_agents', MEMORY_SERVER_NAME].includes(server.name))]
+  const extraMcpServers = promptFree ? [] : [...(previousTools?.mcpServers || []).filter(server => !['harness_agents', MEMORY_SERVER_NAME].includes(server.name))]
   for (const server of triggerMcpServers(fired, session)) {
     if (!extraMcpServers.some(previous => previous.name === server.name)) extraMcpServers.push(server)
   }
@@ -164,8 +169,9 @@ const runOneTurn = async ({
     ? inheritedConfiguration.tools.list.filter(id => harnessTools.includes(id)) : harnessTools
   const configuredTools = {
     ...(textOnly ? {} : driverTools({ askUser, harnessTools: allowedTools, session, extraMcpServers })),
-    disableNativeSpawning: summarizer || managed || Boolean(inheritedConfiguration?.tools.disableNativeSpawning),
-    ...(summarizer ? { summaryOnly: true } : {}),
+    disableNativeSpawning: promptFree || managed || Boolean(inheritedConfiguration?.tools.disableNativeSpawning),
+    ...(promptFree ? { summaryOnly: true } : {}),
+    ...(kanbanAssistant ? { kanbanOnly: true } : {}),
     ...(session.internalRole === 'harness-briefing' ? { briefingOnly: true } : {}),
     restrictedChild: (child && mode !== 'agent') || Boolean(inheritedConfiguration?.tools.restrictedChild),
   }
@@ -331,11 +337,11 @@ const runOneTurn = async ({
       }
     }
 
-    let assembled = summarizer ? sourcePrompt : await rewritePromptWithProvenance(provenance.supplied(prompt, { ...promptProvenance, messageType }),
+    let assembled = promptFree ? sourcePrompt : await rewritePromptWithProvenance(provenance.supplied(prompt, { ...promptProvenance, messageType }),
       { cwd: settings.cwd, first, terse, firstMessageInstructions, provider: session.provider,
         workspaceId: session.workspaceId, textOnly, ...promptContext(), appliedPromptIds: initialPromptIds })
     if (runId) assembled.userItemId = `user:${runId}`
-    assembled = summarizer ? assembled : await prependNotesWithProvenance(fired, { ...session, ...promptContext() }, assembled,
+    assembled = promptFree ? assembled : await prependNotesWithProvenance(fired, { ...session, ...promptContext() }, assembled,
       { context: { ...promptContext(), provider: session.provider, first, terse, textOnly } })
     if (assembled.text !== prompt) onPromptRewrite?.(assembled.text, assembled)
     let firstSend = true

@@ -65,7 +65,8 @@ const createClient = () => {
     await Promise.allSettled([...queries.values()].filter((entry) => entry.active()).map((entry) => entry.load(true)))
     return data
   }
-  return { query, mutate }
+  const refresh = () => Promise.all([...queries.values()].filter(entry => entry.active()).map(entry => entry.load(true)))
+  return { query, mutate, refresh }
 }
 
 export const client = createClient()

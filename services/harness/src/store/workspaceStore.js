@@ -7,19 +7,20 @@ const { readJson, readJsonAsync, writeJson, ensureDir } = require('./jsonFile')
 const fileLock = require('./fileLock')
 
 const SYSTEM_WORKSPACE_ID = 'w_system'
+const KANBAN_WORKSPACE_ID = 'w_kanban'
 
-const ensureSystemWorkspace = (writeDir = config.writeDir) => {
-  const dir = paths.workspaceDir(SYSTEM_WORKSPACE_ID, writeDir)
+const ensureBuiltinWorkspace = (id, name, writeDir) => {
+  const dir = paths.workspaceDir(id, writeDir)
   ensureDir(dir)
   const lock = fileLock.acquire(path.join(dir, 'bootstrap.lock'))
   try {
-    const file = paths.workspaceFile(SYSTEM_WORKSPACE_ID, writeDir)
+    const file = paths.workspaceFile(id, writeDir)
     const existing = readJson(file, null)
     const now = Date.now()
     const workspace = {
       ...existing,
-      id: SYSTEM_WORKSPACE_ID,
-      name: '_system',
+      id,
+      name,
       builtin: true,
       cwd: path.join(dir, 'workdir'),
       favorite: existing?.favorite || false,
@@ -33,6 +34,9 @@ const ensureSystemWorkspace = (writeDir = config.writeDir) => {
     return workspace
   } finally { lock.release() }
 }
+
+const ensureSystemWorkspace = (writeDir = config.writeDir) => ensureBuiltinWorkspace(SYSTEM_WORKSPACE_ID, '_system', writeDir)
+const ensureKanbanWorkspace = (writeDir = config.writeDir) => ensureBuiltinWorkspace(KANBAN_WORKSPACE_ID, '_kanban', writeDir)
 
 const genId = (prefix) => `${prefix}_${Date.now().toString(36)}${crypto.randomBytes(3).toString('hex')}`
 
@@ -232,12 +236,15 @@ const migrateLegacySessions = (writeDir) => {
 const ensureLayout = (writeDir = config.writeDir) => {
   ensureDir(paths.workspacesDir(writeDir))
   ensureSystemWorkspace(writeDir)
+  ensureKanbanWorkspace(writeDir)
   return migrateLegacySessions(writeDir)
 }
 
 module.exports = {
   SYSTEM_WORKSPACE_ID,
+  KANBAN_WORKSPACE_ID,
   ensureSystemWorkspace,
+  ensureKanbanWorkspace,
   genId,
   defaultNameForCwd,
   createWorkspace,

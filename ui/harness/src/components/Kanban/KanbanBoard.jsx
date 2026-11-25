@@ -9,6 +9,7 @@ import { createCardHierarchy } from './hierarchy'
 import { Button, PopupDisplay, Matrix, FormInput, DevScope, Fold, FoldTrigger, FoldContent, SplitPane, useBrowserLocation } from 'component-library'
 import KanbanQuery from './KanbanQuery'
 import KanbanRows from './KanbanRows'
+import KanbanAssistant from './KanbanAssistant'
 import useCardDrag from './useCardDrag'
 import AttachmentDropCard, { rejectFileDrop } from './AttachmentDropCard'
 
@@ -404,6 +405,7 @@ const BoardWorkspace = ({ devId, user, onSwitchUser, allBoards, scopedBoardId = 
               {scopedBoardId && <Button variant="ghost" size="sm" disabled={busy} onClick={onSwitchUser}>Switch user</Button>}
               {scopedBoardId && board && <a className="kanban__expand" href={fullPageUrl.href} aria-label={`Open ${board.title} full page`}>Full page <span aria-hidden="true">↗</span></a>}
             </header>
+            {!routeError && <KanbanAssistant key={view === 'matrix' ? 'matrix' : activeId} board={view === 'matrix' ? null : board} boards={boards} workspaceId={scopedBoardId ? workspaceId : undefined} />}
             {error && !editor && <div className="kanban__error-banner" role="alert">{error}<Button variant="secondary" size="sm" disabled={busy} onClick={() => setError('')} devId="vva6h9m">Dismiss</Button></div>}
             {agentNotice && <p role="status">{agentNotice}</p>}
             {routeError && <div className="kanban__error-banner" role="alert">{routeError}</div>}

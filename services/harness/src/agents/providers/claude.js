@@ -177,6 +177,7 @@ const createDriver = ({ tools = {}, claude = {}, permissions = [], onPermissions
     const { signal } = context
     const deny = (message) => ({ behavior: 'deny', message })
     if (!active || active.done) return { behavior: 'deny', message: 'No active harness turn', interrupt: true }
+    if (tools.kanbanOnly && !toolName.startsWith('mcp__harness_agents__kanban_')) return deny('Only scoped Kanban tools are available.')
     if (tools.disableNativeSpawning && ['Task', 'Agent'].includes(toolName)) return deny('Native spawning is disabled. Use harness delegation tools when available.')
     if (tools.restrictedChild && ['Bash', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'EnterWorktree', 'ExitPlanMode'].includes(toolName)) return deny('Child mode is read-only.')
     if (isHarnessMcpTool(toolName)) return { behavior: 'allow', updatedInput: toolInput }
@@ -482,7 +483,7 @@ const createDriver = ({ tools = {}, claude = {}, permissions = [], onPermissions
       : policy.nativeMode
     // Saved allow rules could auto-approve writes, so ask mode skips them.
     const { allowedTools, ...grantsWithoutAllow } = grants.options
-    const baseGrants = !policy.tools.savedAllowRules
+    const baseGrants = tools.kanbanOnly ? {} : !policy.tools.savedAllowRules
       ? { ...grantsWithoutAllow, disallowedTools: policy.tools.disallowed }
       : grants.options
     const harnessAllowed = harnessMcp.map((server) => `mcp__${server.name}`)

@@ -196,6 +196,8 @@ const listTerminalItems = async (kind, key, tag, workspace, { all = false } = {}
 }
 
 const api = {
+  requestKanbanAssistant: (input) => post(at(null, '/api/kanban/requests'), input),
+  getKanbanAssistant: (id, { signal } = {}) => fetch(at(null, `/api/kanban/requests/${encodeURIComponent(id)}`), { signal, cache: 'no-store' }).then(json),
   getBriefing: ({ signal } = {}) => fetch(at(null, '/api/briefing'), { signal, cache: 'no-store' }).then(json),
   requestBriefing: () => post(at(null, '/api/briefing')),
   loadMachines,

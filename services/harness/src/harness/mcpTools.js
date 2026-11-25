@@ -6,7 +6,8 @@ const { validateArguments } = require('./mcpArguments')
 // Feature modules register definitions and handlers here, with optional visibility.
 const modules = [delegationTools, notesTools, kanbanTools]
 const tools = modules.flatMap(module => module.tools)
-const availableTools = (context) => modules.flatMap(module => module.availableTools ? module.availableTools(context) : module.tools)
+const availableTools = (context) => (context?.toolScope === 'kanban' ? [kanbanTools] : modules)
+  .flatMap(module => module.availableTools ? module.availableTools(context) : module.tools)
 
 const callTool = async (context, name, args) => {
   const tool = availableTools(context).find(item => item.name === name)

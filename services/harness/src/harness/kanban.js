@@ -63,6 +63,12 @@ const createKanban = () => {
   }
   const getWorkspaceKanban = async (context, { create = false }) => {
     const session = required(await sessions.loadSessionAsync(context.sessionId, config.writeDir), 'Authenticated session')
+    if (session.internalRole === 'kanban-assistant') {
+      const target = required(session.kanbanTarget, 'Kanban target')
+      const board = await getBoard({ boardId: target.boardId })
+      if ((board.externalId || null) !== target.workspaceId) throw new Error('Target board workspace changed')
+      return { workspaceId: target.workspaceId, workspaceName: target.workspaceName, board }
+    }
     if (!session.workspaceId) throw new Error('Authenticated session has no workspace')
     const workspace = required(await workspaces.loadWorkspaceAsync(session.workspaceId, config.writeDir), 'Session workspace')
     const data = await request(`query WorkspaceBoard($condition: BoardCondition!) {
@@ -164,7 +170,7 @@ const createKanban = () => {
   }
 
   return {
-    getWorkspaceKanban, listBoards, getBoard, listColumns, listItems, getItem, createItem, updateItem, moveItem, listEpics,
+    getWorkspaceKanban, listBoards, getBoard, getColumn, listColumns, listItems, getItem, createItem, updateItem, moveItem, listEpics,
     createBoard: ({ title }) => mutate('createBoard', 'CreateBoardInput', { board: { title: titleValue(title) } }, 'board', boardFields),
     updateBoard: ({ boardId, title }) => mutate('updateBoardById', 'UpdateBoardByIdInput', { id: boardId, boardPatch: { title: titleValue(title) } }, 'board', boardFields),
     deleteBoard: ({ boardId }) => mutate('deleteBoardById', 'DeleteBoardByIdInput', { id: boardId }, 'board', 'id title'),

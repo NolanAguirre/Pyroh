@@ -1,4 +1,5 @@
 const kanban = require('./kanban')
+const agentScope = require('./kanbanAgentScope')
 
 const id = { type: 'string', pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' }
 const nullableId = { ...id, type: ['string', 'null'] }
@@ -51,9 +52,14 @@ const entries = [
 ]
 
 const tools = entries.map(entry => entry.definition)
+const availableTools = context => context?.toolScope === 'kanban'
+  ? tools.filter(item => agentScope.available(item.name)).map(item => ({ ...item,
+    description: `${item.description} This internal request is restricted to its selected board. Board listing returns only that board and workspace resolution never creates a board.`,
+  })) : tools
 const handlers = Object.fromEntries(entries.map(({ definition, operation }) => [definition.name,
-  operation === 'getWorkspaceKanban' ? (context, args) => kanban[operation](context, args)
-    : (_context, args) => kanban[operation](args),
+  (context, args) => context?.toolScope === 'kanban'
+    ? agentScope.call(context, definition.name, operation, args)
+    : operation === 'getWorkspaceKanban' ? kanban[operation](context, args) : kanban[operation](args),
 ]))
 
-module.exports = { tools, handlers }
+module.exports = { tools, availableTools, handlers }

@@ -1,3 +1,15 @@
+.kanban-assistant { flex-shrink: 0; padding: .75rem 1rem; border-bottom: .0625rem solid #3a4150; }
+.kanban-assistant__panel { max-width: 48rem; padding-top: .75rem; }
+.kanban-assistant__form { display: flex; flex-direction: column; gap: .75rem; }
+.kanban-assistant__form p { margin: 0; font-size: .875rem; }
+.kanban-assistant__label { display: flex; flex-direction: column; gap: .375rem; font-size: .875rem; }
+.kanban-assistant__label textarea, .kanban-assistant__label select { width: 100%; box-sizing: border-box; padding: .625rem; border: .0625rem solid #5a6374; border-radius: .375rem; background: #252830; color: #f2f4f7; font: inherit; }
+.kanban-assistant__label textarea { resize: vertical; min-height: 6rem; }
+.kanban-assistant__actions { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+.kanban-assistant__actions svg { width: 1rem; height: 1rem; }
+.kanban-assistant__feedback { display: grid; gap: .5rem; }
+.kanban-assistant__result { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 24rem; overflow-y: auto; padding: .75rem; background: #252830; border-radius: .375rem; }
+.kanban-assistant__form > .button, .kanban-assistant__form > a { align-self: flex-start; }
 .kanban__workspace { height: 100%; min-height: 0; flex: 1; overflow: hidden; --split-pane-border: #2a2a2a; --split-pane-accent: #79abff; }
 .kanban__workspace > .split-pane { height: 100%; }
 .kanban__workspace > .split-pane > .split-pane__pane { display: flex; flex-direction: column; }

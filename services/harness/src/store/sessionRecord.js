@@ -47,7 +47,7 @@ const writeSession = (next, writeDir) => {
   return next
 }
 
-const createSession = ({ workspaceId, provider, model, codex, grok, claude, summarySource, briefing = false }, writeDir) => {
+const createSession = ({ workspaceId, provider, model, codex, grok, claude, summarySource, briefing = false, kanbanTarget }, writeDir) => {
   if (!listProviders().includes(provider)) throw new Error(`unknown provider: ${provider}`)
   const providerOptions = provider === 'codex' ? { codex: normalizeCodexOptions(codex) }
     : provider === 'grok' ? { grok: normalizeGrokOptions(grok) }
@@ -58,6 +58,9 @@ const createSession = ({ workspaceId, provider, model, codex, grok, claude, summ
   if (!workspace) throw new Error(`workspace not found: ${workspaceId}`)
   if (briefing && (workspaceId !== workspaceStore.SYSTEM_WORKSPACE_ID || provider !== 'claude' || summarySource)) {
     throw new Error('Briefing requires its internal Claude session')
+  }
+  if (kanbanTarget && (workspaceId !== workspaceStore.KANBAN_WORKSPACE_ID || provider !== 'claude' || summarySource || briefing || !kanbanTarget.boardId)) {
+    throw new Error('Kanban requests require their internal Claude session and target board')
   }
   const id = summarySource
     ? `s_${crypto.createHash('sha256').update(`summary:${summarySource.sessionId}`).digest('hex').slice(0, 32)}`
@@ -75,6 +78,7 @@ const createSession = ({ workspaceId, provider, model, codex, grok, claude, summ
     model: model || null,
     ...(summarySource ? { internalRole: 'session-summarizer', summarySource } : {}),
     ...(briefing ? { internalRole: 'harness-briefing' } : {}),
+    ...(kanbanTarget ? { internalRole: 'kanban-assistant', kanbanTarget } : {}),
     ...providerOptions,
     cwd: workspace.cwd,
     providerAgentId: null,

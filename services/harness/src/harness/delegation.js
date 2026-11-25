@@ -90,7 +90,12 @@ const open = (session, runId, baseMode, { delegationAllowed = false } = {}) => w
   const hash = hashOf(token)
   // Persist discoverability before state: a crash must not orphan child work.
   trackRun(session.id, runId)
-  writeJson(file, { ...previous, sessionId: session.id, runId, baseMode, delegationAllowed, credentialHash: hash, children: previous?.children || {} })
+  const kanbanOnly = session.internalRole === 'kanban-assistant'
+  writeJson(file, { ...previous, sessionId: session.id, runId, baseMode,
+    delegationAllowed: kanbanOnly ? false : delegationAllowed,
+    toolScope: kanbanOnly ? 'kanban' : null,
+    kanbanTarget: kanbanOnly ? session.kanbanTarget : null,
+    credentialHash: hash, children: previous?.children || {} })
   writeJson(credentialFile(hash), { sessionId: session.id, runId })
   return { name: 'harness_agents', url: `${config.publicUrl}/mcp/agents/${token}` }
 })
@@ -104,7 +109,8 @@ const authenticate = (token) => {
   if (!state || state.credentialHash !== hash || state.closed || !parentActive(binding.sessionId, binding.runId)) {
     fail('Parent run is no longer active')
   }
-  return { ...binding, hash, delegationAllowed: state.delegationAllowed !== false }
+  return { ...binding, hash, delegationAllowed: state.delegationAllowed !== false,
+    toolScope: state.toolScope, kanbanTarget: state.kanbanTarget }
 }
 
 const stateFor = (context) => {

@@ -32,6 +32,9 @@ const validToken = value => typeof value === 'string' && /^[a-f0-9-]{36}$/.test(
 // Only this opaque receipt travels with provenance. Captures and executable
 // details live here, outside prompt documents and provider request metadata.
 const prepare = (sessionId, document, writeDir = config.writeDir) => {
+  if (loadSession(sessionId, writeDir)?.internalRole === 'kanban-assistant') {
+    return { prompt: { ...document, promptAutomationId: undefined, promptAutomationsParsed: true }, matches: [], stripped: false }
+  }
   if (document.promptAutomationsParsed) return { prompt: document, matches: [], stripped: false }
   return require('../prompt/automations').withRulesLock(writeDir, () => {
     const parsed = require('../prompt/automations').stripPrompt(document, { messageType: document.messageType, writeDir })
