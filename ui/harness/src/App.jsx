@@ -23,6 +23,8 @@ import useRegistry from './useRegistry'
 import useTranscriptFontSize from './useTranscriptFontSize'
 import useHotkeys from './useHotkeys'
 import useNewChatHotkey from './useNewChatHotkey'
+import useNavigationHotkeys from './useNavigationHotkeys'
+import Notepad from './components/Notepad/Notepad'
 import api from './api'
 import './App.css'
 
@@ -42,6 +44,8 @@ const App = () => {
   const [jobsCollapsed, setJobsCollapsed] = useState(false)
   const [sessionSearchQuery, setSessionSearchQuery] = useState('')
   const [kanbanOpen, setKanbanOpen] = useState(false)
+  const [notesOpen, setNotesOpen] = useState(false)
+  const [workspaceShortcutRequest, setWorkspaceShortcutRequest] = useState(0)
   const searchingSessionId = sessionSearchQuery.trim().toLowerCase().startsWith('s_')
 
   useEffect(() => { setKanbanOpen(false) }, [activeWorkspaceId, url.href])
@@ -179,7 +183,7 @@ const App = () => {
 
   const openPanel = (id) => {
     const panel = registry.panels.find((item) => item.id === id)
-    if (!panel) return
+    if (!panel || (panel.needsWorkspace && !workspace)) return
     if (id === 'kanban') {
       setKanbanOpen(true)
       return
@@ -211,11 +215,29 @@ const App = () => {
   })
   const activePanel = registry.panels.find((panel) => panel.id === view && PANEL_COMPONENTS[panel.id]) || null
   const hotkeyError = useNewChatHotkey({
-    enabled: hotkeySettings.ready && !activePanel,
+    enabled: hotkeySettings.ready,
     binding: hotkeySettings.hotkeys.newChat,
     workspace,
     providers,
     onCreated,
+  })
+
+  const navigationActions = Object.fromEntries(['editor', 'terminal', 'kanban', 'git', 'analytics']
+    .filter((id) => registry.panels.some((panel) => panel.id === id && (!panel.needsWorkspace || workspace)))
+    .map((id) => [id, () => openPanel(id)]))
+
+  useNavigationHotkeys({
+    enabled: hotkeySettings.ready,
+    hotkeys: hotkeySettings.hotkeys,
+    actions: {
+      ...navigationActions,
+      notes: () => setNotesOpen(true),
+      workspace: workspaces.length ? () => {
+        if (activePanel?.placement === 'page') go(activeWorkspaceId, activeId, { view: null })
+        setMobilePane(MOBILE_SESSIONS)
+        setWorkspaceShortcutRequest((request) => request + 1)
+      } : undefined,
+    },
   })
 
   const sidebar = (
@@ -256,6 +278,8 @@ const App = () => {
       onMaxSubagentDepth={changeMaxSubagentDepth}
       settingsError={settingsError}
       hotkeySettings={hotkeySettings}
+      workspaceShortcutRequest={workspaceShortcutRequest}
+      onOpenNotes={() => setNotesOpen(true)}
     />
   )
 
@@ -327,6 +351,9 @@ const App = () => {
         ) : (
           <DesktopLayout sidebar={sidebar} main={mainPane} jobs={jobsNav} jobsCollapsed={jobsCollapsed} />
         )}
+        <PopupDisplay devId="yxkyepe" isOpen={notesOpen} close={() => setNotesOpen(false)} panelClassName="notepad-panel">
+          <Notepad devId="x72v4pe" />
+        </PopupDisplay>
         <PopupDisplay isOpen={kanbanOpen} close={() => setKanbanOpen(false)} closeOnEscape={false} showClose={false} lockScroll panelClassName="kanban__popup">
           <DevScope id="8rkeenj">
             <KanbanView key={activeWorkspaceId || 'no-workspace'} devId="wkboard" scoped workspace={workspace} providers={providers} onCreated={onCreated} onBack={() => setKanbanOpen(false)} />

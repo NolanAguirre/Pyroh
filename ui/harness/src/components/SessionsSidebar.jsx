@@ -67,6 +67,8 @@ const SessionsSidebar = ({
   onMaxSubagentDepth,
   settingsError = '',
   hotkeySettings,
+  workspaceShortcutRequest,
+  onOpenNotes,
 }) => {
   const { filteredSessions, shownSessions, hiddenArchived, sessionsToArchive, showMoreArchived } = useSidebarSessions({
     sessions,
@@ -186,10 +188,12 @@ const SessionsSidebar = ({
           onMaxSubagentDepth={onMaxSubagentDepth}
           settingsError={settingsError}
           hotkeySettings={hotkeySettings}
+          onOpenNotes={onOpenNotes}
         />
 
         <WorkspaceSection
           workspaces={workspaces}
+          workspaceShortcutRequest={workspaceShortcutRequest}
           workspace={workspace}
           onSelectWorkspace={onSelectWorkspace}
           onWorkspaceUpdated={onWorkspaceUpdated}

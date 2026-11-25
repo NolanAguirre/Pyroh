@@ -2,7 +2,6 @@ import { Popup, Button, DevScope } from 'component-library'
 import NewSessionForm from '../NewSessionForm'
 import NewWorkspaceForm from '../NewWorkspaceForm'
 import UiSettingsForm from '../UiSettingsForm'
-import Notepad from '../Notepad/Notepad'
 import { ICONS, Icon } from './icons'
 
 // Header buttons come from registry panels; these are their DevScope ids.
@@ -30,6 +29,7 @@ const SidebarHeader = ({
   onMaxSubagentDepth,
   settingsError,
   hotkeySettings,
+  onOpenNotes,
 }) => {
   return (
   <DevScope id="t8w3n6p">
@@ -49,12 +49,9 @@ const SidebarHeader = ({
             <Icon d={ICONS.settings} />
           </Button>
         </Popup>
-        <Popup devId="yxkyepe" panelClassName="notepad-panel">
-          <Notepad devId="x72v4pe" />
-          <Button variant="secondary" size="sm" devId="x6dy20f" title="Notepad" aria-label="Notepad">
-            <Icon d={ICONS.notepad} />
-          </Button>
-        </Popup>
+        <Button variant="secondary" size="sm" devId="x6dy20f" title="Notepad" aria-label="Notepad" onClick={onOpenNotes}>
+          <Icon d={ICONS.notepad} />
+        </Button>
         {panels.map((panel) => {
           // `main` panels toggle inside the layout; `page` panels replace it.
           if (panel.id === 'kanban') return (
