@@ -1,8 +1,26 @@
 import { useEffect, useId, useRef } from 'react'
 import { Button } from 'component-library'
 import MarkdownPreview from '../../common/MarkdownPreview'
+import useSpeech from '../../common/useSpeech'
 import { selectionFromUrl } from '../../appUrl'
 import './Briefing.css'
+
+const SpeakIcon = ({ active }) => (
+  <svg className="briefing__speak-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+    {active ? (
+      <>
+        <line x1="16" y1="9" x2="22" y2="15" />
+        <line x1="22" y1="9" x2="16" y2="15" />
+      </>
+    ) : (
+      <>
+        <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+        <path d="M18.5 5.5a9 9 0 0 1 0 13" />
+      </>
+    )}
+  </svg>
+)
 
 const Timestamp = ({ value }) => {
   const date = value ? new Date(value) : null
@@ -33,9 +51,12 @@ const Coverage = ({ title, coverage }) => {
 const Briefing = ({ briefing, onOpenSession }) => {
   const titleId = useId()
   const container = useRef(null)
+  const reportText = useRef(null)
   const { state, requesting, error, refresh, close } = briefing
   const report = state?.report
   const pending = state?.pending
+  const speech = useSpeech({ resetKey: report?.generatedAt, readingStatus: 'Reading the briefing…' })
+  const readReport = () => speech.toggle(reportText.current?.innerText || '')
 
   useEffect(() => {
     const trigger = document.activeElement
@@ -79,6 +100,17 @@ const Briefing = ({ briefing, onOpenSession }) => {
           <p className="briefing__summary">Across Harness workspaces</p>
         </div>
         <div className="briefing__actions row">
+          <Button
+            variant={speech.active ? 'danger' : 'secondary'}
+            size="sm"
+            onClick={readReport}
+            disabled={!speech.active && !report?.text}
+            aria-pressed={speech.active}
+            aria-label={speech.active ? 'Stop reading' : 'Read briefing aloud'}
+            title={speech.active ? 'Stop reading' : 'Read briefing aloud'}
+          >
+            <SpeakIcon active={speech.active} />
+          </Button>
           <Button variant="secondary" size="sm" onClick={refresh} disabled={requesting || Boolean(pending)}>Refresh briefing</Button>
           <Button variant="secondary" size="sm" onClick={close} aria-label="Close briefing">Close</Button>
         </div>
@@ -87,14 +119,16 @@ const Briefing = ({ briefing, onOpenSession }) => {
         {requesting ? <p>Requesting briefing…</p> : pending ? <p>Generating briefing… {report ? 'Showing the previous report.' : 'Your report will appear here.'}</p> : !state && !error ? <p>Loading briefing…</p> : null}
         {pending && <p>Requested: <Timestamp value={pending.createdAt} /> · Snapshot: <Timestamp value={pending.snapshotAt} /></p>}
         {state?.stale && <p>The report is out of date.{!pending && ' Refresh briefing to request an update.'}</p>}
+        {speech.status && <p>{speech.status}</p>}
       </div>
+      {speech.error && <p className="briefing__error hint hint--error" role="alert">Read aloud error: {speech.error}</p>}
       {error && <p className="briefing__error hint hint--error" role="alert">{error}</p>}
       {state?.lastError && <p className="briefing__error hint hint--error" role="alert">Last generation failed: {state.lastError}</p>}
       {report ? (
         <article className="briefing__report card-section">
           <h3 className="briefing__subtitle">Report</h3>
           <p className="briefing__times">Generated: <Timestamp value={report.generatedAt} /> · Snapshot: <Timestamp value={report.snapshotAt} /></p>
-          {report.text ? <MarkdownPreview text={report.text} /> : <p>The report has no text.</p>}
+          {report.text ? <div ref={reportText}><MarkdownPreview text={report.text} /></div> : <p>The report has no text.</p>}
           <Coverage title="Pending summaries at report snapshot" coverage={report.coverage} />
         </article>
       ) : !requesting && !pending && <p className="briefing__empty">No briefing yet. Use Refresh briefing to request one.</p>}

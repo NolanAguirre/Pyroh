@@ -30,6 +30,12 @@
   justify-content: space-between;
 }
 
+.briefing__speak-icon {
+  display: block;
+  width: 1rem;
+  height: 1rem;
+}
+
 .briefing__title {
   margin: 0;
   font-size: 1.125rem;
