@@ -4,7 +4,7 @@ import { hideRecordedPlanText, questionEvents, transcriptItems, userEvents, with
 
 const useReadAloud = ({ sessionId, events, runs, questions }) => {
   const speech = useSpeech({ resetKey: sessionId })
-  const { text, fullText } = useMemo(() => {
+  const { text, prompt } = useMemo(() => {
     const items = hideRecordedPlanText(withProviderPrompts(transcriptItems([
       ...events,
       ...userEvents(runs),
@@ -21,13 +21,13 @@ const useReadAloud = ({ sessionId, events, runs, questions }) => {
     const prompt = (captured?.rewrittenText
       ?? (userSections?.length ? userSections.map((section) => section.text).join('') : firstUser?.text)
       ?? '').trim()
-    return { text, fullText: prompt && text ? `User prompt.\n\n${prompt}\n\n${text}` : '' }
+    return { text, prompt }
   }, [events, runs, questions])
 
   const toggle = () => speech.toggle(text)
-  const toggleFull = () => speech.toggle(fullText)
+  const toggleFull = () => speech.toggle(prompt && text ? `User prompt.\n\n${prompt}` : '', { nextText: text })
 
-  return { toggle, toggleFull, active: speech.active, status: speech.status, error: speech.error, hasText: Boolean(text), hasFullText: Boolean(fullText) }
+  return { toggle, toggleFull, active: speech.active, status: speech.status, error: speech.error, hasText: Boolean(text), hasFullText: Boolean(prompt && text) }
 }
 
 export default useReadAloud

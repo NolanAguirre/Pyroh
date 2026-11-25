@@ -1,6 +1,6 @@
 import { Button, DevScope, TextArea } from 'component-library'
 
-const Composer = ({ devId, draft, onDraft, onSend, dictation, disabled, sending, planEnabled, modelName, filesEnabled }) => {
+const Composer = ({ devId, draft, onDraft, onSend, dictation, speech, disabled, sending, planEnabled, modelName, filesEnabled }) => {
   return (
     <DevScope id={devId} state={{ disabled, sending, planEnabled }}>
       <form className="composer column card-section" onSubmit={onSend}>
@@ -19,6 +19,18 @@ const Composer = ({ devId, draft, onDraft, onSend, dictation, disabled, sending,
             <DevScope id="g0kk4su"><a href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer">Manage usage</a></DevScope>
           </div>
           <div className="row composer__actions">
+            <Button
+              type="button"
+              variant={speech.active ? 'danger' : 'secondary'}
+              size="sm"
+              onClick={speech.toggle}
+              disabled={speech.disabled}
+              aria-label={speech.active ? 'Stop reading' : 'Read last message'}
+              aria-pressed={speech.active}
+              aria-describedby="chat-speech-status chat-speech-error"
+            >
+              {speech.active ? 'Stop' : 'Read'}
+            </Button>
             <Button
               type="button"
               variant={dictation.recording ? 'danger' : 'secondary'}
@@ -41,6 +53,8 @@ const Composer = ({ devId, draft, onDraft, onSend, dictation, disabled, sending,
           </div>
         </div>
         <p id="chat-dictation-status" className="composer__dictation-status" role="status">{dictation.status}</p>
+        <p id="chat-speech-status" className="composer__speech-status" role="status">{speech.status}</p>
+        <p id="chat-speech-error" className="composer__speech-error" role="alert">{speech.error}</p>
         {dictation.error && <p className="composer__dictation-error" role="alert">{dictation.error}</p>}
       </form>
     </DevScope>

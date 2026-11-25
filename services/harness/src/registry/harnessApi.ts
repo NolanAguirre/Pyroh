@@ -32,19 +32,19 @@ export const makeHarnessApi = (workspace: Workspace, source?: Session): HarnessA
   const loadSession = (sessionId: string): Session =>
     inWorkspace(require('../store/sessionStore').loadSession(sessionId, config.writeDir))
 
-  const createSession = ({ provider, model, mode, name }: SessionOptions = {}): Session => {
+  const createSession = ({ provider, model, mode, name, codex, grok, claude }: SessionOptions = {}): Session => {
       const Harness = harnessModule()
       const target = source
-        ? Harness.resolveNewChatTarget(source, { provider, model, mode })
-        : { provider: provider || 'cursor', model: model || null, mode: mode || 'agent' }
+        ? Harness.resolveNewChatTarget(source, { provider, model, mode, codex, grok, claude })
+        : { provider: provider || 'cursor', model: model || null, mode: mode || 'agent', codex, grok, claude }
       const keepOptions = source && target.provider === source.provider && (target.model || null) === (source.model || null)
       if (name != null && typeof name !== 'string') throw new Error('session name must be a string')
       const entry = require('../registry').requireMode(workspace, target.mode, { provider: target.provider })
       if (entry.kind !== 'turn') throw new Error('new sessions must start with a core mode')
       const created = Harness.createSession({
         workspaceId: workspace.id,
-        ...target,
         ...(keepOptions ? { codex: source.codex, grok: source.grok, claude: source.claude } : {}),
+        ...target,
       })
       return mode != null || name != null
         ? require('../store/sessionStore').updateSession(created.id, {
@@ -91,9 +91,9 @@ export const makeHarnessApi = (workspace: Workspace, source?: Session): HarnessA
         loadSession(sessionId)
         return harnessModule().continueInNewChat(sessionId, prompt, target, images)
       },
-      fork: (sessionId, { prompt, forkRetryKey, promptProvenance, images } = {}) => {
+      fork: (sessionId, { prompt, forkRetryKey, promptProvenance, images, ...target } = {}) => {
         loadSession(sessionId)
-        return harnessModule().forkSession(sessionId, prompt, forkRetryKey, promptProvenance, images)
+        return harnessModule().forkSession(sessionId, prompt, forkRetryKey, promptProvenance, images, target)
       },
     },
     runs: {

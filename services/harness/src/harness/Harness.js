@@ -228,7 +228,7 @@ const continueInNewChat = (sourceSessionId, prompt, target, images) => {
   return { session, run }
 }
 
-const forkSession = async (sourceSessionId, prompt = '', forkRetryKey, promptProvenance, images) => {
+const forkSession = async (sourceSessionId, prompt = '', forkRetryKey, promptProvenance, images, target = {}) => {
   images = imageStore.normalizeImages(sourceSessionId, images, config.writeDir)
   if (typeof prompt !== 'string' || (!prompt.trim() && !images.length)) {
     throw Object.assign(new Error('prompt or images are required'), { status: 400 })
@@ -246,10 +246,14 @@ const forkSession = async (sourceSessionId, prompt = '', forkRetryKey, promptPro
     const latest = runs.findLast(item => registry.turnMode(item.mode, item.plugin)?.kind === 'turn' || item.plugin)
     const previous = registry.turnMode(latest?.mode || replyMode(source), latest?.plugin)
     const mode = previous?.base || 'agent'
+    const next = resolveModelSetting(null, { parent: source, explicit: target, mode })
+    if (next.provider !== source.provider) {
+      throw Object.assign(new Error('Native forks must keep the source provider; use New chat to change providers'), { status: 400 })
+    }
     const entry = registry.requireMode(registry.sessionWorkspace(source), mode, { provider: source.provider })
     const workspaceId = source.workspaceId || workspaceStore.findWorkspaceByCwd(source.cwd, config.writeDir)?.id
     const { session, requestFile } = await require('./nativeFork').ensureNativeFork(source, {
-      workspaceId, sessionFields: spawnSessionFields(source, source), mode, prompt, images, retryKey: forkRetryKey,
+      workspaceId, sessionFields: next, mode, prompt, images, retryKey: forkRetryKey,
     })
     // A persisted first run means delivery may already have happened. A lost
     // HTTP response or failed daemon launch must not resend the user's message.
@@ -260,6 +264,7 @@ const forkSession = async (sourceSessionId, prompt = '', forkRetryKey, promptPro
       }, config.writeDir)
       return existing
     }
+    sessionStore.updateSession(session.id, next, config.writeDir)
     return spawnRun(session.id, session.mode === 'plan' ? 'plan' : 'run', {
       mode: session.mode, prompt, images, promptProvenance, autoName: entry.autoName, forkStart: true,
       onPrepared: (run) => {

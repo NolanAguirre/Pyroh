@@ -19,6 +19,7 @@ const applyInternalModelTarget = (session, target) => {
     grok: target.grok ?? null,
     claude: target.claude ?? null,
     mode: 'ask',
+    ...(session.model !== target.model ? { providerConfiguration: null } : {}),
     ...(session.provider !== target.provider ? {
       providerAgentId: null,
       providerConfiguration: null,
@@ -26,6 +27,8 @@ const applyInternalModelTarget = (session, target) => {
       promptInclusions: null,
       context: null,
       forkHistorySeed: null,
+      claudePermissions: null,
+      cacheConfiguration: null,
     } : {}),
   }, config.writeDir)
 }

@@ -3,6 +3,7 @@ import { Badge, Button, DevScope, Popup, Skeleton } from 'component-library'
 import createChatApi from '../common/chatApi.js'
 import Composer from '../common/Composer.jsx'
 import useDictation from '../common/useDictation.js'
+import useSpeech from '../common/useSpeech.js'
 import Transcript from '../common/Transcript.jsx'
 import { PinIcon, RestoreIcon, TrashIcon } from '../common/ConversationIcons.jsx'
 
@@ -166,6 +167,12 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, workspaceBusy, onBusy }) =>
   const planEnabled = Boolean(auth?.authenticated && auth.account?.plan_enabled)
   const activeModel = conversation?.model || model
   const activeModelName = models.find(item => item.id === activeModel)?.name || activeModel
+  const speech = useSpeech({
+    conversationId: conversation?.id,
+    accountId,
+    workspaceId,
+    text: messages.at(-1)?.content || '',
+  })
 
   useEffect(() => {
     const controller = new AbortController()
@@ -741,7 +748,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, workspaceBusy, onBusy }) =>
               onSuggestion={text => setDraft(text)}
             />
             <div className="chatgpt__composer-shell">
-              <Composer devId="2twlua9" draft={draft} onDraft={setDraft} onSend={send} dictation={dictation} disabled={!planEnabled || loading || acting || !activeModel} sending={sending} planEnabled={planEnabled} modelName={activeModelName} filesEnabled={filesEnabled} />
+              <Composer devId="2twlua9" draft={draft} onDraft={setDraft} onSend={send} dictation={dictation} speech={speech} disabled={!planEnabled || loading || acting || !activeModel} sending={sending} planEnabled={planEnabled} modelName={activeModelName} filesEnabled={filesEnabled} />
             </div>
           </section>
         </DevScope>

@@ -4,7 +4,8 @@ const createPiper = require('../providers/piper')
 
 const createSpeechRoute = () => {
   const piper = createPiper({ url: config.piperUrl })
-  let busy = false
+  const maxActiveRequests = 2
+  let activeRequests = 0
 
   const validateRequest = (req, res, next) => {
     res.set('Cache-Control', 'no-store')
@@ -25,39 +26,37 @@ const createSpeechRoute = () => {
     }
     if (!config.ttsAvailable) return res.status(503).json({ error: 'Text to speech is disabled. Set TTS_ENABLED to true and start Piper' })
     if (req.aborted || res.destroyed) return
-    if (busy) {
+    if (activeRequests >= maxActiveRequests) {
       res.set('Retry-After', '1')
       return res.status(503).json({ error: 'Local Piper engine is busy. Try again shortly' })
     }
 
-    busy = true
+    activeRequests += 1
     const controller = new AbortController()
     let timedOut = false
-    const disconnect = () => controller.abort()
-    req.once('aborted', disconnect)
-    res.once('close', disconnect)
+    // Piper's threaded server locks eSpeak, but cannot cancel running inference.
+    // Keep the slot until Piper finishes, even after a disconnect or timeout.
     const timer = setTimeout(() => {
       timedOut = true
-      controller.abort()
+      if (!req.aborted && !res.destroyed) {
+        res.status(504).json({ error: 'Local Piper synthesis timed out. Try shorter text' })
+      }
     }, config.ttsTimeoutMs)
 
     try {
       const audio = await piper.synthesize(req.body.text, controller.signal, speed)
-      if (req.aborted || res.destroyed) return
+      if (timedOut || req.aborted || res.destroyed) return
       res.set('Content-Type', 'audio/wav')
       return res.status(200).send(audio)
     } catch (err) {
-      if (req.aborted || res.destroyed) return
-      if (timedOut) return res.status(504).json({ error: 'Local Piper synthesis timed out. Try shorter text' })
+      if (timedOut || req.aborted || res.destroyed) return
       const status = [502, 503].includes(err.status) ? err.status : 502
       const error = [502, 503].includes(err.status) ? err.message : 'Could not read audio from the local Piper engine'
       return res.status(status).json({ error })
     } finally {
       clearTimeout(timer)
-      req.removeListener('aborted', disconnect)
-      res.removeListener('close', disconnect)
       controller.abort()
-      busy = false
+      activeRequests -= 1
     }
   }
 

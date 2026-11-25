@@ -42,7 +42,7 @@ const ensureNativeFork = async (source, { mode, workspaceId, prompt, images, ret
   const runs = store.listRuns(source.id, writeDir)
   const sourceRunId = runs.at(-1)?.id || null
   const attachments = images?.length ? { images: images.map(({ id, sessionId }) => ({ id, sessionId })) } : {}
-  const requestHash = fingerprint({ prompt, ...attachments })
+  const requestHash = fingerprint({ prompt, ...attachments, target: sessionFields })
   const key = fingerprint(retryKey || { sourceProviderAgentId: source.providerAgentId, sourceRunId, prompt, ...attachments })
   const file = path.join(paths.sessionDir(source.id, writeDir), 'fork-requests', `${key}.json`)
   let request = readJson(file)

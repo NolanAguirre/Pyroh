@@ -43,6 +43,9 @@ export interface ImageAttachment {
   size?: number
 }
 export interface RunOptions {
+  codex?: Record<string, JsonValue>
+  grok?: Record<string, JsonValue>
+  claude?: Record<string, JsonValue>
   mode?: string | null
   prompt?: string | null
   images?: ImageAttachment[]
@@ -208,8 +211,11 @@ export interface PluginDefinition {
   getPrompts?: (context: PromptContext) => PromptOverlay | null | undefined
   policy?: (ctx: PolicyContext) => { effect: Effect; reason?: string } | null | void
 }
-export interface SessionTarget { provider: string; model: string | null; mode: string }
+export interface SessionTarget extends SessionOptions { provider: string; model: string | null; mode: string }
 export interface SessionOptions {
+  codex?: Record<string, JsonValue>
+  grok?: Record<string, JsonValue>
+  claude?: Record<string, JsonValue>
   provider?: string | null
   model?: string | null
   mode?: string | null
@@ -229,7 +235,7 @@ export interface HarnessApi {
     inspect(sessionId: string): Session
     resolveTarget(sourceSessionId: string, options?: SessionOptions): SessionTarget
     continue(sourceSessionId: string, prompt: string, target?: SessionOptions, images?: ImageAttachment[]): MaybePromise<SessionRun>
-    fork(sourceSessionId: string, options?: Pick<RunOptions, 'prompt' | 'forkRetryKey' | 'promptProvenance' | 'images'>): MaybePromise<RunHandle>
+    fork(sourceSessionId: string, options?: Pick<RunOptions, 'prompt' | 'forkRetryKey' | 'promptProvenance' | 'images' | 'provider' | 'model' | 'codex' | 'grok' | 'claude'>): MaybePromise<RunHandle>
   }
   prompts: {
     terse: string

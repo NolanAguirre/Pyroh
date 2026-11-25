@@ -43,7 +43,10 @@ const createPlayback = () => {
       resolve()
       return
     }
+    let finished = false
     const finish = (error) => {
+      if (finished) return
+      finished = true
       audio.onended = null
       audio.onerror = null
       cancelPlayback = null
@@ -77,7 +80,7 @@ const useSpeech = ({ resetKey, readingStatus = 'Reading…' } = {}) => {
     }
   }, [resetKey])
 
-  const toggle = async (text) => {
+  const toggle = async (text, { nextText } = {}) => {
     if (playbackRef.current) {
       const playback = playbackRef.current
       playbackRef.current = null
@@ -87,20 +90,40 @@ const useSpeech = ({ resetKey, readingStatus = 'Reading…' } = {}) => {
     }
     if (!text?.trim()) return
     const playback = createPlayback()
+    const streams = []
     playbackRef.current = playback
     setError('')
     try {
-      for (const chunk of speechChunks(text)) {
-        setStatus('Preparing speech…')
-        const blob = await api.synthesizeSpeech(chunk, { signal: playback.signal })
-        if (playback.signal.aborted) return
-        setStatus(readingStatus)
-        await playback.play(blob)
-        if (playback.signal.aborted) return
+      setStatus('Preparing speech…')
+      // Handle prefetched failures immediately, then report them in playback order.
+      const prepare = (chunk) => api.synthesizeSpeech(chunk, { signal: playback.signal }).then(
+        (blob) => ({ blob }),
+        (error) => ({ error }),
+      )
+      for (const section of [text, nextText]) {
+        if (!section?.trim()) continue
+        const chunks = speechChunks(section)
+        streams.push({ chunks, pending: prepare(chunks[0]) })
+      }
+      for (const stream of streams) {
+        for (const [index, chunk] of stream.chunks.entries()) {
+          if (playback.signal.aborted) return
+          setStatus('Preparing speech…')
+          // Keep at most one prepared chunk per stream, never the whole recording.
+          const request = index === 0 ? stream.pending : prepare(chunk)
+          stream.pending = null
+          const result = await request
+          if (playback.signal.aborted) return
+          if (result.error) throw result.error
+          setStatus(readingStatus)
+          await playback.play(result.blob)
+          if (playback.signal.aborted) return
+        }
       }
     } catch (err) {
       if (!playback.signal.aborted) setError(err.message || 'Could not read the text')
     } finally {
+      streams.length = 0
       playback.stop()
       if (playbackRef.current === playback) {
         playbackRef.current = null

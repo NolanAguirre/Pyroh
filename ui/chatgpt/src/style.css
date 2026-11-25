@@ -1312,17 +1312,22 @@ select:focus,
 }
 
 .composer__dictation-status,
+.composer__speech-status,
+.composer__speech-error,
 .composer__dictation-error {
   margin: 0;
   font-size: 0.76rem;
   color: var(--text-muted);
 }
 
-.composer__dictation-status:empty {
+.composer__dictation-status:empty,
+.composer__speech-status:empty,
+.composer__speech-error:empty {
   margin-top: -0.6rem;
 }
 
-.composer__dictation-error {
+.composer__dictation-error,
+.composer__speech-error {
   color: var(--danger-text);
 }
 

@@ -82,9 +82,21 @@ export const validatePromptDocument = (value: unknown): PromptDocument => {
 }
 export const normalizeRunOptions = (value: unknown = {}): RunOptions => {
   const input = record(value, 'run options')
-  const allowed = ['mode', 'prompt', 'images', 'provider', 'model', 'targetMode', 'runAfterSessionId', 'forkRetryKey', 'promptProvenance']
+  const allowed = ['mode', 'prompt', 'images', 'provider', 'model', 'codex', 'grok', 'claude', 'targetMode', 'runAfterSessionId', 'forkRetryKey', 'promptProvenance']
   for (const key of Object.keys(input)) if (!allowed.includes(key)) throw validationError(`unknown run option: ${key}`)
   const output: RunOptions = {}
+  for (const provider of ['codex', 'grok', 'claude'] as const) {
+    if (input[provider] === undefined) continue
+    const options = record(input[provider], `run options.${provider}`)
+    validateJson(options, `run options.${provider}`)
+    const normalizers = {
+      codex: require('../agents/providers/codexOptions').normalizeCodexOptions,
+      grok: require('../agents/providers/grokOptions').normalizeGrokOptions,
+      claude: require('../agents/providers/claudeOptions').normalizeClaudeOptions,
+    }
+    try { output[provider] = normalizers[provider](options) }
+    catch (error) { throw validationError(error instanceof Error ? error.message : String(error)) }
+  }
   for (const key of ['mode', 'prompt', 'provider', 'model', 'targetMode', 'runAfterSessionId', 'forkRetryKey'] as const) {
     if (input[key] !== undefined) output[key] = input[key] === null ? null : string(input[key], `run options.${key}`)
   }

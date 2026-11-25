@@ -5,6 +5,7 @@ export default definePlugin({
   modelSettings: [{
     id: 'fork',
     label: 'Fork conversation',
+    description: 'Native forks keep the source provider. Model and provider options may change within that provider.',
     group: 'Fork',
     allowInherit: true,
     default: { model: 'inherit' },
@@ -29,6 +30,11 @@ export default definePlugin({
         images: ctx.options.images,
         forkRetryKey: ctx.options.forkRetryKey,
         promptProvenance: ctx.promptProvenance,
+        provider: ctx.options.provider,
+        model: ctx.options.model,
+        codex: ctx.options.codex,
+        grok: ctx.options.grok,
+        claude: ctx.options.claude,
       })
     },
   }],

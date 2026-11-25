@@ -86,7 +86,27 @@ const createChatApi = () => {
     return result
   }
 
-  return { get, post, sendMessage, exportUrl, transcribeAudio }
+  const synthesizeSpeech = async (text, { signal } = {}) => {
+    const settingsResponse = await fetch('/harness/api/ui', { signal, cache: 'no-store', credentials: 'same-origin' })
+    if (!settingsResponse.ok) throw new Error('Could not load speech settings.')
+    const { settings } = await settingsResponse.json()
+    const savedSpeed = settings?.ttsSpeed
+    const speed = Number.isFinite(savedSpeed) && savedSpeed >= 0.5 && savedSpeed <= 2 ? savedSpeed : 1
+    const response = await fetch('/api/voice/speech', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, speed }),
+      signal,
+    })
+    if (!response.ok) {
+      const result = await response.json().catch(() => ({}))
+      throw new Error(typeof result.error === 'string' ? result.error : 'Could not prepare speech.')
+    }
+    return response.blob()
+  }
+
+  return { get, post, sendMessage, exportUrl, transcribeAudio, synthesizeSpeech }
 }
 
 export default createChatApi
