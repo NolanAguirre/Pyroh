@@ -34,7 +34,7 @@ const resolve = (session, requested) => {
   const harness = workspace ? registry.makeHarnessApi(workspace, session) : undefined
   const entry = registry.requireMode(workspace, mode, { harness, provider: session.provider })
   const inPlace = Harness.repliesInPlace(session, entry)
-  if (!inPlace && (entry.newSession || entry.launch || entry.pipeline || !['turn', 'plugin'].includes(entry.kind))) {
+  if (!inPlace && (entry.newSession || entry.modelSetting || entry.launch || entry.pipeline || !['turn', 'plugin'].includes(entry.kind))) {
     fail(`mode ${mode} cannot be queued as a follow-up`)
   }
   if (entry.kind === 'plugin' && !harness) fail('plugin modes need a workspace')

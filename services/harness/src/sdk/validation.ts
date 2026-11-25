@@ -94,7 +94,10 @@ export const normalizeRunOptions = (value: unknown = {}): RunOptions => {
       grok: require('../agents/providers/grokOptions').normalizeGrokOptions,
       claude: require('../agents/providers/claudeOptions').normalizeClaudeOptions,
     }
-    try { output[provider] = normalizers[provider](options) }
+    try {
+      normalizers[provider](options)
+      output[provider] = { ...options } as NonNullable<RunOptions[typeof provider]>
+    }
     catch (error) { throw validationError(error instanceof Error ? error.message : String(error)) }
   }
   for (const key of ['mode', 'prompt', 'provider', 'model', 'targetMode', 'runAfterSessionId', 'forkRetryKey'] as const) {
