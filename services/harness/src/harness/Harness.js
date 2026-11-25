@@ -79,6 +79,9 @@ const resolveNewChatTarget = (source, target = {}) => {
 }
 
 const spawnRun = (sessionId, action, { mode, prompt, images, promptProvenance, autoName = false, handoff, plugin, onPrepared, allowQueued = false, delegationDelivery, queuedMessage, forkStart = false, userSentAt }) => {
+  const prepared = require('../store/promptAutomations').prepare(sessionId, require('../prompt/provenance').supplied(prompt, promptProvenance), config.writeDir)
+  prompt = prepared.prompt.text
+  promptProvenance = prepared.prompt
   if (plugin) validateSavedDescriptor(plugin)
   images = imageStore.normalizeImages(sessionId, images, config.writeDir)
   if (images.length && prompt == null) prompt = ''
@@ -106,6 +109,9 @@ const spawnRun = (sessionId, action, { mode, prompt, images, promptProvenance, a
     if (allowQueued && runAfter.cancelled(sessionId)) throw stopped()
     const run = sessionStore.createRun(sessionId, { mode, prompt, images, promptProvenance, handoff, plugin, delegationDelivery, queuedMessage, userSentAt }, config.writeDir)
     onPrepared?.(run)
+    if (promptProvenance.promptAutomationId && !prompt.trim() && !images.length) {
+      return sessionStore.updateRun(sessionId, run.id, { status: 'completed', endedAt: Date.now(), result: '' }, config.writeDir)
+    }
     sessionStore.updateSession(sessionId, { status: 'running' }, config.writeDir)
     if (allowQueued && runAfter.cancelled(sessionId)) throw stopped()
     const pid = requestSpawn([action, sessionId, '--run-id', run.id], lock)
@@ -289,7 +295,9 @@ const preparePluginTurn = async (source, plugin, harness, options = {}) => {
     ? await plugin.instructions(ctx, harness) : plugin.instructions
   return {
     session, prompt: text, images: options.images,
-    promptProvenance: typeof built === 'string' ? options.promptProvenance : built,
+    promptProvenance: { ...(typeof built === 'string' ? options.promptProvenance : built),
+      ...(options.promptProvenance?.promptAutomationsParsed ? { promptAutomationsParsed: true } : {}),
+      ...(options.promptProvenance?.promptAutomationId ? { promptAutomationId: options.promptProvenance.promptAutomationId } : {}) },
     plugin: { ...registry.turnDescriptor(plugin, instructions), sourceSessionId: source.id, options },
   }
 }
@@ -315,6 +323,9 @@ const resumeInput = (session, mode, prompt, promptProvenance) => {
 // Every mode is looked up in the registry, which also enforces deny rules.
 const run = async (sessionId, input = {}) => {
   const options = normalizeRunOptions(input)
+  const incoming = require('../store/promptAutomations').prepare(sessionId, require('../prompt/provenance').supplied(options.prompt, options.promptProvenance), config.writeDir)
+  if (options.prompt != null) options.prompt = incoming.prompt.text
+  if (options.promptProvenance || incoming.stripped) options.promptProvenance = incoming.prompt
   const { prompt, runAfterSessionId, promptProvenance } = options
   const source = sessionStore.loadSession(sessionId, config.writeDir)
   if (!source) throw Object.assign(new Error(`session not found: ${sessionId}`), { status: 404 })
@@ -440,6 +451,14 @@ const steer = (sessionId, text, options = {}) => {
   }
   if (isDelegatedChild(session)) detachDelegation(session, sessionStore.listRuns(sessionId, config.writeDir), config.writeDir)
   const images = imageStore.normalizeImages(sessionId, options.images, config.writeDir)
+  const prepared = require('../store/promptAutomations').prepare(sessionId, require('../prompt/provenance').supplied(text, options.promptProvenance), config.writeDir)
+  text = prepared.prompt.text
+  options = { ...options, promptProvenance: prepared.prompt }
+  if (prepared.prompt.promptAutomationId) {
+    const run = sessionStore.listRuns(sessionId, config.writeDir).findLast(run => run.status === 'running' && !run.endedAt)
+    if (run) require('../store/promptAutomations').replayStart(prepared.prompt.promptAutomationId, sessionId, run.id, config.writeDir)
+    if (!text.trim() && !images.length) return { id: prepared.prompt.promptAutomationId, automationOnly: true, runId: run?.id }
+  }
   return steerStore.write(sessionId, text ?? '', config.writeDir, { ...options, images })
 }
 

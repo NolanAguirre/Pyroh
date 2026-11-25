@@ -525,7 +525,10 @@ const correctAnswer = async (sessionId, qid, answer) => {
   if (typeof answer !== 'string') return answer
   const question = questionStore.loadQuestion(sessionId, qid, config.writeDir)
   if (!question || question.secret || question.allowFreeText === false || question.options.includes(answer)) return answer
-  const corrected = await correctText(answer, { first: false })
+  const automations = require('../store/promptAutomations')
+  const prepared = automations.prepare(sessionId, require('../prompt/provenance').userPrompt(answer), config.writeDir)
+  if (question.runId) automations.replayStart(prepared.prompt.promptAutomationId, sessionId, question.runId, config.writeDir)
+  const corrected = await correctText(prepared.prompt.text, { first: false })
   const session = sessionStore.loadSession(sessionId, config.writeDir)
   const run = question.runId ? sessionStore.loadRun(sessionId, question.runId, config.writeDir) : null
   return rewritePrompt(corrected, {

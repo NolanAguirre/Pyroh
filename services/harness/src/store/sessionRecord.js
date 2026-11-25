@@ -47,7 +47,7 @@ const writeSession = (next, writeDir) => {
   return next
 }
 
-const createSession = ({ workspaceId, provider, model, codex, grok, claude }, writeDir) => {
+const createSession = ({ workspaceId, provider, model, codex, grok, claude, summarySource }, writeDir) => {
   if (!listProviders().includes(provider)) throw new Error(`unknown provider: ${provider}`)
   const providerOptions = provider === 'codex' ? { codex: normalizeCodexOptions(codex) }
     : provider === 'grok' ? { grok: normalizeGrokOptions(grok) }
@@ -56,7 +56,9 @@ const createSession = ({ workspaceId, provider, model, codex, grok, claude }, wr
   if (!workspaceId) throw new Error('workspaceId is required')
   const workspace = workspaceStore.loadWorkspace(workspaceId, writeDir)
   if (!workspace) throw new Error(`workspace not found: ${workspaceId}`)
-  const id = genId('s')
+  const id = summarySource
+    ? `s_${crypto.createHash('sha256').update(`summary:${summarySource.sessionId}`).digest('hex').slice(0, 32)}`
+    : genId('s')
   const now = Date.now()
   paths.rememberSession(id, workspaceId, writeDir)
   const session = {
@@ -68,6 +70,7 @@ const createSession = ({ workspaceId, provider, model, codex, grok, claude }, wr
     workspaceId,
     provider,
     model: model || null,
+    ...(summarySource ? { internalRole: 'session-summarizer', summarySource } : {}),
     ...providerOptions,
     cwd: workspace.cwd,
     providerAgentId: null,

@@ -253,11 +253,15 @@ const runDaemon = async ({ sessionId, runId, action, mode }) => {
       images: sourceRun?.images,
       promptProvenance: sourceRun?.promptProvenance,
       outputSchema: sourceRun?.outputSchema,
+      ...(session.internalRole === 'session-summarizer' ? {
+        tools: [],
+        delegationEligible: false,
+      } : {}),
       onEvent,
       askUser,
       harnessTools,
       signal: abortController.signal,
-      steering: {
+      steering: session.internalRole === 'session-summarizer' ? undefined : {
         watch: (onSteer) => steerStore.watch(sessionId, writeDir, onSteer),
         take: () => steerStore.takePending(sessionId, writeDir),
         onSteer: () => {

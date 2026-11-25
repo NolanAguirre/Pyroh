@@ -4,6 +4,35 @@ const crypto = require('crypto')
 const config = require('../config')
 const paths = require('./paths')
 const { readJson, readJsonAsync, writeJson, ensureDir } = require('./jsonFile')
+const fileLock = require('./fileLock')
+
+const SYSTEM_WORKSPACE_ID = 'w_system'
+
+const ensureSystemWorkspace = (writeDir = config.writeDir) => {
+  const dir = paths.workspaceDir(SYSTEM_WORKSPACE_ID, writeDir)
+  ensureDir(dir)
+  const lock = fileLock.acquire(path.join(dir, 'bootstrap.lock'))
+  try {
+    const file = paths.workspaceFile(SYSTEM_WORKSPACE_ID, writeDir)
+    const existing = readJson(file, null)
+    const now = Date.now()
+    const workspace = {
+      ...existing,
+      id: SYSTEM_WORKSPACE_ID,
+      name: '_system',
+      builtin: true,
+      cwd: path.join(dir, 'workdir'),
+      favorite: existing?.favorite || false,
+      createdAt: existing?.createdAt || now,
+      updatedAt: existing?.updatedAt || now,
+      summaryActivatedAt: existing?.summaryActivatedAt || now,
+    }
+    ensureDir(workspace.cwd)
+    ensureDir(paths.sessionsDir(workspace.id, writeDir))
+    if (JSON.stringify(existing) !== JSON.stringify(workspace)) writeJson(file, workspace)
+    return workspace
+  } finally { lock.release() }
+}
 
 const genId = (prefix) => `${prefix}_${Date.now().toString(36)}${crypto.randomBytes(3).toString('hex')}`
 
@@ -202,10 +231,13 @@ const migrateLegacySessions = (writeDir) => {
 
 const ensureLayout = (writeDir = config.writeDir) => {
   ensureDir(paths.workspacesDir(writeDir))
+  ensureSystemWorkspace(writeDir)
   return migrateLegacySessions(writeDir)
 }
 
 module.exports = {
+  SYSTEM_WORKSPACE_ID,
+  ensureSystemWorkspace,
   genId,
   defaultNameForCwd,
   createWorkspace,

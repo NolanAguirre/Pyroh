@@ -43,8 +43,11 @@ const resolve = (session, requested) => {
 
 const enqueue = (sessionId, { prompt = '', mode, promptProvenance, images } = {}) => {
   images = require('../store/imageStore').normalizeImages(sessionId, images, config.writeDir)
-  if (typeof prompt !== 'string' || (!prompt.trim() && !images.length)) fail('prompt or images are required')
+  if (typeof prompt !== 'string' || (!prompt.trim() && !images.length && !promptProvenance?.promptAutomationId)) fail('prompt or images are required')
   loadSession(sessionId)
+  const prepared = require('../store/promptAutomations').prepare(sessionId, provenance.supplied(prompt, promptProvenance), config.writeDir)
+  prompt = prepared.prompt.text
+  promptProvenance = prepared.prompt
   return withDeliveryLock(sessionId, () => {
     const selected = resolve(loadSession(sessionId), mode)
     return queue.enqueue(sessionId, prompt, selected.mode, config.writeDir, promptProvenance, images)
@@ -71,6 +74,9 @@ const prepare = async (session, message) => {
   let prompt = message.text
   let promptProvenance = message.promptProvenance
   let plugin
+  if (!prompt.trim() && promptProvenance?.promptAutomationId && !message.images?.length) {
+    return { mode: message.mode, prompt, promptProvenance, images: message.images }
+  }
   if (entry.kind === 'plugin') {
     if (inPlace) {
       plugin = store.listRuns(session.id, config.writeDir).findLast(run => run.mode === entry.id && run.plugin)?.plugin
@@ -83,7 +89,8 @@ const prepare = async (session, message) => {
       plugin = prepared.plugin
     }
   }
-  const preparedPrompt = await prependMemories(message.text, provenance.supplied(prompt, promptProvenance))
+  const clean = require('../store/promptAutomations').prepare(session.id, provenance.supplied(prompt, promptProvenance), config.writeDir).prompt
+  const preparedPrompt = await prependMemories(clean.text, clean)
   return { mode: message.mode, prompt: preparedPrompt.text, plugin, images: message.images,
     promptProvenance: preparedPrompt }
 }

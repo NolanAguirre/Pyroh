@@ -84,6 +84,15 @@ const runOneTurn = async ({
   instructions,
   delegationEligible,
 }) => {
+  const summarizer = session.internalRole === 'session-summarizer'
+  if (summarizer && (fresh || session.provider !== 'claude')) {
+    throw new Error('Summarizers require their persistent Claude conversation')
+  }
+  if (summarizer) {
+    tools = []
+    harnessTools = []
+    delegationEligible = false
+  }
   const entry = registry.turnMode(mode ?? session.mode, plugin)
   const logicalMode = entry?.id ?? mode ?? session.mode ?? 'agent'
   const previousLogicalMode = session.providerConfiguration?.settings.logicalMode
@@ -103,7 +112,7 @@ const runOneTurn = async ({
     outputSchema = session.fork.sourceConfiguration.outputSchema
   }
   const child = Boolean(session.parentRunId) && session.childKind !== 'workflow' && !session.delegationDetached
-  const managed = primitive || child
+  const managed = !summarizer && (primitive || child)
   const depth = session.depth ?? sessionStore.loadSession(session.id, writeDir)?.depth ?? 0
   const delegation = require('./delegation')
   const delegationSession = { ...session, depth }
@@ -113,6 +122,7 @@ const runOneTurn = async ({
   const inheritedConfiguration = nativeFork ? session.fork.sourceConfiguration : null
   if (tools === undefined && inheritedConfiguration?.settings.tools !== undefined) tools = inheritedConfiguration.settings.tools
   const settings = { model: model || sessionModel(session) || inheritedConfiguration?.settings.model, cwd: workspaceStore.resolveSessionCwd(session, writeDir), mode, logicalMode, tools,
+    ...(summarizer && session.providerAgentId ? { requireExisting: true } : {}),
     ...(nativeFork ? { requireExisting: true, reasoningEffort: inheritedConfiguration?.settings.reasoningEffort } : {}) }
   // Each daemon owns one session. Set its cwd before loading SDKs so shell
   // initialization and provider subprocesses inherit the workspace directory.
@@ -139,7 +149,7 @@ const runOneTurn = async ({
       { model: settings.model, mode: logicalMode }))), sourcePrompt)
   prompt = promptProvenance.text
   const initialPromptIds = [...new Set([...includedPromptIds, ...promptIds(promptProvenance)])]
-  const fired = actionsForPrompt(prompt, { first, textOnly, provider: session.provider, appliedPromptIds: initialPromptIds,
+  const fired = summarizer ? [] : actionsForPrompt(prompt, { first, textOnly, provider: session.provider, appliedPromptIds: initialPromptIds,
     cwd: settings.cwd, workspaceId: session.workspaceId, model: settings.model, mode: logicalMode, messageType })
   const previousTools = session.providerConfiguration?.tools
   const extraMcpServers = [...(previousTools?.mcpServers || []).filter(server => !['harness_agents', MEMORY_SERVER_NAME].includes(server.name))]
@@ -154,7 +164,8 @@ const runOneTurn = async ({
     ? inheritedConfiguration.tools.list.filter(id => harnessTools.includes(id)) : harnessTools
   const configuredTools = {
     ...(textOnly ? {} : driverTools({ askUser, harnessTools: allowedTools, session, extraMcpServers })),
-    disableNativeSpawning: managed || Boolean(inheritedConfiguration?.tools.disableNativeSpawning),
+    disableNativeSpawning: summarizer || managed || Boolean(inheritedConfiguration?.tools.disableNativeSpawning),
+    ...(summarizer ? { summaryOnly: true } : {}),
     restrictedChild: (child && mode !== 'agent') || Boolean(inheritedConfiguration?.tools.restrictedChild),
   }
   const configuration = require('./providerConfiguration').snapshot(session.provider, settings, configuredTools, { instructions, outputSchema })
@@ -206,7 +217,7 @@ const runOneTurn = async ({
       await driver.create(named)
     }
     let providerAgentId = driver.providerAgentId()
-    if (nativeFork && providerAgentId !== session.providerAgentId) throw new Error('Native fork resume returned a different provider thread')
+    if ((nativeFork || summarizer && session.providerAgentId) && providerAgentId !== session.providerAgentId) throw new Error('Persistent conversation resume returned a different provider thread')
     configuration.settings = { ...configuration.settings, ...driver.resolvedSettings?.() }
     const promptContext = () => ({ cwd: settings.cwd, workspaceId: session.workspaceId,
       model: driver.resolvedSettings?.().model || configuration.settings.model || settings.model, mode: logicalMode, messageType, appliedPromptIds: [...includedPromptIds] })
@@ -319,11 +330,11 @@ const runOneTurn = async ({
       }
     }
 
-    let assembled = await rewritePromptWithProvenance(provenance.supplied(prompt, { ...promptProvenance, messageType }),
+    let assembled = summarizer ? sourcePrompt : await rewritePromptWithProvenance(provenance.supplied(prompt, { ...promptProvenance, messageType }),
       { cwd: settings.cwd, first, terse, firstMessageInstructions, provider: session.provider,
         workspaceId: session.workspaceId, textOnly, ...promptContext(), appliedPromptIds: initialPromptIds })
     if (runId) assembled.userItemId = `user:${runId}`
-    assembled = await prependNotesWithProvenance(fired, { ...session, ...promptContext() }, assembled,
+    assembled = summarizer ? assembled : await prependNotesWithProvenance(fired, { ...session, ...promptContext() }, assembled,
       { context: { ...promptContext(), provider: session.provider, first, terse, textOnly } })
     if (assembled.text !== prompt) onPromptRewrite?.(assembled.text, assembled)
     let firstSend = true

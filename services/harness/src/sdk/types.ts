@@ -11,6 +11,8 @@ export interface PromptSection {
 export interface PromptProvenance {
   sections: PromptSection[]
   text?: string
+  promptAutomationsParsed?: boolean
+  promptAutomationId?: string
   originalText?: string
   rewrittenText?: string
   messageType?: 'user' | 'agent'
