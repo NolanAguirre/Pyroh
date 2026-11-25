@@ -4,6 +4,7 @@ import { failure } from './errors.js'
 export const searchLimits = Object.freeze({
   entries: 1000,
   directories: 128,
+  path_segments: 16,
   files: 128,
   file_bytes: 256 * 1024,
   input_bytes: 8 * 1024 * 1024,
@@ -20,13 +21,14 @@ const invalid = message => failure(400, message, 'file_error')
 
 export const searchFiles = async (args, signal, produce) => {
   const { query, path, match_case: matchCase } = args
-  if (typeof query !== 'string' || !query.length || Buffer.byteLength(query) > searchLimits.query_bytes || /[\u0000\r\n]/.test(query) || Buffer.from(query).toString('utf8') !== query) throw invalid('Search query must be 1–1024 UTF-8 bytes without NUL or line breaks')
+  if (typeof query !== 'string' || !query.length || query.length > searchLimits.query_bytes || Buffer.byteLength(query) > searchLimits.query_bytes || /[\u0000-\u0008\u000a-\u001f\u007f]/.test(query) || Buffer.from(query).toString('utf8') !== query) throw invalid('Search query must be 1–1024 UTF-8 bytes without line breaks or control characters other than tabs')
   if (matchCase !== null && typeof matchCase !== 'boolean') throw invalid('match_case must be true, false, or null')
   signal.throwIfAborted()
   const report = {
     ok: true, path, query, match_case: matchCase === true, matches: [], truncated: false,
-    scanned: { entries: 0, directories: 0, files: 0, bytes: 0 },
-    searched_files: 0,
+    scanned: { entries: 0, directories: 0, files: 0, read_budget_bytes: 0 },
+    submitted_files: 0,
+    submitted_bytes: 0,
     skipped: {},
     limit_reached: [],
     limits: searchLimits
@@ -107,7 +109,7 @@ export const searchFiles = async (args, signal, produce) => {
           const snippet = characters.slice(start, start + searchLimits.snippet_characters).join('')
           const match = { path: segment.path, line: data.line_number - segment.start + 1, snippet, snippet_truncated: start > 0 || start + searchLimits.snippet_characters < characters.length }
           const size = Buffer.byteLength(JSON.stringify(match))
-          if (resultBytes + size > searchLimits.result_bytes - 4096) return limit('result_bytes')
+          if (resultBytes + size > searchLimits.result_bytes - 8192) return limit('result_bytes')
           resultBytes += size
           report.matches.push(match)
         }
@@ -132,7 +134,8 @@ export const searchFiles = async (args, signal, produce) => {
     await new Promise((resolve, reject) => {
       child.stdin.write(input, error => error ? reject(error) : resolve())
     })
-    report.searched_files += 1
+    report.submitted_files += 1
+    report.submitted_bytes += bytes.length
   }
   try {
     if (signal.aborted) stop()

@@ -44,7 +44,7 @@ export const fileTools = [
       type: 'object',
       properties: {
         path: properties.path,
-        query: { type: 'string', description: 'Nonempty literal text, at most 1024 UTF-8 bytes, without NUL or line breaks.' },
+        query: { type: 'string', maxLength: 1024, description: 'Nonempty literal text, at most 1024 UTF-8 bytes, without line breaks or control characters other than tabs.' },
         match_case: { type: ['boolean', 'null'], description: 'True for case-sensitive matching. False or null ignores case.' }
       },
       required: ['path', 'query', 'match_case'],
@@ -178,7 +178,7 @@ export const createFiles = root => {
               for await (const entry of listing) {
                 searchSignal.throwIfAborted()
                 if (report.limit_reached.length) break
-                if (report.scanned.entries >= searchLimits.entries || report.scanned.files >= searchLimits.files || report.scanned.bytes >= searchLimits.input_bytes) {
+                if (report.scanned.entries >= searchLimits.entries || report.scanned.files >= searchLimits.files || report.scanned.read_budget_bytes >= searchLimits.input_bytes) {
                   report.limit_reached.push('scan')
                   break
                 }
@@ -205,14 +205,14 @@ export const createFiles = root => {
                   } else if (stat.isFile() && stat.nlink === 1) {
                     report.scanned.files += 1
                     // Reserve the maximum read size before reading a file that may grow.
-                    if (report.scanned.bytes + FILE_LIMIT > searchLimits.input_bytes) {
+                    if (report.scanned.read_budget_bytes + FILE_LIMIT > searchLimits.input_bytes) {
                       report.limit_reached.push('input_bytes')
                       break
                     }
                     // Charge attempted reads too, so invalid files cannot bypass the work budget.
-                    report.scanned.bytes += FILE_LIMIT
+                    report.scanned.read_budget_bytes += FILE_LIMIT
                     const value = await read(path, searchSignal)
-                    report.scanned.bytes -= FILE_LIMIT - value.bytes.length
+                    report.scanned.read_budget_bytes -= FILE_LIMIT - value.bytes.length
                     await submit(relative, value.bytes)
                   } else skip('unsafe_type_or_hardlink')
                 } catch (error) {
