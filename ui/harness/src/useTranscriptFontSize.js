@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import api from './api'
 
-// Global UI settings. Range changes save after a short pause.
+// Global UI settings. Font size and depth changes save after a short pause.
 const useTranscriptFontSize = () => {
   const [transcriptFontSize, setTranscriptFontSize] = useState(13)
   const [maxSubagentDepth, setMaxSubagentDepth] = useState(2)
@@ -20,7 +20,6 @@ const useTranscriptFontSize = () => {
   const audioAutoSubmitTouched = useRef(false)
   const fontSaveTimer = useRef(null)
   const depthSaveTimer = useRef(null)
-  const speedSaveTimer = useRef(null)
 
   useEffect(() => {
     let cancelled = false
@@ -52,7 +51,6 @@ const useTranscriptFontSize = () => {
       cancelled = true
       if (fontSaveTimer.current) clearTimeout(fontSaveTimer.current)
       if (depthSaveTimer.current) clearTimeout(depthSaveTimer.current)
-      if (speedSaveTimer.current) clearTimeout(speedSaveTimer.current)
     }
   }, [])
 
@@ -90,12 +88,9 @@ const useTranscriptFontSize = () => {
     ttsSpeedTouched.current = true
     setTtsSpeed(next)
     setSettingsError('')
-    if (speedSaveTimer.current) clearTimeout(speedSaveTimer.current)
-    speedSaveTimer.current = setTimeout(() => {
-      api
-        .setUiSettings({ ttsSpeed: next })
-        .catch((err) => setSettingsError(err && err.message ? err.message : String(err)))
-    }, 300)
+    api
+      .setUiSettings({ ttsSpeed: next })
+      .catch((err) => setSettingsError(err && err.message ? err.message : String(err)))
   }
 
   const changeTtsSelection = async ({ ttsVoice: voice, ttsSpeakerId: speakerId }) => {

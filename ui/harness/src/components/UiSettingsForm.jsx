@@ -110,7 +110,7 @@ const UiSettingsForm = ({ devId, workspaceId, transcriptFontSize, onTranscriptFo
             aria-valuetext={`${ttsSpeed} times normal speed`}
             field={{ name: 'ttsSpeed', value: ttsSpeed, onChange: (event) => onTtsSpeed(event.target.value) }}
           />
-          <span className="hint">1× is normal. Higher is faster. Applies to all new speech, including read-aloud and briefings.</span>
+          <span className="hint">Below 1× is slower. Above 1× is faster; try 1.5× for faster speech. Applies to new Harness read-aloud and briefings. Audio already generated keeps its original speed.</span>
         </label>
         <div className="ui-settings__card">
           <TtsVoiceSettings client={api} voice={ttsVoice} speakerId={ttsSpeakerId}

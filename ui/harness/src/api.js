@@ -31,6 +31,8 @@ const send = (method, url, body) =>
 
 const post = (url, body) => send('POST', url, body).then(json)
 
+let uiSettingsSave = Promise.resolve()
+
 // Multi-machine: ids from a remote machine carry an `@<machine>` suffix and
 // their requests go through nginx at /m/<machine>/. No machines = local only.
 let machinesRequest = null
@@ -262,6 +264,7 @@ const api = {
   getVoiceConfig: ({ signal } = {}) => fetch(at(null, '/api/voice/config'), { signal, cache: 'no-store' }).then(json),
   getTtsVoices: ({ signal } = {}) => fetch(at(null, '/api/voice/voices'), { signal, cache: 'no-store' }).then(json),
   synthesizeSpeech: async (text, { signal } = {}) => {
+    await uiSettingsSave
     const { settings } = await fetch(at(null, '/api/ui'), { signal, cache: 'no-store' }).then(json)
     const savedSpeed = settings?.ttsSpeed
     const speed = Number.isFinite(savedSpeed) && savedSpeed >= 0.5 && savedSpeed <= 2 ? savedSpeed : 1
@@ -278,7 +281,12 @@ const api = {
     body: audio,
     signal,
   }).then(json),
-  setUiSettings: (patch) => send('PATCH', at(null, '/api/ui'), patch).then(json),
+  setUiSettings: (patch) => {
+    uiSettingsSave = uiSettingsSave
+      .catch(() => {})
+      .then(() => send('PATCH', at(null, '/api/ui'), patch).then(json))
+    return uiSettingsSave
+  },
   listWorkDir: (path, machine = null) =>
     fetch(at(machine, `/api/workdir${path ? `?path=${encodeURIComponent(path)}` : ''}`)).then(json),
   listWorkspaces: async () => {
