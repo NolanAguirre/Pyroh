@@ -151,6 +151,7 @@ const processSource = async (source, sessions, system, dir, canLaunch) => {
         // format. Preserve accepted coverage and any outstanding publication.
         if (summarizer && ['running', 'awaiting_input'].includes(summarizer.status)) return null
         if (state.version === 2 && summarizer) settle(state, file, summarizer, idle)
+        if (state.pending?.stopped || summarizer?.status === 'stopped') return null
         if (state.version !== 2) {
           state.summary = null
           state.needsPublication = true
