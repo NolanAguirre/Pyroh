@@ -57,6 +57,7 @@ const execute = async (sessionId, action, body = {}) => {
     if (prepared.stripped && !body.prompt.trim() && !body.images?.length) {
       const session = sessionStore.loadSession(sessionId, config.writeDir)
       if (!session) throw fail('session not found', 404)
+      if (!prepared.prompt.promptAutomationId) return { status: 200, body: { automation: { status: 'skipped' } } }
       if (action === 'queue') {
         const message = await Harness.queue(sessionId, { prompt: '', images: [], promptProvenance: prepared.prompt, mode: body.mode })
         return { status: 202, body: { message } }

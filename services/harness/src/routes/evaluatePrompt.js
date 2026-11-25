@@ -26,6 +26,15 @@ const evaluatePromptRoute = async (req, res) => {
     const session = sessionStore.loadSession(req.params.id, config.writeDir)
     if (!session) return res.status(404).json({ error: 'session not found' })
     const stripped = require('../prompt/automations').stripPrompt(userPrompt(body.prompt), { messageType: 'user', writeDir: config.writeDir })
+    const originalOffset = (offset, end = false) => {
+      let removed = 0
+      for (const range of stripped.removals || []) {
+        const boundary = range.start - removed
+        if (offset < boundary || (end && offset === boundary)) break
+        removed += range.end - range.start
+      }
+      return offset + removed
+    }
     const automationMatches = stripped.matches.map(match => ({ id: match.ruleId, start: match.start, end: match.end }))
     const command = parseInputCommand(stripped.prompt.text)
     if (command) {
@@ -64,7 +73,10 @@ const evaluatePromptRoute = async (req, res) => {
     const preview = await prependNotesWithProvenance(fired, { ...session, ...context }, result.prompt, { preview: true, context })
     // Feedback shows changes from the default; prompt assembly still uses every applied condition.
     const triggered = result.triggered.filter(entry => (entry.effect === 'applied') !== entry.defaultOn)
-    return res.json({ prompt: preview.text, triggered, highlights: highlightsFor(triggered), automationMatches, highlightSource: stripped.prompt.text })
+      .map(entry => ({ ...entry, matches: entry.matches.map(match => ({
+        start: originalOffset(match.start), end: originalOffset(match.end, true),
+      })) }))
+    return res.json({ prompt: preview.text, triggered, highlights: highlightsFor(triggered), automationMatches })
   } catch (err) {
     return res.status(err.status || 400).json({ error: err.message || String(err) })
   }

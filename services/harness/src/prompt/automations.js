@@ -1,15 +1,28 @@
 const path = require('path')
 const config = require('../config')
-const { readJson, writeJson } = require('../store/jsonFile')
+const { readJson, writeJson, ensureDir } = require('../store/jsonFile')
 const provenance = require('./provenance')
+const fileLock = require('../store/fileLock')
 
 const events = Object.freeze([
-  { id: 'started', label: 'Run started' },
-  { id: 'completed', label: 'Run completed' },
-  { id: 'failed', label: 'Run failed' },
-  { id: 'cancelled', label: 'Run cancelled' },
+  { id: 'run.started', label: 'Run turn started (including local commands)' },
+  { id: 'run.completed', label: 'Run turn completed (including local commands)' },
+  { id: 'run.failed', label: 'Run turn failed' },
+  { id: 'run.cancelled', label: 'Run turn cancelled' },
+  { id: 'child.started', label: 'Direct child run turn started' },
+  { id: 'child.completed', label: 'Direct child run turn completed' },
+  { id: 'child.failed', label: 'Direct child run turn failed' },
+  { id: 'child.cancelled', label: 'Direct child run turn cancelled' },
+  { id: 'question.requested', label: 'Question requested in this run turn' },
+  { id: 'question.answered', label: 'Question answered in this run turn' },
+  { id: 'question.cancelled', label: 'Question cancelled in this run turn' },
+  { id: 'question.expired', label: 'Question expired in this run turn' },
 ].map(event => Object.freeze(event)))
-const argumentTypes = Object.freeze(['word', 'number', 'text'])
+const argumentTypes = Object.freeze([
+  { id: 'word', label: 'One word' },
+  { id: 'number', label: 'Number' },
+  { id: 'text', label: 'Quoted text or rest of line (final argument)' },
+].map(type => Object.freeze(type)))
 const MAX_RULES = 100
 const MAX_PROMPT = 1048576
 const MAX_MATCHES = 100
@@ -36,10 +49,11 @@ const identifier = (value, label) => {
 }
 const normalizeRule = (id, body) => {
   identifier(id, 'rule id')
-  keys(body, ['id', 'name', 'phrase', 'enabled', 'event', 'arguments', 'program', 'argv', 'timeoutMs'], 'rule')
+  keys(body, ['id', 'name', 'phrase', 'enabled', 'event', 'arguments', 'program', 'programArgs', 'timeoutMs'], 'rule')
   if (body.id !== undefined && body.id !== id) throw fail('Rule id must match the URL id')
   const name = string(body.name, 'name', 100).trim()
   const phrase = string(body.phrase, 'phrase', 160).trim()
+  if (/^automatically[ \t]+run(?:[ \t]|$)/iu.test(phrase)) throw fail('phrase must exclude the automatically run prefix')
   if (/[{}]/u.test(phrase)) throw fail('phrase must be literal text without braces')
   if (body.enabled !== undefined && typeof body.enabled !== 'boolean') throw fail('enabled must be a boolean')
   if (!events.some(event => event.id === body.event)) throw fail('Unknown event')
@@ -52,32 +66,31 @@ const normalizeRule = (id, body) => {
     if (!/^[a-zA-Z][a-zA-Z0-9_]*$/u.test(name)) throw fail('Argument names must start with a letter and contain only letters, digits, and underscores')
     if (names.has(name)) throw fail('Argument names must be unique')
     names.add(name)
-    if (!argumentTypes.includes(argument.type)) throw fail('Unknown argument type')
+    if (!argumentTypes.some(type => type.id === argument.type)) throw fail('Unknown argument type')
     if (argument.type === 'text' && index !== definitions.length - 1) throw fail('A text argument must be final')
     return { name, type: argument.type }
   })
   const program = string(body.program, 'program', 1024)
-  // A program is a literal executable name/path, never a shell command or template.
-  if (program !== program.trim() || program.startsWith('-') || /[{}\s;&|<>`$]/u.test(program)) {
-    throw fail('program must be a literal executable name or path without whitespace or shell syntax')
-  }
-  if (!Array.isArray(body.argv) || body.argv.length > 64) throw fail('argv must be an array of at most 64 strings')
-  const argv = body.argv.map(value => {
-    const template = string(value, 'argv entry', 8192, true)
-    const remainder = template.replace(/\{([a-zA-Z][a-zA-Z0-9_]*)\}/gu, (_match, name) => {
+  // The executable is passed directly to spawn, including paths with spaces.
+  if (program !== program.trim() || /[{}]/u.test(program)) throw fail('program must be a literal executable name or path')
+  if (!Array.isArray(body.programArgs) || body.programArgs.length > 64) throw fail('programArgs must be an array of at most 64 strings')
+  const programArgs = body.programArgs.map(value => {
+    if (typeof value !== 'string' || value.length > 8192 || value.includes('\0')) throw fail('programArgs entries must be strings of at most 8192 characters without NUL')
+    const template = value
+    const remainder = template.replace(/\{\{([a-zA-Z][a-zA-Z0-9_]*)\}\}/gu, (_match, name) => {
       if (!names.has(name)) throw fail(`Unknown argument placeholder: ${name}`)
       return ''
     })
-    if (/[{}]/u.test(remainder)) throw fail('Malformed argv placeholder: use {argumentName}')
+    if (/\{\{|\}\}/u.test(remainder)) throw fail('Malformed programArgs placeholder: use {{argumentName}}')
     return template
   })
-  if (argv.reduce((total, value) => total + value.length, 0) > 65536) throw fail('argv exceeds 65536 characters')
+  if (programArgs.reduce((total, value) => total + value.length, 0) > 65536) throw fail('programArgs exceeds 65536 characters')
   const timeoutMs = body.timeoutMs === undefined ? 30000 : body.timeoutMs
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 300000) {
     throw fail('timeoutMs must be an integer between 1 and 300000')
   }
   return { id, name, phrase, enabled: body.enabled === undefined ? true : body.enabled,
-    event: body.event, arguments: args, program, argv, timeoutMs }
+    event: body.event, arguments: args, program, programArgs, timeoutMs }
 }
 const file = writeDir => path.join(writeDir, 'prompt-automations.json')
 const listRules = (writeDir = config.writeDir) => {
@@ -95,7 +108,13 @@ const listRules = (writeDir = config.writeDir) => {
   }
   return rules
 }
-const saveRule = (id, body, writeDir = config.writeDir) => {
+const withRulesLock = (writeDir, action) => {
+  ensureDir(writeDir)
+  const lease = fileLock.acquire(`${file(writeDir)}.lock`)
+  try { return action() }
+  finally { lease.release() }
+}
+const saveRule = (id, body, writeDir = config.writeDir) => withRulesLock(writeDir, () => {
   const rule = normalizeRule(id, body)
   const rules = listRules(writeDir)
   if (rules.some(entry => entry.id !== id && entry.phrase.toLowerCase() === rule.phrase.toLowerCase())) {
@@ -105,17 +124,22 @@ const saveRule = (id, body, writeDir = config.writeDir) => {
   if (index === -1) {
     if (rules.length >= MAX_RULES) throw fail(`At most ${MAX_RULES} rules are allowed`)
     rules.push(rule)
-  } else rules[index] = rule
+  } else {
+    if (JSON.stringify(rules[index]) === JSON.stringify(rule)) return rule
+    rules[index] = rule
+  }
+  require('../store/promptAutomations').cancelRule(id, writeDir)
   writeJson(file(writeDir), { rules })
   return rule
-}
-const deleteRule = (id, writeDir = config.writeDir) => {
+})
+const deleteRule = (id, writeDir = config.writeDir) => withRulesLock(writeDir, () => {
   identifier(id, 'rule id')
   const rules = listRules(writeDir)
   const remaining = rules.filter(rule => rule.id !== id)
+  require('../store/promptAutomations').cancelRule(id, writeDir)
   if (remaining.length !== rules.length) writeJson(file(writeDir), { rules: remaining })
   return { ok: true }
-}
+})
 
 const parseArguments = (text, start, definitions) => {
   let end = start
@@ -138,7 +162,7 @@ const parseArguments = (text, start, definitions) => {
             break
           } else end += 1
         }
-        if (!closed || (end < text.length && !/\s/u.test(text[end]))) return null
+        if (!closed || (end < text.length && wordCharacter.test(text[end]))) return null
       } else {
         value = /^[^\r\n]*/u.exec(text.slice(end))[0].trimEnd()
         if (!value) return null
@@ -147,7 +171,6 @@ const parseArguments = (text, start, definitions) => {
     } else {
       value = /^[^\s]+/u.exec(text.slice(end))?.[0]
       if (!value) return null
-      if (definition.type === 'word' && !/^[\p{L}\p{N}\p{M}_-]+$/u.test(value)) return null
       if (definition.type === 'number' && (!numeric.test(value) || !Number.isFinite(Number(value)))) return null
       end += value.length
     }
@@ -175,7 +198,7 @@ const scan = (text, rules) => {
     })
     if (!rule) continue
     const parsed = parseArguments(text, phraseStart + rule.phrase.length, rule.arguments)
-    if (!parsed) continue
+    if (!parsed) throw fail(`Invalid arguments for prompt automation: ${rule.name}`)
     if (matches.length >= MAX_MATCHES) throw fail(`At most ${MAX_MATCHES} automation commands are allowed`)
     matches.push({ ruleId: rule.id, rule, arguments: parsed.arguments,
       start, end: parsed.end, text: text.slice(start, parsed.end) })
@@ -197,7 +220,7 @@ const removeMatches = (text, matches) => {
 const stripPrompt = (promptDocument, context = {}) => {
   if (!promptDocument || typeof promptDocument.text !== 'string') throw fail('A prompt document with text is required')
   const prompt = provenance.supplied(promptDocument.text, promptDocument)
-  if ((context.messageType ?? prompt.messageType) !== 'user') return { prompt, matches: [] }
+  if ((context.messageType ?? prompt.messageType) !== 'user') return { prompt, matches: [], removals: [] }
   if (prompt.text.length > MAX_PROMPT) throw fail(`Prompt text exceeds ${MAX_PROMPT} characters`)
   const rules = listRules(context.writeDir ?? config.writeDir).sort((left, right) => right.phrase.length - left.phrase.length)
   const ranges = []
@@ -231,7 +254,7 @@ const stripPrompt = (promptDocument, context = {}) => {
     if (typeof sanitized[key] === 'string') sanitized[key] = removeMatches(sanitized[key], scan(sanitized[key], rules))
   }
   // Disabled rules still strip their known syntax, but cannot schedule work.
-  return { prompt: sanitized, matches: ranges.filter(match => match.rule.enabled) }
+  return { prompt: sanitized, matches: ranges.filter(match => match.rule.enabled), removals: ranges.map(({ start, end }) => ({ start, end })) }
 }
 
-module.exports = { listRules, saveRule, deleteRule, events, argumentTypes, stripPrompt }
+module.exports = { listRules, saveRule, deleteRule, events, argumentTypes, stripPrompt, withRulesLock }

@@ -20,6 +20,8 @@ const change = (writeDir, action) => {
     const terminal = state.executions.filter(item => !['queued', 'running'].includes(item.status))
       .sort((a, b) => b.createdAt - a.createdAt).slice(0, 500)
     state.executions = [...state.executions.filter(item => ['queued', 'running'].includes(item.status)), ...terminal]
+    state.submissions = [...state.submissions.filter(item => !item.retired),
+      ...state.submissions.filter(item => item.retired).sort((a, b) => b.createdAt - a.createdAt).slice(0, 1000)]
     writeJson(stateFile(writeDir), state)
     return result
   } finally { lease.release() }
@@ -147,21 +149,22 @@ const execute = async (job, writeDir) => {
   }
   let result
   try {
-    const current = require('../prompt/automations').listRules(writeDir).find(rule => rule.id === job.ruleId)
-    if (!current?.enabled || hash(current) !== job.fingerprint) {
-      change(writeDir, state => {
-        const item = state.executions.find(item => item.id === job.id)
-        if (item) Object.assign(item, { status: 'skipped', endedAt: Date.now(), error: 'Rule changed, disabled, or deleted' })
-      })
-      return
-    }
     const argv = job.rule.programArgs.map(value => value.replace(/\{\{([a-zA-Z_][a-zA-Z0-9_]*)\}\}/g,
       (_, name) => String(job.arguments[name])))
     if (argv.some(value => value.includes('\0') || Buffer.byteLength(value) > 32768)
       || argv.reduce((size, value) => size + Buffer.byteLength(value), 0) > 131072) throw new Error('Expanded arguments exceed limits')
     result = await new Promise(resolve => {
-      child = spawn(job.rule.program, argv, { cwd: job.cwd, shell: false, detached: true,
-        stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PWD: job.cwd } })
+      const rulesStore = require('../prompt/automations')
+      child = rulesStore.withRulesLock(writeDir, () => {
+        const current = rulesStore.listRules(writeDir).find(rule => rule.id === job.ruleId)
+        if (!current?.enabled || hash(current) !== job.fingerprint) return null
+        return spawn(job.rule.program, argv, { cwd: job.cwd, shell: false, detached: true,
+          stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PWD: job.cwd } })
+      })
+      if (!child) {
+        resolve({ status: 'skipped', error: 'Rule changed, disabled, or deleted' })
+        return
+      }
       child.stdout.on('data', chunk => collect(chunk, 'stdout'))
       child.stderr.on('data', chunk => collect(chunk, 'stderr'))
       child.once('error', error => resolve({ status: 'failed', error: error.message }))
@@ -196,13 +199,24 @@ const pumps = new Map()
 const pump = (writeDir = config.writeDir) => {
   if (pumps.has(writeDir)) return pumps.get(writeDir)
   const pending = (async () => {
-    for (const name of eventFiles(writeDir)) {
-      const file = path.join(directory(writeDir), 'events', name)
-      const item = readJson(file)
-      if (item) receive(item.event, item.kind, writeDir)
-      fs.rmSync(file, { force: true })
+    const events = eventFiles(writeDir).map(name => ({ name, ...readJson(path.join(directory(writeDir), 'events', name)) }))
+      .filter(item => item.event).sort((a, b) => a.event.at - b.event.at || a.event.sequence - b.event.sequence)
+    for (const item of events) {
+      receive(item.event, item.kind, writeDir)
+      fs.rmSync(path.join(directory(writeDir), 'events', item.name), { force: true })
     }
     const jobs = change(writeDir, state => {
+      for (const submission of state.submissions) {
+        if (submission.retired || !submission.endedAt || !submission.matches.every(match => match.rule.event.startsWith('run.'))) continue
+        for (const [index, match] of submission.matches.entries()) {
+          if (state.executions.some(item => item.submissionId === submission.id && item.ruleId === match.rule.id)) continue
+          state.executions.push({ id: hash([submission.id, index, 'unmatched']), submissionId: submission.id,
+            ruleId: match.rule.id, ruleName: match.rule.name, sessionId: submission.sessionId, runId: submission.runId,
+            event: match.rule.event, status: 'skipped', createdAt: submission.createdAt, endedAt: submission.endedAt,
+            error: 'Run turn ended without this event' })
+        }
+        submission.retired = true
+      }
       const rules = require('../prompt/automations').listRules(writeDir)
       for (const item of state.executions) {
         if (item.status === 'running' && !ownerAlive(item.owner)) {
