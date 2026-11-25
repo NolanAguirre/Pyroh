@@ -324,6 +324,7 @@ const runPlugin = async (source, plugin, harness, options) => {
     const target = plugin.modelSetting ? resolveModelSetting(plugin.modelSetting, {
       workspace: harness.workspace, parent: source, explicit: options, mode: plugin.base,
     }) : targetOptions(options)
+    if (target.provider) registry.requireMode(harness.workspace, plugin.id, { harness, provider: target.provider })
     return plugin.launch(pluginContext(source, source, harness, { ...options, ...target }), harness)
   }
   const prepared = await preparePluginTurn(source, plugin, harness, options)
