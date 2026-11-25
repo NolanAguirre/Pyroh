@@ -65,6 +65,9 @@ const SessionsSidebar = ({
   onTranscriptFontSize,
   maxSubagentDepth = 2,
   onMaxSubagentDepth,
+  audioAutoSubmit = false,
+  onAudioAutoSubmit,
+  audioAutoSubmitSaving,
   settingsError = '',
   hotkeySettings,
   workspaceShortcutRequest,
@@ -187,6 +190,9 @@ const SessionsSidebar = ({
           onTranscriptFontSize={onTranscriptFontSize}
           maxSubagentDepth={maxSubagentDepth}
           onMaxSubagentDepth={onMaxSubagentDepth}
+          audioAutoSubmit={audioAutoSubmit}
+          onAudioAutoSubmit={onAudioAutoSubmit}
+          audioAutoSubmitSaving={audioAutoSubmitSaving}
           settingsError={settingsError}
           hotkeySettings={hotkeySettings}
           onOpenNotes={onOpenNotes}

@@ -92,7 +92,7 @@ const App = () => {
     }
   }, [])
 
-  const { transcriptFontSize, changeTranscriptFontSize, maxSubagentDepth, changeMaxSubagentDepth, settingsError } = useTranscriptFontSize()
+  const { transcriptFontSize, changeTranscriptFontSize, maxSubagentDepth, changeMaxSubagentDepth, audioAutoSubmit, changeAudioAutoSubmit, audioAutoSubmitSaving, settingsError } = useTranscriptFontSize()
   const hotkeySettings = useHotkeys()
   const leaveSession = () => go(activeWorkspaceId, null, { replace: true })
   const {
@@ -276,6 +276,9 @@ const App = () => {
       onTranscriptFontSize={changeTranscriptFontSize}
       maxSubagentDepth={maxSubagentDepth}
       onMaxSubagentDepth={changeMaxSubagentDepth}
+      audioAutoSubmit={audioAutoSubmit}
+      onAudioAutoSubmit={changeAudioAutoSubmit}
+      audioAutoSubmitSaving={audioAutoSubmitSaving}
       settingsError={settingsError}
       hotkeySettings={hotkeySettings}
       workspaceShortcutRequest={workspaceShortcutRequest}
@@ -301,6 +304,7 @@ const App = () => {
           sessions={workspaceSessions}
           onCreated={onCreated}
           transcriptFontSize={transcriptFontSize}
+          audioAutoSubmit={audioAutoSubmit}
           onChanged={() => {
             loadSessions()
             loadRunningJobs()

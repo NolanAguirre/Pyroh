@@ -27,6 +27,9 @@ const SidebarHeader = ({
   onTranscriptFontSize,
   maxSubagentDepth,
   onMaxSubagentDepth,
+  audioAutoSubmit,
+  onAudioAutoSubmit,
+  audioAutoSubmitSaving,
   settingsError,
   hotkeySettings,
   onOpenNotes,
@@ -42,6 +45,9 @@ const SidebarHeader = ({
             onTranscriptFontSize={onTranscriptFontSize}
             maxSubagentDepth={maxSubagentDepth}
             onMaxSubagentDepth={onMaxSubagentDepth}
+            audioAutoSubmit={audioAutoSubmit}
+            onAudioAutoSubmit={onAudioAutoSubmit}
+            audioAutoSubmitSaving={audioAutoSubmitSaving}
             error={settingsError}
             hotkeySettings={hotkeySettings}
           />

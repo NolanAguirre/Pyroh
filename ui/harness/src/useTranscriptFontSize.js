@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import api from './api'
 
-// Global UI settings. Changes save after a short pause.
+// Global UI settings. Range changes save after a short pause.
 const useTranscriptFontSize = () => {
   const [transcriptFontSize, setTranscriptFontSize] = useState(13)
   const [maxSubagentDepth, setMaxSubagentDepth] = useState(2)
+  const [audioAutoSubmit, setAudioAutoSubmit] = useState(false)
+  const [audioAutoSubmitSaving, setAudioAutoSubmitSaving] = useState(false)
   const [settingsError, setSettingsError] = useState('')
   const transcriptFontTouched = useRef(false)
   const maxSubagentDepthTouched = useRef(false)
+  const audioAutoSubmitTouched = useRef(false)
   const fontSaveTimer = useRef(null)
   const depthSaveTimer = useRef(null)
 
@@ -23,6 +26,9 @@ const useTranscriptFontSize = () => {
         if (!maxSubagentDepthTouched.current && Number.isInteger(settings.maxSubagentDepth)
           && settings.maxSubagentDepth >= 0 && settings.maxSubagentDepth <= 10) {
           setMaxSubagentDepth(settings.maxSubagentDepth)
+        }
+        if (!audioAutoSubmitTouched.current && typeof settings.audioAutoSubmit === 'boolean') {
+          setAudioAutoSubmit(settings.audioAutoSubmit)
         }
       })
       .catch(() => {})
@@ -61,7 +67,24 @@ const useTranscriptFontSize = () => {
     }, 300)
   }
 
-  return { transcriptFontSize, changeTranscriptFontSize, maxSubagentDepth, changeMaxSubagentDepth, settingsError }
+  const changeAudioAutoSubmit = async (next) => {
+    if (typeof next !== 'boolean' || audioAutoSubmitSaving) return
+    const previous = audioAutoSubmit
+    audioAutoSubmitTouched.current = true
+    setAudioAutoSubmit(next)
+    setAudioAutoSubmitSaving(true)
+    setSettingsError('')
+    try {
+      await api.setUiSettings({ audioAutoSubmit: next })
+    } catch (err) {
+      setAudioAutoSubmit(previous)
+      setSettingsError(err && err.message ? err.message : String(err))
+    } finally {
+      setAudioAutoSubmitSaving(false)
+    }
+  }
+
+  return { transcriptFontSize, changeTranscriptFontSize, maxSubagentDepth, changeMaxSubagentDepth, audioAutoSubmit, changeAudioAutoSubmit, audioAutoSubmitSaving, settingsError }
 }
 
 export default useTranscriptFontSize

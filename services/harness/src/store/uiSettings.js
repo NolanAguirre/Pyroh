@@ -45,7 +45,7 @@ const findHotkeyConflict = (bindings) => {
 const parseMaxSubagentDepth = (value) =>
   Number.isInteger(value) && value >= 0 && value <= MAX_SUBAGENT_DEPTH ? value : null
 
-const parseSessionNaming = (value) => (typeof value === 'boolean' ? value : null)
+const parseBoolean = (value) => (typeof value === 'boolean' ? value : null)
 
 const parseTranscriptFontSize = (value) => {
   if (typeof value !== 'number' || !Number.isInteger(value)) return null
@@ -66,11 +66,13 @@ const readStored = (writeDir) => {
 const normalize = (stored) => {
   const size = parseTranscriptFontSize(stored && stored.transcriptFontSize)
   const depth = parseMaxSubagentDepth(stored && stored.maxSubagentDepth)
-  const naming = parseSessionNaming(stored && stored.sessionNaming)
+  const naming = parseBoolean(stored && stored.sessionNaming)
+  const audioAutoSubmit = parseBoolean(stored && stored.audioAutoSubmit)
   return {
     transcriptFontSize: size == null ? DEFAULT_TRANSCRIPT_FONT_SIZE : size,
     maxSubagentDepth: depth == null ? DEFAULT_MAX_SUBAGENT_DEPTH : depth,
     sessionNaming: naming == null ? true : naming,
+    audioAutoSubmit: audioAutoSubmit == null ? false : audioAutoSubmit,
     hotkeys: parseHotkeys(stored && stored.hotkeys) || { newChat: { ...DEFAULT_NEW_CHAT_HOTKEY } },
   }
 }
@@ -82,11 +84,12 @@ const updateUiSettings = (patch, writeDir) => {
   const fields = [
     ['transcriptFontSize', parseTranscriptFontSize, MIN_TRANSCRIPT_FONT_SIZE, MAX_TRANSCRIPT_FONT_SIZE],
     ['maxSubagentDepth', parseMaxSubagentDepth, 0, MAX_SUBAGENT_DEPTH],
-    ['sessionNaming', parseSessionNaming],
+    ['sessionNaming', parseBoolean],
+    ['audioAutoSubmit', parseBoolean],
     ['hotkeys', parseHotkeys],
   ]
   if (!fields.some(([key]) => Object.prototype.hasOwnProperty.call(patch || {}, key))) {
-    const err = new Error('transcriptFontSize, maxSubagentDepth, sessionNaming, or hotkeys is required')
+    const err = new Error('transcriptFontSize, maxSubagentDepth, sessionNaming, audioAutoSubmit, or hotkeys is required')
     err.status = 400
     throw err
   }

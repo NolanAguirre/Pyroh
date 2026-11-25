@@ -61,7 +61,7 @@ const readSessionScroll = (node) => {
   return { top, pinned: max - top <= SCROLL_BOTTOM_SLACK }
 }
 
-const SessionView = ({ devId, sessionId, initialSession, providers = [], workspaces = [], sessions = [], modes: registryModes, onChanged, onCreated, onOpenFile, transcriptFontSize }) => {
+const SessionView = ({ devId, sessionId, initialSession, providers = [], workspaces = [], sessions = [], modes: registryModes, onChanged, onCreated, onOpenFile, transcriptFontSize, audioAutoSubmit = false }) => {
   const { events, session: liveSession, runs, children, queuedMessages, submissions, questions, pendingQuestions, answerQuestion, connected } = useSessionEvents(sessionId)
   const session = liveSession || initialSession
   const defaultMode = replyMode(session)
@@ -104,7 +104,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
       const prev = promptRef.current
       const combined = prev && !/\s$/.test(prev) ? `${prev} ${text.trim()}` : `${prev}${text.trim()}`
       setPrompt(combined)
-      if (delivery) submitMessage(delivery, combined, true)
+      if (delivery || audioAutoSubmit) submitMessage(delivery || 'send', combined, true)
     },
   })
 
