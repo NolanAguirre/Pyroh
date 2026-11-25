@@ -1,9 +1,10 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import useSpeech from '../../common/useSpeech'
 import { hideRecordedPlanText, questionEvents, transcriptItems, userEvents, withProviderPrompts } from '../Transcript/items'
 
 const useReadAloud = ({ sessionId, events, runs, questions }) => {
   const speech = useSpeech({ resetKey: sessionId })
+  const [mode, setMode] = useState('latest')
   const { text, prompt } = useMemo(() => {
     const items = hideRecordedPlanText(withProviderPrompts(transcriptItems([
       ...events,
@@ -24,10 +25,16 @@ const useReadAloud = ({ sessionId, events, runs, questions }) => {
     return { text, prompt }
   }, [events, runs, questions])
 
-  const toggle = () => speech.toggle(text)
-  const toggleFull = () => speech.toggle(prompt && text ? `User prompt.\n\n${prompt}` : '', { nextText: text })
+  const toggle = () => {
+    if (!speech.active) setMode('latest')
+    return speech.toggle(text)
+  }
+  const toggleFull = () => {
+    if (!speech.active) setMode('full')
+    return speech.toggle(prompt && text ? `User prompt.\n\n${prompt}` : '', { nextText: text })
+  }
 
-  return { toggle, toggleFull, active: speech.active, status: speech.status, error: speech.error, hasText: Boolean(text), hasFullText: Boolean(prompt && text) }
+  return { ...speech, toggle, toggleFull, mode, hasText: Boolean(text), hasFullText: Boolean(prompt && text) }
 }
 
 export default useReadAloud

@@ -5,22 +5,15 @@ import useSpeech from '../../common/useSpeech'
 import { selectionFromUrl } from '../../appUrl'
 import './Briefing.css'
 
-const SpeakIcon = ({ active }) => (
+const SpeakIcon = () => {
+  return (
   <svg className="briefing__speak-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-    {active ? (
-      <>
-        <line x1="16" y1="9" x2="22" y2="15" />
-        <line x1="22" y1="9" x2="16" y2="15" />
-      </>
-    ) : (
-      <>
-        <path d="M15.5 8.5a5 5 0 0 1 0 7" />
-        <path d="M18.5 5.5a9 9 0 0 1 0 13" />
-      </>
-    )}
+    <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+    <path d="M18.5 5.5a9 9 0 0 1 0 13" />
   </svg>
-)
+  )
+}
 
 const Timestamp = ({ value }) => {
   const date = value ? new Date(value) : null
@@ -101,16 +94,20 @@ const Briefing = ({ briefing, onOpenSession }) => {
         </div>
         <div className="briefing__actions row">
           <Button
-            variant={speech.active ? 'danger' : 'secondary'}
+            variant="secondary"
             size="sm"
-            onClick={readReport}
+            onClick={speech.active ? speech.paused ? speech.resume : speech.pause : readReport}
             disabled={!speech.active && !report?.text}
-            aria-pressed={speech.active}
-            aria-label={speech.active ? 'Stop reading' : 'Read briefing aloud'}
-            title={speech.active ? 'Stop reading' : 'Read briefing aloud'}
+            aria-label={speech.active ? speech.paused ? 'Resume reading the briefing' : 'Pause reading the briefing' : 'Read briefing aloud'}
+            title={speech.active ? speech.paused ? 'Resume reading the briefing' : 'Pause reading the briefing' : 'Read briefing aloud'}
           >
-            <SpeakIcon active={speech.active} />
+            {speech.active ? speech.paused ? 'Resume reading' : 'Pause reading' : <SpeakIcon />}
           </Button>
+          {speech.active && (
+            <Button type="button" variant="danger" size="sm" onClick={speech.stop} aria-label="Stop reading the briefing and discard playback">
+              Stop reading
+            </Button>
+          )}
           <Button variant="secondary" size="sm" onClick={refresh} disabled={requesting || Boolean(pending)}>Refresh briefing</Button>
           <Button variant="secondary" size="sm" onClick={close} aria-label="Close briefing">Close</Button>
         </div>

@@ -21,16 +21,20 @@ const Composer = ({ devId, draft, onDraft, onSend, dictation, speech, disabled, 
           <div className="row composer__actions">
             <Button
               type="button"
-              variant={speech.active ? 'danger' : 'secondary'}
+              variant="secondary"
               size="sm"
-              onClick={speech.toggle}
+              onClick={speech.active ? speech.paused ? speech.resume : speech.pause : speech.toggle}
               disabled={speech.disabled}
-              aria-label={speech.active ? 'Stop reading' : 'Read last message'}
-              aria-pressed={speech.active}
+              aria-label={speech.active ? speech.paused ? 'Resume reading' : 'Pause reading' : 'Read last message'}
               aria-describedby="chat-speech-status chat-speech-error"
             >
-              {speech.active ? 'Stop' : 'Read'}
+              {speech.active ? speech.paused ? 'Resume' : 'Pause' : 'Read'}
             </Button>
+            {speech.active && (
+              <Button type="button" variant="danger" size="sm" onClick={speech.stop} aria-label="Stop reading and discard playback">
+                Stop reading
+              </Button>
+            )}
             <Button
               type="button"
               variant={dictation.recording ? 'danger' : 'secondary'}

@@ -642,28 +642,33 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
               <div className="composer__actions">
                 <Button
                   type="button"
-                  variant={readAloud.active ? 'danger' : 'secondary'}
+                  variant="secondary"
                   size="sm"
-                  onClick={readAloud.toggle}
-                  disabled={!readAloud.active && !readAloud.hasText}
-                  aria-pressed={readAloud.active}
-                  title={readAloud.active ? 'Stop reading' : 'Read the latest chat message aloud'}
+                  onClick={readAloud.active ? readAloud.paused ? readAloud.resume : readAloud.pause : readAloud.toggle}
+                  disabled={readAloud.active ? readAloud.mode !== 'latest' : !readAloud.hasText}
+                  aria-label={readAloud.active && readAloud.mode === 'latest' ? readAloud.paused ? 'Resume reading the latest message' : 'Pause reading the latest message' : 'Read the latest chat message aloud'}
+                  title={readAloud.active && readAloud.mode === 'latest' ? readAloud.paused ? 'Resume reading the latest message' : 'Pause reading the latest message' : 'Read the latest chat message aloud'}
                   devId="hr7p3t9"
                 >
-                  {readAloud.active ? 'Stop reading' : 'Read aloud'}
+                  {readAloud.active && readAloud.mode === 'latest' ? readAloud.paused ? 'Resume reading' : 'Pause reading' : 'Read aloud'}
                 </Button>
                 <Button
                   type="button"
-                  variant={readAloud.active ? 'danger' : 'secondary'}
+                  variant="secondary"
                   size="sm"
-                  onClick={readAloud.toggleFull}
-                  disabled={!readAloud.active && !readAloud.hasFullText}
-                  aria-pressed={readAloud.active}
-                  title={readAloud.active ? 'Stop reading' : 'Read the first user prompt after rewriting, then the latest chat message aloud'}
+                  onClick={readAloud.active ? readAloud.paused ? readAloud.resume : readAloud.pause : readAloud.toggleFull}
+                  disabled={readAloud.active ? readAloud.mode !== 'full' : !readAloud.hasFullText}
+                  aria-label={readAloud.active && readAloud.mode === 'full' ? readAloud.paused ? 'Resume reading the prompt and latest message' : 'Pause reading the prompt and latest message' : 'Read the first user prompt after rewriting, then the latest chat message aloud'}
+                  title={readAloud.active && readAloud.mode === 'full' ? readAloud.paused ? 'Resume reading the prompt and latest message' : 'Pause reading the prompt and latest message' : 'Read the first user prompt after rewriting, then the latest chat message aloud'}
                   devId="hr8f4r2"
                 >
-                  {readAloud.active ? 'Stop reading' : 'Read full'}
+                  {readAloud.active && readAloud.mode === 'full' ? readAloud.paused ? 'Resume full' : 'Pause full' : 'Read full'}
                 </Button>
+                {readAloud.active && (
+                  <Button type="button" variant="danger" size="sm" onClick={readAloud.stop} aria-label="Stop reading and discard playback">
+                    Stop reading
+                  </Button>
+                )}
                 <span className="composer__shortcut-hint">⌘↵ / Ctrl↵</span>
                 {canQueue && (
                   <Button
