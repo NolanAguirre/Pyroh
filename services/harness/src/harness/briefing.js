@@ -1,4 +1,3 @@
-const fs = require('fs')
 const path = require('path')
 const crypto = require('crypto')
 const config = require('../config')
@@ -10,6 +9,7 @@ const fileLock = require('../store/fileLock')
 const { readJson, writeJson, ensureDir } = require('../store/jsonFile')
 const { errorMessage } = require('../store/formatError')
 const { agentPrompt } = require('../prompt/provenance')
+const { eligible, runMetadata, withIdleSource } = require('./idleSummarySource')
 
 const HARNESS_BRIEFING_MODEL = process.env.HARNESS_BRIEFING_MODEL
 const DIRECTORY = path.join(paths.workspaceDir(workspaceStore.SYSTEM_WORKSPACE_ID, config.writeDir), 'briefing')
@@ -24,43 +24,22 @@ const initialState = () => ({ version: 1, report: null, baseline: null, pending:
 const readState = () => readJson(STATE_FILE, initialState())
 const digest = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex')
 
-const files = directory => {
-  try { return fs.readdirSync(directory).filter(name => name.endsWith('.json') && !name.startsWith('.')) }
-  catch (err) {
-    if (err.code === 'ENOENT') return []
-    throw err
-  }
-}
+const summaryFile = sessionId => path.join(paths.workspaceDir(workspaceStore.SYSTEM_WORKSPACE_ID, config.writeDir), 'summaries', `${sessionId}.json`)
+const input = source => source?.summary ? {
+  sessionId: source.sessionId, title: source.title, workspaceId: source.workspaceId,
+  workspaceName: source.workspaceName, text: source.summary.text,
+} : null
 
-// Read only metadata receipts, never prompt files or the source transcript.
-const runMetadata = sessionId => files(paths.runsDir(sessionId, config.writeDir)).map(name => {
-  const run = readJson(path.join(paths.runsDir(sessionId, config.writeDir), name))
-  return run && { id: run.id, startedAt: run.startedAt, endedAt: run.endedAt, status: run.status }
-}).filter(Boolean)
-
-const answerIds = sessionId => files(paths.questionsDir(sessionId, config.writeDir)).flatMap(name => {
-  const question = readJson(path.join(paths.questionsDir(sessionId, config.writeDir), name))
-  return question?.status === 'answered' ? [question.id] : []
-})
-
-const eventSize = sessionId => {
-  try { return fs.statSync(paths.eventsFile(sessionId, config.writeDir)).size }
-  catch (err) {
-    if (err.code === 'ENOENT') return 0
-    throw err
-  }
-}
-
-const capture = () => {
+const capture = baseline => {
   const workspaces = new Map(workspaceStore.listWorkspaces(config.writeDir).map(workspace => [workspace.id, workspace]))
   const activatedAt = workspaces.get(workspaceStore.SYSTEM_WORKSPACE_ID)?.summaryActivatedAt || Infinity
   const sources = []
   const pending = []
+  const previous = new Map((baseline?.sources || []).map(source => [source.sessionId, source]))
   let excludedIdle = 0
   for (const source of sessionStore.listSessions(config.writeDir)) {
-    if (source.workspaceId === workspaceStore.SYSTEM_WORKSPACE_ID || source.internalRole ||
-      source.parentSessionId || source.sourceSessionId || source.archived) continue
-    const state = readJson(path.join(paths.workspaceDir(workspaceStore.SYSTEM_WORKSPACE_ID, config.writeDir), 'summaries', `${source.id}.json`))
+    if (!eligible(source) || source.archived) continue
+    const state = readJson(summaryFile(source.id))
     const runs = runMetadata(source.id)
     if (!state && source.createdAt < activatedAt &&
       !['running', 'awaiting_input', 'subagent'].includes(source.status) &&
@@ -75,24 +54,29 @@ const capture = () => {
       workspaceName: workspaces.get(source.workspaceId)?.name || source.workspaceId || 'Unknown project',
       url: `/?workspace=${encodeURIComponent(source.workspaceId || '')}&session=${encodeURIComponent(source.id)}`,
     }
-    const boundary = {
-      offset: eventSize(source.id),
-      runs: Object.fromEntries(runs.map(run => [run.id, { prompt: true, ...(run.endedAt ? { result: true } : {}) }])),
-      answers: Object.fromEntries(answerIds(source.id).map(id => [id, true])),
+    const idle = withIdleSource(source.id, current => ({ ...current, state: readJson(summaryFile(source.id)) }))
+    const summary = idle?.state?.version === 2 && idle.state.summary
+    const ready = summary?.caughtUpAtSnapshot && summary.sourceFingerprint === idle.fingerprint
+    const prior = previous.get(source.id)
+    if (!ready) {
+      pending.push({ ...metadata, reason: !idle ? 'Waiting for the source session to become fully idle'
+        : state?.lastError ? errorMessage(state.lastError)
+          : state?.pending?.stopped ? 'Summary stopped' : 'Summary has not covered the completed idle snapshot' })
+      // A busy source keeps its already-consumed baseline. Its changing log,
+      // title and private batches cannot become new briefing inputs.
+      sources.push(prior?.summary ? { ...prior, sourceFingerprint: null }
+        : { ...metadata, boundary: null, summary: null })
+      continue
     }
-    const cursor = state?.cursor
-    const behind = Boolean(state?.pending) || boundary.offset !== (cursor?.offset || 0) ||
-      Object.entries(boundary.runs).some(([id, receipt]) => !cursor?.runs?.[id]?.prompt || receipt.result && !cursor?.runs?.[id]?.result) ||
-      Object.keys(boundary.answers).some(id => !cursor?.answers?.[id])
-    if (behind) pending.push({ ...metadata, reason: state?.lastError ? errorMessage(state.lastError)
-      : state?.pending?.stopped ? 'Summary stopped' : 'Summary has not covered the captured source boundary' })
-    sources.push({ ...metadata, boundary, summary: state?.summary ? {
-      text: state.summary.text,
-      revision: state.summary.batchId || state.summary.runId,
-      generatedAt: state.summary.generatedAt,
-      through: state.summary.through,
-      snapshotEnd: state.summary.snapshotEnd,
-    } : null })
+    const captured = { ...metadata, title: idle.source.name || source.id, boundary: idle.boundary, summary: {
+      text: summary.text,
+      revision: summary.batchId || summary.runId,
+      generatedAt: summary.generatedAt,
+      through: summary.through,
+      snapshotEnd: summary.snapshotEnd,
+    } }
+    if (digest(input(captured)) !== digest(input(prior))) captured.sourceFingerprint = idle.fingerprint
+    sources.push(captured)
   }
   sources.sort((a, b) => a.sessionId.localeCompare(b.sessionId))
   pending.sort((a, b) => a.sessionId.localeCompare(b.sessionId))
@@ -102,11 +86,25 @@ const capture = () => {
     snapshotAt: Date.now(),
     sources,
     coverage: { pending, excludedIdle, summarized: sources.filter(source => source.summary).length },
-    fingerprint: digest(sources.filter(source => source.summary).map(source => ({
-      sessionId: source.sessionId, title: source.title, workspaceId: source.workspaceId,
-      workspaceName: source.workspaceName, text: source.summary.text,
-    }))),
+    fingerprint: digest(sources.filter(source => source.summary).map(input)),
   }
+}
+
+// Keep every changed input idle through the synchronous enqueue/launch/commit.
+// Older baseline copies need no lease because they are not new source work.
+const withSnapshotSources = (snapshot, callback) => {
+  const changed = snapshot.sources.filter(source => source.sourceFingerprint)
+  const visit = index => {
+    if (index === changed.length) return callback()
+    const source = changed[index]
+    return withIdleSource(source.sessionId, idle => {
+      const summary = readJson(summaryFile(source.sessionId))?.summary
+      if (idle.fingerprint !== source.sourceFingerprint ||
+        summary?.batchId !== source.summary.revision || summary.sourceFingerprint !== idle.fingerprint) return null
+      return visit(index + 1)
+    })
+  }
+  return visit(0)
 }
 
 const view = (state, snapshot) => ({
@@ -118,14 +116,17 @@ const view = (state, snapshot) => ({
 })
 
 // Reading never settles a job, publishes a report, or advances its baseline.
-const get = () => view(readState(), capture())
+const get = () => {
+  const state = readState()
+  return view(state, capture(state.baseline))
+}
 
 const request = () => {
   ensureDir(DIRECTORY)
   const lock = fileLock.acquire(path.join(DIRECTORY, 'state.lock'), { timeout: 10000 })
   try {
     const state = readState()
-    const snapshot = capture()
+    const snapshot = capture(state.baseline)
     if (state.pending || state.baseline?.fingerprint === snapshot.fingerprint) {
       return view(state, snapshot)
     }
@@ -148,12 +149,15 @@ const request = () => {
       previousSuccessful: state.baseline ? { ...state.baseline, report: state.report?.text } : null,
       current: snapshot,
     }
-    state.pending = {
-      id, createdAt: Date.now(), snapshot, runId: null,
-      prompt: `BRIEFING SOURCE DATA (JSON)\n${JSON.stringify(data)}\n\nBRIEFING INSTRUCTION\n${INSTRUCTION}`,
-    }
-    state.lastError = null
-    writeJson(STATE_FILE, state)
+    withSnapshotSources(snapshot, () => {
+      state.pending = {
+        version: 2, id, createdAt: Date.now(), snapshot, runId: null,
+        prompt: `BRIEFING SOURCE DATA (JSON)\n${JSON.stringify(data)}\n\nBRIEFING INSTRUCTION\n${INSTRUCTION}`,
+      }
+      state.lastError = null
+      writeJson(STATE_FILE, state)
+      return true
+    })
     return view(state, snapshot)
   } finally { lock.release() }
 }
@@ -185,43 +189,53 @@ const pump = () => {
     const state = readState()
     if (!state.pending) return
     try {
-      const session = getSession(state)
-      lease = sessionLock.acquire(session.id, config.writeDir)
-      sessionStore.recoverSession(session.id, config.writeDir)
-      const pending = state.pending
-      if (pending.runId) {
-        const run = sessionStore.loadRun(session.id, pending.runId, config.writeDir)
-        if (!run) throw new Error(`Briefing run missing: ${pending.runId}`)
-        if (run.status === 'running') return
-        if (run.status !== 'completed' || typeof run.result !== 'string' || !run.result.trim()) {
-          state.lastError = run.error ? errorMessage(run.error) : `Briefing run ${run.status} without a usable result`
+      const current = state.pending.version === 2 && withSnapshotSources(state.pending.snapshot, () => {
+        const session = getSession(state)
+        lease = sessionLock.acquire(session.id, config.writeDir)
+        sessionStore.recoverSession(session.id, config.writeDir)
+        const pending = state.pending
+        if (pending.runId) {
+          const run = sessionStore.loadRun(session.id, pending.runId, config.writeDir)
+          if (!run) throw new Error(`Briefing run missing: ${pending.runId}`)
+          if (run.status === 'running') return true
+          if (run.status !== 'completed' || typeof run.result !== 'string' || !run.result.trim()) {
+            state.lastError = run.error ? errorMessage(run.error) : `Briefing run ${run.status} without a usable result`
+            state.pending = null
+            writeJson(STATE_FILE, state)
+            return true
+          }
+          // Commit only while every new source input still matches its idle receipt.
+          state.report = {
+            id: pending.id, text: run.result.trim(), generatedAt: run.endedAt || Date.now(),
+            snapshotAt: pending.snapshot.snapshotAt, coverage: pending.snapshot.coverage,
+            sessionId: session.id, runId: run.id,
+          }
+          state.baseline = pending.snapshot
           state.pending = null
+          state.lastError = null
           writeJson(STATE_FILE, state)
-          return
+          return true
         }
-        // The consumed summary copies and report commit together, only on success.
-        state.report = {
-          id: pending.id, text: run.result.trim(), generatedAt: run.endedAt || Date.now(),
-          snapshotAt: pending.snapshot.snapshotAt, coverage: pending.snapshot.coverage,
-          sessionId: session.id, runId: run.id,
-        }
-        state.baseline = pending.snapshot
+        sessionStore.updateSession(session.id, {
+          model: HARNESS_BRIEFING_MODEL?.trim() || 'claude-sonnet-5-5', mode: 'ask', name: 'Harness briefing',
+        }, config.writeDir)
+        require('./Harness').spawnRun(session.id, 'run', {
+          mode: 'ask', prompt: pending.prompt,
+          promptProvenance: agentPrompt(pending.prompt, 'Harness-wide briefing snapshot'),
+          onPrepared: run => {
+            pending.runId = run.id
+            writeJson(STATE_FILE, state)
+          },
+        })
+        return true
+      })
+      if (!current) {
+        // A resumed source invalidates queued and completed work alike. A live
+        // provider may finish, but its obsolete result cannot advance the baseline.
         state.pending = null
         state.lastError = null
         writeJson(STATE_FILE, state)
-        return
       }
-      sessionStore.updateSession(session.id, {
-        model: HARNESS_BRIEFING_MODEL?.trim() || 'claude-sonnet-5-5', mode: 'ask', name: 'Harness briefing',
-      }, config.writeDir)
-      require('./Harness').spawnRun(session.id, 'run', {
-        mode: 'ask', prompt: pending.prompt,
-        promptProvenance: agentPrompt(pending.prompt, 'Harness-wide briefing snapshot'),
-        onPrepared: run => {
-          pending.runId = run.id
-          writeJson(STATE_FILE, state)
-        },
-      })
     } catch (err) {
       if (err.status === 409) return
       state.lastError = err.message || String(err)

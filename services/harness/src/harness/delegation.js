@@ -647,6 +647,6 @@ const guidance = (provider, child = false, { session, canDelegate: enabled, mode
   return [scope, prompts.text(id, provider, context)].filter(Boolean).join('\n\n')
 }
 
-const withDeliveryLock = (sessionId, fn) => withLock(sessionId, 'delivery', fn)
+const withDeliveryLock = (sessionId, fn, options) => withLock(sessionId, 'delivery', fn, options)
 
 module.exports = { withDeliveryLock, childrenFor, childrenForAsync, hasPendingChildren, assertChildRun, canDelegate, canSpawn, open, authenticate, spawn, status, wait, stop, stopChildren, closeRun, cancelChild, recover, parentActive, parentAllowed, workflowAllowed, guidance, describe }

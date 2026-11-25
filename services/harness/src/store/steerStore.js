@@ -98,4 +98,6 @@ const watch = (sessionId, writeDir, onSteer) => {
   return stop
 }
 
-module.exports = { write, takePending, watch, queuedReceipt }
+const hasPending = (sessionId, writeDir) => steerFiles(paths.steerDir(sessionId, writeDir)).length > 0
+
+module.exports = { write, takePending, watch, queuedReceipt, hasPending }
