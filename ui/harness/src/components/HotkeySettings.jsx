@@ -38,47 +38,49 @@ const HotkeySettings = ({ devId, hotkeys, changeHotkey, ready, saving, error, no
 
   const node = (
     <div className="ui-settings__hotkeys" data-hotkey-recorder>
-      {GROUPS.map(({ scope, label, hint: groupHint }) => {
-        return (
-          <DevScope id="9cfjdgn" key={scope} state={{ scope }}>
-            <section className="ui-settings__hotkey-group" aria-label={label}>
-              <h3 className="ui-settings__hotkey-heading">{label}</h3>
-              <p className="hint">{groupHint}</p>
-              {HOTKEY_ACTIONS.filter((action) => action.scope === scope).map(({ id, label: actionLabel }) => {
-                return (
-                  <DevScope id="oqc48gr" key={id} state={{ id, recording: recording === id }}>
-                    <div className="ui-settings__hotkey-row">
-                      <span className="field__label">{actionLabel}</span>
-                      <div className="ui-settings__hotkey-actions">
-                        <Button
-                          devId="493b5r4"
-                          variant="secondary"
-                          disabled={!ready || saving}
-                          aria-label={`${actionLabel} shortcut: ${formatHotkey(hotkeys[id])}. Press to rebind.`}
-                          aria-pressed={recording === id}
-                          onClick={() => { setRecording(id) }}
-                          onKeyDown={(event) => record(event, id)}
-                          onKeyUp={(event) => {
-                            if (event.key === ' ' && recordedSpace.current) {
-                              event.preventDefault()
-                              recordedSpace.current = false
-                            }
-                          }}
-                          onBlur={cancel}
-                        >
-                          {recording === id ? 'Press a shortcut…' : formatHotkey(hotkeys[id])}
-                        </Button>
-                        <Button devId="7xditb9" variant="ghost" size="sm" disabled={!ready || saving || !hotkeys[id]} onClick={() => changeHotkey(id, null)}>Disable</Button>
-                        <Button devId="9hbjdfv" variant="ghost" size="sm" disabled={!ready || saving} onClick={() => changeHotkey(id, DEFAULT_HOTKEYS[id])}>Reset</Button>
+      <div className="ui-settings__hotkey-groups">
+        {GROUPS.map(({ scope, label, hint: groupHint }) => {
+          return (
+            <DevScope id="9cfjdgn" key={scope} state={{ scope }}>
+              <section className="ui-settings__hotkey-group" aria-label={label}>
+                <h3 className="ui-settings__hotkey-heading">{label}</h3>
+                <p className="hint">{groupHint}</p>
+                {HOTKEY_ACTIONS.filter((action) => action.scope === scope).map(({ id, label: actionLabel }) => {
+                  return (
+                    <DevScope id="oqc48gr" key={id} state={{ id, recording: recording === id }}>
+                      <div className="ui-settings__hotkey-row">
+                        <span className="field__label">{actionLabel}</span>
+                        <div className="ui-settings__hotkey-actions">
+                          <Button
+                            devId="493b5r4"
+                            variant="secondary"
+                            disabled={!ready || saving}
+                            aria-label={`${actionLabel} shortcut: ${formatHotkey(hotkeys[id])}. Press to rebind.`}
+                            aria-pressed={recording === id}
+                            onClick={() => { setRecording(id) }}
+                            onKeyDown={(event) => record(event, id)}
+                            onKeyUp={(event) => {
+                              if (event.key === ' ' && recordedSpace.current) {
+                                event.preventDefault()
+                                recordedSpace.current = false
+                              }
+                            }}
+                            onBlur={cancel}
+                          >
+                            {recording === id ? 'Press a shortcut…' : formatHotkey(hotkeys[id])}
+                          </Button>
+                          <Button devId="7xditb9" variant="ghost" size="sm" disabled={!ready || saving || !hotkeys[id]} onClick={() => changeHotkey(id, null)}>Disable</Button>
+                          <Button devId="9hbjdfv" variant="ghost" size="sm" disabled={!ready || saving} onClick={() => changeHotkey(id, DEFAULT_HOTKEYS[id])}>Reset</Button>
+                        </div>
                       </div>
-                    </div>
-                  </DevScope>
-                )
-              })}
-            </section>
-          </DevScope>
-        )
-      })}
+                    </DevScope>
+                  )
+                })}
+              </section>
+            </DevScope>
+          )
+        })}
+      </div>
       <p className="hint">Assigning or resetting a shortcut disables any conflicting binding, including a default binding.</p>
       <p className="hint">Workspace picker: arrows and Enter navigate. Digits 1–9 select the displayed rows outside the filter. Tab focuses the filter for typing.</p>
       <p className="hint">With New chat enabled, hold Tab outside inputs and press {Object.entries(DEFAULT_NEW_SESSION_HOTKEYS).map(([key, provider]) => `${key.toUpperCase()} for ${provider[0].toUpperCase() + provider.slice(1)}`).join(', ')} to start a session.</p>

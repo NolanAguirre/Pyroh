@@ -31,6 +31,10 @@
     grid-template-columns: 1fr;
   }
 
+  .ui-settings__hotkey-groups {
+    grid-template-columns: 1fr;
+  }
+
   .sidebar__header {
     justify-content: flex-start;
   }

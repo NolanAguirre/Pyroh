@@ -46,10 +46,18 @@
   margin: 0;
 }
 
+.ui-settings__hotkey-groups {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+  align-items: start;
+}
+
 .ui-settings__hotkey-group {
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
+  min-width: 0;
 }
 
 .ui-settings__hotkey-heading {
