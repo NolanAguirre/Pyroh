@@ -1,0 +1,39 @@
+const isFilePath = (text) => {
+  let value = text.trim().replace(/^<(.+)>$/, '$1').replace(/^(\*{1,2}|__)(.+)\1$/, '$2')
+  if (/^[a-z][a-z\d+.-]*:\/\//i.test(value) || value.startsWith('//')) return false
+  try { value = decodeURIComponent(value) } catch { /* Keep literal percent signs. */ }
+  value = value.replace(/[.,;!?]+$/, '').replace(/(?::\d+(?::\d+)?(?:-\d+)?|#L\d+(?:C\d+)?(?:-L?\d+(?:C\d+)?)?)$/, '')
+  return /\/[^/\r\n]+\.[a-z\d][a-z\d_-]*$/i.test(value) && !value.includes('\0')
+}
+
+const sanitizeSpeechText = (prompt) => {
+  const text = prompt.replace(/\*\*/g, '')
+  // Match the editor's path formats, keeping quoted paths and link destinations together.
+  const tokens = /\[([^\]\n]*)\]\(([^)\n]+)\)|`([^`\n]+)`|<([^<>\n]+)>|"([^"\n]+)"|'([^'\n]+)'|[^\s`<>"'()[\]{}]+/g
+  let result = ''
+  let cursor = 0
+  for (const match of text.matchAll(tokens)) {
+    const value = match[2] || match[3] || match[4] || match[5] || match[6] || match[0]
+    if (!isFilePath(value)) continue
+    const replacement = match[2] && !isFilePath(match[1]) ? match[1] : ''
+    let start = match.index
+    let end = start + match[0].length
+    const bare = match.slice(2).every((part) => part === undefined)
+    if (bare) end -= (match[0].match(/[.,;!?]+$/) || [''])[0].length
+    if (!replacement) {
+      let left = start
+      let right = end
+      while (left > cursor && /\s/.test(text[left - 1])) left -= 1
+      while (right < text.length && /\s/.test(text[right])) right += 1
+      if (left > cursor && text[left - 1] === '(' && text[right] === ')') {
+        start = left - 1
+        end = right + 1
+      }
+    }
+    result += text.slice(cursor, start) + replacement
+    cursor = end
+  }
+  return (result + text.slice(cursor)).replace(/[^\S\r\n]+/g, ' ').replace(/ +([,.;!?])/g, '$1').trim()
+}
+
+module.exports = sanitizeSpeechText

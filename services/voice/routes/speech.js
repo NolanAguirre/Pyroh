@@ -1,6 +1,7 @@
 const express = require('express')
 const config = require('../config')
 const createPiper = require('../providers/piper')
+const sanitizeSpeechText = require('../sanitizeSpeechText')
 
 const createSpeechRoute = () => {
   const piper = createPiper({ url: config.piperUrl, defaultVoice: config.piperVoice })
@@ -20,7 +21,7 @@ const createSpeechRoute = () => {
     if (req.body.text.length > 4000 || Buffer.byteLength(req.body.text, 'utf8') > 16000) {
       return res.status(413).json({ error: 'text exceeds the limit of 4000 UTF-16 code units or 16000 UTF-8 bytes' })
     }
-    const text = req.body.text.replace(/\*\*/g, '')
+    const text = sanitizeSpeechText(req.body.text)
     if (!text.trim()) {
       return res.status(400).json({ error: 'text must be a nonempty string' })
     }

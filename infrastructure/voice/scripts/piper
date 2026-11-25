@@ -4,7 +4,9 @@ set -eu
 runtime_dir=$(CDPATH= cd "$(dirname "$0")/.." && pwd)
 python="$runtime_dir/.venv/bin/python"
 model_dir="$runtime_dir/.models"
-voice=${PIPER_VOICE:-}
+# The first bundled voice is the startup default, unless PIPER_VOICE is set.
+IFS= read -r default_voice < "$runtime_dir/piper-voices"
+voice=${PIPER_VOICE:-$default_voice}
 port=${PIPER_PORT:-5000}
 
 case "${1:-}" in
@@ -43,7 +45,60 @@ fi
 case "$1" in
     download)
         mkdir -p "$model_dir"
-        exec "$python" -m piper.download_voices --download-dir "$model_dir" -- "$voice"
+        exec "$python" - "$runtime_dir/piper-voices" "$model_dir" "$voice" <<'PY'
+import re
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+from urllib.request import urlopen
+
+bundle_path, model_path, selected_voice = sys.argv[1:]
+model_dir = Path(model_path)
+voices = list(dict.fromkeys([*Path(bundle_path).read_text().splitlines(), selected_voice]))
+source = "https://huggingface.co/rhasspy/piper-voices/resolve/main"
+
+# Preserve upstream attribution beside each model. Hi-Fi TTS (Cori Samuel)
+# and Alba use CC BY 4.0 datasets, and Alba is fine-tuned from Hi-Fi TTS.
+# LJ Speech, John and Norman use public-domain datasets. Their upstream
+# MODEL_CARD artifacts retain the dataset sources and training provenance.
+for voice in voices:
+    if not re.fullmatch(r"[a-zA-Z0-9_]+-[a-zA-Z0-9_]+-[a-zA-Z0-9_]+", voice):
+        sys.exit(f"Invalid Piper voice ID: {voice}")
+
+for voice in voices:
+    locale, speaker, quality = voice.split("-")
+    language = locale.split("_")[0]
+    voice_url = f"{source}/{language}/{locale}/{speaker}/{quality}"
+    artifacts = [
+        ("MODEL_CARD", f"{voice}.MODEL_CARD"),
+        (f"{voice}.onnx", f"{voice}.onnx"),
+        (f"{voice}.onnx.json", f"{voice}.onnx.json"),
+    ]
+    for remote_name, local_name in artifacts:
+        destination = model_dir / local_name
+        if destination.is_file() and destination.stat().st_size > 0:
+            print(f"Keeping {local_name}", flush=True)
+            continue
+        url = f"{voice_url}/{remote_name}"
+        print(f"Downloading {url}", flush=True)
+        temporary = None
+        try:
+            with urlopen(url, timeout=60) as response:
+                with tempfile.NamedTemporaryFile(dir=model_dir, suffix=".part", delete=False) as output:
+                    temporary = Path(output.name)
+                    shutil.copyfileobj(response, output)
+                size = temporary.stat().st_size
+                expected = response.headers.get("Content-Length")
+                if not size or (expected is not None and size != int(expected)):
+                    raise OSError(f"Incomplete download: {url}")
+            temporary.replace(destination)
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
+    print(f"Installed {voice} with MODEL_CARD", flush=True)
+print(f"Piper download complete: {len(voices)} voices", flush=True)
+PY
         ;;
     start)
         if [ ! -f "$model_dir/$voice.onnx" ] || [ ! -f "$model_dir/$voice.onnx.json" ]; then
