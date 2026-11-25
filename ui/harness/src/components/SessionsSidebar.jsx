@@ -67,6 +67,10 @@ const SessionsSidebar = ({
   onMaxSubagentDepth,
   ttsSpeed,
   onTtsSpeed,
+  ttsVoice,
+  ttsSpeakerId,
+  onTtsSelection,
+  ttsSelectionSaving,
   audioAutoSubmit = false,
   onAudioAutoSubmit,
   audioAutoSubmitSaving,
@@ -195,6 +199,10 @@ const SessionsSidebar = ({
           onMaxSubagentDepth={onMaxSubagentDepth}
           ttsSpeed={ttsSpeed}
           onTtsSpeed={onTtsSpeed}
+          ttsVoice={ttsVoice}
+          ttsSpeakerId={ttsSpeakerId}
+          onTtsSelection={onTtsSelection}
+          ttsSelectionSaving={ttsSelectionSaving}
           audioAutoSubmit={audioAutoSubmit}
           onAudioAutoSubmit={onAudioAutoSubmit}
           audioAutoSubmitSaving={audioAutoSubmitSaving}

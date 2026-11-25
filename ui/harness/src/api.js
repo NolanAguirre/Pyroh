@@ -260,6 +260,7 @@ const api = {
   getUiSettings: () => fetch(at(null, '/api/ui')).then(json),
   getConfig: () => fetch(at(null, '/api/config')).then(json),
   getVoiceConfig: ({ signal } = {}) => fetch(at(null, '/api/voice/config'), { signal, cache: 'no-store' }).then(json),
+  getTtsVoices: ({ signal } = {}) => fetch(at(null, '/api/voice/voices'), { signal, cache: 'no-store' }).then(json),
   synthesizeSpeech: async (text, { signal } = {}) => {
     const { settings } = await fetch(at(null, '/api/ui'), { signal, cache: 'no-store' }).then(json)
     const savedSpeed = settings?.ttsSpeed
@@ -267,7 +268,7 @@ const api = {
     return fetch(at(null, '/api/voice/speech'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, speed }),
+      body: JSON.stringify({ text, speed, voice: settings?.ttsVoice || '', speakerId: settings?.ttsSpeakerId ?? '' }),
       signal,
     }).then((res) => res.ok ? res.blob() : fail(res))
   },

@@ -30,14 +30,75 @@ const isWav = audio => {
   return offset === audio.length && blockAlign > 0 && dataBytes > 0 && dataBytes % blockAlign === 0
 }
 
-const createPiper = ({ url }) => {
-  const synthesize = async (text, signal, speed = 1) => {
+const voiceLabel = (id, metadata = {}) => {
+  const [locale, name, quality] = id.split('-')
+  const language = metadata.language || {}
+  const title = (metadata.dataset || name || id).replace(/_/g, ' ').replace(/\b\w/g, letter => letter.toUpperCase())
+  const region = language.country_english || language.region
+  const location = language.name_english ? `${language.name_english}${region ? ` (${region})` : ''}` : locale.replace(/_/g, '-')
+  return [title, location, metadata.audio?.quality || quality].filter(Boolean).join(' · ')
+}
+
+const createPiper = ({ url, defaultVoice = '' }) => {
+  let catalog = null
+  let catalogExpires = 0
+
+  const listVoices = async () => {
+    if (catalog && Date.now() < catalogExpires) return catalog
+    const signal = AbortSignal.timeout(3000)
+    const read = async path => {
+      const response = await fetch(new URL(path, url), { signal, redirect: 'error' })
+      if (!response.ok) {
+        await response.body?.cancel()
+        throw providerError(503, 'Installed voices are unavailable')
+      }
+      return response.json()
+    }
+    const [metadata, info] = await Promise.all([read('/voices'), read('/info').catch(() => null)])
+    if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) {
+      throw providerError(502, 'Local Piper returned invalid voice metadata')
+    }
+    const voices = Object.entries(metadata)
+      .filter(([id, value]) => /^[a-zA-Z0-9_-]{1,128}$/.test(id) && value && typeof value === 'object')
+      .map(([id, value]) => {
+        const count = Number.isSafeInteger(value.num_speakers) && value.num_speakers > 1 ? value.num_speakers : 0
+        const names = new Map(Object.entries(value.speaker_id_map || {}).map(([name, speakerId]) => [speakerId, name]))
+        const speakers = Array.from({ length: count }, (_, speakerId) => ({
+          id: speakerId,
+          label: names.has(speakerId) ? names.get(speakerId).replace(/_/g, ' ') : `Narrator ${speakerId + 1}`,
+        }))
+        return { id, label: voiceLabel(id, value), speakers }
+      })
+      .sort((a, b) => a.label.localeCompare(b.label))
+    const currentDefault = info?.voice?.name || defaultVoice
+    catalog = { available: true, defaultVoice: currentDefault, voices }
+    catalogExpires = Date.now() + 30000
+    return catalog
+  }
+
+  const selection = async (voice, speakerId) => {
+    if (!voice && speakerId === '') return {}
+    try {
+      const available = await listVoices()
+      const selected = available.voices.find(item => item.id === (voice || available.defaultVoice))
+      if (!selected) return {}
+      return {
+        ...(voice ? { voice: selected.id } : {}),
+        ...(selected.speakers.some(speaker => speaker.id === speakerId) ? { speaker_id: speakerId } : {}),
+      }
+    } catch {
+      return {}
+    }
+  }
+
+  const synthesize = async (text, signal, speed = 1, voice = '', speakerId = '') => {
+    const chosen = await selection(voice, speakerId)
     let response
     try {
       response = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, length_scale: 1 / speed }),
+        body: JSON.stringify({ text, length_scale: 1 / speed, ...chosen }),
         redirect: 'error',
         signal,
       })
@@ -80,7 +141,8 @@ const createPiper = ({ url }) => {
     return audio
   }
 
-  return { synthesize }
+  return { synthesize, listVoices }
 }
 
 module.exports = createPiper
+module.exports.voiceLabel = voiceLabel

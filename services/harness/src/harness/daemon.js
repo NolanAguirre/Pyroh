@@ -167,10 +167,18 @@ const runDaemon = async ({ sessionId, runId, action, mode }) => {
     }
     log.end()
     sessionLease.release()
-    Promise.all([runLifecycle.flush(writeDir), require('../store/questionLifecycle').flush(writeDir)]
-      .map(pending => pending.catch(err => {
-        logLine(`lifecycle publication failed: ${formatError(err)}`)
-      }))).finally(() => process.exit(exitCode))
+    // Deliver from the saved runs after unlocking, even if lifecycle events
+    // are missed. Recover this session too when its children finished first.
+    Promise.resolve()
+      .then(() => require('./delegation').recover({
+        sessionIds: [sessionId, session.parentSessionId].filter(Boolean),
+      }))
+      .catch(err => logLine(`child recovery failed: ${formatError(err)}`))
+      .then(() => Promise.all([runLifecycle.flush(writeDir), require('../store/questionLifecycle').flush(writeDir)]
+        .map(pending => pending.catch(err => {
+          logLine(`lifecycle publication failed: ${formatError(err)}`)
+        }))))
+      .finally(() => process.exit(exitCode))
   }
 
   const fail = (err, label, exitCode, patch = {}) => {

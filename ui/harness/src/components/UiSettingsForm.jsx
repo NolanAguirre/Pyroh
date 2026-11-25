@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { DevScope, FormRange, FormToggle, Tab, TabList, TabsDisplay } from 'component-library'
+import { DevScope, FormRange, FormToggle, Tab, TabList, TabsDisplay, TtsVoiceSettings } from 'component-library'
 import api from '../api'
 import HotkeySettings from './HotkeySettings'
 import RemoteSettings from './RemoteSettings'
@@ -9,7 +9,7 @@ import ModelSettings from './ModelSettings'
 const MIN_TRANSCRIPT_FONT_SIZE = 12
 const MAX_TRANSCRIPT_FONT_SIZE = 24
 
-const UiSettingsForm = ({ devId, workspaceId, transcriptFontSize, onTranscriptFontSize, maxSubagentDepth, onMaxSubagentDepth, ttsSpeed = 1, onTtsSpeed, audioAutoSubmit = false, onAudioAutoSubmit, audioAutoSubmitSaving, error, hotkeySettings }) => {
+const UiSettingsForm = ({ devId, workspaceId, transcriptFontSize, onTranscriptFontSize, maxSubagentDepth, onMaxSubagentDepth, ttsSpeed = 1, onTtsSpeed, ttsVoice = '', ttsSpeakerId = '', onTtsSelection, ttsSelectionSaving, audioAutoSubmit = false, onAudioAutoSubmit, audioAutoSubmitSaving, error, hotkeySettings }) => {
   const [tab, setTab] = useState(0)
   const [spellcheck, setSpellcheck] = useState(null)
   // Whether the categorizer is configured, and the saved on/off choice.
@@ -56,7 +56,7 @@ const UiSettingsForm = ({ devId, workspaceId, transcriptFontSize, onTranscriptFo
   }
 
   return (
-    <DevScope id={devId} state={{ tab, transcriptFontSize, maxSubagentDepth, ttsSpeed, audioAutoSubmit, spellcheck, namingAvailable, sessionNaming }}>
+    <DevScope id={devId} state={{ tab, transcriptFontSize, maxSubagentDepth, ttsSpeed, ttsVoice, ttsSpeakerId, audioAutoSubmit, spellcheck, namingAvailable, sessionNaming }}>
       <form className="ui-settings" onSubmit={(event) => event.preventDefault()}>
         <div className="ui-settings__header">
           <h2>Settings</h2>
@@ -112,6 +112,10 @@ const UiSettingsForm = ({ devId, workspaceId, transcriptFontSize, onTranscriptFo
           />
           <span className="hint">1× is normal. Higher is faster. Applies to all new speech, including read-aloud and briefings.</span>
         </label>
+        <div className="ui-settings__card">
+          <TtsVoiceSettings client={api} voice={ttsVoice} speakerId={ttsSpeakerId}
+            onChange={onTtsSelection} disabled={ttsSelectionSaving} />
+        </div>
         <DevScope id="d8w1j4r" state={{ transcriptFontSize }}>
           <label className="field ui-settings__card">
             <span className="field__label">Transcript and prompt text size</span>

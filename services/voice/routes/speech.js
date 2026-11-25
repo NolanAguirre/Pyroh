@@ -3,7 +3,7 @@ const config = require('../config')
 const createPiper = require('../providers/piper')
 
 const createSpeechRoute = () => {
-  const piper = createPiper({ url: config.piperUrl })
+  const piper = createPiper({ url: config.piperUrl, defaultVoice: config.piperVoice })
   const maxActiveRequests = 2
   let activeRequests = 0
 
@@ -28,6 +28,14 @@ const createSpeechRoute = () => {
     if (!Number.isFinite(speed) || speed < 0.5 || speed > 2) {
       return res.status(400).json({ error: 'speed must be a number from 0.5 to 2' })
     }
+    const voice = req.body.voice === undefined ? '' : req.body.voice
+    const speakerId = req.body.speakerId === undefined ? '' : req.body.speakerId
+    if (typeof voice !== 'string' || !/^[a-zA-Z0-9_-]{0,128}$/.test(voice)) {
+      return res.status(400).json({ error: 'voice must be an installed voice ID or an empty string' })
+    }
+    if (speakerId !== '' && (!Number.isSafeInteger(speakerId) || speakerId < 0)) {
+      return res.status(400).json({ error: 'speakerId must be a nonnegative integer or an empty string' })
+    }
     if (!config.ttsAvailable) return res.status(503).json({ error: 'Text to speech is disabled. Set TTS_ENABLED to true and start Piper' })
     if (req.aborted || res.destroyed) return
     if (activeRequests >= maxActiveRequests) {
@@ -48,7 +56,7 @@ const createSpeechRoute = () => {
     }, config.ttsTimeoutMs)
 
     try {
-      const audio = await piper.synthesize(text, controller.signal, speed)
+      const audio = await piper.synthesize(text, controller.signal, speed, voice, speakerId)
       if (timedOut || req.aborted || res.destroyed) return
       res.set('Content-Type', 'audio/wav')
       return res.status(200).send(audio)

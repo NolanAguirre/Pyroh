@@ -66,6 +66,10 @@ const MoreMenu = ({
   onMaxSubagentDepth,
   ttsSpeed,
   onTtsSpeed,
+  ttsVoice,
+  ttsSpeakerId,
+  onTtsSelection,
+  ttsSelectionSaving,
   audioAutoSubmit,
   onAudioAutoSubmit,
   audioAutoSubmitSaving,
@@ -103,6 +107,10 @@ const MoreMenu = ({
             onMaxSubagentDepth={onMaxSubagentDepth}
             ttsSpeed={ttsSpeed}
             onTtsSpeed={onTtsSpeed}
+            ttsVoice={ttsVoice}
+            ttsSpeakerId={ttsSpeakerId}
+            onTtsSelection={onTtsSelection}
+            ttsSelectionSaving={ttsSelectionSaving}
             audioAutoSubmit={audioAutoSubmit}
             onAudioAutoSubmit={onAudioAutoSubmit}
             audioAutoSubmitSaving={audioAutoSubmitSaving}
@@ -137,6 +145,10 @@ const SidebarHeader = ({
   onMaxSubagentDepth,
   ttsSpeed,
   onTtsSpeed,
+  ttsVoice,
+  ttsSpeakerId,
+  onTtsSelection,
+  ttsSelectionSaving,
   audioAutoSubmit,
   onAudioAutoSubmit,
   audioAutoSubmitSaving,
@@ -190,6 +202,10 @@ const SidebarHeader = ({
             onMaxSubagentDepth={onMaxSubagentDepth}
             ttsSpeed={ttsSpeed}
             onTtsSpeed={onTtsSpeed}
+            ttsVoice={ttsVoice}
+            ttsSpeakerId={ttsSpeakerId}
+            onTtsSelection={onTtsSelection}
+            ttsSelectionSaving={ttsSelectionSaving}
             audioAutoSubmit={audioAutoSubmit}
             onAudioAutoSubmit={onAudioAutoSubmit}
             audioAutoSubmitSaving={audioAutoSubmitSaving}

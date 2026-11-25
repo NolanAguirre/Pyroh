@@ -53,6 +53,12 @@ const parseBoolean = (value) => (typeof value === 'boolean' ? value : null)
 const parseTtsSpeed = (value) =>
   Number.isFinite(value) && value >= MIN_TTS_SPEED && value <= MAX_TTS_SPEED ? value : null
 
+const parseTtsVoice = value =>
+  typeof value === 'string' && /^[a-zA-Z0-9_-]{0,128}$/.test(value) ? value : null
+
+const parseTtsSpeakerId = value =>
+  value === '' || (Number.isSafeInteger(value) && value >= 0) ? value : null
+
 const parseTranscriptFontSize = (value) => {
   if (typeof value !== 'number' || !Number.isInteger(value)) return null
   if (value < MIN_TRANSCRIPT_FONT_SIZE || value > MAX_TRANSCRIPT_FONT_SIZE) return null
@@ -81,6 +87,8 @@ const normalize = (stored) => {
     sessionNaming: naming == null ? true : naming,
     audioAutoSubmit: audioAutoSubmit == null ? false : audioAutoSubmit,
     ttsSpeed: ttsSpeed == null ? DEFAULT_TTS_SPEED : ttsSpeed,
+    ttsVoice: parseTtsVoice(stored && stored.ttsVoice) ?? '',
+    ttsSpeakerId: parseTtsSpeakerId(stored && stored.ttsSpeakerId) ?? '',
     hotkeys: parseHotkeys(stored && stored.hotkeys) || { newChat: { ...DEFAULT_NEW_CHAT_HOTKEY } },
   }
 }
@@ -95,10 +103,12 @@ const updateUiSettings = (patch, writeDir) => {
     ['sessionNaming', parseBoolean],
     ['audioAutoSubmit', parseBoolean],
     ['ttsSpeed', parseTtsSpeed, MIN_TTS_SPEED, MAX_TTS_SPEED],
+    ['ttsVoice', parseTtsVoice],
+    ['ttsSpeakerId', parseTtsSpeakerId],
     ['hotkeys', parseHotkeys],
   ]
   if (!fields.some(([key]) => Object.prototype.hasOwnProperty.call(patch || {}, key))) {
-    const err = new Error('transcriptFontSize, maxSubagentDepth, sessionNaming, audioAutoSubmit, ttsSpeed, or hotkeys is required')
+    const err = new Error('transcriptFontSize, maxSubagentDepth, sessionNaming, audioAutoSubmit, ttsSpeed, ttsVoice, ttsSpeakerId, or hotkeys is required')
     err.status = 400
     throw err
   }
@@ -106,7 +116,11 @@ const updateUiSettings = (patch, writeDir) => {
     if (!Object.prototype.hasOwnProperty.call(patch, key)) continue
     const value = parse(patch[key])
     if (value == null) {
-      const message = key === 'hotkeys'
+      const message = key === 'ttsVoice'
+        ? 'ttsVoice must be an installed voice ID or an empty string'
+        : key === 'ttsSpeakerId'
+        ? 'ttsSpeakerId must be a nonnegative integer or an empty string'
+        : key === 'hotkeys'
         ? `hotkeys must include a supported action (${HOTKEY_ACTIONS.join(', ')}), set to null or a key with boolean ctrl, alt, shift, and meta modifiers; newChat requires Ctrl, Alt, Meta, or F1–F12`
         : min == null ? `${key} must be a boolean` : `${key} must be ${key === 'ttsSpeed' ? 'a number' : 'an integer'} from ${min} to ${max}`
       const err = new Error(message)
@@ -123,6 +137,7 @@ const updateUiSettings = (patch, writeDir) => {
       }
       next.hotkeys = bindings
     } else {
+      if (key === 'ttsVoice' && next.ttsVoice !== value) next.ttsSpeakerId = ''
       next[key] = value
     }
   }

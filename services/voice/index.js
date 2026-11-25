@@ -3,10 +3,12 @@ const config = require('./config')
 const voiceConfig = require('./routes/config')
 const transcriptions = require('./routes/transcriptions')
 const speech = require('./routes/speech')
+const voices = require('./routes/voices')
 
 const createVoiceService = () => {
   const app = express()
   app.get('/api/voice/config', voiceConfig)
+  app.get('/api/voice/voices', voices)
   app.post('/api/voice/transcriptions', transcriptions)
   app.post('/api/voice/speech', speech)
 

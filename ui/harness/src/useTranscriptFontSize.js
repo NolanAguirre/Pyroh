@@ -6,12 +6,17 @@ const useTranscriptFontSize = () => {
   const [transcriptFontSize, setTranscriptFontSize] = useState(13)
   const [maxSubagentDepth, setMaxSubagentDepth] = useState(2)
   const [ttsSpeed, setTtsSpeed] = useState(1)
+  const [ttsVoice, setTtsVoice] = useState('')
+  const [ttsSpeakerId, setTtsSpeakerId] = useState('')
+  const [ttsSelectionSaving, setTtsSelectionSaving] = useState(false)
   const [audioAutoSubmit, setAudioAutoSubmit] = useState(false)
   const [audioAutoSubmitSaving, setAudioAutoSubmitSaving] = useState(false)
   const [settingsError, setSettingsError] = useState('')
   const transcriptFontTouched = useRef(false)
   const maxSubagentDepthTouched = useRef(false)
   const ttsSpeedTouched = useRef(false)
+  const ttsSelectionTouched = useRef(false)
+  const ttsSelectionBusy = useRef(false)
   const audioAutoSubmitTouched = useRef(false)
   const fontSaveTimer = useRef(null)
   const depthSaveTimer = useRef(null)
@@ -36,6 +41,10 @@ const useTranscriptFontSize = () => {
         if (!ttsSpeedTouched.current && Number.isFinite(settings.ttsSpeed)
           && settings.ttsSpeed >= 0.5 && settings.ttsSpeed <= 2) {
           setTtsSpeed(settings.ttsSpeed)
+        }
+        if (!ttsSelectionTouched.current) {
+          setTtsVoice(typeof settings.ttsVoice === 'string' ? settings.ttsVoice : '')
+          setTtsSpeakerId(Number.isSafeInteger(settings.ttsSpeakerId) && settings.ttsSpeakerId >= 0 ? settings.ttsSpeakerId : '')
         }
       })
       .catch(() => {})
@@ -89,6 +98,27 @@ const useTranscriptFontSize = () => {
     }, 300)
   }
 
+  const changeTtsSelection = async ({ ttsVoice: voice, ttsSpeakerId: speakerId }) => {
+    if (ttsSelectionBusy.current) return
+    const previous = { voice: ttsVoice, speakerId: ttsSpeakerId }
+    ttsSelectionTouched.current = true
+    ttsSelectionBusy.current = true
+    setTtsVoice(voice)
+    setTtsSpeakerId(speakerId)
+    setTtsSelectionSaving(true)
+    setSettingsError('')
+    try {
+      await api.setUiSettings({ ttsVoice: voice, ttsSpeakerId: speakerId })
+    } catch (err) {
+      setTtsVoice(previous.voice)
+      setTtsSpeakerId(previous.speakerId)
+      setSettingsError(err && err.message ? err.message : String(err))
+    } finally {
+      ttsSelectionBusy.current = false
+      setTtsSelectionSaving(false)
+    }
+  }
+
   const changeAudioAutoSubmit = async (next) => {
     if (typeof next !== 'boolean' || audioAutoSubmitSaving) return
     const previous = audioAutoSubmit
@@ -106,7 +136,7 @@ const useTranscriptFontSize = () => {
     }
   }
 
-  return { transcriptFontSize, changeTranscriptFontSize, maxSubagentDepth, changeMaxSubagentDepth, ttsSpeed, changeTtsSpeed, audioAutoSubmit, changeAudioAutoSubmit, audioAutoSubmitSaving, settingsError }
+  return { transcriptFontSize, changeTranscriptFontSize, maxSubagentDepth, changeMaxSubagentDepth, ttsSpeed, changeTtsSpeed, ttsVoice, ttsSpeakerId, changeTtsSelection, ttsSelectionSaving, audioAutoSubmit, changeAudioAutoSubmit, audioAutoSubmitSaving, settingsError }
 }
 
 export default useTranscriptFontSize

@@ -96,7 +96,7 @@ const createChatApi = () => {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, speed }),
+      body: JSON.stringify({ text, speed, voice: settings?.ttsVoice || '', speakerId: settings?.ttsSpeakerId ?? '' }),
       signal,
     })
     if (!response.ok) {

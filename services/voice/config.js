@@ -5,6 +5,7 @@ const OPENAI_API_KEY = process.env.OPENAI_API_KEY
 const VOICE_TRANSCRIPTION_MODEL = process.env.VOICE_TRANSCRIPTION_MODEL
 const TTS_ENABLED = process.env.TTS_ENABLED
 const PIPER_PORT = process.env.PIPER_PORT
+const PIPER_VOICE = process.env.PIPER_VOICE
 const TTS_TIMEOUT_MS = process.env.TTS_TIMEOUT_MS
 
 const port = Number(PORT)
@@ -30,5 +31,6 @@ module.exports = {
   transcriptionModel: (VOICE_TRANSCRIPTION_MODEL || '').trim() || 'gpt-transcribe',
   ttsAvailable: TTS_ENABLED === 'true',
   piperUrl: `http://127.0.0.1:${piperPort}/synthesize`,
+  piperVoice: (PIPER_VOICE || '').trim(),
   ttsTimeoutMs,
 }
