@@ -1,5 +1,6 @@
 #!/bin/sh
-# The Node service owns this persistent worker through stdin/stdout.
+# Run separately from the API, sharing its host-local QUEUE_DIR.
 set -e
+umask 0002
 cd "$(dirname "$0")"
-exec cli/.venv/bin/python3 cli/consumer.py
+exec cli/.venv/bin/python3 -u cli/consumer.py

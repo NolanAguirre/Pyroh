@@ -3,17 +3,18 @@ set -eu
 cd "$(dirname "$0")/.."
 python_command=${1:-python3}
 torch_backend=${2:-cpu}
+venv_dir=${VENV_DIR:-cli/.venv}
 case "$torch_backend" in
     cpu|cu126) ;;
     *) echo 'TORCH_BACKEND must be cpu or cu126' >&2; exit 2 ;;
 esac
 "$python_command" -c 'import sys; sys.exit(0 if (3, 10) <= sys.version_info[:2] < (3, 13) else "Kokoro requires Python 3.10, 3.11 or 3.12; set PYTHON=python3.12")'
-"$python_command" -m venv cli/.venv
-cli/.venv/bin/python3 -c 'import sys; sys.exit(0 if (3, 10) <= sys.version_info[:2] < (3, 13) else "Existing cli/.venv uses an unsupported Python; recreate it with Python 3.10..3.12")'
-cli/.venv/bin/python3 -m pip install --upgrade pip
+"$python_command" -m venv "$venv_dir"
+"$venv_dir/bin/python3" -c 'import sys; sys.exit(0 if (3, 10) <= sys.version_info[:2] < (3, 13) else "Existing cli/.venv uses an unsupported Python; recreate it with Python 3.10..3.12")'
+"$venv_dir/bin/python3" -m pip install --upgrade pip
 if [ "$(uname -s)" = Darwin ]; then
     [ "$torch_backend" = cpu ] || { echo 'cu126 requires Linux x86_64' >&2; exit 2; }
-    cli/.venv/bin/python3 -m pip install 'torch==2.14.1'
+    "$venv_dir/bin/python3" -m pip install 'torch==2.14.1'
 else
     if [ "$torch_backend" = cu126 ]; then
         [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] || {
@@ -23,6 +24,6 @@ else
     fi
     # Official CUDA 12.6 wheels retain sm_60 code usable by Pascal sm_61.
     # https://pytorch.org/get-started/previous-versions/#v2141
-    cli/.venv/bin/python3 -m pip install "torch==2.14.1+$torch_backend" --index-url "https://download.pytorch.org/whl/$torch_backend"
+    "$venv_dir/bin/python3" -m pip install "torch==2.14.1+$torch_backend" --index-url "https://download.pytorch.org/whl/$torch_backend"
 fi
-cli/.venv/bin/python3 -m pip install -r cli/requirements.txt
+"$venv_dir/bin/python3" -m pip install -r cli/requirements.txt

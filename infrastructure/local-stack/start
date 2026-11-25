@@ -41,10 +41,10 @@ sh ../../scripts/check-spawn-deps
 
 # Kokoro may be staged down while an existing stack is running. Enable it only
 # on this explicit fresh stack start. Legacy Piper stays opt-in via its down file.
-rm -f scan/services.kokoro.start/down
+rm -f scan/services.kokoro.start/down scan/services.kokoro.consumer/down
 
 printf '%s\n' 1 > shutdown-status
-printf '%s\n' 'Logs: services/<name>/start.log, services/categorizer/consumer.log, ui/harness/dev.log, ui/<name>/start.log'
+printf '%s\n' 'Logs: services/<name>/start.log, services/<name>/consumer.log, ui/harness/dev.log, ui/<name>/start.log'
 printf '%s\n' 'Press Ctrl+C to stop the stack, terminal host, and shells.'
 scanner_pid=
 signal_status=0

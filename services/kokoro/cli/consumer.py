@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Persistent Kokoro worker owned by the Node API, with framed stdout audio."""
+"""Separately supervised Kokoro filesystem queue consumer."""
 
 import io
 import json
@@ -7,37 +7,30 @@ import math
 import os
 from pathlib import Path
 import sys
+import signal
+import threading
+import time
 import traceback
 import wave
-
-# Keep library progress/log output out of the binary protocol.
-PROTOCOL = sys.stdout.buffer
-sys.stdout = sys.stderr
-
-import numpy as np
-import torch
-from kokoro import KModel, KPipeline
-from loguru import logger
 
 import fsqueue
 
 KOKORO_DEVICE = os.environ.get("KOKORO_DEVICE", "cpu")
 KOKORO_CPU_THREADS = int(os.environ.get("KOKORO_CPU_THREADS", "2"))
 GPU_LOCK_PATH = os.environ.get("GPU_LOCK_PATH", "/tmp/gpu.lock")
+QUEUE_DIR = os.path.abspath(os.environ.get("QUEUE_DIR", "/tmp/harness/queues/kokoro"))
+KOKORO_STARTUP_TIMEOUT_MS = int(os.environ.get("KOKORO_STARTUP_TIMEOUT_MS", "300000"))
 REPO_ID = "hexgrad/Kokoro-82M"
 SAMPLE_RATE = 24000
 MAX_AUDIO_BYTES = 32 * 1024 * 1024
-MAX_REQUEST_BYTES = 32 * 1024
-
-
-def send(message, audio=None):
-    PROTOCOL.write(json.dumps(message).encode("utf-8") + b"\n")
-    if audio is not None:
-        PROTOCOL.write(audio)
-    PROTOCOL.flush()
-
-
 def load():
+    # Start the watchdog before importing ML libraries or fetching weights.
+    global np, torch
+    import numpy as np
+    import torch
+    from kokoro import KModel, KPipeline
+    from loguru import logger
+
     if not 1 <= KOKORO_CPU_THREADS <= 64:
         raise ValueError("KOKORO_CPU_THREADS must be from 1 to 64")
     if KOKORO_DEVICE not in ("cpu", "cuda", "auto"):
@@ -105,42 +98,133 @@ def synthesize(model, pipelines, voice_ids, device, request):
             try:
                 model.to("cpu")
                 torch.cuda.empty_cache()
-            finally:
-                fsqueue.release_lock(lock)
+            except BaseException:
+                # Do not release the GPU lock with live model weights in VRAM.
+                traceback.print_exc(file=sys.stderr)
+                os._exit(1)
+            fsqueue.release_lock(lock)
+
+
+def run_consumer():
+    if not 1000 <= KOKORO_STARTUP_TIMEOUT_MS <= 900000:
+        raise ValueError("KOKORO_STARTUP_TIMEOUT_MS must be from 1000 to 900000")
+    fsqueue.ensure_dirs(QUEUE_DIR)
+    # Prevent a second consumer from recovering a live consumer's jobs.
+    owner = fsqueue.acquire_lock(os.path.join(QUEUE_DIR, "consumer.lock"), blocking=False)
+    state = {"running": True, "ready": False, "job": None,
+             "deadline": time.monotonic() + KOKORO_STARTUP_TIMEOUT_MS / 1000}
+    guard = threading.RLock()
+    finished = threading.Event()
+    status_path = os.path.join(QUEUE_DIR, "consumer.json")
+
+    def publish_status():
+        fsqueue.write_json(QUEUE_DIR, status_path, {
+            "ready": state["ready"] and state["running"],
+            "busy": state["job"] is not None,
+            "updated_at": int(time.time() * 1000),
+        })
+
+    def handle_signal(signum, frame):
+        state["running"] = False
+
+    def watch():
+        last_status = 0
+        while not finished.wait(0.1):
+            try:
+                with guard:
+                    now = time.monotonic()
+                    if state["deadline"] is not None and now >= state["deadline"]:
+                        state["ready"] = False
+                        publish_status()
+                        if state["job"] is not None:
+                            fsqueue.finish(QUEUE_DIR, state["job"], {
+                                "error": "Kokoro synthesis timed out. Try shorter text", "status": 504,
+                            })
+                        print("Kokoro consumer deadline exceeded; restarting", file=sys.stderr, flush=True)
+                        # Hard exit also stops hung native inference and releases GPU memory.
+                        os._exit(1)
+                    if now - last_status >= 1:
+                        publish_status()
+                        last_status = now
+            except BaseException:
+                traceback.print_exc(file=sys.stderr)
+                os._exit(1)
+
+    signal.signal(signal.SIGTERM, handle_signal)
+    signal.signal(signal.SIGINT, handle_signal)
+    fsqueue.sweep_stale(QUEUE_DIR)
+    publish_status()
+    watchdog = threading.Thread(target=watch, daemon=True)
+    watchdog.start()
+    try:
+        model, pipelines, voice_ids = load()
+        device = KOKORO_DEVICE
+        if device == "auto":
+            device = "cuda" if torch.cuda.is_available() else "cpu"
+        if device == "cuda" and not torch.cuda.is_available():
+            raise RuntimeError("CUDA is unavailable. Install cu126 dependencies and driver, or set KOKORO_DEVICE=cpu")
+        with guard:
+            state["deadline"] = None
+            state["ready"] = True
+            publish_status()
+        print("Kokoro consumer ready on " + device + ", watching " + QUEUE_DIR, file=sys.stderr, flush=True)
+        while state["running"]:
+            descriptor = fsqueue.claim(QUEUE_DIR)
+            if descriptor is None:
+                time.sleep(0.05)
+                continue
+            expires_at = descriptor.get("expires_at")
+            if isinstance(expires_at, bool) or not isinstance(expires_at, (int, float)) or not math.isfinite(expires_at):
+                fsqueue.finish(QUEUE_DIR, descriptor, {"error": "Invalid Kokoro job deadline", "status": 502})
+                continue
+            remaining = expires_at / 1000 - time.time()
+            if remaining <= 0:
+                fsqueue.finish(QUEUE_DIR, descriptor, {"error": "Kokoro synthesis timed out. Try shorter text", "status": 504})
+                continue
+            with guard:
+                state["job"] = descriptor
+                state["deadline"] = time.monotonic() + min(remaining, 300)
+                publish_status()
+            fatal = False
+            try:
+                audio = synthesize(model, pipelines, voice_ids, device, descriptor)
+                fsqueue.write_atomic(QUEUE_DIR, os.path.join(QUEUE_DIR, "done", descriptor["_name"] + ".wav"), audio)
+                result = {"audioBytes": len(audio)}
+            except OverflowError as error:
+                result = {"error": str(error), "status": 413}
+            except Exception:
+                traceback.print_exc(file=sys.stderr)
+                result = {"error": "Kokoro inference failed. See the consumer log", "status": 502}
+                fatal = True
+            with guard:
+                fsqueue.finish(QUEUE_DIR, descriptor, result)
+                state["job"] = None
+                state["deadline"] = None
+                if fatal:
+                    state["ready"] = False
+                publish_status()
+            if fatal:
+                # Let s6 recover a potentially damaged CUDA context in a new process.
+                raise RuntimeError("Restarting after Kokoro inference failure")
+    finally:
+        finished.set()
+        watchdog.join()
+        try:
+            state["ready"] = False
+            state["job"] = None
+            publish_status()
+        finally:
+            fsqueue.release_lock(owner)
 
 
 def main():
-    model, pipelines, voice_ids = load()
     if sys.argv[1:] == ["--download"]:
+        load()
         print("Kokoro model and English voices are cached", file=sys.stderr)
         return
     if sys.argv[1:]:
         raise ValueError("Only --download is supported")
-    device = KOKORO_DEVICE
-    if device == "auto":
-        device = "cuda" if torch.cuda.is_available() else "cpu"
-    if device == "cuda" and not torch.cuda.is_available():
-        raise RuntimeError("CUDA is unavailable. Install the cu126 dependencies and driver, or set KOKORO_DEVICE=cpu")
-    print("Kokoro worker ready on " + device, file=sys.stderr)
-    send({"ready": True})
-    while True:
-        line = sys.stdin.buffer.readline(MAX_REQUEST_BYTES + 1)
-        if not line:
-            return
-        if len(line) > MAX_REQUEST_BYTES or not line.endswith(b"\n"):
-            raise ValueError("Worker request exceeds the protocol limit")
-        try:
-            request = json.loads(line)
-            audio = synthesize(model, pipelines, voice_ids, device, request)
-            send({"audioBytes": len(audio)}, audio)
-        except OverflowError as error:
-            send({"error": str(error), "status": 413})
-        except Exception:
-            traceback.print_exc(file=sys.stderr)
-            # An inference failure can leave a CUDA context unusable. Exit after
-            # the error so the Node owner recovers with a fresh worker.
-            send({"error": "Kokoro inference failed. See the service log", "status": 502})
-            return
+    run_consumer()
 
 
 if __name__ == "__main__":

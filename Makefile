@@ -696,7 +696,7 @@ ui.chatgpt.help ui.chatgpt.install ui.chatgpt.build ui.chatgpt.start:
 infrastructure.chatgpt.help infrastructure.chatgpt.reload:
 	$(MAKE) -C infrastructure/chatgpt $(patsubst infrastructure.chatgpt.%,%,$@)
 
-.PHONY: services.kokoro.help services.kokoro.install services.kokoro.install.js services.kokoro.install.python services.kokoro.install.model services.kokoro.build services.kokoro.start services.kokoro.bounce
+.PHONY: services.kokoro.help services.kokoro.install services.kokoro.install.js services.kokoro.install.python services.kokoro.install.model services.kokoro.build services.kokoro.start services.kokoro.consumer services.kokoro.package services.kokoro.deploy services.kokoro.bounce
 
-services.kokoro.help services.kokoro.install services.kokoro.install.js services.kokoro.install.python services.kokoro.install.model services.kokoro.build services.kokoro.start services.kokoro.bounce:
+services.kokoro.help services.kokoro.install services.kokoro.install.js services.kokoro.install.python services.kokoro.install.model services.kokoro.build services.kokoro.start services.kokoro.consumer services.kokoro.package services.kokoro.deploy services.kokoro.bounce:
 	$(MAKE) -C services/kokoro $(patsubst services.kokoro.%,%,$@)

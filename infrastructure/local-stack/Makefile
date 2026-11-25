@@ -9,7 +9,7 @@ help:
 	@echo 'down    Stop services and wait up to 25 seconds; leave the supervisor and terminal host running'
 	@echo 'restart Stop and start one service; requires SERVICE=<scan-entry>'
 	@echo '        SERVICE=services.<name>.start, services.categorizer.consumer, ui.harness.dev, or ui.analytics.start'
-	@echo '        Kokoro: SERVICE=services.kokoro.start (Node API and persistent Python worker)'
+	@echo '        Kokoro: SERVICE=services.kokoro.start (API) or services.kokoro.consumer (Python queue)'
 	@echo '        Legacy Piper is excluded from stack startup and up all'
 	@echo '        Default: all active scan entries; spellcheck is not part of this stack'
 	@echo 'stop    Stop the entire supervisor and terminal host; wait up to 45 seconds'

@@ -1,8 +1,7 @@
 const createHealthz = engine => {
-  const healthz = (req, res) => {
+  const healthz = async (req, res) => {
     res.set('Cache-Control', 'no-store')
-    engine.start()
-    const status = engine.status()
+    const status = await engine.status()
     return res.status(status.ready ? 200 : 503).json(status)
   }
   return healthz

@@ -2,7 +2,7 @@
 ##<help>
 ## prepare - Package selected services for remote build.
 ## Usage: sh deployment/prepare <absolute-output-directory> <service>...
-## Supports spellcheck and spellcheck-consumer; packages both together.
+## Supports spellcheck and Kokoro API/consumer pairs; packages each selected pair together.
 ##</help>
 set -eu
 
@@ -12,9 +12,15 @@ if [ "$#" -lt 2 ]; then
 fi
 output=$1
 shift
+package_spellcheck=0
+package_kokoro=0
 for service in "$@"; do
     case "$service" in
         spellcheck|spellcheck-consumer)
+            package_spellcheck=1
+            ;;
+        kokoro|kokoro-consumer)
+            package_kokoro=1
             ;;
         *)
             printf 'error: no deployment package configured for %s\n' "$service" >&2
@@ -23,4 +29,9 @@ for service in "$@"; do
     esac
 done
 cd "$(dirname "$0")/.."
-sh services/spellcheck/scripts/package "$output"
+if [ "$package_spellcheck" = 1 ]; then
+    sh services/spellcheck/scripts/package "$output"
+fi
+if [ "$package_kokoro" = 1 ]; then
+    sh services/kokoro/scripts/package "$output"
+fi

@@ -11,9 +11,9 @@ const createKokoro = () => {
   const engine = createEngine()
   const app = express()
   app.disable('x-powered-by')
-  app.get('/healthz', createHealthz(engine))
-  app.get('/voices', createVoices(engine))
-  app.post('/synthesize', express.json({ limit: '32kb', inflate: false }), createSynthesize(engine))
+  app.get(['/healthz', '/kokoro/healthz'], createHealthz(engine))
+  app.get(['/voices', '/kokoro/voices'], createVoices(engine))
+  app.post(['/synthesize', '/kokoro/synthesize'], express.json({ limit: '32kb', inflate: false }), createSynthesize(engine))
   app.use((error, req, res, next) => {
     if (res.headersSent) return next(error)
     res.set('Cache-Control', 'no-store')
@@ -24,7 +24,7 @@ const createKokoro = () => {
   const start = () => {
     const server = app.listen(config.port, config.host, () => {
       process.stdout.write(`Kokoro listening on http://${config.host}:${config.port}\n`)
-      engine.start()
+      engine.start().catch(error => process.stderr.write(`Kokoro queue: ${error.message}\n`))
     })
     const stop = () => {
       engine.stop()

@@ -20,8 +20,7 @@ const createSynthesize = engine => {
     }
     if (req.aborted || res.destroyed) return
     try {
-      // A disconnected client still occupies the inference slot until completion
-      // or the engine deadline. No unbounded queue or overlapping GPU work.
+      // Disconnects leave the durable job to finish or expire at its deadline.
       const audio = await engine.synthesize({ text: body.text, voice, speed })
       if (req.aborted || res.destroyed) return
       return res.type('audio/wav').send(audio)

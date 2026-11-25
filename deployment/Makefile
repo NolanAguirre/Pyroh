@@ -5,6 +5,7 @@ SERVICES ?= spellcheck spellcheck-consumer
 help:
 	@echo 'prepare OUTPUT=/absolute/path [SERVICES="spellcheck spellcheck-consumer"]'
 	@echo 'Package services into the supplied release directory'
+	@echo 'Also supports SERVICES="kokoro kokoro-consumer"'
 
 prepare:
 	@test -n "$(OUTPUT)" || { echo 'error: OUTPUT is required' >&2; exit 2; }
