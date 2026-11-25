@@ -74,7 +74,10 @@ const normalizeValue = (value, definition, { checkCatalog = true, preserved = []
   for (const provider of Object.keys(NORMALIZERS)) {
     if (value[provider] === undefined) continue
     safeObject(value[provider], `${provider} options`)
-    try { result[provider] = NORMALIZERS[provider](value[provider]) }
+    try {
+      NORMALIZERS[provider](value[provider])
+      result[provider] = { ...value[provider] }
+    }
     catch (error) { throw invalid(error.message) }
   }
   const effort = result[value.provider]?.reasoningEffort
