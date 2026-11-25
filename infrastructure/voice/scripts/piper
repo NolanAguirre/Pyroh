@@ -1,0 +1,55 @@
+#!/bin/sh
+set -eu
+
+runtime_dir=$(CDPATH= cd "$(dirname "$0")/.." && pwd)
+python="$runtime_dir/.venv/bin/python"
+model_dir="$runtime_dir/.models"
+voice=${PIPER_VOICE:-}
+port=${PIPER_PORT:-5000}
+
+case "${1:-}" in
+    download|start) ;;
+    *)
+        printf '%s\n' 'Usage: piper download|start (see make -C infrastructure/voice help)' >&2
+        exit 1
+        ;;
+esac
+
+case "$voice" in
+    ''|*[!a-zA-Z0-9_-]*)
+        printf '%s\n' 'Set PIPER_VOICE to an explicit voice ID using letters, digits, underscores and hyphens.' >&2
+        printf '%s\n' 'Read its MODEL_CARD first: https://huggingface.co/rhasspy/piper-voices/tree/main' >&2
+        exit 1
+        ;;
+esac
+
+case "$port" in
+    ''|*[!0-9]*)
+        printf '%s\n' 'PIPER_PORT must be an integer between 1 and 65535' >&2
+        exit 1
+        ;;
+esac
+
+if [ "${#port}" -gt 5 ] || [ "$port" -lt 1 ] || [ "$port" -gt 65535 ]; then
+    printf '%s\n' 'PIPER_PORT must be an integer between 1 and 65535' >&2
+    exit 1
+fi
+
+if [ ! -x "$python" ]; then
+    printf '%s\n' 'Piper is not installed. Run make -C infrastructure/voice piper-install' >&2
+    exit 1
+fi
+
+case "$1" in
+    download)
+        mkdir -p "$model_dir"
+        exec "$python" -m piper.download_voices --download-dir "$model_dir" -- "$voice"
+        ;;
+    start)
+        if [ ! -f "$model_dir/$voice.onnx" ] || [ ! -f "$model_dir/$voice.onnx.json" ]; then
+            printf '%s\n' 'Voice files are missing. Run make -C infrastructure/voice piper-download with the same PIPER_VOICE' >&2
+            exit 1
+        fi
+        exec "$python" -m piper.http_server --host 127.0.0.1 --port "$port" --data-dir "$model_dir" --download-dir "$model_dir" --model "$model_dir/$voice.onnx"
+        ;;
+esac
