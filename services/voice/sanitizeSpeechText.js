@@ -7,7 +7,7 @@ const isFilePath = (text) => {
 }
 
 const sanitizeSpeechText = (prompt) => {
-  const text = prompt.replace(/\*\*/g, '')
+  const text = prompt.replace(/\*/g, '')
   // Match the editor's path formats, keeping quoted paths and link destinations together.
   const tokens = /\[([^\]\n]*)\]\(([^)\n]+)\)|`([^`\n]+)`|<([^<>\n]+)>|"([^"\n]+)"|'([^'\n]+)'|[^\s`<>"'()[\]{}]+/g
   let result = ''
