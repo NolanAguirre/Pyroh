@@ -52,7 +52,7 @@ const resolveSpawnTarget = (source, target = {}) => {
     throw Object.assign(new Error(`unknown provider: ${provider}`), { status: 400 })
   }
   const requested = target.model
-  const model = requested == null || requested === ''
+  const model = requested === undefined || requested === ''
     ? (provider === source.provider ? (sessionModel(source) || null) : null)
     : requested
   return { provider, model }

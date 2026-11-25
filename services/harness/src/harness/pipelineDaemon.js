@@ -81,6 +81,7 @@ const runPipelineDaemon = async ({ sessionId, mode, resume = false }) => {
   const session = sessionStore.loadSession(sessionId, writeDir)
   const sourcePlan = sessionStore.readSourcePlan(sessionId, writeDir)
   let pipeline
+  let pipelineModelSetting
 
   const abortController = new AbortController()
   let terminating = false
@@ -213,7 +214,8 @@ const runPipelineDaemon = async ({ sessionId, mode, resume = false }) => {
     }
     const agentMode = step.agentMode
     const parent = sessionStore.loadSession(sessionId, writeDir) || session
-    const target = resolveModelSetting(step.modelSetting, {
+    const modelSetting = step.modelSetting || pipelineModelSetting
+    const target = resolveModelSetting(modelSetting, {
       workspace: registry.sessionWorkspace(parent), parent, explicit: parent.workflowTarget || {}, mode: agentMode,
     })
     const assembled = promptForWithProvenance(step, vars, target.provider,
@@ -278,7 +280,7 @@ const runPipelineDaemon = async ({ sessionId, mode, resume = false }) => {
         parent,
         parentRunId: workflowRun.id,
         mode: agentMode,
-        modelSetting: step.modelSetting,
+        modelSetting,
         target,
         prompt: sendPrompt,
         promptProvenance: assembled,
@@ -373,6 +375,7 @@ const runPipelineDaemon = async ({ sessionId, mode, resume = false }) => {
     const entry = registry.requireMode(workspace, mode, { harness, provider: session.provider })
     if (resume) registry.assertCompatiblePlugin(session.workflowPlugin, entry)
     pipeline = entry.pipeline
+    pipelineModelSetting = entry.modelSetting
     if (!pipeline || !Array.isArray(pipeline.once) || !Array.isArray(pipeline.eachPhase)
       || !pipeline.once.length && !pipeline.eachPhase.length) {
       throw new Error(`mode ${mode} does not provide a compatible phase pipeline`)

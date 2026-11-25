@@ -42,7 +42,7 @@ const startRun = async (sessionId, requested, { prompt, images, provider, model,
     })
     if (run && run.queued) return { status: 202, body: { session: run.session } }
     if (entry.pipeline) return { status: 202, body: run }
-    return { status: 202, body: { run, ...(entry.newSession && !inPlace
+    return { status: 202, body: { run, ...(run.sessionId && run.sessionId !== sessionId
       ? { session: sessionStore.loadSession(run.sessionId, config.writeDir) } : {}) } }
   } catch (err) {
     if (!err.status) err.status = String(err.message || err).includes('not found') ? 404 : 400
