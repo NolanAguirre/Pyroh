@@ -4,11 +4,12 @@ import api from '../api'
 import HotkeySettings from './HotkeySettings'
 import RemoteSettings from './RemoteSettings'
 import SessionDefaultsSettings from './SessionDefaultsSettings'
+import ModelSettings from './ModelSettings'
 
 const MIN_TRANSCRIPT_FONT_SIZE = 12
 const MAX_TRANSCRIPT_FONT_SIZE = 24
 
-const UiSettingsForm = ({ devId, transcriptFontSize, onTranscriptFontSize, maxSubagentDepth, onMaxSubagentDepth, ttsSpeed = 1, onTtsSpeed, audioAutoSubmit = false, onAudioAutoSubmit, audioAutoSubmitSaving, error, hotkeySettings }) => {
+const UiSettingsForm = ({ devId, workspaceId, transcriptFontSize, onTranscriptFontSize, maxSubagentDepth, onMaxSubagentDepth, ttsSpeed = 1, onTtsSpeed, audioAutoSubmit = false, onAudioAutoSubmit, audioAutoSubmitSaving, error, hotkeySettings }) => {
   const [tab, setTab] = useState(0)
   const [spellcheck, setSpellcheck] = useState(null)
   // Whether the categorizer is configured, and the saved on/off choice.
@@ -67,10 +68,11 @@ const UiSettingsForm = ({ devId, transcriptFontSize, onTranscriptFontSize, maxSu
             <Tab devId="ajzjh8e">Hotkeys</Tab>
             <Tab devId="itk95lc">Remotes</Tab>
             <Tab devId="sessiondefaults">Session defaults</Tab>
+            <Tab devId="modelsettings">Models</Tab>
           </TabList>
         </TabsDisplay>
         <div className="ui-settings__body">
-        {tab === 3 ? <SessionDefaultsSettings /> : tab === 2 ? <RemoteSettings /> : tab === 1 ? <HotkeySettings devId="wbt9ktk" {...hotkeySettings} /> : <div className="ui-settings__general">
+        {tab === 4 ? <ModelSettings key={workspaceId || 'global'} workspaceId={workspaceId} /> : tab === 3 ? <SessionDefaultsSettings /> : tab === 2 ? <RemoteSettings /> : tab === 1 ? <HotkeySettings devId="wbt9ktk" {...hotkeySettings} /> : <div className="ui-settings__general">
         <DevScope id="p4c8n2s" state={{ spellcheck }}>
           <p className="field ui-settings__card">
             <span className="field__label">Spellcheck</span>

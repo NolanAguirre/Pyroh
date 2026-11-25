@@ -1,7 +1,10 @@
 .DEFAULT_GOAL := help
 .PHONY: install build start help
 
+.PHONY: bounce
+
 help:
+	@printf '%s\n' '  bounce    Restart supervised app processes; reread configured env'
 	@echo "Available commands:"
 	@echo "  install   Install dependencies"
 	@echo "  build     Run the build script, if configured"
@@ -19,6 +22,9 @@ help:
 	@printf '%s\n' '  POST /api/voice/speech: application/json {"text":"..."} -> audio/wav, no-store.'
 	@printf '%s\n' '  Limits: 32 KiB JSON, 4000 UTF-16 text units / 16000 UTF-8 bytes, 32 MiB WAV, one active synthesis.'
 	@printf '%s\n' '  GET /api/voice/config: speechAvailable is dictation, ttsAvailable is TTS enabled (not an engine health check).'
+
+bounce: ## Restart supervised app processes; reread configured env
+	@sh ../../infrastructure/local-stack/bounce voice
 
 install:
 	npm install

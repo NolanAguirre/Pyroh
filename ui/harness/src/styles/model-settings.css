@@ -1,0 +1,74 @@
+.model-settings,
+.model-settings__fields,
+.model-settings__group,
+.model-settings__card,
+.model-setting-target {
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+  min-width: 0;
+}
+
+.model-settings__fields,
+.model-setting-target {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.model-settings__cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+
+.model-settings__card {
+  padding: 1rem;
+  border: 0.0625rem solid var(--border);
+  border-radius: 0.625rem;
+  background: var(--bg-elev-2);
+}
+
+.model-settings__title,
+.model-settings__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.model-settings__title {
+  justify-content: space-between;
+}
+
+.model-settings__heading {
+  margin: 0;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.model-settings .hint,
+.model-setting-target .hint {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.model-setting-target__field {
+  min-width: 0;
+}
+
+.model-setting-target__select {
+  width: 100%;
+  min-width: 0;
+  padding: 0.625rem;
+  border: 0.0625rem solid var(--border);
+  border-radius: 0.375rem;
+  background: var(--bg-elev);
+  color: inherit;
+  font: inherit;
+}
+
+.model-setting-target__options {
+  min-width: 0;
+}

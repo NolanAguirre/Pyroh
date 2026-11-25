@@ -96,6 +96,7 @@ const MoreMenu = ({
         <Popup devId="n7p3v6c" panelClassName="ui-settings-panel sidebar__toolbar-popup">
           <UiSettingsForm
             devId="b2x9t5h"
+            workspaceId={workspace?.id}
             transcriptFontSize={transcriptFontSize}
             onTranscriptFontSize={onTranscriptFontSize}
             maxSubagentDepth={maxSubagentDepth}

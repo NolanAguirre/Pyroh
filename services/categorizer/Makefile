@@ -1,6 +1,9 @@
 .PHONY: install install.js install.python install.model build start consumer help
 
+.PHONY: bounce
+
 help:
+	@printf '%s\n' '  bounce    Restart supervised API and consumer; reread configured env'
 	@echo "Available commands:"
 	@echo "  install         Install node deps and the python venv"
 	@echo "  install.js      Install node deps only"
@@ -10,6 +13,9 @@ help:
 	@echo "  start           Start the HTTP service in the foreground"
 	@echo "  consumer        Drain the filesystem queue in the foreground"
 	@echo "  help            Show this help message"
+
+bounce: ## Restart supervised API and consumer; reread configured env
+	@sh ../../infrastructure/local-stack/bounce categorizer
 
 install:
 	npm install

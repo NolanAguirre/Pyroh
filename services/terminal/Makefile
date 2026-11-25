@@ -1,6 +1,9 @@
 .PHONY: install build start stop-host host help
 
+.PHONY: bounce
+
 help:
+	@printf '%s\n' '  bounce    Restart supervised app processes; reread configured env'
 	@echo "Available commands:"
 	@echo "  install   Install dependencies"
 	@echo "  build     Run the build script, if configured"
@@ -8,6 +11,9 @@ help:
 	@echo "  stop-host Stop the pty host (kills all shells)"
 	@echo "  host      Run the pty host in the foreground for debugging"
 	@echo "  help      Show this help message"
+
+bounce: ## Restart supervised app processes; reread configured env
+	@sh ../../infrastructure/local-stack/bounce terminal
 
 install:
 	npm install

@@ -1,7 +1,20 @@
-.PHONY: help install start cli models models.refresh tool-stats index.rebuild
+.PHONY: help install start bounce cli models models.refresh tool-stats index.rebuild
 
 help: ## Show this help
-	@grep -E '^[a-zA-Z_.-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-16s %s\n", $$1, $$2}'
+	@printf '%s\n' '  help             Show this help'
+	@printf '%s\n' '  install          Install dependencies'
+	@printf '%s\n' '  start            Start the Express API server and its maintenance worker'
+	@printf '%s\n' '  bounce           Restart supervised app processes; reread configured env'
+	@printf '%s\n' '  cli              Run the harness CLI (ARGS="...")'
+	@printf '%s\n' '  models           List available cursor models'
+	@printf '%s\n' '  models.refresh   Query providers and rewrite src/agents/models.json'
+	@printf '%s\n' '  tool-stats       Tool-call analytics (ARGS="...")'
+	@printf '%s\n' '  index.rebuild    Rebuild the SQLite session index from session.json files'
+	@printf '%s\n' '  typecheck        Check the TypeScript SDK, registry, and plugins'
+	@printf '%s\n' '  sdk.build        Emit SDK, registry, and plugin TypeScript declarations'
+
+bounce: ## Restart supervised app processes; reread configured env
+	@sh ../../infrastructure/local-stack/bounce harness
 
 install: ## Install dependencies
 	npm install

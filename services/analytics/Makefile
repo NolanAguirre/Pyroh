@@ -2,7 +2,10 @@
 
 URL ?= http://localhost:6006
 
+.PHONY: bounce
+
 help:
+	@printf '%s\n' '  bounce    Restart supervised app processes; reread configured env'
 	@echo "Available commands:"
 	@echo "  install   Install dependencies"
 	@echo "  build     Run the build script, if configured"
@@ -10,6 +13,9 @@ help:
 	@echo "  sync      Rescan sessions and compute stale metrics (SESSION=<id> for one)"
 	@echo "  backfill  Recompute stale results for a metric (METRIC=<name>, FORCE=1 for all)"
 	@echo "  help      Show this help message"
+
+bounce: ## Restart supervised app processes; reread configured env
+	@sh ../../infrastructure/local-stack/bounce analytics
 
 install:
 	npm install

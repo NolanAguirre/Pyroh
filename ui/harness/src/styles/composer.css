@@ -63,18 +63,19 @@
 .composer__spawn {
   display: flex;
   align-items: flex-end;
-  gap: 12px;
+  gap: 0.75rem;
   flex-wrap: wrap;
 }
 
 .composer__spawn-field {
-  min-width: 180px;
+  min-width: min(11.25rem, 100%);
   flex: 1;
 }
 
 .composer__spawn .hint {
   flex-basis: 100%;
   margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .mode-toggle {

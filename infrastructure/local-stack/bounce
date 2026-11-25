@@ -1,0 +1,62 @@
+#!/bin/sh
+set -e
+##<help>
+## Usage: sh ../../infrastructure/local-stack/bounce <app-name>
+## Restart an app's registered start and optional consumer under the running s6.
+## Wait up to 25 seconds for exit/finish and 10 seconds for startup, not readiness.
+## Keep other services, the supervisor, and the terminal host running.
+##</help>
+cd "$(dirname "$0")"
+if [ "$#" -ne 1 ]; then
+    echo 'bounce: usage: sh ../../infrastructure/local-stack/bounce <app-name>' >&2
+    exit 2
+fi
+case "$1" in
+    agent-spawn|analytics|categorizer|chatgpt|editor|git|harness|kanban|mcp-memory|mcpdevid|memory|notepad|spellcheck|terminal|voice)
+        app=$1
+        ;;
+    *)
+        echo "bounce: unsupported app: $1" >&2
+        exit 2
+        ;;
+esac
+if ! command -v s6-svscanctl >/dev/null 2>&1 ||
+    ! command -v s6-svok >/dev/null 2>&1 ||
+    ! command -v s6-svc >/dev/null 2>&1; then
+    echo 'bounce: s6-svscanctl, s6-svok, and s6-svc are required on PATH' >&2
+    exit 1
+fi
+set -- "scan/services.$app.start"
+if [ ! -f "$1/run" ]; then
+    echo "bounce: missing supervision entry services.$app.start; no registered run script" >&2
+    exit 1
+fi
+if [ -f "scan/services.$app.consumer/run" ]; then
+    set -- "$@" "scan/services.$app.consumer"
+fi
+# With no commands, check the scanner's control FIFO without requesting a scan.
+if ! s6-svscanctl scan 2>/dev/null; then
+    echo 'bounce: the local-stack supervisor is not running; start it separately with make start' >&2
+    exit 1
+fi
+for service in "$@"; do
+    if ! s6-svok "$service"; then
+        echo "bounce: missing supervision for ${service#scan/}; nothing was stopped" >&2
+        exit 1
+    fi
+done
+if ! s6-svc -wD -T 25000 -d "$@"; then
+    echo "bounce: $app did not complete shutdown within 25 seconds or supervision failed; no startup requested" >&2
+    exit 1
+fi
+for service in "$@"; do
+    if [ -f "$service/.cleanup-failed" ]; then
+        echo "bounce: ${service#scan/} left a process group running; no startup requested" >&2
+        exit 1
+    fi
+done
+if ! s6-svc -wu -T 10000 -u "$@"; then
+    echo "bounce: $app startup was not observed within 10 seconds or supervision failed; s6 may continue trying" >&2
+    exit 1
+fi
+printf 'bounce: %s startup observed; application readiness was not checked\n' "$app"

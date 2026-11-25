@@ -15,6 +15,7 @@ import useDictation from './Session/useDictation'
 import useReadAloud from './Session/useReadAloud'
 import SessionImagePreviews from './Session/SessionImagePreviews'
 import NewChatTarget from './Session/NewChatTarget'
+import useWorkflowTarget from './Session/useWorkflowTarget'
 import ModeToggle from './Session/ModeToggle'
 import RunAfterControl, { eligibleRunAfterSessions } from './Session/RunAfterControl'
 import SessionHeader from './Session/SessionHeader'
@@ -165,7 +166,20 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
   const modeHint = nativeForkUnavailable
     ? `Native forks are unavailable for ${session.provider === 'cursor' ? 'Cursor' : 'Grok'}. Existing fork sessions still accept replies.`
     : isFork ? `${active?.hint || ''} Cache reuse is measured by the provider and is not guaranteed.` : active?.hint
-  const picksSpawnTarget = isNewChat || (Boolean(active?.newSession) && !isFork)
+  const workflowTarget = useWorkflowTarget({
+    active,
+    session,
+    providers,
+    enabled: !replyInPlace && !isDecompose,
+    isFork,
+    targetMode: isNewChat ? spawnMode : undefined,
+  })
+  const picksSpawnTarget = !isDecompose && (workflowTarget.enabled || isNewChat || (Boolean(active?.newSession) && !isFork))
+
+  useEffect(() => {
+    setSpawnProvider(session?.provider || '')
+    setSpawnModel(session?.model || '')
+  }, [sessionId, session?.workspaceId, mode, session?.provider, session?.model])
 
   // A saved mode that this workspace no longer has falls back to the session's mode, then agent.
   useEffect(() => {
@@ -177,7 +191,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
   const queued = status === 'queued'
   const isBusy = status === 'running' || status === 'awaiting_input'
   const disconnected = status === 'disconnected'
-  const specialRun = isDecompose || isNewChat || Boolean(active?.newSession)
+  const specialRun = isDecompose || isNewChat || Boolean(active?.newSession) || workflowTarget.enabled
   const submitted = runs.length > 0 || events.some((event) => event.type === 'user')
   const showRunAfter = runsKnown && !submitted && !queued && !specialRun
   const eligible = useMemo(() => eligibleRunAfterSessions(sessions, sessionId), [sessions, sessionId])
@@ -190,12 +204,15 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
   const spawnsSession = Boolean(active?.newSession)
   const blocksWhileBusy = isFork || !spawnsSession
   const steering = isBusy && active?.steerable !== false && !spawnsSession
-  const canQueue = submitted && session?.childKind !== 'workflow' && !spawnsSession && !isNewChat && !isFork
+  const canQueue = submitted && session?.childKind !== 'workflow' && !spawnsSession && !isNewChat && !isFork && !workflowTarget.enabled
     && ['turn', 'plugin'].includes(active?.kind)
   const hasImages = attachments.items.length > 0
   const spawnEntry = providers.find((item) => item.id === spawnProvider)
-  const spawnModelId = spawnModel || spawnEntry?.models?.[0]?.id || null
-  const spawnBlocked = picksSpawnTarget && Boolean(spawnEntry) && (spawnEntry.implemented === false || spawnEntry.error)
+  const spawnModelId = spawnModel || null
+  const spawnTarget = workflowTarget.enabled ? workflowTarget.explicit
+    : picksSpawnTarget ? { provider: spawnProvider || session?.provider, model: spawnModelId } : {}
+  const spawnBlocked = picksSpawnTarget && (workflowTarget.enabled ? Boolean(workflowTarget.error)
+    : Boolean(spawnEntry) && (spawnEntry.implemented === false || spawnEntry.error))
   const runAfterBlocked = showRunAfter && runAfterOn && !dependencyId
   const getComposerState = (value) => {
     const inputCommand = parseInputCommand(value)
@@ -319,15 +336,15 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
         request.runAfterSessionId = dependencyId
       }
       if (picksSpawnTarget) {
-        request.provider = spawnProvider || session.provider
-        request.model = spawnModelId
+        Object.assign(request, spawnTarget)
         if (isNewChat) request.targetMode = spawnMode
       }
       if (isFork) {
         const saved = forkRetry.current.sessionId === sessionId ? forkRetry.current.retry : loadForkRetry(sessionId)
         const imagesKey = attachments.images.map((image) => `${image.sessionId}:${image.id}`).join(',')
-        const retry = saved?.prompt === prompt && (saved.imagesKey || '') === imagesKey
-          ? saved : { prompt, imagesKey, key: crypto.randomUUID() }
+        const targetKey = JSON.stringify(spawnTarget)
+        const retry = saved?.prompt === prompt && (saved.imagesKey || '') === imagesKey && saved.targetKey === targetKey
+          ? saved : { prompt, imagesKey, targetKey, key: crypto.randomUUID() }
         forkRetry.current = { sessionId, retry }
         saveForkRetry(sessionId, retry)
         request.forkRetryKey = retry.key
@@ -550,13 +567,16 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
               <span className="composer__mode-hint">{inputCommand ? commandEntry?.description : modeHint}</span>
             </div>
             </DevScope>
+            {isDecompose && <p className="hint">Each step uses its own workflow model setting.</p>}
             {picksSpawnTarget && (
               <NewChatTarget
-                providers={providers}
-                provider={spawnProvider || session.provider}
-                model={spawnModel}
-                onProvider={chooseSpawnProvider}
-                onModel={setSpawnModel}
+                key={`${session.workspaceId}:${mode}`}
+                providers={workflowTarget.enabled ? workflowTarget.providers : providers}
+                provider={workflowTarget.enabled ? workflowTarget.provider : spawnProvider || session.provider}
+                model={workflowTarget.enabled ? workflowTarget.model : spawnModel}
+                onProvider={workflowTarget.enabled ? workflowTarget.onProvider : chooseSpawnProvider}
+                onModel={workflowTarget.enabled ? workflowTarget.onModel : setSpawnModel}
+                workflow={workflowTarget}
                 modes={isNewChat ? modes : undefined}
                 targetMode={isNewChat ? spawnMode : undefined}
                 onTargetMode={isNewChat ? (next) => {
@@ -587,7 +607,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
                   className={`composer__input${isDecompose ? ' composer__input--plan' : ''}`}
                   sessionId={sessionId}
                   evaluationContext={{ mode, steering,
-                    ...(picksSpawnTarget ? { provider: spawnProvider || session.provider, ...(spawnModel ? { model: spawnModel } : {}) } : {}),
+                    ...spawnTarget,
                     ...(isNewChat ? { targetMode: spawnMode } : {}),
                   }}
                   evaluationRevision={JSON.stringify([session?.providerAgentId, session?.model, session?.status, session?.promptInclusions])}

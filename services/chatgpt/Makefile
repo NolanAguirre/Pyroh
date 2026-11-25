@@ -1,7 +1,10 @@
 .DEFAULT_GOAL := help
 .PHONY: install build start help
 
+.PHONY: bounce
+
 help:
+	@printf '%s\n' '  bounce    Restart supervised app processes; reread configured env'
 	@echo "Available commands:"
 	@echo "  install   Install dependencies"
 	@echo "  build     Run the build script, if configured"
@@ -21,6 +24,9 @@ help:
 	@echo "Defaults allow HTTP on localhost, www.localhost, and this machine's IP addresses at ports 6060 and 6015."
 	@echo "Set CHATGPT_COOKIE_SECURE=true when the UI is served over HTTPS."
 	@echo "Run one service instance per database. OAuth uses ChatGPT consent; no API key or client secret."
+
+bounce: ## Restart supervised app processes; reread configured env
+	@sh ../../infrastructure/local-stack/bounce chatgpt
 
 install:
 	npm install

@@ -104,7 +104,7 @@ const definitions = (workspace) => {
 
 const readValues = (writeDir) => safeObject(readJson(settingsFile(writeDir), {}), 'Saved model settings')
 const describe = (entries, stored) => ({
-  settings: entries.map(({ supportedProviders, ...entry }) => ({ ...entry, value: Object.hasOwn(stored, entry.id) ? stored[entry.id] : entry.default })),
+  settings: entries.map(entry => ({ ...entry, value: Object.hasOwn(stored, entry.id) ? stored[entry.id] : entry.default })),
   values: Object.fromEntries(entries.filter(entry => Object.hasOwn(stored, entry.id)).map(entry => [entry.id, stored[entry.id]])),
 })
 

@@ -4,7 +4,10 @@
 ENV_DIR ?= ./env-dir
 RUN_WITH_ENV = ./scripts/run-with-env-dir "$(ENV_DIR)"
 
+.PHONY: bounce
+
 help:
+	@printf '%s\n' '  bounce    Restart supervised app processes; reread configured env'
 	@echo 'install  Install locked API dependencies'
 	@echo 'prepare  Install locked API dependencies when missing or outdated'
 	@echo 'build    Run the build script, if configured'
@@ -16,6 +19,9 @@ help:
 	@echo 'ATTACHMENT_DIR defaults to $$HOME/.harness/kanban; keep it on persistent disk.'
 	@echo 'ATTACHMENT_MAX_BYTES defaults to 104857600 (100 MiB), at most 1073741824 (1 GiB).'
 	@echo 'Upload links expire after 10 minutes; unfinished attachments are removed after 24 hours.'
+
+bounce: ## Restart supervised app processes; reread configured env
+	@sh ../../infrastructure/local-stack/bounce kanban
 
 install:
 	npm ci

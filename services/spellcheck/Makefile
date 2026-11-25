@@ -3,7 +3,10 @@
 REMOTE_TARGET ?= workstation
 RELEASE_DIR := $(abspath ../../tmp/spellcheck-release)
 
+.PHONY: bounce
+
 help:
+	@printf '%s\n' '  bounce    Restart supervised app processes; fails while absent from the stack'
 	@echo "Available commands:"
 	@echo "  install         Install node and python dependencies"
 	@echo "  install.js      Install node dependencies only"
@@ -15,6 +18,9 @@ help:
 	@echo "  package         Package API and consumer releases under tmp/spellcheck-release"
 	@echo "  deploy          Package and deploy both services (REMOTE_TARGET=workstation)"
 	@echo "  help            Show this help message"
+
+bounce: ## Restart supervised app processes; fails while absent from the stack
+	@sh ../../infrastructure/local-stack/bounce spellcheck
 
 install:
 	npm install
