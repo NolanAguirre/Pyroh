@@ -2,6 +2,11 @@
 // Keep each rule editable through the normal prompt registry.
 const FIRST_MESSAGE_TEMPLATES = [
   {
+    id: 'kanbanTools',
+    name: 'Kanban tools',
+    template: 'Use Harness MCP kanban_get_workspace_kanban for the current workspace Kanban. It resolves the authenticated session workspace and reads without creating a board. Set create: true only when a board is needed for requested work. Kanban items are UI cards, including epics and child tasks. Use kanban_list_boards and explicit board IDs when another board is requested. Follow list pagination until next is null.',
+  },
+  {
     id: 'workingDirectory',
     name: 'Existing working directory',
     template: 'Always work in the existing local project directory. Do not create Git worktrees unless the user explicitly requests one.',

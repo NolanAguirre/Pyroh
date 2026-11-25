@@ -1,9 +1,10 @@
 const delegationTools = require('./delegationMcpTools')
 const notesTools = require('./notesMcpTools')
+const kanbanTools = require('./kanbanMcpTools')
 const { validateArguments } = require('./mcpArguments')
 
 // Feature modules register definitions and handlers here, with optional visibility.
-const modules = [delegationTools, notesTools]
+const modules = [delegationTools, notesTools, kanbanTools]
 const tools = modules.flatMap(module => module.tools)
 const availableTools = (context) => modules.flatMap(module => module.availableTools ? module.availableTools(context) : module.tools)
 

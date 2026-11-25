@@ -1,0 +1,182 @@
+const config = require('../config')
+const sessions = require('../store/sessionStore')
+const workspaces = require('../store/workspaceStore')
+
+const createKanban = () => {
+  const boardFields = 'id title externalId'
+  const columnFields = 'id boardId title position'
+  const itemFields = 'id title columnId parentId epic position archivedAt userByAuthorId { id name }'
+  const itemDetails = `${itemFields} description boardColumnByColumnId { boardId }`
+  const pageFields = 'pageInfo { hasNextPage }'
+
+  const request = async (query, variables = {}) => {
+    let response
+    try {
+      response = await fetch(`${config.publicUrl}/kanban-api/graphql`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query, variables }),
+        signal: AbortSignal.timeout(15000),
+      })
+    } catch (error) {
+      throw new Error(`Kanban API request failed: ${error.message}. A timed-out write may have completed. Read before retrying.`)
+    }
+    if (!response.ok) throw new Error(`Kanban API returned HTTP ${response.status}`)
+    const result = await response.json()
+    if (result.errors?.length) throw new Error(result.errors.map(error => error.message).join('\n'))
+    if (!result.data) throw new Error('Kanban API returned no data')
+    return result.data
+  }
+
+  const required = (value, label) => {
+    if (!value) throw new Error(`${label} not found`)
+    return value
+  }
+  const titleValue = (value) => {
+    if (!value.trim()) throw new Error('Title must not be blank')
+    return value.trim()
+  }
+  const page = (connection, offset, limit) => ({
+    items: connection.nodes,
+    next: connection.pageInfo.hasNextPage ? { offset: offset + limit } : null,
+  })
+  const mutate = async (field, type, input, entity, fields) => {
+    const data = await request(`mutation Change($input: ${type}!) {
+      ${field}(input: $input) { ${entity} { ${fields} } }
+    }`, { input })
+    return required(data[field]?.[entity], entity)
+  }
+  const getBoard = async ({ boardId }) => {
+    const data = await request(`query Board($id: UUID!) { boardById(id: $id) { ${boardFields} } }`, { id: boardId })
+    return required(data.boardById, 'Board')
+  }
+  const getColumn = async (columnId, boardId) => {
+    const data = await request(`query Column($id: UUID!) { boardColumnById(id: $id) { ${columnFields} } }`, { id: columnId })
+    const column = required(data.boardColumnById, 'Column')
+    if (boardId && column.boardId !== boardId.toLowerCase()) throw new Error('Column does not belong to the specified board')
+    return column
+  }
+  const getItem = async ({ itemId }) => {
+    const data = await request(`query Item($id: UUID!) { cardById(id: $id) { ${itemDetails} } }`, { id: itemId })
+    const { boardColumnByColumnId, ...item } = required(data.cardById, 'Item')
+    return { ...item, boardId: boardColumnByColumnId.boardId }
+  }
+  const getWorkspaceKanban = async (context, { create = false }) => {
+    const session = required(await sessions.loadSessionAsync(context.sessionId, config.writeDir), 'Authenticated session')
+    if (!session.workspaceId) throw new Error('Authenticated session has no workspace')
+    const workspace = required(await workspaces.loadWorkspaceAsync(session.workspaceId, config.writeDir), 'Session workspace')
+    const data = await request(`query WorkspaceBoard($condition: BoardCondition!) {
+      allBoards(condition: $condition, first: 1) { nodes { ${boardFields} } }
+    }`, { condition: { externalId: workspace.id } })
+    let board = data.allBoards.nodes[0] || null
+    if (!board && create) {
+      board = await mutate('getOrCreateBoard', 'GetOrCreateBoardInput',
+        { externalKey: workspace.id, boardTitle: workspace.name }, 'board', boardFields)
+    }
+    return { workspaceId: workspace.id, workspaceName: workspace.name, board }
+  }
+  const listBoards = async ({ limit = 50, offset = 0 }) => {
+    const data = await request(`query Boards($limit: Int!, $offset: Int!) {
+      allBoards(first: $limit, offset: $offset, orderBy: [CREATED_AT_ASC, ID_ASC]) {
+        nodes { ${boardFields} } ${pageFields}
+      }
+    }`, { limit, offset })
+    return page(data.allBoards, offset, limit)
+  }
+  const listColumns = async ({ boardId, limit = 50, offset = 0 }) => {
+    const data = await request(`query Columns($id: UUID!, $limit: Int!, $offset: Int!) {
+      boardById(id: $id) { boardColumnsByBoardId(first: $limit, offset: $offset, orderBy: [POSITION_ASC, ID_ASC]) {
+        nodes { ${columnFields} } ${pageFields}
+      } }
+    }`, { id: boardId, limit, offset })
+    return page(required(data.boardById, 'Board').boardColumnsByBoardId, offset, limit)
+  }
+  const listItems = async ({ boardId, columnId, parentId, epic, archived = 'active', limit = 50, columnOffset = 0, itemOffset = 0 }) => {
+    if (columnId) await getColumn(columnId, boardId)
+    const condition = {
+      ...(parentId === undefined ? {} : { parentId }),
+      ...(epic === undefined ? {} : { epic }),
+      ...(archived === 'active' ? { archivedAt: null } : {}),
+    }
+    // Page one column at a time so large boards never expand into unbounded nested results.
+    const data = await request(`query Items($id: UUID!, $column: BoardColumnCondition!, $condition: CardCondition!,
+      $limit: Int!, $columnOffset: Int!, $itemOffset: Int!) {
+      boardById(id: $id) { boardColumnsByBoardId(condition: $column, first: 1, offset: $columnOffset, orderBy: [POSITION_ASC, ID_ASC]) {
+        ${pageFields} nodes { id title cardsByColumnId(condition: $condition, first: $limit, offset: $itemOffset, orderBy: [POSITION_ASC, ID_ASC]) {
+          nodes { ${itemFields} } ${pageFields}
+        } }
+      } }
+    }`, { id: boardId, column: columnId ? { id: columnId } : {}, condition, limit, columnOffset, itemOffset })
+    const columns = required(data.boardById, 'Board').boardColumnsByBoardId
+    const column = columns.nodes[0]
+    if (!column) return { boardId, column: null, items: [], next: null }
+    const cards = column.cardsByColumnId
+    return {
+      boardId,
+      column: { id: column.id, title: column.title },
+      items: archived === 'archived' ? cards.nodes.filter(item => item.archivedAt !== null) : cards.nodes,
+      next: cards.pageInfo.hasNextPage ? { columnOffset, itemOffset: itemOffset + limit }
+        : columns.pageInfo.hasNextPage ? { columnOffset: columnOffset + 1, itemOffset: 0 } : null,
+    }
+  }
+  const listEpics = async ({ boardId, limit = 50, offset = 0 }) => {
+    const data = await request(`query Epics($id: UUID!, $limit: Int!, $offset: Int!) {
+      boardById(id: $id) { epicRowsByBoardId(first: $limit, offset: $offset, orderBy: [POSITION_ASC, ID_ASC]) {
+        nodes { id epicId position item: cardByEpicId { ${itemFields} } } ${pageFields}
+      } }
+    }`, { id: boardId, limit, offset })
+    return page(required(data.boardById, 'Board').epicRowsByBoardId, offset, limit)
+  }
+  const createItem = async ({ boardId, columnId, title, description = '', parentId = null, epic = false, authorName = 'Harness' }) => {
+    const savedTitle = titleValue(title)
+    if (!authorName.trim()) throw new Error('Author name must not be blank')
+    await getColumn(columnId, boardId)
+    const author = await mutate('signIn', 'SignInInput', { userName: authorName.trim() }, 'user', 'id name')
+    return mutate('createCard', 'CreateCardInput',
+      { card: { columnId, title: savedTitle, description, parentId, epic, authorId: author.id } }, 'card', itemDetails)
+  }
+  const updateItem = async ({ itemId, title, description, columnId, parentId, epic }) => {
+    if ([title, description, columnId, parentId, epic].every(value => value === undefined)) throw new Error('Provide at least one item field to update')
+    const item = await getItem({ itemId })
+    if (item.archivedAt && ((columnId !== undefined && columnId.toLowerCase() !== item.columnId)
+      || (parentId !== undefined && parentId?.toLowerCase() !== item.parentId))) {
+      throw new Error('Restore this item before moving it')
+    }
+    return mutate('saveCardWithParent', 'SaveCardWithParentInput', {
+      cardId: itemId,
+      cardTitle: title === undefined ? item.title : titleValue(title),
+      cardDescription: description === undefined ? item.description : description,
+      targetColumnId: columnId === undefined ? item.columnId : columnId,
+      parentCardId: parentId === undefined ? item.parentId : parentId,
+      cardEpic: epic === undefined ? item.epic : epic,
+    }, 'card', itemDetails)
+  }
+  const moveItem = async ({ itemId, columnId, parentId, beforeItemId = null }) => {
+    const item = await getItem({ itemId })
+    const targetColumnId = columnId === undefined ? item.columnId : columnId
+    const parentCardId = parentId === undefined ? item.parentId : parentId
+    if (item.epic && item.parentId === null) {
+      if (parentCardId !== null) throw new Error('Use kanban_update_item to change a top-level epic into a child task first')
+      return mutate('moveCard', 'MoveCardInput', { cardId: itemId, targetColumnId, beforeCardId: beforeItemId }, 'card', itemDetails)
+    }
+    return mutate('moveTask', 'MoveTaskInput',
+      { cardId: itemId, targetColumnId, parentCardId, beforeCardId: beforeItemId }, 'card', itemDetails)
+  }
+
+  return {
+    getWorkspaceKanban, listBoards, getBoard, listColumns, listItems, getItem, createItem, updateItem, moveItem, listEpics,
+    createBoard: ({ title }) => mutate('createBoard', 'CreateBoardInput', { board: { title: titleValue(title) } }, 'board', boardFields),
+    updateBoard: ({ boardId, title }) => mutate('updateBoardById', 'UpdateBoardByIdInput', { id: boardId, boardPatch: { title: titleValue(title) } }, 'board', boardFields),
+    deleteBoard: ({ boardId }) => mutate('deleteBoardById', 'DeleteBoardByIdInput', { id: boardId }, 'board', 'id title'),
+    createColumn: ({ boardId, title }) => mutate('createBoardColumn', 'CreateBoardColumnInput', { boardColumn: { boardId, title: titleValue(title) } }, 'boardColumn', columnFields),
+    updateColumn: ({ columnId, title }) => mutate('updateBoardColumnById', 'UpdateBoardColumnByIdInput', { id: columnId, boardColumnPatch: { title: titleValue(title) } }, 'boardColumn', columnFields),
+    moveColumn: ({ columnId, beforeColumnId = null }) => mutate('moveColumn', 'MoveColumnInput', { columnId, beforeColumnId }, 'boardColumn', columnFields),
+    deleteColumn: ({ columnId }) => mutate('deleteBoardColumnById', 'DeleteBoardColumnByIdInput', { id: columnId }, 'boardColumn', 'id title'),
+    archiveItem: ({ itemId }) => mutate('archiveCard', 'ArchiveCardInput', { cardId: itemId }, 'card', itemDetails),
+    restoreItem: ({ itemId }) => mutate('restoreCard', 'RestoreCardInput', { cardId: itemId }, 'card', itemDetails),
+    moveEpic: ({ boardId, epicId, beforeEpicId = null }) => mutate('moveEpicRow', 'MoveEpicRowInput',
+      { targetBoardId: boardId, epicCardId: epicId, beforeEpicId }, 'epicRow', 'id boardId epicId position'),
+  }
+}
+
+module.exports = createKanban()

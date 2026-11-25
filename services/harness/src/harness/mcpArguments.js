@@ -8,9 +8,11 @@ const validateArguments = (schema, args) => {
   }
   for (const [key, value] of Object.entries(args)) {
     const property = schema.properties[key]
-    const validType = property.type === 'integer' ? Number.isSafeInteger(value)
-      : property.type === 'number' ? typeof value === 'number' && Number.isFinite(value)
-        : typeof value === property.type
+    const types = Array.isArray(property.type) ? property.type : [property.type]
+    const validType = types.some(type => type === 'null' ? value === null
+      : type === 'integer' ? Number.isSafeInteger(value)
+        : type === 'number' ? typeof value === 'number' && Number.isFinite(value)
+          : typeof value === type)
     if (!validType || (property.enum && !property.enum.includes(value))) throw new Error(`Invalid ${key}`)
     if (typeof value === 'string' && ((property.minLength !== undefined && value.length < property.minLength)
       || (property.maxLength !== undefined && value.length > property.maxLength)
