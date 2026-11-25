@@ -198,6 +198,11 @@ const listTerminalItems = async (kind, key, tag, workspace, { all = false } = {}
 }
 
 const api = {
+  getUsage: ({ start, end, refresh = false, signal } = {}) => {
+    const query = new URLSearchParams({ start, end })
+    if (refresh) query.set('refresh', 'true')
+    return fetch(at(null, `/api/usage?${query}`), { signal, cache: 'no-store' }).then(json)
+  },
   requestKanbanAssistant: (input) => post(at(null, '/api/kanban/requests'), input),
   getKanbanAssistant: (id, { signal } = {}) => fetch(at(null, `/api/kanban/requests/${encodeURIComponent(id)}`), { signal, cache: 'no-store' }).then(json),
   getBriefing: ({ signal } = {}) => fetch(at(null, '/api/briefing'), { signal, cache: 'no-store' }).then(json),

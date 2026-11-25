@@ -2,7 +2,7 @@ const { spawn } = require('child_process')
 const readline = require('readline')
 
 // One stdio app-server per driver. Never attach to the desktop's live server.
-const createTransport = ({ binary, env, cwd, onNotification, onRequest, onFailure, onDiagnostic, telemetry, timeoutMs = 30000 }) => {
+const createTransport = ({ binary, env, cwd, onNotification, onRequest, onFailure, onDiagnostic, telemetry, timeoutMs = 30000, quiet = false }) => {
   let child = null
   let lines = null
   let nextId = 0
@@ -69,7 +69,7 @@ const createTransport = ({ binary, env, cwd, onNotification, onRequest, onFailur
     // Diagnostics go to the daemon log, never into the JSON protocol parser.
     child.stderr.setEncoding('utf8')
     child.stderr.on('data', (chunk) => {
-      process.stderr.write(chunk)
+      if (!quiet) process.stderr.write(chunk)
       // Match across chunks; retain only a bounded window of diagnostics.
       stderrTail = (stderrTail + chunk).slice(-16384)
       if (!sandboxDiagnostic && /sandbox uses bubblewrap and needs access to create user namespaces/i.test(stderrTail)) {

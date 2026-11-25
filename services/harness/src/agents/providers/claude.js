@@ -393,6 +393,29 @@ const createDriver = ({ tools = {}, claude = {}, permissions = [], onPermissions
     }
   }
 
+  // A control request only: never submit a user prompt to read account usage.
+  const readUsage = async () => {
+    const { query } = await loadSdk()
+    const probeInput = createInput()
+    const probe = query({ prompt: probeInput.iterable, options: {
+      ...baseOptions(), persistSession: false, tools: [], mcpServers: {},
+      settingSources: [], stderr: () => {},
+    } })
+    let timer
+    try {
+      const method = probe.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET
+      if (typeof method !== 'function') return { unsupported: true }
+      return await Promise.race([
+        method.call(probe, { skipBehaviors: true }),
+        new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Claude usage timed out')), 15000) }),
+      ])
+    } finally {
+      clearTimeout(timer)
+      probeInput.end()
+      try { probe.close() } catch { /* already closed */ }
+    }
+  }
+
   const openSession = async (id, next = {}) => {
     if (Array.isArray(next.tools) && next.tools.length) {
       throw new Error('Claude does not support the Cursor tools allowlist. Use plan mode for read-only work.')
@@ -554,7 +577,7 @@ const createDriver = ({ tools = {}, claude = {}, permissions = [], onPermissions
 
   return { create: (next) => openSession(null, next), resume: openSession, fork,
     resolvedSettings: () => ({ model: sessionModel(settings.model) }),
-    send, steer: send, listModels, providerAgentId: () => sessionId, close }
+    send, steer: send, listModels, readUsage, providerAgentId: () => sessionId, close }
 }
 
 module.exports = { createDriver }

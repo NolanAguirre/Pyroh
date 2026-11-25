@@ -27,6 +27,8 @@ const remotes = require('./remotes')
 
 const router = express.Router()
 
+router.get('/usage', require('../routes/getUsage'))
+
 router.get('/briefing', require('../routes/getBriefing'))
 router.post('/briefing', require('../routes/requestBriefing'))
 router.post('/kanban/requests', require('../routes/requestKanbanAssistant'))

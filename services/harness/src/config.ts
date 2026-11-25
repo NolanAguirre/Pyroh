@@ -1,6 +1,7 @@
 import path = require('node:path')
 import os = require('node:os')
 import fs = require('node:fs')
+import './usage/config'
 
 const HARNESS_DB_PATH = process.env.HARNESS_DB_PATH
 const HARNESS_MEMORY_URL = process.env.HARNESS_MEMORY_URL

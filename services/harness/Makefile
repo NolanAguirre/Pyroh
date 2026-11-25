@@ -12,6 +12,13 @@ help: ## Show this help
 	@printf '%s\n' '  index.rebuild    Rebuild the SQLite session index from session.json files'
 	@printf '%s\n' '  typecheck        Check the TypeScript SDK, registry, and plugins'
 	@printf '%s\n' '  sdk.build        Emit SDK, registry, and plugin TypeScript declarations'
+	@printf '%s\n' '  Usage: optional billing credentials go in env-dir/$${ENV_USER:-$$USER}/, then restart.'
+	@printf '%s\n' '  OPENAI_ADMIN_KEY reads organization costs and speech-to-text usage. OPENAI_ORG_ID is optional.'
+	@printf '%s\n' '  CURSOR_ADMIN_API_KEY reads Cursor team spending. ANTHROPIC_ADMIN_API_KEY reads Claude organization costs.'
+	@printf '%s\n' '  XAI_MANAGEMENT_API_KEY and XAI_TEAM_ID read xAI API billing; these are separate from Grok login.'
+	@printf '%s\n' '  Subscription quota uses existing Codex/Claude login where supported. No browser credentials are read.'
+	@printf '%s\n' '  VOICE_USAGE_DIR defaults to ~/.harness/voice-usage; set the same path in voice and harness if overriding.'
+	@printf '%s\n' '  Do not create empty default credential files: env-dir values override inherited variables.'
 
 bounce: ## Restart supervised app processes; reread configured env
 	@sh ../../infrastructure/local-stack/bounce harness

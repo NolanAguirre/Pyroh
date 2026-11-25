@@ -22,6 +22,8 @@ help:
 	@printf '%s\n' '  POST /api/voice/speech: application/json {"text":"..."} -> audio/wav, no-store.'
 	@printf '%s\n' '  Limits: 32 KiB JSON, 4000 UTF-16 text units / 16000 UTF-8 bytes, 32 MiB WAV, one active synthesis.'
 	@printf '%s\n' '  GET /api/voice/config: speechAvailable is dictation, ttsAvailable is TTS enabled (not an engine health check).'
+	@printf '%s\n' '  Dictation records usage metadata in VOICE_USAGE_DIR (default: ~/.harness/voice-usage), without audio or transcripts.'
+	@printf '%s\n' '  Set the same VOICE_USAGE_DIR for services/harness to show local activity in Usage. Billing uses its separate OPENAI_ADMIN_KEY.'
 
 bounce: ## Restart supervised app processes; reread configured env
 	@sh ../../infrastructure/local-stack/bounce voice

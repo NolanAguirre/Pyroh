@@ -1,6 +1,7 @@
 const express = require('express')
 const { Blob } = require('node:buffer')
 const config = require('../config')
+const { recordTranscription } = require('../usageStore')
 
 const createTranscriptionsRoute = () => {
   const TRANSCRIPTION_TIMEOUT_MS = 120000
@@ -79,6 +80,10 @@ const createTranscriptionsRoute = () => {
         redirect: 'error',
       })
       const payload = await response.json().catch(() => null)
+      if (response.ok && typeof payload?.text === 'string') {
+        try { await recordTranscription(config.transcriptionModel, payload) }
+        catch { process.stderr.write('Voice usage record could not be saved\n') }
+      }
       if (req.aborted || res.destroyed) return
       if (timedOut) return res.status(504).json({ error: 'Transcription timed out. Try a shorter recording' })
       if (!response.ok) {
