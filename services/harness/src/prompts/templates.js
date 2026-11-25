@@ -165,6 +165,7 @@ Read the target file and at most one sibling view for patterns. Do not spawn a s
     template: `When working on Makefiles:
 - Use explicit targets for forwarding or broadcasting commands. Do not use % pattern rules to hide target names. Allow % only when $* is a program argument, such as kill-port.% invoking ./scripts/kill-port $*.
 - Expose each new lower-level Makefile target at the root as <dir>.<name>.<target>. Add an explicit forwarding target, a .PHONY entry, and a help line. For example, services.vpr.start forwards with $(MAKE) -C services/vpr start.
+- Each app service must provide lower-level make bounce and an explicit root services.<name>.bounce target forwarding with $(MAKE) -C services/<name> bounce. Declare both targets .PHONY and list both in text-based help. Bounce only that app's registered start and consumer processes through the existing supervisor, waiting for exit with bounded waits before restarting through normal startup so code and configured environment changes take effect. Keep root make start, the supervisor, and other services running. Fail clearly if supervision is missing; never start another stack or silently register an absent service. Exclude UI, database, infrastructure, proxy, and cache services.
 - Root make start must launch required app processes and stop its child process groups on Ctrl+C. Start backend services without watching or automatic reload by default.`,
   },
   {

@@ -13,7 +13,38 @@
 	ui.harness.setup ui.harness.install ui.harness.dev ui.harness.build ui.harness.lint ui.harness.preview \
 	services.nginx.start services.nginx.stop services.nginx.reload services.nginx.status services.nginx.test services.nginx.render
 
+.PHONY: services.agent-spawn.bounce
+.PHONY: services.analytics.bounce
+.PHONY: services.categorizer.bounce
+.PHONY: services.chatgpt.bounce
+.PHONY: services.editor.bounce
+.PHONY: services.git.bounce
+.PHONY: services.harness.bounce
+.PHONY: services.kanban.bounce
+.PHONY: services.mcp-memory.bounce
+.PHONY: services.mcpdevid.bounce
+.PHONY: services.memory.bounce
+.PHONY: services.notepad.bounce
+.PHONY: services.spellcheck.bounce
+.PHONY: services.terminal.bounce
+.PHONY: services.voice.bounce
+
 help: ## Show this help
+	@printf '%s\n' '  services.agent-spawn.bounce      Restart supervised agent-spawn app processes; reread configured env'
+	@printf '%s\n' '  services.analytics.bounce        Restart supervised analytics app processes; reread configured env'
+	@printf '%s\n' '  services.categorizer.bounce      Restart supervised categorizer app processes; reread configured env'
+	@printf '%s\n' '  services.chatgpt.bounce          Restart supervised chatgpt app processes; reread configured env'
+	@printf '%s\n' '  services.editor.bounce           Restart supervised editor app processes; reread configured env'
+	@printf '%s\n' '  services.git.bounce              Restart supervised git app processes; reread configured env'
+	@printf '%s\n' '  services.harness.bounce          Restart supervised harness app processes; reread configured env'
+	@printf '%s\n' '  services.kanban.bounce           Restart supervised kanban app processes; reread configured env'
+	@printf '%s\n' '  services.mcp-memory.bounce       Restart supervised mcp-memory app processes; reread configured env'
+	@printf '%s\n' '  services.mcpdevid.bounce         Restart supervised mcpdevid app processes; reread configured env'
+	@printf '%s\n' '  services.memory.bounce           Restart supervised memory app processes; reread configured env'
+	@printf '%s\n' '  services.notepad.bounce          Restart supervised notepad app processes; reread configured env'
+	@printf '%s\n' '  services.spellcheck.bounce       Restart supervised spellcheck app processes; reread configured env'
+	@printf '%s\n' '  services.terminal.bounce         Restart supervised terminal app processes; reread configured env'
+	@printf '%s\n' '  services.voice.bounce            Restart supervised voice app processes; reread configured env'
 	@printf '%s\n' '  help                             Show this help'
 	@printf '%s\n' '  services.chatgpt.install          Install chatgpt service dependencies'
 	@printf '%s\n' '  services.chatgpt.build            Run the chatgpt service build if configured'
@@ -128,6 +159,51 @@ help: ## Show this help
 	@printf '%s\n' '  db.analytics.status              Show analytics Sqitch status'
 	@printf '%s\n' '  db.analytics.verify              Run analytics Sqitch verify scripts'
 	@printf '%s\n' '  db.analytics.revert              Refuse revert (forward-only)'
+
+services.agent-spawn.bounce: ## Restart supervised agent-spawn app processes; reread configured env
+	$(MAKE) -C services/agent-spawn bounce
+
+services.analytics.bounce: ## Restart supervised analytics app processes; reread configured env
+	$(MAKE) -C services/analytics bounce
+
+services.categorizer.bounce: ## Restart supervised categorizer app processes; reread configured env
+	$(MAKE) -C services/categorizer bounce
+
+services.chatgpt.bounce: ## Restart supervised chatgpt app processes; reread configured env
+	$(MAKE) -C services/chatgpt bounce
+
+services.editor.bounce: ## Restart supervised editor app processes; reread configured env
+	$(MAKE) -C services/editor bounce
+
+services.git.bounce: ## Restart supervised git app processes; reread configured env
+	$(MAKE) -C services/git bounce
+
+services.harness.bounce: ## Restart supervised harness app processes; reread configured env
+	$(MAKE) -C services/harness bounce
+
+services.kanban.bounce: ## Restart supervised kanban app processes; reread configured env
+	$(MAKE) -C services/kanban bounce
+
+services.mcp-memory.bounce: ## Restart supervised mcp-memory app processes; reread configured env
+	$(MAKE) -C services/mcp-memory bounce
+
+services.mcpdevid.bounce: ## Restart supervised mcpdevid app processes; reread configured env
+	$(MAKE) -C services/mcpdevid bounce
+
+services.memory.bounce: ## Restart supervised memory app processes; reread configured env
+	$(MAKE) -C services/memory bounce
+
+services.notepad.bounce: ## Restart supervised notepad app processes; reread configured env
+	$(MAKE) -C services/notepad bounce
+
+services.spellcheck.bounce: ## Restart supervised spellcheck app processes; reread configured env
+	$(MAKE) -C services/spellcheck bounce
+
+services.terminal.bounce: ## Restart supervised terminal app processes; reread configured env
+	$(MAKE) -C services/terminal bounce
+
+services.voice.bounce: ## Restart supervised voice app processes; reread configured env
+	$(MAKE) -C services/voice bounce
 
 services.nats.start: ## Start NATS with JetStream
 	$(MAKE) -C services/nats start
