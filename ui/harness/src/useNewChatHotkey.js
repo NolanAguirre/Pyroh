@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import api from './api'
-import { DEFAULT_NEW_SESSION_HOTKEYS, matchesHotkey } from './hotkeys'
+import { DEFAULT_NEW_SESSION_HOTKEYS, hasInputFocus, hotkeyBlocked, matchesHotkey } from './hotkeys'
 import { defaultSessionOptions } from './newSessionDefaults'
 
 const useNewChatHotkey = ({ enabled, binding, workspace, providers, onCreated }) => {
@@ -8,20 +8,22 @@ const useNewChatHotkey = ({ enabled, binding, workspace, providers, onCreated })
   const [error, setError] = useState('')
 
   useEffect(() => {
-    if (!enabled || !workspace) return
+    if (!enabled || !binding || !workspace) return
     const pressed = { tab: false }
     const clearTab = () => { pressed.tab = false }
     const onKeyUp = (event) => {
       if (event.key === 'Tab') clearTab()
     }
     const onKeyDown = async (event) => {
-      if (event.defaultPrevented || event.isComposing || event.getModifierState?.('AltGraph')) return
-      if (event.target.closest?.('[data-hotkey-recorder], .xterm')) return
-      if (event.key === 'Tab') {
-        pressed.tab = true
+      if (hotkeyBlocked(event)) {
+        clearTab()
         return
       }
-      const shortcutProvider = pressed.tab && !event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey
+      if (event.key === 'Tab') {
+        pressed.tab = !hasInputFocus(event)
+        return
+      }
+      const shortcutProvider = pressed.tab && !hasInputFocus(event) && !event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey
         ? DEFAULT_NEW_SESSION_HOTKEYS[event.key.toLowerCase()]
         : null
       if (!shortcutProvider && !matchesHotkey(event, binding)) return
@@ -45,11 +47,11 @@ const useNewChatHotkey = ({ enabled, binding, workspace, providers, onCreated })
         busy.current = false
       }
     }
-    window.addEventListener('keydown', onKeyDown, true)
+    window.addEventListener('keydown', onKeyDown)
     window.addEventListener('keyup', onKeyUp, true)
     window.addEventListener('blur', clearTab)
     return () => {
-      window.removeEventListener('keydown', onKeyDown, true)
+      window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('keyup', onKeyUp, true)
       window.removeEventListener('blur', clearTab)
     }

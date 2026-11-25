@@ -7,19 +7,39 @@ const DEFAULT_TRANSCRIPT_FONT_SIZE = 13
 const DEFAULT_MAX_SUBAGENT_DEPTH = 2
 const MAX_SUBAGENT_DEPTH = 10
 const DEFAULT_NEW_CHAT_HOTKEY = { key: ' ', ctrl: true, alt: false, shift: false, meta: false }
+const HOTKEY_ACTIONS = ['newChat', 'workspace', 'editor', 'terminal', 'kanban', 'notes', 'git', 'analytics']
 
 const parseHotkeys = (value) => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
-  if (!Object.prototype.hasOwnProperty.call(value, 'newChat')) return null
-  const binding = value.newChat
-  if (binding === null) return { newChat: null }
-  if (!binding || typeof binding !== 'object' || Array.isArray(binding)) return null
-  if (typeof binding.key !== 'string' || !binding.key.length || binding.key.length > 32) return null
-  if (!['ctrl', 'alt', 'shift', 'meta'].every((key) => typeof binding[key] === 'boolean')) return null
-  const key = binding.key.toLowerCase()
-  if (['control', 'alt', 'shift', 'meta', 'dead', 'unidentified', 'escape', 'tab'].includes(key)) return null
-  if (!binding.ctrl && !binding.alt && !binding.meta && !/^f([1-9]|1[0-2])$/.test(key)) return null
-  return { newChat: { key, ctrl: binding.ctrl, alt: binding.alt, shift: binding.shift, meta: binding.meta } }
+  const parsed = {}
+  for (const action of HOTKEY_ACTIONS) {
+    if (!Object.prototype.hasOwnProperty.call(value, action)) continue
+    const binding = value[action]
+    if (binding === null) {
+      parsed[action] = null
+      continue
+    }
+    if (!binding || typeof binding !== 'object' || Array.isArray(binding)) return null
+    if (typeof binding.key !== 'string' || !binding.key.length || binding.key.length > 32) return null
+    if (!['ctrl', 'alt', 'shift', 'meta'].every((key) => typeof binding[key] === 'boolean')) return null
+    const key = binding.key.toLowerCase()
+    if (['control', 'alt', 'shift', 'meta', 'dead', 'unidentified', 'process', 'escape', 'tab'].includes(key)) return null
+    if (action === 'newChat' && !binding.ctrl && !binding.alt && !binding.meta && !/^f([1-9]|1[0-2])$/.test(key)) return null
+    parsed[action] = { key, ctrl: binding.ctrl, alt: binding.alt, shift: binding.shift, meta: binding.meta }
+  }
+  return Object.keys(parsed).length ? parsed : null
+}
+
+const findHotkeyConflict = (bindings) => {
+  const assigned = new Map()
+  for (const action of HOTKEY_ACTIONS) {
+    const binding = bindings[action]
+    if (!binding) continue
+    const chord = JSON.stringify([binding.key, binding.ctrl, binding.alt, binding.shift, binding.meta])
+    if (assigned.has(chord)) return [assigned.get(chord), action]
+    assigned.set(chord, action)
+  }
+  return null
 }
 
 const parseMaxSubagentDepth = (value) =>
@@ -75,13 +95,24 @@ const updateUiSettings = (patch, writeDir) => {
     const value = parse(patch[key])
     if (value == null) {
       const message = key === 'hotkeys'
-        ? 'hotkeys.newChat must be null or a key with boolean ctrl, alt, shift, and meta modifiers; use Ctrl, Alt, Meta, or F1–F12'
+        ? `hotkeys must include a supported action (${HOTKEY_ACTIONS.join(', ')}), set to null or a key with boolean ctrl, alt, shift, and meta modifiers; newChat requires Ctrl, Alt, Meta, or F1–F12`
         : min == null ? `${key} must be a boolean` : `${key} must be an integer from ${min} to ${max}`
       const err = new Error(message)
       err.status = 400
       throw err
     }
-    next[key] = value
+    if (key === 'hotkeys') {
+      const bindings = { ...normalize(next).hotkeys, ...value }
+      const conflict = findHotkeyConflict(bindings)
+      if (conflict) {
+        const err = new Error(`Key binding conflict: ${conflict[0]} and ${conflict[1]} use the same shortcut`)
+        err.status = 400
+        throw err
+      }
+      next.hotkeys = bindings
+    } else {
+      next[key] = value
+    }
   }
   writeJson(paths.uiSettingsFile(writeDir), next)
   return normalize(next)

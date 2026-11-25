@@ -39,16 +39,39 @@
 .ui-settings__hotkeys {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 0.625rem;
 }
 
 .ui-settings__hotkeys .hint {
   margin: 0;
 }
 
+.ui-settings__hotkey-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.ui-settings__hotkey-heading {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.ui-settings__hotkey-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  padding: 0.5rem 0;
+  border-bottom: 0.0625rem solid var(--border);
+}
+
 .ui-settings__hotkey-actions {
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
 }
 
 .ui-settings__remotes {

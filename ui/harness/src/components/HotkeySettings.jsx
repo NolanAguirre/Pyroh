@@ -1,53 +1,79 @@
 import { useState } from 'react'
-import { Button, DevScope } from 'component-library'
-import { DEFAULT_HOTKEYS, DEFAULT_NEW_SESSION_HOTKEYS, formatHotkey, hotkeyFromEvent } from '../hotkeys'
+import { Button } from 'component-library'
+import { DEFAULT_HOTKEYS, DEFAULT_NEW_SESSION_HOTKEYS, HOTKEY_ACTIONS, formatHotkey, hotkeyFromEvent } from '../hotkeys'
 
-const HotkeySettings = ({ hotkeys, changeHotkey, ready, saving, error }) => {
-  const [recording, setRecording] = useState(false)
+const GROUPS = [
+  { scope: 'global', label: 'Global key bindings', hint: 'New chat uses the default model and settings in the current workspace, including while typing. Shortcuts pause for popups, recording, composition, and terminals.' },
+  { scope: 'nonInput', label: 'Non-input-focused key bindings', hint: 'Active outside inputs, editable controls, code editors, and terminals. Panels must be enabled for the workspace.' },
+]
+
+const HotkeySettings = ({ hotkeys, changeHotkey, ready, saving, error, notice }) => {
+  const [recording, setRecording] = useState(null)
   const [hint, setHint] = useState('')
 
-  const record = (event) => {
-    if (!recording || event.key === 'Tab') return
+  const cancel = () => {
+    setRecording(null)
+    setHint('')
+  }
+
+  const record = (event, action) => {
+    if (recording !== action || event.key === 'Tab') return
     event.preventDefault()
     event.stopPropagation()
+    if (event.isComposing || event.keyCode === 229 || event.repeat) return
     if (event.key === 'Escape') {
-      setRecording(false)
-      setHint('')
+      cancel()
       return
     }
-    const binding = hotkeyFromEvent(event)
+    const binding = hotkeyFromEvent(event, action)
     if (!binding) {
-      setHint('Use Ctrl, Alt, or Meta with a key, or a function key (F1–F12).')
+      setHint(action === 'newChat' ? 'Use Ctrl, Alt, or Meta with a key, or F1–F12.' : 'Press a key, with optional modifiers. Tab moves focus and Escape cancels.')
       return
     }
-    changeHotkey('newChat', binding)
-    setRecording(false)
-    setHint('')
+    changeHotkey(action, binding)
+    cancel()
   }
 
   return (
     <div className="ui-settings__hotkeys" data-hotkey-recorder>
-      <span className="field__label">New chat in current workspace</span>
-      <p className="hint">Uses the default model and settings. Available on the chat page.</p>
-      <p className="hint">Hold Tab and press {Object.entries(DEFAULT_NEW_SESSION_HOTKEYS).map(([key, provider]) => `${key.toUpperCase()} for ${provider[0].toUpperCase() + provider.slice(1)}`).join(', ')} to start a new session.</p>
-      <DevScope id="wo81hq1" state={{ recording, binding: hotkeys.newChat }}>
-        <Button
-          variant="secondary"
-          disabled={!ready || saving}
-          aria-label={`New chat shortcut: ${formatHotkey(hotkeys.newChat)}. Press to rebind.`}
-          onClick={() => { setRecording(true); setHint('') }}
-          onKeyDown={record}
-          onBlur={() => { setRecording(false); setHint('') }}
-        >
-          {recording ? 'Press a shortcut…' : formatHotkey(hotkeys.newChat)}
-        </Button>
-        <div className="ui-settings__hotkey-actions">
-          <Button variant="ghost" size="sm" disabled={!ready || saving || !hotkeys.newChat} onClick={() => changeHotkey('newChat', null)}>Disable</Button>
-          <Button variant="ghost" size="sm" disabled={!ready || saving} onClick={() => changeHotkey('newChat', DEFAULT_HOTKEYS.newChat)}>Reset</Button>
-        </div>
-      </DevScope>
-      <p className="hint" aria-live="polite">{saving ? 'Saving…' : hint || (recording ? 'Escape cancels.' : 'Select the shortcut to rebind it.')}</p>
-      {error && <DevScope id="mtw2myo"><p className="hint hint--error" role="alert">{error}</p></DevScope>}
+      {GROUPS.map(({ scope, label, hint: groupHint }) => {
+        return (
+          <section className="ui-settings__hotkey-group" key={scope} aria-label={label}>
+            <h3 className="ui-settings__hotkey-heading">{label}</h3>
+            <p className="hint">{groupHint}</p>
+            {HOTKEY_ACTIONS.filter((action) => action.scope === scope).map(({ id, label: actionLabel }) => {
+              return (
+                <div className="ui-settings__hotkey-row" key={id}>
+                  <span className="field__label">{actionLabel}</span>
+                  <div className="ui-settings__hotkey-actions">
+                    <Button
+                      variant="secondary"
+                      disabled={!ready || saving}
+                      aria-label={`${actionLabel} shortcut: ${formatHotkey(hotkeys[id])}. Press to rebind.`}
+                      aria-pressed={recording === id}
+                      onClick={() => { setRecording(id) }}
+                      onKeyDown={(event) => record(event, id)}
+                      onKeyUp={(event) => {
+                        if (event.key === ' ' && recording === id) event.preventDefault()
+                      }}
+                      onBlur={cancel}
+                    >
+                      {recording === id ? 'Press a shortcut…' : formatHotkey(hotkeys[id])}
+                    </Button>
+                    <Button variant="ghost" size="sm" disabled={!ready || saving || !hotkeys[id]} onClick={() => changeHotkey(id, null)}>Disable</Button>
+                    <Button variant="ghost" size="sm" disabled={!ready || saving} onClick={() => changeHotkey(id, DEFAULT_HOTKEYS[id])}>Reset</Button>
+                  </div>
+                </div>
+              )
+            })}
+          </section>
+        )
+      })}
+      <p className="hint">Assigning or resetting a shortcut disables any conflicting binding, including a default binding.</p>
+      <p className="hint">Workspace picker: arrows and Enter navigate. Digits 1–9 select the displayed rows outside the filter. Tab focuses the filter for typing.</p>
+      <p className="hint">With New chat enabled, hold Tab outside inputs and press {Object.entries(DEFAULT_NEW_SESSION_HOTKEYS).map(([key, provider]) => `${key.toUpperCase()} for ${provider[0].toUpperCase() + provider.slice(1)}`).join(', ')} to start a session.</p>
+      <p className="hint" aria-live="polite">{saving ? 'Saving…' : hint || (recording ? 'Escape cancels. Tab moves focus.' : notice || 'Select a shortcut to rebind it.')}</p>
+      {error && <p className="hint hint--error" role="alert">{error}</p>}
     </div>
   )
 }
