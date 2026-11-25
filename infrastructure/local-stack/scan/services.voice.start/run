@@ -7,4 +7,4 @@ exec 9>&-
 printf '%s\n' "$$" > .run-pid
 cd "../../../../services/voice"
 exec >>start.log 2>&1
-exec "${STACK_MAKE:-make}" --no-print-directory start
+exec ./scripts/run-with-env-dir ./env-dir node index.js

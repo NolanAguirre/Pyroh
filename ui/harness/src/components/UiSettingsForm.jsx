@@ -54,7 +54,7 @@ const UiSettingsForm = ({ devId, transcriptFontSize, onTranscriptFontSize, maxSu
   }
 
   return (
-    <DevScope id={devId} state={{ transcriptFontSize, maxSubagentDepth, audioAutoSubmit, spellcheck, namingAvailable, sessionNaming }}>
+    <DevScope id={devId} state={{ tab, transcriptFontSize, maxSubagentDepth, audioAutoSubmit, spellcheck, namingAvailable, sessionNaming }}>
       <form className="ui-settings" onSubmit={(event) => event.preventDefault()}>
         <div className="ui-settings__header">
           <h2>Settings</h2>
@@ -62,13 +62,13 @@ const UiSettingsForm = ({ devId, transcriptFontSize, onTranscriptFontSize, maxSu
         </div>
         <TabsDisplay index={tab} select={setTab}>
           <TabList>
-            <Tab>General</Tab>
-            <Tab>Hotkeys</Tab>
-            <Tab>Remotes</Tab>
+            <Tab devId="nuw4hjy">General</Tab>
+            <Tab devId="ajzjh8e">Hotkeys</Tab>
+            <Tab devId="itk95lc">Remotes</Tab>
           </TabList>
         </TabsDisplay>
         <div className="ui-settings__body">
-        {tab === 2 ? <RemoteSettings /> : tab === 1 ? <HotkeySettings {...hotkeySettings} /> : <>
+        {tab === 2 ? <RemoteSettings /> : tab === 1 ? <HotkeySettings devId="wbt9ktk" {...hotkeySettings} /> : <>
         <DevScope id="p4c8n2s" state={{ spellcheck }}>
           <p className="field">
             <span className="field__label">Spellcheck</span>

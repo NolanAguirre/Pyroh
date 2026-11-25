@@ -12,21 +12,6 @@ const { imageMetadata } = require('../images')
 const { providerMode } = require('../providerModes')
 const prompts = require('../../prompts')
 
-// The live catalog can lag a launch. Keep GPT 6.1 Sol selectable until model/list returns it.
-const GPT_61_SOL = {
-  id: 'gpt-6.1-sol',
-  displayName: 'GPT 6.1 Sol',
-  isDefault: false,
-  defaultReasoningEffort: 'medium',
-  supportedReasoningEfforts: [
-    { reasoningEffort: 'low', description: 'Fast responses with lighter reasoning' },
-    { reasoningEffort: 'medium', description: 'Balances speed and reasoning depth for everyday tasks' },
-    { reasoningEffort: 'high', description: 'Greater reasoning depth for complex problems' },
-    { reasoningEffort: 'xhigh', description: 'Extra high reasoning depth for complex problems' },
-    { reasoningEffort: 'max', description: 'Maximum reasoning depth for the hardest problems' },
-  ],
-}
-
 const sandboxTypes = { 'read-only': 'readOnly', 'workspace-write': 'workspaceWrite', 'danger-full-access': 'dangerFullAccess' }
 const approvalTypes = { 'on-request': 'on-request', never: 'never', untrusted: 'untrusted' }
 const approvalFor = (mode, configured) => approvalTypes[providerMode('codex', mode).approvalPolicy || configured]
@@ -511,7 +496,6 @@ const createDriver = ({ tools = {}, codex = {}, writeDir = config.writeDir, requ
         supportedReasoningEfforts: m.supportedReasoningEfforts || [] })))
       cursor = page.nextCursor
     } while (cursor)
-    if (!models.some((m) => m.id === GPT_61_SOL.id)) models.push({ ...GPT_61_SOL, supportedReasoningEfforts: GPT_61_SOL.supportedReasoningEfforts.map((effort) => ({ ...effort })) })
     return models.sort((a, b) => Number(Boolean(b.isDefault)) - Number(Boolean(a.isDefault)))
   }
 

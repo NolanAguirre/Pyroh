@@ -1,0 +1,15 @@
+#!/bin/sh
+set -e
+##<help>
+## Usage: sh restart <scan-entry>
+## Stop one service completely before requesting startup.
+##</help>
+cd "$(dirname "$0")"
+case "${1:-}" in
+    ''|all)
+        echo 'restart: specify one service with SERVICE=<scan-entry>' >&2
+        exit 2
+        ;;
+esac
+sh ./down "$1"
+exec sh ./up "$1"

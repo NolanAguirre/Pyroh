@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help start up down stop
+.PHONY: help start up down restart stop
 
 help:
 	@echo 'start   Prepare and run the active harness stack under foreground s6'
@@ -7,7 +7,9 @@ help:
 	@echo '        Requires the full s6 suite, flock, and installed application dependencies'
 	@echo 'up      Request service startup under a running supervisor; does not wait for readiness'
 	@echo 'down    Stop services and wait up to 25 seconds; leave the supervisor and terminal host running'
+	@echo 'restart Stop and start one service; requires SERVICE=<scan-entry>'
 	@echo '        SERVICE=services.<name>.start, services.categorizer.consumer, ui.harness.dev, or ui.analytics.start'
+	@echo '        Piper: SERVICE=infrastructure.voice.piper-start'
 	@echo '        Default: all active scan entries; spellcheck is not part of this stack'
 	@echo 'stop    Stop the entire supervisor and terminal host; wait up to 45 seconds'
 	@echo '        Output appends to each component target.log: start.log, consumer.log, or dev.log'
@@ -21,6 +23,9 @@ up:
 
 down:
 	@exec sh ./down "$(SERVICE)"
+
+restart:
+	@exec sh ./restart "$(SERVICE)"
 
 stop:
 	@exec sh ./stop "$(SERVICE)"

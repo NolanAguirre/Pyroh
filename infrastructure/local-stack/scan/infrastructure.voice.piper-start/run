@@ -1,0 +1,8 @@
+#!/bin/sh
+set -e
+cd "$(dirname "$0")"
+exec 9>&-
+printf '%s\n' "$$" > .run-pid
+cd "../../../../infrastructure/voice"
+exec >>piper-start.log 2>&1
+exec ../../services/voice/scripts/run-with-env-dir ../../services/voice/env-dir ./scripts/piper start

@@ -4,18 +4,16 @@
 CL_DIR = ../../component-library
 
 help:
-	@echo "install   Install dependencies and build the component-library"
+	@echo "install   Install app and component-library dependencies"
 	@echo "build     Build production assets in dist/"
 	@echo "start     Start Vite in the foreground"
 	@echo "help      Show this help message"
 
 install:
 	$(MAKE) -C $(CL_DIR) install
-	$(MAKE) -C $(CL_DIR) build
 	npm install
 
 build:
-	$(MAKE) -C $(CL_DIR) build
 	npm run build
 
 start:
