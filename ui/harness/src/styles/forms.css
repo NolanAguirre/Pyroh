@@ -1,4 +1,40 @@
 /* Forms & Modals */
+.session-defaults,
+.session-defaults__fields,
+.session-defaults__preset {
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+  min-width: 0;
+}
+
+.session-defaults__fields {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.session-defaults__preset {
+  padding: 1rem;
+  border: 0.0625rem solid var(--border);
+  border-radius: 0.375rem;
+}
+
+.session-defaults__heading {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.session-defaults .hint {
+  margin: 0;
+}
+
+.session-defaults__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
 .ui-settings-panel {
   background: var(--bg-elev);
   border: 1px solid var(--border);

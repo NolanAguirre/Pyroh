@@ -218,6 +218,9 @@ const api = {
   adoptSession: (sessionId, session) => tagSession(session, splitId(sessionId).machine),
   adoptSubmission: (sessionId, submission) => tagSubmission(submission, splitId(sessionId).machine),
   getProviders: (workspaceId) => fetch(at(splitId(workspaceId).machine, '/api/providers')).then(json),
+  getSessionDefaults: (workspaceId) =>
+    fetch(at(splitId(workspaceId).machine, '/api/session-defaults'), { cache: 'no-store' }).then(json),
+  saveSessionDefaults: (config) => send('PUT', at(null, '/api/session-defaults'), config).then(json),
   getCouncilConfig: (workspaceId, { signal } = {}) =>
     fetch(at(splitId(workspaceId).machine, '/api/council/config'), { signal, cache: 'no-store' }).then(json),
   saveCouncilConfig: (workspaceId, config) =>
@@ -351,7 +354,7 @@ const api = {
   },
   createSession: ({ workspaceId, ...payload }) => {
     const { id, machine } = splitId(workspaceId)
-    return post(at(machine, `/api/workspaces/${encodeURIComponent(id)}/sessions`), payload)
+    return post(at(machine, `/api/workspaces/${encodeURIComponent(id)}/sessions`), { defaultsContext: 'harness', ...payload })
       .then((data) => ({ ...data, session: tagSession(data.session, machine) }))
   },
   setSessionArchived: (id, archived) => patchSession(id, { archived }),

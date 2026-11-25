@@ -3,6 +3,7 @@ import { DevScope, FormRange, FormToggle, Tab, TabList, TabsDisplay } from 'comp
 import api from '../api'
 import HotkeySettings from './HotkeySettings'
 import RemoteSettings from './RemoteSettings'
+import SessionDefaultsSettings from './SessionDefaultsSettings'
 
 const MIN_TRANSCRIPT_FONT_SIZE = 12
 const MAX_TRANSCRIPT_FONT_SIZE = 24
@@ -65,10 +66,11 @@ const UiSettingsForm = ({ devId, transcriptFontSize, onTranscriptFontSize, maxSu
             <Tab devId="nuw4hjy">General</Tab>
             <Tab devId="ajzjh8e">Hotkeys</Tab>
             <Tab devId="itk95lc">Remotes</Tab>
+            <Tab devId="sessiondefaults">Session defaults</Tab>
           </TabList>
         </TabsDisplay>
         <div className="ui-settings__body">
-        {tab === 2 ? <RemoteSettings /> : tab === 1 ? <HotkeySettings devId="wbt9ktk" {...hotkeySettings} /> : <>
+        {tab === 3 ? <SessionDefaultsSettings /> : tab === 2 ? <RemoteSettings /> : tab === 1 ? <HotkeySettings devId="wbt9ktk" {...hotkeySettings} /> : <>
         <DevScope id="p4c8n2s" state={{ spellcheck }}>
           <p className="field">
             <span className="field__label">Spellcheck</span>

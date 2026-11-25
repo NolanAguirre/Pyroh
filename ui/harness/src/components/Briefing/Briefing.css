@@ -36,6 +36,11 @@
   height: 1rem;
 }
 
+.briefing__actions .button:has(.briefing__speak-icon),
+.briefing__actions .button:has(.briefing__speak-icon):hover:not(:disabled) {
+  border-color: transparent;
+}
+
 .briefing__title {
   margin: 0;
   font-size: 1.125rem;

@@ -1,0 +1,120 @@
+const path = require('path')
+const paths = require('./paths')
+const { readJson, writeJson } = require('./jsonFile')
+const { listProviders } = require('../agents/driver')
+const { normalizeCodexOptions } = require('../agents/providers/codexOptions')
+const { normalizeGrokOptions } = require('../agents/providers/grokOptions')
+const { normalizeClaudeOptions } = require('../agents/providers/claudeOptions')
+
+const MODELS_FILE = path.join(__dirname, '..', 'agents', 'models.json')
+const CONTEXTS = ['harness', 'external']
+const NORMALIZERS = { codex: normalizeCodexOptions, grok: normalizeGrokOptions, claude: normalizeClaudeOptions }
+
+const invalid = (message) => Object.assign(new Error(message), { status: 400 })
+
+const requireObject = (value, name) => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw invalid(`${name} must be an object`)
+}
+
+const validateContext = (context) => {
+  if (!CONTEXTS.includes(context)) throw invalid('defaultsContext must be harness or external')
+  return context
+}
+
+const normalizeOptions = (provider, value) => {
+  try {
+    return NORMALIZERS[provider](value)
+  } catch (err) {
+    throw invalid(err.message)
+  }
+}
+
+const normalizePreset = (value) => {
+  requireObject(value, 'session preset')
+  for (const key of Object.keys(value)) {
+    if (!['provider', 'model', ...Object.keys(NORMALIZERS)].includes(key)) throw invalid(`Unknown session preset field: ${key}`)
+  }
+  if (!listProviders().includes(value.provider)) throw invalid(`unknown provider: ${value.provider}`)
+  if (value.model !== null && (typeof value.model !== 'string' || !value.model.trim())) {
+    throw invalid('model must be a nonempty string or null')
+  }
+  const preset = { provider: value.provider, model: value.model }
+  for (const provider of Object.keys(NORMALIZERS)) {
+    if (value[provider] !== undefined || provider === value.provider) {
+      preset[provider] = normalizeOptions(provider, value[provider])
+    }
+  }
+  return preset
+}
+
+const catalogPreset = (provider, catalog) => {
+  if (!listProviders().includes(provider)) throw invalid(`unknown provider: ${provider}`)
+  const models = catalog[provider] || []
+  const model = models.find((entry) => entry.isDefault) || models[0]
+  const options = Object.hasOwn(NORMALIZERS, provider)
+    ? { [provider]: normalizeOptions(provider, model?.defaultReasoningEffort
+      ? { reasoningEffort: model.defaultReasoningEffort } : {}) }
+    : {}
+  return { provider, model: model?.id || null, ...options }
+}
+
+const initialDefaults = (catalog) => ({
+  harness: {
+    provider: 'codex',
+    model: catalog.codex?.[0]?.id || null,
+    codex: normalizeCodexOptions({ reasoningEffort: 'high' }),
+  },
+  external: {
+    ...catalogPreset('cursor', catalog),
+    ...(catalog.cursor?.some((model) => model.id === 'grok-4.7') ? { model: 'grok-4.7' } : {}),
+  },
+})
+
+const getSessionDefaults = (writeDir) => {
+  const defaults = initialDefaults(readJson(MODELS_FILE, {}))
+  let stored
+  try {
+    stored = readJson(paths.sessionDefaultsFile(writeDir), {})
+  } catch (err) {
+    if (err instanceof SyntaxError) return defaults
+    throw err
+  }
+  for (const context of CONTEXTS) {
+    if (stored?.[context] === undefined) continue
+    try {
+      defaults[context] = normalizePreset(stored[context])
+    } catch (err) {
+      if (err.status !== 400) throw err
+    }
+  }
+  return defaults
+}
+
+const saveSessionDefaults = (value, writeDir) => {
+  requireObject(value, 'session defaults')
+  for (const key of Object.keys(value)) {
+    if (!CONTEXTS.includes(key)) throw invalid(`Unknown session defaults context: ${key}`)
+  }
+  const saved = Object.fromEntries(CONTEXTS.map((context) => [context, normalizePreset(value[context])]))
+  writeJson(paths.sessionDefaultsFile(writeDir), saved)
+  return saved
+}
+
+// Apply only at caller entry points so delegated and workflow sessions retain their inheritance rules.
+const resolveSessionDefaults = (request = {}, writeDir) => {
+  requireObject(request, 'session request')
+  const context = validateContext(request.defaultsContext === undefined ? 'external' : request.defaultsContext)
+  const saved = getSessionDefaults(writeDir)[context]
+  const provider = request.provider === undefined ? saved.provider : request.provider
+  const base = provider === saved.provider ? saved : catalogPreset(provider, readJson(MODELS_FILE, {}))
+  const model = request.model === undefined ? base.model : request.model
+  const resolved = { provider, model }
+  if (Object.hasOwn(NORMALIZERS, provider)) {
+    const explicit = request[provider]
+    if (explicit !== undefined) requireObject(explicit, `${provider} options`)
+    resolved[provider] = normalizeOptions(provider, { ...base[provider], ...explicit })
+  }
+  return normalizePreset(resolved)
+}
+
+module.exports = { getSessionDefaults, saveSessionDefaults, resolveSessionDefaults, validateContext }

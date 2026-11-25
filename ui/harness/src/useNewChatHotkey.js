@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import api from './api'
 import { DEFAULT_NEW_SESSION_HOTKEYS, hasInputFocus, hotkeyBlocked, matchesHotkey } from './hotkeys'
-import { defaultSessionOptions } from './newSessionDefaults'
 
 const useNewChatHotkey = ({ enabled, binding, workspace, providers, onCreated }) => {
   const busy = useRef(false)
@@ -31,15 +30,14 @@ const useNewChatHotkey = ({ enabled, binding, workspace, providers, onCreated })
       event.stopPropagation()
       if (event.repeat || busy.current) return
       setError('')
-      const options = defaultSessionOptions(shortcutProvider ? providers.filter((item) => item.id === shortcutProvider) : providers)
-      const provider = providers.find((item) => item.id === (shortcutProvider || options.provider))
-      if (!provider || !provider.implemented || provider.error) {
+      const provider = providers.find((item) => item.id === shortcutProvider)
+      if (shortcutProvider && (!provider || !provider.implemented || provider.error)) {
         setError(provider?.error || `${shortcutProvider || 'The default provider'} is unavailable. Try again when it is ready.`)
         return
       }
       busy.current = true
       try {
-        const { session } = await api.createSession({ workspaceId: workspace.id, ...options })
+        const { session } = await api.createSession({ workspaceId: workspace.id, ...(shortcutProvider ? { provider: shortcutProvider } : {}) })
         onCreated(session)
       } catch (err) {
         setError(err.message)

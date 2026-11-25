@@ -30,6 +30,9 @@ const router = express.Router()
 router.get('/briefing', require('../routes/getBriefing'))
 router.post('/briefing', require('../routes/requestBriefing'))
 
+router.get('/session-defaults', require('../routes/getSessionDefaults'))
+router.put('/session-defaults', require('../routes/saveSessionDefaults'))
+
 router.get('/council/config', require('../routes/getCouncilConfig'))
 router.put('/council/config', require('../routes/saveCouncilConfig'))
 router.post('/council/runs', require('../routes/startCouncilRun'))
@@ -315,41 +318,13 @@ router.get('/workspaces/:id/sessions', async (req, res) => {
   await sendSessionList(req, res, req.params.id)
 })
 
-router.post('/workspaces/:id/sessions', (req, res) => {
-  const { provider = 'cursor', model = null, codex, grok, claude } = req.body || {}
-  try {
-    const session = Harness.createSession({
-      workspaceId: req.params.id,
-      provider,
-      model,
-      codex,
-      grok,
-      claude,
-    })
-    res.status(201).json({ session })
-  } catch (err) {
-    const message = err && err.message ? err.message : String(err)
-    const code = message.includes('not found') ? 404 : 400
-    res.status(code).json({ error: message })
-  }
-})
+router.post('/workspaces/:id/sessions', require('../routes/createWorkspaceSession'))
 
 router.get('/sessions', async (req, res) => {
   await sendSessionList(req, res, req.query.workspaceId)
 })
 
-router.post('/sessions', (req, res) => {
-  const { workspaceId, provider = 'cursor', model = null, codex, grok, claude } = req.body || {}
-  if (!workspaceId) return res.status(400).json({ error: 'workspaceId is required' })
-  try {
-    const session = Harness.createSession({ workspaceId, provider, model, codex, grok, claude })
-    res.status(201).json({ session })
-  } catch (err) {
-    const message = err && err.message ? err.message : String(err)
-    const code = message.includes('not found') ? 404 : 400
-    res.status(code).json({ error: message })
-  }
-})
+router.post('/sessions', require('../routes/createSession'))
 
 // Archiving only changes list visibility; runs and logs remain available.
 // Name is optional and can be added later; an empty name clears it.

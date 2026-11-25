@@ -8,6 +8,7 @@ const workspaceStore = require('../store/workspaceStore')
 const registry = require('../registry')
 const prompts = require('../prompts')
 const { sessionContext } = require('../prompt/context')
+const { getSessionDefaults, resolveSessionDefaults } = require('../store/sessionDefaults')
 
 const USAGE = `harness <command> [options]
 
@@ -18,6 +19,7 @@ Commands:
   workspace modes <wid>                                   List the workspace's allowed modes
   session create --workspace <wid> [--provider p] [--model m]
                                                           Create a session in a workspace
+                                                          Unspecified settings use external session defaults
   plan <sid> --prompt <text> [--detach]                   Run a plan-mode turn
   ask <sid> --prompt <text> [--detach]                    Ask a question without changing code
   run <sid> --prompt <text> [--mode agent|leader|plan|ask|token-waste|memory-extract|new-chat|<plugin-id>] [--detach]
@@ -300,18 +302,21 @@ const main = async (argv) => {
         return fail('session create: --workspace is required (or create exactly one workspace)')
       }
       try {
+        const provider = flags.provider === undefined ? getSessionDefaults(config.writeDir).external.provider : flags.provider
+        const optionFlags = provider === 'codex'
+          ? { reasoningEffort: 'reasoning-effort', sandbox: 'sandbox', approvalPolicy: 'approval-policy', webSearch: 'web-search' }
+          : provider === 'grok' ? { reasoningEffort: 'reasoning-effort' }
+            : provider === 'claude' ? { reasoningEffort: 'reasoning-effort', permissionMode: 'permission-mode' } : {}
+        const options = Object.fromEntries(Object.entries(optionFlags)
+          .filter(([, flag]) => flags[flag] !== undefined)
+          .map(([key, flag]) => [key, flags[flag]]))
         const session = Harness.createSession({
           workspaceId,
-          provider: flags.provider || 'cursor',
-          model: flags.model || null,
-          ...(flags.provider === 'codex' ? { codex: {
-            reasoningEffort: flags['reasoning-effort'], sandbox: flags.sandbox,
-            approvalPolicy: flags['approval-policy'], webSearch: flags['web-search'],
-          } } : {}),
-          ...(flags.provider === 'grok' ? { grok: { reasoningEffort: flags['reasoning-effort'] } } : {}),
-          ...(flags.provider === 'claude' ? { claude: {
-            reasoningEffort: flags['reasoning-effort'], permissionMode: flags['permission-mode'],
-          } } : {}),
+          ...resolveSessionDefaults({
+            provider,
+            model: flags.model,
+            ...(Object.keys(options).length ? { [provider]: options } : {}),
+          }, config.writeDir),
         })
         return print(session)
       } catch (err) {

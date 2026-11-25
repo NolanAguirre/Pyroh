@@ -36,36 +36,59 @@ const NewSessionForm = ({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const [createdSession, setCreatedSession] = useState(null)
+  const [loadedDefaults, setLoadedDefaults] = useState(null)
+  const [defaultsError, setDefaultsError] = useState('')
+  const [defaultsAttempt, setDefaultsAttempt] = useState(0)
+  const initialDefaults = useRef(defaults)
   const submissionLock = useRef(false)
 
   const selectedWorkspace = workspaces?.find((item) => item.id === workspaceId) || workspace
   const workspaceOptions = (workspaces || []).map((item) => ({ value: item.id, displayValue: item.name }))
+  const defaultsMachine = api.machineOf(selectedWorkspace?.id)
+  const defaultsReady = loadedDefaults?.machine === defaultsMachine && loadedDefaults?.attempt === defaultsAttempt
+
+  useEffect(() => {
+    let cancelled = false
+    setDefaultsError('')
+    setLoadedDefaults(null)
+    api.getSessionDefaults(selectedWorkspace?.id)
+      .then(config => {
+        if (cancelled) return
+        const overrides = initialDefaults.current
+        const preset = config.harness
+        const sameProvider = !overrides.provider || overrides.provider === preset.provider
+        const options = { ...(sameProvider ? preset : {}), ...overrides }
+        setProvider(options.provider)
+        setModel(options.model ?? null)
+        setCodex({ ...DEFAULT_CODEX_SETTINGS, reasoningEffort: '', ...(sameProvider ? preset.codex : {}), ...overrides.codex })
+        setGrok({ ...DEFAULT_GROK_SETTINGS, ...(sameProvider ? preset.grok : {}), ...overrides.grok })
+        setClaude({ ...DEFAULT_CLAUDE_SETTINGS, ...(sameProvider ? preset.claude : {}), ...overrides.claude })
+        setLoadedDefaults({ machine: defaultsMachine, attempt: defaultsAttempt })
+      })
+      .catch(err => { if (!cancelled) setDefaultsError(err.message) })
+    return () => { cancelled = true }
+  }, [defaultsMachine, defaultsAttempt])
 
   const current = useMemo(
     () => providers.find((p) => p.id === provider),
     [providers, provider],
   )
 
-  // The default provider may be missing from the list; pick the first one so
-  // the dropdowns are never blank once providers load.
-  useEffect(() => {
-    if (providers.length && !current) setProvider(providers[0].id)
-  }, [providers, current])
-
-  const modelOptions =(current?.models || []).map((m) => ({
-    value: m.id,
-    displayValue: m.displayName || m.id,
-  }))
+  const modelOptions = [
+    { value: '', displayValue: 'Provider default' },
+    ...(model && !current?.models?.some(entry => entry.id === model) ? [{ value: model, displayValue: model }] : []),
+    ...(current?.models || []).map(entry => ({ value: entry.id, displayValue: entry.displayName || entry.id })),
+  ]
 
   const defaultModelId = provider === 'cursor'
     ? (current?.models?.find((entry) => entry.id === 'grok-4.7')?.id || current?.models?.[0]?.id || '')
-    : (current?.models?.[0]?.id || '')
+    : (current?.models?.find(entry => entry.isDefault)?.id || current?.models?.[0]?.id || '')
 
-  const implemented = current ? current.implemented : true
+  const implemented = Boolean(current?.implemented)
   const selectedModel = current?.models?.find((entry) => entry.id === model) || current?.models?.find((entry) => entry.id === defaultModelId) || current?.models?.[0]
 
   const submit = async () => {
-    if (submissionLock.current) return
+    if (submissionLock.current || !defaultsReady) return
     if (!selectedWorkspace) {
       setError('Create a workspace first')
       return
@@ -75,7 +98,7 @@ const NewSessionForm = ({
     onBusyChange?.(true)
     setError(null)
     try {
-      const chosenModel = model || defaultModelId || null
+      const chosenModel = model || null
       const { session } = createdSession ? { session: createdSession } : await api.createSession({
         workspaceId: selectedWorkspace.id,
         provider,
@@ -126,6 +149,7 @@ const NewSessionForm = ({
           </DevScope>
         )}
 
+        <div className="new-session__settings" inert={!defaultsReady}>
         <DevScope id="hr9d2h5" state={{ provider }}>
           <div className="field">
             <span className="field__label">Provider</span>
@@ -147,8 +171,8 @@ const NewSessionForm = ({
           <div className="field">
             <span className="field__label">Model</span>
             <DropdownTypeahead
-              key={provider}
-              defaultValue={model || defaultModelId}
+              key={`${provider}:${model || ''}`}
+              defaultValue={model || ''}
               options={modelOptions.length ? modelOptions : [{ value: '', displayValue: 'default' }]}
               change={(value) => {
                 setModel(value)
@@ -179,6 +203,10 @@ const NewSessionForm = ({
           <p className="hint hint--warn">This provider is not implemented yet.</p>
         )}
         </div>
+        </div>
+        {!defaultsReady && !defaultsError ? <p className="hint" role="status">Loading session defaults…</p> : null}
+        {defaultsError ? <p className="hint hint--error" role="alert">{defaultsError}</p> : null}
+        {defaultsError ? <Button type="button" onClick={() => setDefaultsAttempt(previous => previous + 1)}>Retry loading defaults</Button> : null}
         {error && <p className="hint hint--error" role="alert">{error}</p>}
         {error && createdSession && <p className="hint">Session {createdSession.id} already exists. Retry continues with this session.</p>}
 
@@ -192,7 +220,7 @@ const NewSessionForm = ({
             variant="primary"
             onClick={submit}
             loading={busy}
-            disabled={busy || !implemented || !selectedWorkspace || Boolean(current?.error)}
+            disabled={busy || !defaultsReady || !implemented || !selectedWorkspace || Boolean(current?.error)}
             devId="hr0x6m8"
           >
             {error && createdSession ? 'Retry' : submitLabel}
