@@ -1,0 +1,88 @@
+.briefing__popup {
+  width: 54rem;
+  max-width: calc(100vw - 2rem);
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  background: var(--bg-elev);
+  border: 0.0625rem solid var(--border);
+  border-radius: 0.625rem;
+  padding: 1rem;
+  box-shadow: 0 1rem 2.25rem rgba(0, 0, 0, 0.6);
+}
+
+.briefing {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.briefing__header,
+.briefing__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.briefing__header {
+  justify-content: space-between;
+}
+
+.briefing__title {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.briefing__subtitle {
+  margin: 0;
+  font-size: 0.9375rem;
+}
+
+.briefing__summary,
+.briefing__times,
+.briefing__status p {
+  margin: 0.375rem 0 0;
+  font-size: 0.8125rem;
+}
+
+.briefing__status:empty {
+  display: none;
+}
+
+.briefing__report,
+.briefing__coverage {
+  min-width: 0;
+  border-top: 0.0625rem solid var(--border);
+  padding-top: 1rem;
+}
+
+.briefing__report > .briefing__coverage {
+  margin-top: 1rem;
+}
+
+.briefing__sessions {
+  margin: 0.5rem 0 0;
+  padding-left: 1.25rem;
+  font-size: 0.875rem;
+}
+
+.briefing__sessions li + li {
+  margin-top: 0.375rem;
+}
+
+.briefing__workspace {
+  font-size: 0.8125rem;
+}
+
+.briefing__empty,
+.briefing__error {
+  margin: 0;
+}
+
+.briefing:focus-visible,
+.briefing a:focus-visible {
+  outline: 0.125rem solid currentColor;
+  outline-offset: 0.125rem;
+}

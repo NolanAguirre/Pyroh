@@ -47,7 +47,7 @@ const writeSession = (next, writeDir) => {
   return next
 }
 
-const createSession = ({ workspaceId, provider, model, codex, grok, claude, summarySource }, writeDir) => {
+const createSession = ({ workspaceId, provider, model, codex, grok, claude, summarySource, briefing = false }, writeDir) => {
   if (!listProviders().includes(provider)) throw new Error(`unknown provider: ${provider}`)
   const providerOptions = provider === 'codex' ? { codex: normalizeCodexOptions(codex) }
     : provider === 'grok' ? { grok: normalizeGrokOptions(grok) }
@@ -56,9 +56,12 @@ const createSession = ({ workspaceId, provider, model, codex, grok, claude, summ
   if (!workspaceId) throw new Error('workspaceId is required')
   const workspace = workspaceStore.loadWorkspace(workspaceId, writeDir)
   if (!workspace) throw new Error(`workspace not found: ${workspaceId}`)
+  if (briefing && (workspaceId !== workspaceStore.SYSTEM_WORKSPACE_ID || provider !== 'claude' || summarySource)) {
+    throw new Error('Briefing requires its internal Claude session')
+  }
   const id = summarySource
     ? `s_${crypto.createHash('sha256').update(`summary:${summarySource.sessionId}`).digest('hex').slice(0, 32)}`
-    : genId('s')
+    : briefing ? `s_${crypto.createHash('sha256').update('harness-briefing').digest('hex').slice(0, 32)}` : genId('s')
   const now = Date.now()
   paths.rememberSession(id, workspaceId, writeDir)
   const session = {
@@ -71,6 +74,7 @@ const createSession = ({ workspaceId, provider, model, codex, grok, claude, summ
     provider,
     model: model || null,
     ...(summarySource ? { internalRole: 'session-summarizer', summarySource } : {}),
+    ...(briefing ? { internalRole: 'harness-briefing' } : {}),
     ...providerOptions,
     cwd: workspace.cwd,
     providerAgentId: null,

@@ -196,6 +196,8 @@ const listTerminalItems = async (kind, key, tag, workspace, { all = false } = {}
 }
 
 const api = {
+  getBriefing: ({ signal } = {}) => fetch(at(null, '/api/briefing'), { signal, cache: 'no-store' }).then(json),
+  requestBriefing: () => post(at(null, '/api/briefing')),
   loadMachines,
   getRemotes: () => fetch(at(null, '/api/remotes'), { cache: 'no-store' }).then(json),
   setRemotes: async (config) => {

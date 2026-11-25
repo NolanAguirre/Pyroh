@@ -15,10 +15,10 @@ const PANEL_DEV_IDS = {
   memories: 'm7e4q2z',
 }
 
-// Workspace create, settings, analytics, and the rules view live in the more menu.
-const MENU_PANEL_IDS = ['analytics', 'registry']
+// Workspace create, settings, file breakdown, memories, and registry live in the more menu.
+const MENU_PANEL_IDS = ['code-stats', 'memories', 'registry']
 
-const panelButton = (panel, view, onOpenPanel, workspace, after) => {
+const panelButton = (panel, view, onOpenPanel, workspace, after, { labeled } = {}) => {
   const toggle = panel.placement === 'main'
   const open = view === panel.id
   return (
@@ -37,6 +37,7 @@ const panelButton = (panel, view, onOpenPanel, workspace, after) => {
       disabled={panel.needsWorkspace && !workspace}
     >
       {ICONS[panel.icon] ? <Icon d={ICONS[panel.icon]} /> : panel.label.slice(0, 2)}
+      {labeled ? <span className="sidebar__more-menu-label">{panel.label}</span> : null}
     </Button>
   )
 }
@@ -68,6 +69,7 @@ const MoreMenu = ({
         <NewWorkspaceForm devId="hr0k6t2" onCreated={onWorkspaceCreated} />
         <Button variant="secondary" size="sm" devId="hr2p9x5" title="Create a new workspace" aria-label="New workspace">
           <Icon d={ICONS.workspace} />
+          <span className="sidebar__more-menu-label">New workspace</span>
         </Button>
       </Popup>
       <Popup devId="n7p3v6c" panelClassName="ui-settings-panel">
@@ -85,9 +87,10 @@ const MoreMenu = ({
         />
         <Button variant="secondary" size="sm" devId="k4m8q2w" title="Settings" aria-label="Settings">
           <Icon d={ICONS.settings} />
+          <span className="sidebar__more-menu-label">Settings</span>
         </Button>
       </Popup>
-      {menuPanels.map((panel) => panelButton(panel, view, onOpenPanel, workspace, () => popup?.close()))}
+      {menuPanels.map((panel) => panelButton(panel, view, onOpenPanel, workspace, () => popup?.close(), { labeled: true }))}
     </div>
   )
 }
@@ -110,6 +113,7 @@ const SidebarHeader = ({
   settingsError,
   hotkeySettings,
   onOpenNotes,
+  onOpenBriefing,
 }) => {
   return (
   <DevScope id="t8w3n6p">
@@ -117,6 +121,9 @@ const SidebarHeader = ({
       <div className="sidebar__header-actions">
         <Button variant="secondary" size="sm" devId="x6dy20f" title="Notepad" aria-label="Notepad" onClick={onOpenNotes}>
           <Icon d={ICONS.notepad} />
+        </Button>
+        <Button variant="secondary" size="sm" devId="b4r7f2g" title="Briefing" aria-label="Briefing" aria-haspopup="dialog" onClick={onOpenBriefing}>
+          <Icon d="M2 2h12v12H2zM4.5 4.5h7M4.5 7h7M4.5 9.5h3M4.5 12h5" />
         </Button>
         {panels.map((panel) => {
           if (MENU_PANEL_IDS.includes(panel.id)) return null

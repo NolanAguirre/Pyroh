@@ -84,9 +84,9 @@ const runOneTurn = async ({
   instructions,
   delegationEligible,
 }) => {
-  const summarizer = session.internalRole === 'session-summarizer'
+  const summarizer = ['session-summarizer', 'harness-briefing'].includes(session.internalRole)
   if (summarizer && (fresh || session.provider !== 'claude')) {
-    throw new Error('Summarizers require their persistent Claude conversation')
+    throw new Error('Internal summaries and briefings require their persistent Claude conversation')
   }
   if (summarizer) {
     tools = []
@@ -166,6 +166,7 @@ const runOneTurn = async ({
     ...(textOnly ? {} : driverTools({ askUser, harnessTools: allowedTools, session, extraMcpServers })),
     disableNativeSpawning: summarizer || managed || Boolean(inheritedConfiguration?.tools.disableNativeSpawning),
     ...(summarizer ? { summaryOnly: true } : {}),
+    ...(session.internalRole === 'harness-briefing' ? { briefingOnly: true } : {}),
     restrictedChild: (child && mode !== 'agent') || Boolean(inheritedConfiguration?.tools.restrictedChild),
   }
   const configuration = require('./providerConfiguration').snapshot(session.provider, settings, configuredTools, { instructions, outputSchema })

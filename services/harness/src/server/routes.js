@@ -27,6 +27,9 @@ const remotes = require('./remotes')
 
 const router = express.Router()
 
+router.get('/briefing', require('../routes/getBriefing'))
+router.post('/briefing', require('../routes/requestBriefing'))
+
 router.get('/council/config', require('../routes/getCouncilConfig'))
 router.put('/council/config', require('../routes/saveCouncilConfig'))
 router.post('/council/runs', require('../routes/startCouncilRun'))

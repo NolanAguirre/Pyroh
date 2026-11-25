@@ -109,7 +109,7 @@ const getSummarizer = (source, state, sessions, file, system) => {
   const session = existing || sessionStore.createSession({
     workspaceId: system.id,
     provider: 'claude',
-    model: HARNESS_SUMMARIZER_MODEL?.trim() || null,
+    model: HARNESS_SUMMARIZER_MODEL?.trim() || 'claude-sonnet-5-5',
     summarySource: { sessionId: source.id, workspaceId: source.workspaceId },
   }, config.writeDir)
   state.summarizerSessionId = session.id
@@ -205,6 +205,11 @@ const processSource = async (source, sessions, system, dir, canLaunch) => {
     const pending = state.pending
     // Save the attempt before launch, then its run ID before daemon dispatch.
     // Failed launch attempts retain their batch and receive bounded backoff.
+    const model = HARNESS_SUMMARIZER_MODEL?.trim() || 'claude-sonnet-5-5'
+    if (summarizer.model !== model) {
+      // Change only the next turn's model, preserving the provider conversation.
+      summarizer = sessionStore.updateSession(summarizer.id, { model }, config.writeDir)
+    }
     pending.attempts += 1
     pending.retryAt = Date.now() + Math.min(3600000, INTERVAL * 2 ** Math.min(pending.attempts, 6))
     state.lastStartedAt = Date.now()

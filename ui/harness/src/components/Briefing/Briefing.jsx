@@ -1,0 +1,106 @@
+import { useEffect, useId, useRef } from 'react'
+import { Button } from 'component-library'
+import MarkdownPreview from '../../common/MarkdownPreview'
+import { selectionFromUrl } from '../../appUrl'
+import './Briefing.css'
+
+const Timestamp = ({ value }) => {
+  const date = value ? new Date(value) : null
+  if (!date || Number.isNaN(date.getTime())) return <span>Unknown</span>
+  return <time dateTime={date.toISOString()}>{date.toLocaleString()}</time>
+}
+
+const Coverage = ({ title, coverage }) => {
+  const pending = coverage?.pending || []
+  return (
+    <section className="briefing__coverage card-section">
+      <h3 className="briefing__subtitle">{title}</h3>
+      <p className="briefing__summary">{pending.length ? `${pending.length} session ${pending.length === 1 ? 'summary' : 'summaries'} pending.` : 'No session summaries pending.'}</p>
+      {pending.length > 0 && (
+        <ul className="briefing__sessions">
+          {pending.map((session) => (
+            <li key={session.sessionId}>
+              <a href={session.url}>{session.title || session.sessionId}</a>
+              {session.workspaceName && <span className="briefing__workspace"> — {session.workspaceName}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
+
+const Briefing = ({ briefing, onOpenSession }) => {
+  const titleId = useId()
+  const container = useRef(null)
+  const { state, requesting, error, refresh, close } = briefing
+  const report = state?.report
+  const pending = state?.pending
+
+  useEffect(() => {
+    const trigger = document.activeElement
+    container.current?.focus()
+    return () => {
+      if (trigger?.isConnected) trigger.focus()
+    }
+  }, [])
+
+  const trapFocus = (event) => {
+    if (event.key !== 'Tab') return
+    const elements = [...container.current.querySelectorAll('a[href], button:not(:disabled), [tabindex="0"]')]
+    const first = elements[0]
+    const last = elements[elements.length - 1]
+    if (event.shiftKey && (document.activeElement === first || document.activeElement === container.current)) {
+      event.preventDefault()
+      last?.focus()
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault()
+      first?.focus()
+    }
+  }
+
+  const followSession = (event) => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    const link = event.target.closest('a[href]')
+    if (!link || link.target === '_blank' || link.hasAttribute('download')) return
+    const target = new URL(link.href, window.location.href)
+    if (target.origin !== window.location.origin || target.pathname !== window.location.pathname) return
+    const { workspaceId, sessionId } = selectionFromUrl(target)
+    if (!workspaceId || !sessionId) return
+    event.preventDefault()
+    onOpenSession(workspaceId, sessionId)
+  }
+
+  return (
+    <section className="briefing column" role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} ref={container} onKeyDown={trapFocus} onClick={followSession}>
+      <header className="briefing__header row">
+        <div>
+          <h2 id={titleId} className="briefing__title">Briefing</h2>
+          <p className="briefing__summary">Across Harness workspaces</p>
+        </div>
+        <div className="briefing__actions row">
+          <Button variant="secondary" size="sm" onClick={refresh} disabled={requesting || Boolean(pending)}>Refresh briefing</Button>
+          <Button variant="secondary" size="sm" onClick={close} aria-label="Close briefing">Close</Button>
+        </div>
+      </header>
+      <div className="briefing__status" role="status" aria-live="polite">
+        {requesting ? <p>Requesting briefing…</p> : pending ? <p>Generating briefing… {report ? 'Showing the previous report.' : 'Your report will appear here.'}</p> : !state && !error ? <p>Loading briefing…</p> : null}
+        {pending && <p>Requested: <Timestamp value={pending.createdAt} /> · Snapshot: <Timestamp value={pending.snapshotAt} /></p>}
+        {state?.stale && <p>The report is out of date.{!pending && ' Refresh briefing to request an update.'}</p>}
+      </div>
+      {error && <p className="briefing__error hint hint--error" role="alert">{error}</p>}
+      {state?.lastError && <p className="briefing__error hint hint--error" role="alert">Last generation failed: {state.lastError}</p>}
+      {report ? (
+        <article className="briefing__report card-section">
+          <h3 className="briefing__subtitle">Report</h3>
+          <p className="briefing__times">Generated: <Timestamp value={report.generatedAt} /> · Snapshot: <Timestamp value={report.snapshotAt} /></p>
+          {report.text ? <MarkdownPreview text={report.text} /> : <p>The report has no text.</p>}
+          <Coverage title="Pending summaries at report snapshot" coverage={report.coverage} />
+        </article>
+      ) : !requesting && !pending && <p className="briefing__empty">No briefing yet. Use Refresh briefing to request one.</p>}
+      {state && <Coverage title="Current pending summaries" coverage={state.coverage} />}
+    </section>
+  )
+}
+
+export default Briefing

@@ -73,6 +73,7 @@ const SessionsSidebar = ({
   workspaceShortcutRequest,
   onWorkspaceShortcutOpened,
   onOpenNotes,
+  onOpenBriefing,
 }) => {
   const { filteredSessions, shownSessions, hiddenArchived, sessionsToArchive, showMoreArchived } = useSidebarSessions({
     sessions,
@@ -196,6 +197,7 @@ const SessionsSidebar = ({
           settingsError={settingsError}
           hotkeySettings={hotkeySettings}
           onOpenNotes={onOpenNotes}
+          onOpenBriefing={onOpenBriefing}
         />
 
         <WorkspaceSection

@@ -253,7 +253,7 @@ const runDaemon = async ({ sessionId, runId, action, mode }) => {
       images: sourceRun?.images,
       promptProvenance: sourceRun?.promptProvenance,
       outputSchema: sourceRun?.outputSchema,
-      ...(session.internalRole === 'session-summarizer' ? {
+      ...(['session-summarizer', 'harness-briefing'].includes(session.internalRole) ? {
         tools: [],
         delegationEligible: false,
       } : {}),
@@ -261,7 +261,7 @@ const runDaemon = async ({ sessionId, runId, action, mode }) => {
       askUser,
       harnessTools,
       signal: abortController.signal,
-      steering: session.internalRole === 'session-summarizer' ? undefined : {
+      steering: ['session-summarizer', 'harness-briefing'].includes(session.internalRole) ? undefined : {
         watch: (onSteer) => steerStore.watch(sessionId, writeDir, onSteer),
         take: () => steerStore.takePending(sessionId, writeDir),
         onSteer: () => {

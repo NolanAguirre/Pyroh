@@ -106,6 +106,10 @@ const runMaintenance = () => {
     await initiallyReconciled
     await require('../harness/sessionSummaries').pump()
   })
+  schedule('briefing', 1000, async () => {
+    await initiallyReconciled
+    require('../harness/briefing').pump()
+  })
   schedule('Cursor usage recovery', 60000, async () => {
     await initiallyReconciled
     await require('../store/cursorUsageRecovery').recoverAll()

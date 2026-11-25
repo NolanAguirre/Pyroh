@@ -25,6 +25,8 @@ import useHotkeys from './useHotkeys'
 import useNewChatHotkey from './useNewChatHotkey'
 import useNavigationHotkeys from './useNavigationHotkeys'
 import Notepad from './components/Notepad/Notepad'
+import Briefing from './components/Briefing/Briefing'
+import useBriefing from './components/Briefing/useBriefing'
 import api from './api'
 import './App.css'
 
@@ -45,6 +47,7 @@ const App = () => {
   const [sessionSearchQuery, setSessionSearchQuery] = useState('')
   const [kanbanOpen, setKanbanOpen] = useState(false)
   const [notesOpen, setNotesOpen] = useState(false)
+  const briefing = useBriefing()
   const [workspaceShortcutRequest, setWorkspaceShortcutRequest] = useState(0)
   const searchingSessionId = sessionSearchQuery.trim().toLowerCase().startsWith('s_')
 
@@ -284,6 +287,7 @@ const App = () => {
       workspaceShortcutRequest={workspaceShortcutRequest}
       onWorkspaceShortcutOpened={() => setWorkspaceShortcutRequest(0)}
       onOpenNotes={() => setNotesOpen(true)}
+      onOpenBriefing={briefing.open}
     />
   )
 
@@ -358,6 +362,12 @@ const App = () => {
         )}
         <PopupDisplay devId="yxkyepe" isOpen={notesOpen} close={() => setNotesOpen(false)} panelClassName="notepad-panel">
           <Notepad devId="x72v4pe" />
+        </PopupDisplay>
+        <PopupDisplay devId="b8r2f6g" isOpen={briefing.isOpen} close={briefing.close} showClose={false} lockScroll panelClassName="briefing__popup">
+          <Briefing briefing={briefing} onOpenSession={(workspaceId, sessionId) => {
+            briefing.close()
+            openSession(workspaceId, sessionId)
+          }} />
         </PopupDisplay>
         <PopupDisplay isOpen={kanbanOpen} close={() => setKanbanOpen(false)} closeOnEscape={false} showClose={false} lockScroll panelClassName="kanban__popup">
           <DevScope id="8rkeenj">
