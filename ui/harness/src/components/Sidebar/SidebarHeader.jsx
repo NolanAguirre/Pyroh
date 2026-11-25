@@ -18,6 +18,12 @@ const PANEL_DEV_IDS = {
 // Workspace create, settings, file breakdown, memories, and registry live in the more menu.
 const MENU_PANEL_IDS = ['code-stats', 'memories', 'registry']
 
+const MENU_PANEL_DESCRIPTIONS = {
+  'code-stats': 'Inspect file sizes, line counts, and split candidates',
+  memories: 'Browse and manage stored agent memories',
+  registry: 'Configure modes, panels, and prompt automations',
+}
+
 const panelButton = (panel, view, onOpenPanel, workspace, after, { labeled } = {}) => {
   const toggle = panel.placement === 'main'
   const open = view === panel.id
@@ -37,7 +43,12 @@ const panelButton = (panel, view, onOpenPanel, workspace, after, { labeled } = {
       disabled={panel.needsWorkspace && !workspace}
     >
       {ICONS[panel.icon] ? <Icon d={ICONS[panel.icon]} /> : panel.label.slice(0, 2)}
-      {labeled ? <span className="sidebar__more-menu-label">{panel.label}</span> : null}
+      {labeled ? (
+        <span className="sidebar__more-menu-copy">
+          <span className="sidebar__more-menu-label">{panel.label}</span>
+          {MENU_PANEL_DESCRIPTIONS[panel.id] ? <span className="sidebar__more-menu-desc" aria-hidden="true">{MENU_PANEL_DESCRIPTIONS[panel.id]}</span> : null}
+        </span>
+      ) : null}
     </Button>
   )
 }
@@ -67,34 +78,46 @@ const MoreMenu = ({
 
   return (
     <div className="sidebar__more-menu">
-      <Popup devId="hr8v4j2" panelClassName="new-session-panel new-workspace-panel sidebar__toolbar-popup">
-        <NewWorkspaceForm devId="hr0k6t2" onCreated={onWorkspaceCreated} />
-        <Button variant="secondary" size="sm" devId="hr2p9x5" title="Create a new workspace" aria-label="New workspace">
-          <Icon d={ICONS.workspace} />
-          <span className="sidebar__more-menu-label">New workspace</span>
-        </Button>
-      </Popup>
-      <Popup devId="n7p3v6c" panelClassName="ui-settings-panel sidebar__toolbar-popup">
-        <UiSettingsForm
-          devId="b2x9t5h"
-          transcriptFontSize={transcriptFontSize}
-          onTranscriptFontSize={onTranscriptFontSize}
-          maxSubagentDepth={maxSubagentDepth}
-          onMaxSubagentDepth={onMaxSubagentDepth}
-          ttsSpeed={ttsSpeed}
-          onTtsSpeed={onTtsSpeed}
-          audioAutoSubmit={audioAutoSubmit}
-          onAudioAutoSubmit={onAudioAutoSubmit}
-          audioAutoSubmitSaving={audioAutoSubmitSaving}
-          error={settingsError}
-          hotkeySettings={hotkeySettings}
-        />
-        <Button variant="secondary" size="sm" devId="k4m8q2w" title="Settings" aria-label="Settings">
-          <Icon d={ICONS.settings} />
-          <span className="sidebar__more-menu-label">Settings</span>
-        </Button>
-      </Popup>
-      {menuPanels.map((panel) => panelButton(panel, view, onOpenPanel, workspace, () => popup?.close(), { labeled: true }))}
+      <div className="sidebar__more-menu-header">
+        <h2 className="sidebar__more-menu-title">Workspace & Tools</h2>
+        <p className="hint">Manage workspaces, global preferences, and auxiliary views.</p>
+      </div>
+      <div className="sidebar__more-menu-grid">
+        <Popup devId="hr8v4j2" panelClassName="new-session-panel new-workspace-panel sidebar__toolbar-popup">
+          <NewWorkspaceForm devId="hr0k6t2" onCreated={onWorkspaceCreated} />
+          <Button variant="secondary" size="sm" devId="hr2p9x5" title="Create a new workspace" aria-label="New workspace">
+            <Icon d={ICONS.workspace} />
+            <span className="sidebar__more-menu-copy">
+              <span className="sidebar__more-menu-label">New workspace</span>
+              <span className="sidebar__more-menu-desc" aria-hidden="true">Point a workspace at a project root directory</span>
+            </span>
+          </Button>
+        </Popup>
+        <Popup devId="n7p3v6c" panelClassName="ui-settings-panel sidebar__toolbar-popup">
+          <UiSettingsForm
+            devId="b2x9t5h"
+            transcriptFontSize={transcriptFontSize}
+            onTranscriptFontSize={onTranscriptFontSize}
+            maxSubagentDepth={maxSubagentDepth}
+            onMaxSubagentDepth={onMaxSubagentDepth}
+            ttsSpeed={ttsSpeed}
+            onTtsSpeed={onTtsSpeed}
+            audioAutoSubmit={audioAutoSubmit}
+            onAudioAutoSubmit={onAudioAutoSubmit}
+            audioAutoSubmitSaving={audioAutoSubmitSaving}
+            error={settingsError}
+            hotkeySettings={hotkeySettings}
+          />
+          <Button variant="secondary" size="sm" devId="k4m8q2w" title="Settings" aria-label="Settings">
+            <Icon d={ICONS.settings} />
+            <span className="sidebar__more-menu-copy">
+              <span className="sidebar__more-menu-label">Settings</span>
+              <span className="sidebar__more-menu-desc" aria-hidden="true">Appearance, audio, hotkeys, remotes, and defaults</span>
+            </span>
+          </Button>
+        </Popup>
+        {menuPanels.map((panel) => panelButton(panel, view, onOpenPanel, workspace, () => popup?.close(), { labeled: true }))}
+      </div>
     </div>
   )
 }

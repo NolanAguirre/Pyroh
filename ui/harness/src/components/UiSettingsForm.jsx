@@ -70,15 +70,15 @@ const UiSettingsForm = ({ devId, transcriptFontSize, onTranscriptFontSize, maxSu
           </TabList>
         </TabsDisplay>
         <div className="ui-settings__body">
-        {tab === 3 ? <SessionDefaultsSettings /> : tab === 2 ? <RemoteSettings /> : tab === 1 ? <HotkeySettings devId="wbt9ktk" {...hotkeySettings} /> : <>
+        {tab === 3 ? <SessionDefaultsSettings /> : tab === 2 ? <RemoteSettings /> : tab === 1 ? <HotkeySettings devId="wbt9ktk" {...hotkeySettings} /> : <div className="ui-settings__general">
         <DevScope id="p4c8n2s" state={{ spellcheck }}>
-          <p className="field">
+          <p className="field ui-settings__card">
             <span className="field__label">Spellcheck</span>
             <span>{spellcheckLabel}</span>
           </p>
         </DevScope>
         <DevScope id="s5k9w3m" state={{ namingAvailable, sessionNaming }}>
-          <label className="field">
+          <label className="field ui-settings__card">
             <span className="field__label">Session naming</span>
             <FormToggle
               aria-label="Session naming"
@@ -88,7 +88,7 @@ const UiSettingsForm = ({ devId, transcriptFontSize, onTranscriptFontSize, maxSu
             {namingAvailable === false ? <span className="hint">Categorizer is not running.</span> : null}
           </label>
         </DevScope>
-        <label className="field">
+        <label className="field ui-settings__card">
           <span className="field__label">Audio auto-submit</span>
           <FormToggle
             aria-label="Audio auto-submit"
@@ -97,7 +97,7 @@ const UiSettingsForm = ({ devId, transcriptFontSize, onTranscriptFontSize, maxSu
           />
           <span className="hint">Send the prompt, including existing text, after recording finishes transcribing.</span>
         </label>
-        <label className="field">
+        <label className="field ui-settings__card">
           <span className="field__label">Text-to-speech speed: {ttsSpeed}×</span>
           <FormRange
             min={0.5}
@@ -111,7 +111,7 @@ const UiSettingsForm = ({ devId, transcriptFontSize, onTranscriptFontSize, maxSu
           <span className="hint">1× is normal. Higher is faster. Applies to all new speech, including read-aloud and briefings.</span>
         </label>
         <DevScope id="d8w1j4r" state={{ transcriptFontSize }}>
-          <label className="field">
+          <label className="field ui-settings__card">
             <span className="field__label">Transcript and prompt text size</span>
             <FormRange
               min={MIN_TRANSCRIPT_FONT_SIZE}
@@ -127,7 +127,7 @@ const UiSettingsForm = ({ devId, transcriptFontSize, onTranscriptFontSize, maxSu
           </label>
         </DevScope>
         <DevScope id="q6n2s8d" state={{ maxSubagentDepth }}>
-          <label className="field">
+          <label className="field ui-settings__card">
             <span className="field__label">Maximum subagent depth: {maxSubagentDepth}</span>
             <FormRange
               min={0}
@@ -145,7 +145,7 @@ const UiSettingsForm = ({ devId, transcriptFontSize, onTranscriptFontSize, maxSu
         </DevScope>
         {namingError ? <p className="hint hint--error" role="alert">{namingError}</p> : null}
         {error ? <p className="hint hint--error" role="alert">{error}</p> : null}
-        </>}
+        </div>}
         </div>
       </form>
     </DevScope>

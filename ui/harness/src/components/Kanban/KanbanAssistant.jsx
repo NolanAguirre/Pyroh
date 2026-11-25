@@ -23,6 +23,7 @@ const RequestForm = ({ board, workspaceId }) => {
   const [prompt, setPrompt] = useState(submission?.prompt || '')
   const [job, setJob] = useState(null)
   const [sending, setSending] = useState(false)
+  const [rejected, setRejected] = useState(false)
   const [error, setError] = useState('')
   const [refreshError, setRefreshError] = useState('')
   const [attempt, setAttempt] = useState(0)
@@ -41,7 +42,7 @@ const RequestForm = ({ board, workspaceId }) => {
   })
 
   useEffect(() => {
-    if (!submission || sending) return
+    if (!submission || sending || rejected) return
     const controller = new AbortController()
     let timer
     const poll = async () => {
@@ -70,7 +71,7 @@ const RequestForm = ({ board, workspaceId }) => {
       clearTimeout(timer)
       controller.abort()
     }
-  }, [submission, sending, attempt])
+  }, [submission, sending, rejected, attempt])
 
   const submit = async event => {
     event?.preventDefault()
@@ -82,12 +83,17 @@ const RequestForm = ({ board, workspaceId }) => {
     saveRequest(board.id, input)
     setSubmission(input)
     setSending(true)
+    setRejected(false)
     setError('')
     try {
       const state = await api.requestKanbanAssistant(input)
       if (mounted.current) setJob(state)
     } catch (failure) {
-      if (mounted.current) setError(`Could not confirm submission: ${failure.message}. Retry uses the same request.`)
+      if (mounted.current) {
+        setRejected(failure.status === 400)
+        setError(failure.status === 400 ? failure.message
+          : `Could not confirm submission: ${failure.message}. Retry uses the same request.`)
+      }
     } finally {
       sendingRef.current = false
       if (mounted.current) setSending(false)
@@ -100,6 +106,7 @@ const RequestForm = ({ board, workspaceId }) => {
     setPrompt('')
     setError('')
     setRefreshError('')
+    setRejected(false)
   }
   const finished = job && job.status !== 'running'
   const sessionUrl = job?.sessionId ? `?workspace=w_kanban&session=${encodeURIComponent(job.sessionId)}` : null
@@ -121,11 +128,18 @@ const RequestForm = ({ board, workspaceId }) => {
     </div>}
     {!submission && dictation.status && <p role="status">{dictation.status}</p>}
     {!submission && dictation.error && <p className="kanban__error" role="alert">{dictation.error}</p>}
-    {submission && <p role="status">{sending ? 'Submitting request…' : !job ? 'Checking request…' : job.status === 'running' ? 'Agent is updating this board…' : job.status === 'completed' ? 'Request finished.' : 'Request stopped.'}</p>}
+    {!submission && prompt.length > 20000 && <p className="kanban__error" role="alert">Shorten the request to 20,000 characters before sending.</p>}
+    {submission && <p role="status">{sending ? 'Submitting request…' : rejected ? 'Request not sent.' : !job ? 'Checking request…' : job.status === 'running' ? 'Agent is updating this board…' : job.status === 'completed' ? 'Request finished.' : 'Request stopped.'}</p>}
     {error && <div className="kanban-assistant__feedback" role="alert">
       <p className="kanban__error">{error}</p>
       <div className="kanban-assistant__actions row">
-        <Button type="button" size="sm" variant="secondary" disabled={sending} onClick={() => setAttempt(value => value + 1)} devId="kbcheckrequest">Check status</Button>
+        {!rejected && <Button type="button" size="sm" variant="secondary" disabled={sending} onClick={() => setAttempt(value => value + 1)} devId="kbcheckrequest">Check status</Button>}
+        {rejected && <Button type="button" size="sm" variant="secondary" onClick={() => {
+          saveRequest(board.id, null)
+          setSubmission(null)
+          setRejected(false)
+          setError('')
+        }} devId="kbeditrequest">Edit request</Button>}
         {!job && <Button type="button" size="sm" variant="secondary" disabled={sending} onClick={() => void submit()} devId="kbretrysend">Retry submission</Button>}
       </div>
     </div>}

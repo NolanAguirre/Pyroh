@@ -197,6 +197,11 @@ const NewSessionForm = ({
           <div className={provider === 'claude' ? undefined : 'is-inactive'} inert={provider !== 'claude'}>
             <ClaudeSettings devId="c46cfdw" value={claude} model={selectedModel} onChange={setClaude} />
           </div>
+          <div className={provider === 'cursor' ? undefined : 'is-inactive'} inert={provider !== 'cursor'}>
+            <div className="provider-settings provider-settings--single">
+              <p className="hint">Cursor loads your workspace configuration, rules, and connected MCP tools.</p>
+            </div>
+          </div>
         </div>
         {current?.error && <p className="hint hint--error">{current.error}</p>}
         {!implemented && (

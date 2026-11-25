@@ -37,7 +37,7 @@ const view = job => {
     id: job.id, sessionId: job.sessionId, runId: job.runId, target: job.target,
     status: running ? 'running' : completed ? 'completed' : 'failed',
     result: typeof run?.result === 'string' ? run.result : '',
-    error: running || completed ? null : job.error || (run?.error ? errorMessage(run.error)
+    error: running || completed ? null : job.error || (run?.error ? `${errorMessage(run.error)} Some changes may have been applied.`
       : run ? `Agent ${run.status}. Some changes may have been applied.` : 'Request did not start. Submit a new request.'),
   }
 }
@@ -61,7 +61,7 @@ const request = async ({ requestId, boardId, workspaceId, prompt } = {}) => {
   const board = await kanban.getBoard({ boardId: input.boardId })
   if (workspaceId !== undefined && board.externalId !== workspaceId) fail('The selected board does not belong to this workspace')
   if (board.externalId === workspaces.KANBAN_WORKSPACE_ID) fail('Select a project board, not the internal Kanban workspace')
-  const workspace = board.externalId ? workspaces.loadWorkspace(board.externalId, config.writeDir) : null
+  const workspace = /^w_[a-z0-9_]+$/i.test(board.externalId || '') ? workspaces.loadWorkspace(board.externalId, config.writeDir) : null
   const target = { boardId: board.id, boardTitle: board.title,
     workspaceId: board.externalId || null, workspaceName: workspace?.name || null }
   const internal = workspaces.ensureKanbanWorkspace(config.writeDir)

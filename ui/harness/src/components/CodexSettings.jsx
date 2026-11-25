@@ -23,23 +23,25 @@ const CodexSettings = ({ devId, value, model, onChange }) => {
   ]
   return (
     <DevScope id={devId} state={{ effort: value.reasoningEffort, sandbox: value.sandbox }}>
-      {fields.map((field) => (
-        <DevScope key={field.key} id="y6g2s9k" state={{ field: field.key }}>
-          <div className="field">
-            <span className="field__label">{field.label}</span>
-            <DropdownTypeahead
-              key={`${field.key}:${value[field.key] || ''}:${model?.id || ''}`}
-              defaultValue={value[field.key] || ''}
-              options={field.choices}
-              change={(setting) => onChange({ ...value, [field.key]: setting })}
-            >
-              <DropdownTypeaheadTrigger />
-              <DropdownTypeaheadMenu />
-            </DropdownTypeahead>
-          </div>
-        </DevScope>
-      ))}
-      <p className="hint">Plan mode uses read-only access. Codex loads your CLI settings, skills, and project instructions.</p>
+      <div className="provider-settings">
+        {fields.map((field) => (
+          <DevScope key={field.key} id="y6g2s9k" state={{ field: field.key }}>
+            <div className="field">
+              <span className="field__label">{field.label}</span>
+              <DropdownTypeahead
+                key={`${field.key}:${value[field.key] || ''}:${model?.id || ''}`}
+                defaultValue={value[field.key] || ''}
+                options={field.choices}
+                change={(setting) => onChange({ ...value, [field.key]: setting })}
+              >
+                <DropdownTypeaheadTrigger />
+                <DropdownTypeaheadMenu />
+              </DropdownTypeahead>
+            </div>
+          </DevScope>
+        ))}
+        <p className="hint">Plan mode uses read-only access. Codex loads your CLI settings, skills, and project instructions.</p>
+      </div>
     </DevScope>
   )
 }

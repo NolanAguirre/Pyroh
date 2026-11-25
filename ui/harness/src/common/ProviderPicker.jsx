@@ -31,6 +31,7 @@ const ProviderPicker = ({ providers = [], value, onChange, disabled = false, lab
             }}
           >
             <span className={`provider-picker__icon provider-picker__icon--${entry.id}`} aria-hidden="true" />
+            <span className="provider-picker__label" aria-hidden="true">{entry.label}</span>
           </Button>
         )
       })}
