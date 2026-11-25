@@ -86,11 +86,30 @@ const createChatApi = () => {
     return result
   }
 
+  const requestUiSettings = async (options = {}) => {
+    const response = await fetch('/harness/api/ui', {
+      cache: 'no-store',
+      credentials: 'same-origin',
+      ...options,
+    })
+    const result = await response.json().catch(() => ({}))
+    if (!response.ok) throw new Error(typeof result.error === 'string' ? result.error : 'Could not load or save speech settings.')
+    if (!result.settings) throw new Error('Speech settings are unavailable.')
+    return result.settings
+  }
+
+  const getUiSettings = (options = {}) => requestUiSettings(options)
+
+  const saveChatgptTtsSpeed = (speed, options = {}) => requestUiSettings({
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ chatgptTtsSpeed: speed }),
+  })
+
   const synthesizeSpeech = async (text, { signal } = {}) => {
-    const settingsResponse = await fetch('/harness/api/ui', { signal, cache: 'no-store', credentials: 'same-origin' })
-    if (!settingsResponse.ok) throw new Error('Could not load speech settings.')
-    const { settings } = await settingsResponse.json()
-    const savedSpeed = settings?.ttsSpeed
+    const settings = await getUiSettings({ signal })
+    const savedSpeed = settings?.chatgptTtsSpeed
     const speed = Number.isFinite(savedSpeed) && savedSpeed >= 0.5 && savedSpeed <= 2 ? savedSpeed : 1
     const response = await fetch('/api/voice/speech', {
       method: 'POST',
@@ -106,7 +125,7 @@ const createChatApi = () => {
     return response.blob()
   }
 
-  return { get, post, sendMessage, exportUrl, transcribeAudio, synthesizeSpeech }
+  return { get, post, sendMessage, exportUrl, transcribeAudio, synthesizeSpeech, getUiSettings, saveChatgptTtsSpeed }
 }
 
 export default createChatApi

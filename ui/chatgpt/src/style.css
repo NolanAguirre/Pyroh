@@ -1307,6 +1307,31 @@ select:focus,
   flex-shrink: 0;
 }
 
+.speech-speed {
+  gap: 0.25rem;
+  max-width: 20rem;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.speech-speed__control {
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.speech-speed__control select {
+  padding: 0.25rem 0.4rem;
+}
+
+.speech-speed__status:empty,
+.speech-speed__error:empty {
+  display: none;
+}
+
+.speech-speed__error {
+  color: var(--danger-text);
+}
+
 .composer__mic--recording {
   animation: composer-mic-pulse 1.2s ease-in-out infinite;
 }

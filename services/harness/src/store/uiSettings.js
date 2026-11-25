@@ -81,12 +81,14 @@ const normalize = (stored) => {
   const naming = parseBoolean(stored && stored.sessionNaming)
   const audioAutoSubmit = parseBoolean(stored && stored.audioAutoSubmit)
   const ttsSpeed = parseTtsSpeed(stored && stored.ttsSpeed)
+  const chatgptTtsSpeed = parseTtsSpeed(stored && stored.chatgptTtsSpeed)
   return {
     transcriptFontSize: size == null ? DEFAULT_TRANSCRIPT_FONT_SIZE : size,
     maxSubagentDepth: depth == null ? DEFAULT_MAX_SUBAGENT_DEPTH : depth,
     sessionNaming: naming == null ? true : naming,
     audioAutoSubmit: audioAutoSubmit == null ? false : audioAutoSubmit,
     ttsSpeed: ttsSpeed == null ? DEFAULT_TTS_SPEED : ttsSpeed,
+    chatgptTtsSpeed: chatgptTtsSpeed == null ? DEFAULT_TTS_SPEED : chatgptTtsSpeed,
     ttsVoice: parseTtsVoice(stored && stored.ttsVoice) ?? '',
     ttsSpeakerId: parseTtsSpeakerId(stored && stored.ttsSpeakerId) ?? '',
     hotkeys: parseHotkeys(stored && stored.hotkeys) || { newChat: { ...DEFAULT_NEW_CHAT_HOTKEY } },
@@ -103,12 +105,13 @@ const updateUiSettings = (patch, writeDir) => {
     ['sessionNaming', parseBoolean],
     ['audioAutoSubmit', parseBoolean],
     ['ttsSpeed', parseTtsSpeed, MIN_TTS_SPEED, MAX_TTS_SPEED],
+    ['chatgptTtsSpeed', parseTtsSpeed, MIN_TTS_SPEED, MAX_TTS_SPEED],
     ['ttsVoice', parseTtsVoice],
     ['ttsSpeakerId', parseTtsSpeakerId],
     ['hotkeys', parseHotkeys],
   ]
   if (!fields.some(([key]) => Object.prototype.hasOwnProperty.call(patch || {}, key))) {
-    const err = new Error('transcriptFontSize, maxSubagentDepth, sessionNaming, audioAutoSubmit, ttsSpeed, ttsVoice, ttsSpeakerId, or hotkeys is required')
+    const err = new Error('transcriptFontSize, maxSubagentDepth, sessionNaming, audioAutoSubmit, ttsSpeed, chatgptTtsSpeed, ttsVoice, ttsSpeakerId, or hotkeys is required')
     err.status = 400
     throw err
   }
@@ -122,7 +125,7 @@ const updateUiSettings = (patch, writeDir) => {
         ? 'ttsSpeakerId must be a nonnegative integer or an empty string'
         : key === 'hotkeys'
         ? `hotkeys must include a supported action (${HOTKEY_ACTIONS.join(', ')}), set to null or a key with boolean ctrl, alt, shift, and meta modifiers; newChat requires Ctrl, Alt, Meta, or F1–F12`
-        : min == null ? `${key} must be a boolean` : `${key} must be ${key === 'ttsSpeed' ? 'a number' : 'an integer'} from ${min} to ${max}`
+        : min == null ? `${key} must be a boolean` : `${key} must be ${parse === parseTtsSpeed ? 'a number' : 'an integer'} from ${min} to ${max}`
       const err = new Error(message)
       err.status = 400
       throw err

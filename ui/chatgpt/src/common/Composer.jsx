@@ -1,4 +1,5 @@
 import { Button, DevScope, TextArea } from 'component-library'
+import SpeechSpeed from '../components/SpeechSpeed.jsx'
 
 const Composer = ({ devId, draft, onDraft, onSend, dictation, speech, disabled, sending, planEnabled, modelName, filesEnabled }) => {
   return (
@@ -19,6 +20,7 @@ const Composer = ({ devId, draft, onDraft, onSend, dictation, speech, disabled, 
             <DevScope id="g0kk4su"><a href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer">Manage usage</a></DevScope>
           </div>
           <div className="row composer__actions">
+            <SpeechSpeed />
             <Button
               type="button"
               variant="secondary"
