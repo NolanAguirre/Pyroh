@@ -42,7 +42,7 @@ const Editor = ({ devId, user, editor, boards, hierarchy, busy, error, onSave, o
           <DevScope id="dw8r404"><label>Description<textarea rows={7} maxLength={20000} placeholder="Add a little more detail…" value={description} onChange={(event) => setDescription(event.target.value)} /></label></DevScope>
           <div className="kanban__advanced">
             <Fold>
-              <FoldTrigger>Advanced</FoldTrigger>
+              <FoldTrigger devId="qa42ny7">Advanced</FoldTrigger>
               <FoldContent>
                 <div className="kanban__advanced-field">
                   <label className="kanban__editor-epic">Epic<DevScope id="44zhaso"><input type="checkbox" checked={epicLocked || epic} disabled={epicLocked} onChange={(event) => setEpic(event.target.checked)} aria-describedby="kanban-epic-help" /></DevScope></label>
@@ -79,11 +79,11 @@ const Editor = ({ devId, user, editor, boards, hierarchy, busy, error, onSave, o
           {editor.item.id && <DevScope id="w22yyj6" state={{ card: editor.item.id }}><CardRelationships card={hierarchy.getCard(editor.item.id) || editor.item} hierarchy={hierarchy} busy={busy} onOpenCard={onOpenCard} expanded /></DevScope>}
         </>}
         {editor.kind === 'card' && (!description.trim() || !workspace) && <p className="kanban__advanced-hint">{!workspace ? 'Select a workspace to spawn an agent.' : 'Add a description to spawn an agent.'}</p>}
-        {error && <p role="alert" className="kanban__error">{error}</p>}
+        {error && <DevScope id="ddju0kr"><p role="alert" className="kanban__error">{error}</p></DevScope>}
         <div className="kanban__editor-actions">
           {editor.item.id && <Button type="button" variant="danger" size="sm" onClick={onDelete} devId="ce03obf">Delete {noun}</Button>}
           {editor.kind === 'card' && editor.item.id && <Button type="button" variant="secondary" size="sm" onClick={onArchive} devId="ilzmmz9">{editor.item.archivedAt ? 'Restore card' : 'Archive card'}</Button>}
-          {editor.kind === 'card' && <Button type="button" variant="secondary" size="sm" disabled={!workspace || !title.trim() || !description.trim() || !validColumn} onClick={() => onSaveAndSpawn({ title: title.trim(), description, columnId, parentId: parentId || null, epic: epicLocked || epic })}>Save and spawn agent</Button>}
+          {editor.kind === 'card' && <Button type="button" variant="secondary" size="sm" disabled={!workspace || !title.trim() || !description.trim() || !validColumn} onClick={() => onSaveAndSpawn({ title: title.trim(), description, columnId, parentId: parentId || null, epic: epicLocked || epic })} devId="kw8vfw0">Save and spawn agent</Button>}
           <span />
           <Button type="button" variant="secondary" size="sm" onClick={popup.close} devId="43vqubf">Cancel</Button>
           <Button type="submit" size="sm" disabled={!title.trim() || !validColumn} devId="wd0pmd7">{busy ? 'Saving…' : 'Save'}</Button>
