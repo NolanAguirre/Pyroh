@@ -94,11 +94,16 @@ const createEngine = () => {
             if (typeof result?.error === 'string') {
               throw engineError([413, 502, 503, 504].includes(result.status) ? result.status : 502, result.error)
             }
-            const size = (await fs.stat(audioPath)).size
-            if (!Number.isSafeInteger(result?.audioBytes) || result.audioBytes !== size || size < 44 || size > config.maxAudioBytes) {
+            if (!Number.isSafeInteger(result?.audioBytes) || result.audioBytes < 44 || result.audioBytes > config.maxAudioBytes) {
               throw engineError(502, 'Kokoro returned invalid audio')
             }
-            return await fs.readFile(audioPath)
+            try {
+              const size = (await fs.stat(audioPath)).size
+              if (result.audioBytes !== size) throw new Error('Audio size mismatch')
+              return await fs.readFile(audioPath)
+            } catch {
+              throw engineError(502, 'Kokoro returned missing or invalid audio')
+            }
           } finally {
             await Promise.all([remove(done), remove(failed), remove(audioPath)])
           }

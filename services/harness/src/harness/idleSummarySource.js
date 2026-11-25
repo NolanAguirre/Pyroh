@@ -12,7 +12,10 @@ const steerStore = require('../store/steerStore')
 const { readJson } = require('../store/jsonFile')
 
 const eligible = source => Boolean(source && source.workspaceId !== workspaceStore.SYSTEM_WORKSPACE_ID &&
-  !source.internalRole && !source.parentSessionId && !source.sourceSessionId)
+  !source.internalRole && !source.parentSessionId && !source.sourceSessionId &&
+  !source.parentRunId && !source.childKind && !source.councilRunId &&
+  !(source.depth > 0) && !source.lineage?.length &&
+  (!source.rootSessionId || source.rootSessionId === source.id))
 
 const runMetadata = sessionId => {
   const dir = paths.runsDir(sessionId, config.writeDir)
