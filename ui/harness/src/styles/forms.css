@@ -166,6 +166,21 @@
   gap: 0.875rem;
 }
 
+.new-session__provider-settings {
+  display: grid;
+}
+
+.new-session__provider-settings > * {
+  grid-area: 1 / 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+}
+
+.new-session__provider-settings > .is-inactive {
+  visibility: hidden;
+}
+
 .new-session__header h2 {
   margin: 0;
   font-size: 16px;
