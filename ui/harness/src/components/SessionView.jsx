@@ -12,6 +12,7 @@ import { readDrafts, replyMode, loadComposer, saveComposer } from './Session/com
 import usePromptSubmission, { loadPromptSubmission } from './Session/usePromptSubmission'
 import useSessionImages from './Session/useSessionImages'
 import useDictation from './Session/useDictation'
+import useReadAloud from './Session/useReadAloud'
 import SessionImagePreviews from './Session/SessionImagePreviews'
 import NewChatTarget from './Session/NewChatTarget'
 import ModeToggle from './Session/ModeToggle'
@@ -237,6 +238,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
   const shownQuestions = ModePanel && filter
     ? questions.filter((question) => shownRuns.some((run) => run.id === question.runId))
     : questions
+  const readAloud = useReadAloud({ sessionId, events: shownEvents, runs: shownRuns, questions: shownQuestions })
   const scrollReady = Boolean(session)
 
   useLayoutEffect(() => {
@@ -618,6 +620,18 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
               </DevScope>
               <DevScope id="g6hc38e" state={{ recording: dictation.recording }}>
               <div className="composer__actions">
+                <Button
+                  type="button"
+                  variant={readAloud.active ? 'danger' : 'secondary'}
+                  size="sm"
+                  onClick={readAloud.toggle}
+                  disabled={!readAloud.active && !readAloud.hasText}
+                  aria-pressed={readAloud.active}
+                  title={readAloud.active ? 'Stop reading' : 'Read the latest chat message aloud'}
+                  devId="hr7p3t9"
+                >
+                  {readAloud.active ? 'Stop reading' : 'Read aloud'}
+                </Button>
                 <span className="composer__shortcut-hint">⌘↵ / Ctrl↵</span>
                 {canQueue && (
                   <Button
@@ -693,6 +707,8 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
             )}
             {commandNotice ? <p className="hint" role="status">{commandNotice}</p> : null}
             {commandEntry ? <p className="hint">Command: {commandEntry.usage}</p> : null}
+            {readAloud.status ? <p className="hint" role="status">{readAloud.status}</p> : null}
+            {readAloud.error ? <p className="composer__error hint hint--error" role="alert">Read aloud error: {readAloud.error}</p> : null}
             {(dictation.status || dictation.error) && (
               <DevScope id="7e8z6vm" state={{ error: Boolean(dictation.error) }}>
                 {dictation.status ? <p className="hint" role="status">{dictation.status}</p> : null}
