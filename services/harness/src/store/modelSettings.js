@@ -37,6 +37,8 @@ const builtins = () => [
   ['kanban-assistant', 'Kanban assistant', HARNESS_KANBAN_MODEL],
 ].map(([id, label, model]) => ({
   id: `harness:${id}`, pluginId: 'harness', label, group: 'Internal services',
+  description: 'Runs with native tools disabled. Supported providers: Claude and Cursor.',
+  supportedProviders: ['claude', 'cursor'],
   allowInherit: false, mode: 'ask', default: { provider: 'claude', model: model?.trim() || 'claude-sonnet-5-5' },
 }))
 
@@ -58,6 +60,9 @@ const normalizeValue = (value, definition, { checkCatalog = true, preserved = []
     return { model: 'inherit' }
   }
   assertProviderMode(value.provider, definition.mode)
+  if (definition.supportedProviders && !definition.supportedProviders.includes(value.provider)) {
+    throw invalid(`${definition.id} requires native tools to be disabled; supported providers: ${definition.supportedProviders.join(', ')}`)
+  }
   if (value.model !== null && (typeof value.model !== 'string' || !value.model.trim() || value.model !== value.model.trim())) {
     throw invalid('model must be a nonempty model ID or null')
   }
@@ -89,13 +94,14 @@ const definitions = (workspace) => {
     const { id, pluginId, label, description, group, allowInherit, mode } = entry
     return { id, pluginId, label, ...(description === undefined ? {} : { description }),
       ...(group === undefined ? {} : { group }), allowInherit, ...(mode === undefined ? {} : { mode }),
+      ...(entry.supportedProviders ? { supportedProviders: entry.supportedProviders } : {}),
       default: normalizeValue(entry.default, entry, { checkCatalog: false }) }
   })
 }
 
 const readValues = (writeDir) => safeObject(readJson(settingsFile(writeDir), {}), 'Saved model settings')
 const describe = (entries, stored) => ({
-  settings: entries.map(entry => ({ ...entry, value: Object.hasOwn(stored, entry.id) ? stored[entry.id] : entry.default })),
+  settings: entries.map(({ supportedProviders, ...entry }) => ({ ...entry, value: Object.hasOwn(stored, entry.id) ? stored[entry.id] : entry.default })),
   values: Object.fromEntries(entries.filter(entry => Object.hasOwn(stored, entry.id)).map(entry => [entry.id, stored[entry.id]])),
 })
 
