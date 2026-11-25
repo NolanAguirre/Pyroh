@@ -24,7 +24,7 @@ const FIRST_MESSAGE_TEMPLATES = [
   {
     id: 'codeOnly',
     name: 'Write code only',
-    template: 'Make the requested changes and stop. The user builds, runs, and verifies.\nNo builds, servers, tests, linters, migrations, curl checks, or verification scripts unless the user asks in that message. Do not re-read the code in place of a lint pass.',
+    template: 'Make the requested changes and stop. The user builds, runs, and verifies.\nRun database deployments and npm installs as needed, but do not run any other deployments, builds, servers, tests, linters, curl checks, or verification scripts unless the user asks in that message. Do not re-read the code in place of a lint pass.',
   },
   {
     id: 'documentationOnRequest',
