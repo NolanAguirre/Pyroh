@@ -164,13 +164,13 @@ const NewSessionForm = ({
         </DevScope>
 
         <div className="new-session__provider-settings">
-          <div className={provider === 'codex' ? null : 'is-inactive'} inert={provider === 'codex' ? undefined : ''}>
+          <div className={provider === 'codex' ? undefined : 'is-inactive'} inert={provider !== 'codex'}>
             <CodexSettings devId="t3q8j5n" value={codex} model={selectedModel} onChange={setCodex} />
           </div>
-          <div className={provider === 'grok' ? null : 'is-inactive'} inert={provider === 'grok' ? undefined : ''}>
+          <div className={provider === 'grok' ? undefined : 'is-inactive'} inert={provider !== 'grok'}>
             <GrokSettings devId="m4x8r1q" value={grok} model={selectedModel} onChange={setGrok} />
           </div>
-          <div className={provider === 'claude' ? null : 'is-inactive'} inert={provider === 'claude' ? undefined : ''}>
+          <div className={provider === 'claude' ? undefined : 'is-inactive'} inert={provider !== 'claude'}>
             <ClaudeSettings devId="c46cfdw" value={claude} model={selectedModel} onChange={setClaude} />
           </div>
         </div>
