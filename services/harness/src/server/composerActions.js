@@ -69,7 +69,7 @@ const execute = async (sessionId, action, body = {}) => {
         return { status: 202, body: { automation: { id: prepared.prompt.promptAutomationId, sessionId, runId: run.id, status: 'scheduled' } } }
       }
       return { status: 200, body: await require('../harness/inputCommands').writeReply(session, '',
-        'Prompt automation scheduled.', 'prompt-automation', prepared.prompt) }
+        '', 'prompt-automation', prepared.prompt) }
     }
   }
   const command = await inputCommand(sessionId, body)

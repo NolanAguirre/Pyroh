@@ -521,13 +521,17 @@ router.delete('/sessions/:id/queue/:messageId', (req, res) => {
 
 // Only free text is spellchecked and rewritten; secrets, an answer that picks an
 // offered option, or any answer to an options-only question must reach the store unchanged.
+const AUTOMATION_ONLY_ANSWER = Symbol('automation-only-answer')
 const correctAnswer = async (sessionId, qid, answer) => {
   if (typeof answer !== 'string') return answer
   const question = questionStore.loadQuestion(sessionId, qid, config.writeDir)
-  if (!question || question.secret || question.allowFreeText === false || question.options.includes(answer)) return answer
+  if (!question || question.status !== 'pending' || question.secret || question.allowFreeText === false || question.options.includes(answer)) return answer
   const automations = require('../store/promptAutomations')
   const prepared = automations.prepare(sessionId, require('../prompt/provenance').userPrompt(answer), config.writeDir)
   if (question.runId) automations.replayStart(prepared.prompt.promptAutomationId, sessionId, question.runId, config.writeDir)
+  if (prepared.stripped && !prepared.prompt.text.trim()) return { [AUTOMATION_ONLY_ANSWER]: true,
+    automation: { id: prepared.prompt.promptAutomationId, sessionId, runId: question.runId,
+      status: prepared.prompt.promptAutomationId ? 'scheduled' : 'skipped' } }
   const corrected = await correctText(prepared.prompt.text, { first: false })
   const session = sessionStore.loadSession(sessionId, config.writeDir)
   const run = question.runId ? sessionStore.loadRun(sessionId, question.runId, config.writeDir) : null
@@ -544,6 +548,7 @@ router.post('/sessions/:id/questions/:qid/answer', async (req, res) => {
   const { answer } = req.body || {}
   if (answer === undefined) return res.status(400).json({ error: 'answer is required' })
   const corrected = await correctAnswer(req.params.id, req.params.qid, answer)
+  if (corrected?.[AUTOMATION_ONLY_ANSWER]) return res.json({ automation: corrected.automation })
   try {
     res.json({ answer: Harness.answer(req.params.id, req.params.qid, corrected) })
   } catch (err) {

@@ -33,21 +33,23 @@ const validToken = value => typeof value === 'string' && /^[a-f0-9-]{36}$/.test(
 // details live here, outside prompt documents and provider request metadata.
 const prepare = (sessionId, document, writeDir = config.writeDir) => {
   if (document.promptAutomationsParsed) return { prompt: document, matches: [], stripped: false }
-  const parsed = require('../prompt/automations').stripPrompt(document, { messageType: document.messageType, writeDir })
-  if (document.messageType === 'user') parsed.prompt = { ...parsed.prompt, promptAutomationsParsed: true }
-  if (!parsed.matches.length) return { ...parsed, stripped: parsed.prompt.text !== document.text }
-  const session = loadSession(sessionId, writeDir)
-  if (!session) throw Object.assign(new Error('session not found'), { status: 404 })
-  const id = crypto.randomUUID()
-  change(writeDir, state => {
-    if (state.submissions.filter(item => !item.retired).length >= 10000) throw new Error('Too many pending prompt automations')
-    state.submissions.push({ id, originSessionId: sessionId, workspaceId: session.workspaceId,
-      sessionId: null, runId: null, createdAt: Date.now(), seen: [],
-      matches: parsed.matches.filter(match => match.rule.enabled).map(match => ({
-        rule: match.rule, arguments: match.arguments, fingerprint: hash(match.rule),
-      })) })
+  return require('../prompt/automations').withRulesLock(writeDir, () => {
+    const parsed = require('../prompt/automations').stripPrompt(document, { messageType: document.messageType, writeDir })
+    if (document.messageType === 'user') parsed.prompt = { ...parsed.prompt, promptAutomationsParsed: true }
+    if (!parsed.matches.length) return { ...parsed, stripped: parsed.prompt.text !== document.text }
+    const session = loadSession(sessionId, writeDir)
+    if (!session) throw Object.assign(new Error('session not found'), { status: 404 })
+    const id = crypto.randomUUID()
+    change(writeDir, state => {
+      if (state.submissions.filter(item => !item.retired).length >= 10000) throw new Error('Too many pending prompt automations')
+      state.submissions.push({ id, originSessionId: sessionId, workspaceId: session.workspaceId,
+        sessionId: null, runId: null, createdAt: Date.now(), seen: [],
+        matches: parsed.matches.filter(match => match.rule.enabled).map(match => ({
+          rule: match.rule, arguments: match.arguments, fingerprint: hash(match.rule),
+        })) })
+    })
+    return { ...parsed, stripped: true, prompt: { ...parsed.prompt, promptAutomationId: id } }
   })
-  return { ...parsed, stripped: true, prompt: { ...parsed.prompt, promptAutomationId: id } }
 }
 
 const bind = (token, sessionId, runId, writeDir = config.writeDir) => {
