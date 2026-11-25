@@ -27,7 +27,7 @@ const inputCommand = async (sessionId, { prompt, images, promptProvenance } = {}
   }
 }
 
-const startRun = async (sessionId, requested, { prompt, images, provider, model, targetMode, runAfterSessionId, forkRetryKey, promptProvenance }) => {
+const startRun = async (sessionId, requested, { prompt, images, provider, model, codex, grok, claude, targetMode, runAfterSessionId, forkRetryKey, promptProvenance }) => {
   const session = sessionStore.loadSession(sessionId, config.writeDir)
   if (!session) throw fail('session not found', 404)
   const mode = requested || Harness.replyMode(session)
@@ -38,7 +38,7 @@ const startRun = async (sessionId, requested, { prompt, images, provider, model,
   try {
     const corrected = await correctText(prompt)
     const run = await Harness.run(sessionId, {
-      prompt: corrected, images, promptProvenance: typeof prompt === 'string' ? { ...userPrompt(corrected, prompt), promptAutomationId: promptProvenance?.promptAutomationId, promptAutomationsParsed: true } : undefined, mode, provider, model, targetMode, runAfterSessionId, forkRetryKey,
+      prompt: corrected, images, promptProvenance: typeof prompt === 'string' ? { ...userPrompt(corrected, prompt), promptAutomationId: promptProvenance?.promptAutomationId, promptAutomationsParsed: true } : undefined, mode, provider, model, codex, grok, claude, targetMode, runAfterSessionId, forkRetryKey,
     })
     if (run && run.queued) return { status: 202, body: { session: run.session } }
     if (entry.pipeline) return { status: 202, body: run }

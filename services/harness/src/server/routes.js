@@ -34,6 +34,8 @@ router.get('/kanban/requests/:id', require('../routes/getKanbanAssistant'))
 
 router.get('/session-defaults', require('../routes/getSessionDefaults'))
 router.put('/session-defaults', require('../routes/saveSessionDefaults'))
+router.get('/model-settings', require('../routes/getModelSettings'))
+router.patch('/model-settings', require('../routes/patchModelSettings'))
 
 router.get('/council/config', require('../routes/getCouncilConfig'))
 router.put('/council/config', require('../routes/saveCouncilConfig'))

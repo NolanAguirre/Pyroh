@@ -1,12 +1,19 @@
-import type { CoreMode, PhasePipeline, PluginDefinition, PluginManifest, PluginMode, PromptDocument, PromptOverlay, PromptProvenance, RunOptions, SavedModeDescriptor } from './types'
+import type { CoreMode, ModelSettingDefinition, ModelSettingValue, PhasePipeline, PluginDefinition, PluginManifest, PluginMode, PromptDocument, PromptOverlay, PromptProvenance, RunOptions, SavedModeDescriptor } from './types'
 
 export const SDK_VERSION = 1 as const
 export const CORE_MODES: readonly CoreMode[] = ['agent', 'ask', 'plan']
 export const BOOLEAN_MODE_FIELDS = ['terse', 'delegationEligible', 'promptOptional', 'newSession', 'autoName', 'snapshot', 'savePlan', 'steerable'] as const
 const ID = /^[a-z0-9][a-z0-9-]*$/
+const UNSAFE_KEYS = new Set(['__proto__', 'prototype', 'constructor'])
 export const validationError = (message: string): Error & { status: number } => Object.assign(new Error(message), { status: 400 })
 export const record = (value: unknown, name: string): Record<string, unknown> => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw validationError(`${name} must be an object`)
+  const prototype = Object.getPrototypeOf(value)
+  if (prototype !== Object.prototype && prototype !== null) throw validationError(`${name} must be a plain object`)
+  for (const key of Reflect.ownKeys(value)) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key)
+    if (typeof key !== 'string' || UNSAFE_KEYS.has(key) || !descriptor || !('value' in descriptor) || !descriptor.enumerable) throw validationError(`${name} contains an unsafe field`)
+  }
   return value as Record<string, unknown>
 }
 const string = (value: unknown, name: string, nonempty = false): string => {
@@ -15,8 +22,42 @@ const string = (value: unknown, name: string, nonempty = false): string => {
 }
 const id = (value: unknown, name: string): string => {
   const result = string(value, name, true)
-  if (!ID.test(result)) throw validationError(`${name} must be a lowercase mode/plugin id`)
+  if (!ID.test(result) || UNSAFE_KEYS.has(result)) throw validationError(`${name} must be a lowercase mode/plugin id`)
   return result
+}
+export const validateModelSettingValue = (value: unknown): ModelSettingValue => {
+  const input = record(value, 'model setting value')
+  const allowed = ['provider', 'model', 'codex', 'grok', 'claude']
+  for (const key of Object.keys(input)) if (!allowed.includes(key)) throw validationError(`unknown model setting value field: ${key}`)
+  if (input.model === 'inherit') {
+    if (Object.keys(input).length !== 1) throw validationError('inherit model setting must contain only model')
+    return value as ModelSettingValue
+  }
+  string(input.provider, 'model setting provider', true)
+  if (input.model !== null) string(input.model, 'model setting model', true)
+  for (const key of ['codex', 'grok', 'claude']) {
+    if (input[key] !== undefined) validateJson(record(input[key], `model setting ${key}`), `model setting ${key}`)
+  }
+  return value as ModelSettingValue
+}
+export const validateModelSettings = (value: unknown): ModelSettingDefinition[] => {
+  if (!Array.isArray(value)) throw validationError('plugin.modelSettings must be an array')
+  const seen = new Set<string>()
+  for (const item of value) {
+    const input = record(item, 'model setting definition')
+    const allowed = ['id', 'label', 'description', 'group', 'allowInherit', 'mode', 'default']
+    for (const key of Object.keys(input)) if (!allowed.includes(key)) throw validationError(`unknown model setting definition field: ${key}`)
+    const settingId = id(input.id, 'model setting id')
+    if (seen.has(settingId)) throw validationError(`duplicate model setting id: ${settingId}`)
+    seen.add(settingId)
+    string(input.label, `${settingId}.label`, true)
+    for (const key of ['description', 'group']) if (input[key] !== undefined) string(input[key], `${settingId}.${key}`)
+    if (typeof input.allowInherit !== 'boolean') throw validationError(`${settingId}.allowInherit must be a boolean`)
+    if (input.mode !== undefined && !CORE_MODES.includes(input.mode as CoreMode)) throw validationError(`${settingId}.mode must be a core mode`)
+    const defaultValue = validateModelSettingValue(input.default)
+    if (defaultValue.model === 'inherit' && !input.allowInherit) throw validationError(`${settingId} does not allow inherit`)
+  }
+  return value as ModelSettingDefinition[]
 }
 export const validatePromptProvenance = (value: unknown): PromptProvenance => {
   const input = record(value, 'promptProvenance')
@@ -73,6 +114,7 @@ export const validatePipeline = (value: unknown): PhasePipeline => {
     for (const value of steps) {
       const step = record(value, 'pipeline step')
       const stepId = id(step.id, 'pipeline step.id')
+      if (step.modelSetting !== undefined) id(step.modelSetting, `${stepId}.modelSetting`)
       if (seen.has(stepId)) throw validationError(`duplicate pipeline step: ${stepId}`)
       seen.add(stepId)
       if (!CORE_MODES.includes(step.agentMode as CoreMode)) throw validationError(`${stepId}: invalid agentMode`)
@@ -94,6 +136,15 @@ const validateJson = (value: unknown, name: string, seen = new Set<object>()): v
   if (value === null || typeof value === 'string' || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))) return
   if (typeof value !== 'object' || !value || seen.has(value)) throw validationError(`${name} must contain JSON values`)
   seen.add(value)
+  if (Array.isArray(value)) {
+    if (Object.getPrototypeOf(value) !== Array.prototype) throw validationError(`${name} must contain plain arrays`)
+    for (const key of Reflect.ownKeys(value)) {
+      if (key === 'length') continue
+      const descriptor = Object.getOwnPropertyDescriptor(value, key)
+      if (typeof key !== 'string' || !/^(0|[1-9][0-9]*)$/.test(key) || !descriptor || !('value' in descriptor)) throw validationError(`${name} contains an unsafe array field`)
+    }
+    if (Object.keys(value).length !== value.length) throw validationError(`${name} must not contain sparse arrays`)
+  } else record(value, name)
   for (const item of Object.values(value)) validateJson(item, name, seen)
   seen.delete(value)
 }
@@ -106,6 +157,7 @@ const validateBehavior = (input: Record<string, unknown>): void => {
 export const validateMode = (value: unknown): PluginMode => {
   const input = record(value, 'mode')
   id(input.id, 'mode.id')
+  if (input.modelSetting !== undefined) id(input.modelSetting, `${input.id}.modelSetting`)
   if (input.base !== undefined && !CORE_MODES.includes(input.base as CoreMode)) throw validationError(`${input.id}: base must be one of ${CORE_MODES.join(', ')}`)
   validateBehavior(input)
   if (input.interaction !== undefined && !['turn', 'continuation', 'fork'].includes(String(input.interaction))) throw validationError(`${input.id}: invalid interaction`)
@@ -123,6 +175,10 @@ export const validateMode = (value: unknown): PluginMode => {
 export const validatePlugin = (value: unknown): PluginDefinition => {
   const input = record(value, 'plugin')
   if (input.manifest !== undefined) validateManifest(input.manifest)
+  if (input.modelSettings !== undefined) {
+    validateModelSettings(input.modelSettings)
+    if (!input.manifest) throw validationError('plugin.modelSettings requires a manifest')
+  }
   if (input.getModes !== undefined && typeof input.getModes !== 'function') throw validationError('plugin.getModes must be a function')
   if (input.getPrompts !== undefined && typeof input.getPrompts !== 'function') throw validationError('plugin.getPrompts must be a function')
   if (input.prompts !== undefined) validatePromptOverlay(input.prompts)
@@ -168,6 +224,11 @@ export const definePlugin = <T extends PluginDefinition>(plugin: T): T => {
 export const validateSavedDescriptor = (value: unknown): SavedModeDescriptor => {
   const input = record(value, 'saved mode descriptor')
   id(input.id, 'saved mode descriptor.id')
+  if (input.modelSetting !== undefined) {
+    const parts = string(input.modelSetting, 'saved mode descriptor.modelSetting', true).split(':')
+    if (parts.length !== 2) throw validationError('saved mode descriptor.modelSetting must be a registry id')
+    for (const part of parts) id(part, 'saved mode descriptor.modelSetting')
+  }
   if (input.sourceSessionId !== undefined) string(input.sourceSessionId, 'saved mode descriptor.sourceSessionId', true)
   if (!CORE_MODES.includes(input.base as CoreMode)) throw validationError('saved mode descriptor.base must be a core mode')
   validateBehavior(input)

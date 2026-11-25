@@ -56,11 +56,11 @@ const createSession = ({ workspaceId, provider, model, codex, grok, claude, summ
   if (!workspaceId) throw new Error('workspaceId is required')
   const workspace = workspaceStore.loadWorkspace(workspaceId, writeDir)
   if (!workspace) throw new Error(`workspace not found: ${workspaceId}`)
-  if (briefing && (workspaceId !== workspaceStore.SYSTEM_WORKSPACE_ID || provider !== 'claude' || summarySource)) {
-    throw new Error('Briefing requires its internal Claude session')
+  if (briefing && (workspaceId !== workspaceStore.SYSTEM_WORKSPACE_ID || summarySource)) {
+    throw new Error('Briefing requires its internal session')
   }
-  if (kanbanTarget && (workspaceId !== workspaceStore.KANBAN_WORKSPACE_ID || provider !== 'claude' || summarySource || briefing || !kanbanTarget.boardId)) {
-    throw new Error('Kanban requests require their internal Claude session and target board')
+  if (kanbanTarget && (workspaceId !== workspaceStore.KANBAN_WORKSPACE_ID || summarySource || briefing || !kanbanTarget.boardId)) {
+    throw new Error('Kanban requests require their internal session and target board')
   }
   const id = summarySource
     ? `s_${crypto.createHash('sha256').update(`summary:${summarySource.sessionId}`).digest('hex').slice(0, 32)}`

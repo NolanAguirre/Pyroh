@@ -11,6 +11,7 @@ const { attachLog, readControlIntent, clearControl, removePid } = require('./dae
 const runLifecycle = require('../store/runLifecycle')
 const registry = require('../registry')
 const prompts = require('../prompts')
+const { resolveModelSetting } = require('../store/modelSettings')
 
 const promptFor = (step, vars, provider, context = {}) =>
   prompts.render(step.promptKey, vars, provider, context)
@@ -212,8 +213,11 @@ const runPipelineDaemon = async ({ sessionId, mode, resume = false }) => {
     }
     const agentMode = step.agentMode
     const parent = sessionStore.loadSession(sessionId, writeDir) || session
-    const assembled = promptForWithProvenance(step, vars, parent.provider,
-      { ...sessionContext(parent, agentMode), messageType: 'agent' }, { ...parent.sourcePlanProvenance, messageType: 'agent' })
+    const target = resolveModelSetting(step.modelSetting, {
+      workspace: registry.sessionWorkspace(parent), parent, explicit: parent.workflowTarget || {}, mode: agentMode,
+    })
+    const assembled = promptForWithProvenance(step, vars, target.provider,
+      { ...sessionContext({ ...parent, ...target }, agentMode), messageType: 'agent' }, { ...parent.sourcePlanProvenance, messageType: 'agent' })
     const prompt = assembled.text
 
     const record = sessionStore.writeStepRun(
@@ -274,6 +278,8 @@ const runPipelineDaemon = async ({ sessionId, mode, resume = false }) => {
         parent,
         parentRunId: workflowRun.id,
         mode: agentMode,
+        modelSetting: step.modelSetting,
+        target,
         prompt: sendPrompt,
         promptProvenance: assembled,
         name: phase ? `Phase ${phase}: ${step.label || step.id}` : step.label || step.id,

@@ -18,6 +18,7 @@ const { requestChatName } = require('../categorizer')
 const prompts = require('../prompts')
 const { sessionModel, sessionContext } = require('../prompt/context')
 const { isDelegatedChild, detachDelegation } = require('../store/delegationBoundary')
+const { resolveModelSetting, targetOptions } = require('../store/modelSettings')
 
 const workflowMode = (session) => {
   if (!session?.mode) return null
@@ -45,6 +46,7 @@ const lastPluginRun = (sessionId, mode) =>
 // A session spawned from the source runs on the picked provider and model,
 // falling back to the source's.
 const resolveSpawnTarget = (source, target = {}) => {
+  if (target.model === 'inherit') return resolveModelSetting(null, { parent: source, explicit: { model: 'inherit' } })
   const provider = target.provider || source.provider
   if (!listProviders().includes(provider)) {
     throw Object.assign(new Error(`unknown provider: ${provider}`), { status: 400 })
@@ -57,12 +59,15 @@ const resolveSpawnTarget = (source, target = {}) => {
 }
 
 // Provider options such as reasoning effort only carry over to the same provider and model.
-const spawnSessionFields = (source, { provider, model }) => {
+const spawnSessionFields = (source, { provider, model, codex, grok, claude }) => {
   const keepOptions = provider === source.provider && (model || null) === (sessionModel(source) || null)
   return {
     provider,
     model,
     ...(keepOptions ? { codex: source.codex, grok: source.grok, claude: source.claude } : {}),
+    ...(codex === undefined ? {} : { codex }),
+    ...(grok === undefined ? {} : { grok }),
+    ...(claude === undefined ? {} : { claude }),
   }
 }
 
@@ -75,7 +80,7 @@ const resolveNewChatTarget = (source, target = {}) => {
   if (entry.kind !== 'turn') {
     throw Object.assign(new Error(`new chat cannot start in ${mode} mode`), { status: 400 })
   }
-  return { provider, model, mode }
+  return { ...spawnSessionFields(source, { ...target, provider, model }), mode }
 }
 
 const spawnRun = (sessionId, action, { mode, prompt, images, promptProvenance, autoName = false, handoff, plugin, onPrepared, allowQueued = false, delegationDelivery, queuedMessage, forkStart = false, userSentAt }) => {
@@ -123,7 +128,7 @@ const spawnRun = (sessionId, action, { mode, prompt, images, promptProvenance, a
   } finally { if (owned) lock.release() }
 }
 
-const spawnWorkflow = (sessionId, { mode, resume = false, prompt, promptProvenance, images } = {}) => {
+const spawnWorkflow = (sessionId, { mode, resume = false, prompt, promptProvenance, images, ...target } = {}) => {
   if (images?.length) throw Object.assign(new Error('Image attachments are not supported in workflow mode'), { status: 400 })
   const lock = sessionLock.acquire(sessionId, config.writeDir)
   try {
@@ -145,7 +150,7 @@ const spawnWorkflow = (sessionId, { mode, resume = false, prompt, promptProvenan
     if (resume) args.push('--resume')
     sessionStore.updateSession(sessionId, {
       mode, status: 'running', workflowPlugin: registry.turnDescriptor(entry),
-      ...(!resume ? { currentPhase: null, currentStep: null, totalPhases: null } : {}),
+      ...(!resume ? { currentPhase: null, currentStep: null, totalPhases: null, workflowTarget: targetOptions(target) } : {}),
     }, config.writeDir)
     const pid = requestSpawn(args, lock)
     if (chatInteractionStore.isUserMessage({ prompt, promptProvenance })) chatInteractionStore.recordUser(sessionId, Date.now(), config.writeDir)
@@ -276,9 +281,16 @@ const pluginContext = (source, session, harness, options, runId = null) => ({
 const preparePluginTurn = async (source, plugin, harness, options = {}) => {
   options = normalizeRunOptions(options)
   options.images = imageStore.normalizeImages(source.id, options.images, config.writeDir)
+  const target = resolveModelSetting(plugin.modelSetting, {
+    workspace: harness.workspace, parent: source, explicit: options, mode: plugin.base,
+  })
+  registry.requireMode(harness.workspace, plugin.id, { harness, provider: target.provider })
+  options = { ...options, ...target }
   let session = source
-  if (plugin.newSession) {
-    const created = harness.sessions.create({ provider: options.provider, model: options.model })
+  const changedTarget = target.provider !== source.provider || target.model !== (sessionModel(source) || null) ||
+    ['codex', 'grok', 'claude'].some(provider => target[provider] !== undefined && JSON.stringify(target[provider]) !== JSON.stringify(source[provider]))
+  if (plugin.newSession || changedTarget) {
+    const created = createSession({ workspaceId: harness.workspace.id, ...target })
     session = sessionStore.updateSession(created.id, {
       mode: plugin.id, sourceSessionId: source.id,
       ...(plugin.sessionName ? { name: plugin.sessionName } : {}),
@@ -303,7 +315,12 @@ const preparePluginTurn = async (source, plugin, harness, options = {}) => {
 }
 
 const runPlugin = async (source, plugin, harness, options) => {
-  if (plugin.launch) return plugin.launch(pluginContext(source, source, harness, options), harness)
+  if (plugin.launch) {
+    const target = plugin.modelSetting ? resolveModelSetting(plugin.modelSetting, {
+      workspace: harness.workspace, parent: source, explicit: options, mode: plugin.base,
+    }) : targetOptions(options)
+    return plugin.launch(pluginContext(source, source, harness, { ...options, ...target }), harness)
+  }
   const prepared = await preparePluginTurn(source, plugin, harness, options)
   return spawnRun(prepared.session.id, 'run', {
     mode: plugin.id, prompt: prepared.prompt, promptProvenance: prepared.promptProvenance,
@@ -353,7 +370,7 @@ const run = async (sessionId, input = {}) => {
     const plugin = entry.kind === 'plugin' ? lastPluginRun(sessionId, mode) || registry.turnDescriptor(entry) : undefined
     return spawnRun(sessionId, 'run', { mode, ...resumeInput(source, mode, prompt, promptProvenance), images, plugin })
   }
-  if (entry.pipeline) return spawnWorkflow(sessionId, { mode, prompt, promptProvenance })
+  if (entry.pipeline) return spawnWorkflow(sessionId, { mode, prompt, promptProvenance, ...targetOptions(options) })
   if (entry.kind === 'plugin') {
     if (!harness) throw Object.assign(new Error(`${mode}: plugin modes need a workspace`), { status: 400 })
     return runPlugin(source, entry, harness, { ...options, mode })

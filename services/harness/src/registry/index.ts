@@ -1,8 +1,9 @@
 import type { Decision, HarnessApi, PluginDefinition, RegistryKind, SavedModeDescriptor, Session, Workspace } from '../sdk'
-import { validateSavedDescriptor } from '../sdk'
+import { validateSavedDescriptor, validationError } from '../sdk'
 import * as builtins from './builtins'
-import { modeDefaults, normalizeMode } from './schema'
-import type { ModeEntry, ModeInput, Rule, Scope } from './schema'
+import { modeDefaults, normalizeMode, normalizeModelSettings } from './schema'
+import type { ModelSettingDescriptor, ModeEntry, ModeInput, Rule, Scope } from './schema'
+export type { ModelSettingDescriptor } from './schema'
 import { BUNDLED_PLUGINS, bundledPlugins, loadPlugins } from './sources'
 
 const { formatError }: { formatError(error: unknown): string } = require('../store/formatError')
@@ -36,6 +37,7 @@ export interface ResolvedRegistry {
   rules: Rule[]
   policies: Policy[]
   modes: ModeEntry[]
+  modelSettings: ModelSettingDescriptor[]
   tools: (builtins.Tool & { scope: Scope; source: string })[]
   panels: (builtins.Panel & { scope: Scope; source: string })[]
 }
@@ -52,7 +54,8 @@ export const builtinMode = (id: string): ModeEntry | null => {
       const modes = plugin.exports.getModes?.(undefined as unknown as HarnessApi) || []
       if (!Array.isArray(modes)) throw new Error('getModes() must return an array')
       const seen = new Set<string>()
-      const entries = modes.map(mode => normalizeMode(mode, { reserved: RESERVED_MODES, seen }))
+      const modelSettings = normalizeModelSettings(plugin.exports)
+      const entries = modes.map(mode => normalizeMode(mode, { reserved: RESERVED_MODES, seen, modelSettings }))
       const entry = entries.find(mode => mode.id === id)
       if (entry) return { ...entry, manifest: plugin.exports.manifest, scope: 'bundled', source: plugin.name, file: plugin.file }
     } catch (error) { log(`failed to load modes from ${plugin.file}: ${formatError(error)}`) }
@@ -73,6 +76,7 @@ export const turnDescriptor = (entry: ModeEntry, instructions?: string | null): 
   const { instructions: _callback, ...overrides } = entry.turnOverrides || {}
   return validateSavedDescriptor({
     id: entry.id, base: entry.base,
+    ...(entry.modelSetting !== undefined ? { modelSetting: entry.modelSetting } : {}),
     kind: entry.kind === 'workflow' ? 'workflow' : 'plugin',
     ...overrides,
     ...(entry.manifest ? { manifest: { ...entry.manifest } } : {}),
@@ -94,21 +98,29 @@ export const resolve = (workspace: Workspace | null, { harness }: ResolveOptions
   const sources: SourceDescription[] = [{ scope: 'builtin', name: 'builtin', file: null, error: null, modes: BUILTIN_MODES.map(mode => mode.id) }]
   const pluginModes = new Map<string, ModeEntry>()
   const bundledIds = new Set<string>()
+  const pluginIds = new Set<string>()
+  const modelSettings = new Map<string, ModelSettingDescriptor>()
   const policies: Policy[] = []
   for (const plugin of loadPlugins(workspace)) {
     const source: SourceDescription = { scope: plugin.scope, name: plugin.name, file: plugin.file, error: plugin.error, modes: [] }
     sources.push(source)
     if (!plugin.exports) continue
     try {
+      const settings = normalizeModelSettings(plugin.exports)
+      const pluginId = plugin.exports.manifest?.id
+      if (pluginId && pluginIds.has(pluginId)) throw validationError(`duplicate plugin id: ${pluginId}`)
+      for (const setting of settings) if (modelSettings.has(setting.id)) throw validationError(`duplicate model setting id: ${setting.id}`)
       const list = typeof plugin.exports.getModes === 'function' ? plugin.exports.getModes(api as HarnessApi) : []
       if (!Array.isArray(list)) throw new Error('getModes() must return an array')
       const seen = new Set<string>()
       const reserved = new Set([...RESERVED_MODES, ...bundledIds, ...(plugin.scope === 'bundled' ? [] : BUNDLED_PLUGINS)])
       const entries: ModeEntry[] = list.map(mode => ({
-        ...normalizeMode(mode, { reserved, seen }),
+        ...normalizeMode(mode, { reserved, seen, modelSettings: settings }),
         ...(plugin.exports?.manifest ? { manifest: plugin.exports.manifest } : {}),
         scope: plugin.scope, source: plugin.name, file: plugin.file,
       }))
+      if (pluginId) pluginIds.add(pluginId)
+      for (const setting of settings) modelSettings.set(setting.id, setting)
       for (const entry of entries) {
         const shadowed = pluginModes.get(entry.id)
         pluginModes.set(entry.id, shadowed ? { ...entry, shadows: `${shadowed.scope}:${shadowed.source}` } : entry)
@@ -118,6 +130,7 @@ export const resolve = (workspace: Workspace | null, { harness }: ResolveOptions
     } catch (error) {
       source.error = formatError(error)
       log(`failed to load modes from ${plugin.file}: ${source.error}`)
+      continue
     }
     if (typeof plugin.exports.policy === 'function') policies.push({ scope: plugin.scope, name: plugin.name, file: plugin.file, fn: plugin.exports.policy })
   }
@@ -125,10 +138,12 @@ export const resolve = (workspace: Workspace | null, { harness }: ResolveOptions
   return {
     workspace: workspace || null, sources, ruleSets, rules: ruleSets.flatMap(set => set.rules), policies,
     modes: [...BUILTIN_MODES, ...pluginModes.values()],
+    modelSettings: [...modelSettings.values()],
     tools: builtins.TOOLS.map(tool => ({ ...tool, scope: 'builtin', source: 'builtin' })),
     panels: builtins.PANELS.map(panel => ({ ...panel, scope: 'builtin', source: 'builtin' })),
   }
 }
+export const listModelSettings = (workspace: Workspace | null): ModelSettingDescriptor[] => resolve(workspace).modelSettings
 const defaultDecision = (resolved: ResolvedRegistry, kind: RegistryKind, id: string, mode?: string): Decision => {
   if (kind !== 'tool') return { effect: 'allow', by: 'default', reason: `${kind} is registered` }
   const tool = resolved.tools.find(item => item.id === id)

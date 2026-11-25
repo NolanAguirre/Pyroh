@@ -1,9 +1,18 @@
 import { definePlugin, type PluginDefinition } from 'harness/sdk'
 
 export default definePlugin({
-  manifest: { id: 'new-chat', version: '1.0.0', sdkVersion: 1 },
+  manifest: { id: 'new-chat', version: '1.1.0', sdkVersion: 1 },
+  modelSettings: [{
+    id: 'summary',
+    label: 'Summarize handoff',
+    group: 'New chat',
+    allowInherit: true,
+    mode: 'plan',
+    default: { model: 'inherit' },
+  }],
   getModes: () => [{
     id: 'new-chat',
+    modelSetting: 'summary',
     interaction: 'continuation',
     label: 'New chat',
     hint: 'Summarizes this chat into a handoff prompt and continues it in a new session with the provider and model you choose.',

@@ -87,8 +87,8 @@ const runOneTurn = async ({
   const summarizer = ['session-summarizer', 'harness-briefing'].includes(session.internalRole)
   const kanbanAssistant = session.internalRole === 'kanban-assistant'
   const promptFree = summarizer || kanbanAssistant
-  if (promptFree && (fresh || session.provider !== 'claude')) {
-    throw new Error('Internal summaries and briefings require their persistent Claude conversation')
+  if (promptFree && fresh) {
+    throw new Error('Internal agent calls require their managed persistent conversation')
   }
   if (kanbanAssistant && (session.workspaceId !== workspaceStore.KANBAN_WORKSPACE_ID || !session.kanbanTarget?.boardId)) {
     throw new Error('Kanban assistant target is missing')

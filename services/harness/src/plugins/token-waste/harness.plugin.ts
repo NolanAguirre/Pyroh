@@ -1,9 +1,18 @@
 import { definePlugin, type PluginDefinition } from 'harness/sdk'
 
 export default definePlugin({
-  manifest: { id: 'token-waste', version: '1.0.0', sdkVersion: 1 },
+  manifest: { id: 'token-waste', version: '1.1.0', sdkVersion: 1 },
+  modelSettings: [{
+    id: 'analyze',
+    label: 'Analyze token waste',
+    group: 'Token waste',
+    allowInherit: true,
+    mode: 'ask',
+    default: { model: 'inherit' },
+  }],
   getModes: () => [{
     id: 'token-waste',
+    modelSetting: 'analyze',
     label: 'Token waste',
     hint: 'Explains token usage and records patterns for harness investigation over time.',
     base: 'ask',

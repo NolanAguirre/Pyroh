@@ -9,8 +9,8 @@ const { readJson, writeJson, ensureDir } = require('../store/jsonFile')
 const { errorMessage } = require('../store/formatError')
 const { agentPrompt } = require('../prompt/provenance')
 const kanban = require('./kanban')
+const { resolveInternalModelTarget } = require('./internalModelTarget')
 
-const HARNESS_KANBAN_MODEL = process.env.HARNESS_KANBAN_MODEL
 const DIRECTORY = path.join(paths.workspaceDir(workspaces.KANBAN_WORKSPACE_ID, config.writeDir), 'requests')
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), { status }) }
@@ -70,8 +70,8 @@ const request = async ({ requestId, boardId, workspaceId, prompt } = {}) => {
   try {
     const saved = readJson(file, null)
     if (saved) return reuse(saved)
-    const session = sessions.createSession({ workspaceId: internal.id, provider: 'claude',
-      model: HARNESS_KANBAN_MODEL?.trim() || 'claude-sonnet-5-5', kanbanTarget: target }, config.writeDir)
+    const session = sessions.createSession({ workspaceId: internal.id,
+      ...resolveInternalModelTarget('harness:kanban-assistant', internal), kanbanTarget: target }, config.writeDir)
     sessions.updateSession(session.id, { name: `Kanban: ${board.title}`, mode: 'ask' }, config.writeDir)
     const job = { id: requestId.toLowerCase(), input, target, sessionId: session.id, runId: null, createdAt: Date.now() }
     writeJson(file, job)

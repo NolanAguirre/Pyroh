@@ -31,8 +31,16 @@
     grid-template-columns: 1fr;
   }
 
-  .ui-settings__hotkey-list {
+  .ui-settings__hotkey-list,
+  .ui-settings__general,
+  .provider-settings,
+  .sidebar__more-menu-grid {
     grid-template-columns: 1fr;
+  }
+
+  .new-session .provider-picker,
+  .session-defaults .provider-picker {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .sidebar__header {

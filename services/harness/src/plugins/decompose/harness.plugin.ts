@@ -23,7 +23,29 @@ const parsePhaseCount = (text: string): { count: number } => {
 }
 
 export default definePlugin({
-  manifest: { id: 'decompose', version: '1.0.0', sdkVersion: 1 },
+  manifest: { id: 'decompose', version: '1.1.0', sdkVersion: 1 },
+  modelSettings: [{
+    id: 'count',
+    label: 'Count phases',
+    group: 'Decompose',
+    allowInherit: true,
+    mode: 'ask',
+    default: { model: 'inherit' },
+  }, {
+    id: 'plan',
+    label: 'Plan phases',
+    group: 'Decompose',
+    allowInherit: true,
+    mode: 'plan',
+    default: { model: 'inherit' },
+  }, {
+    id: 'execute',
+    label: 'Execute phases',
+    group: 'Decompose',
+    allowInherit: true,
+    mode: 'agent',
+    default: { model: 'inherit' },
+  }],
   getModes: () => [{
     id: 'decompose',
     label: 'Decompose',
@@ -35,6 +57,7 @@ export default definePlugin({
     pipeline: {
       once: [{
         id: 'count',
+        modelSetting: 'count',
         label: 'Count phases',
         agentMode: 'ask',
         promptKey: 'countPhases',
@@ -49,12 +72,14 @@ export default definePlugin({
       }],
       eachPhase: [{
         id: 'plan',
+        modelSetting: 'plan',
         label: 'Plan',
         agentMode: 'plan',
         promptKey: 'planPhase',
         write: 'plan.md',
       }, {
         id: 'execute',
+        modelSetting: 'execute',
         label: 'Execute',
         requiresPlan: true,
         agentMode: 'agent',

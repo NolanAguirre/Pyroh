@@ -203,7 +203,9 @@ const handleWorkflow = async (sessionId, flags) => {
     }
     sessionStore.updateSession(
       sessionId,
-      { mode, workflowPlugin: registry.turnDescriptor(entry), currentPhase: null, currentStep: null, totalPhases: null },
+      { mode, workflowPlugin: registry.turnDescriptor(entry), currentPhase: null, currentStep: null, totalPhases: null,
+        ...((flags.prompt || flags['plan-file'] || flags.provider !== undefined || flags.model !== undefined)
+          ? { workflowTarget: require('../store/modelSettings').targetOptions({ provider: flags.provider, model: flags.model }) } : {}) },
       config.writeDir,
     )
   }

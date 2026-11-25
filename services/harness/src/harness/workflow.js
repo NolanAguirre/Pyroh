@@ -2,23 +2,21 @@ const config = require('../config')
 const store = require('../store/sessionStore')
 const registry = require('../registry')
 const eventLog = require('../store/eventLog')
-const { sessionModel } = require('../prompt/context')
+const { resolveModelSetting } = require('../store/modelSettings')
 
 // Workflow steps are ordinary sessions. The controller owns their prompts and
 // sequencing; their daemons own the same turn lifecycle as ask, plan and execute.
-const runWorkflowTurn = async ({ parent, parentRunId, mode, prompt, promptProvenance, name, workflow, outputSchema, signal, onPrepared }) => {
+const runWorkflowTurn = async ({ parent, parentRunId, mode, modelSetting, target, prompt, promptProvenance, name, workflow, outputSchema, signal, onPrepared }) => {
   const writeDir = config.writeDir
   const delegation = require('./delegation')
   const Harness = require('./Harness')
   if (signal?.aborted) return { status: 'cancelled' }
-  registry.requireMode(registry.sessionWorkspace(parent), mode, { provider: parent.provider })
+  const workspace = registry.sessionWorkspace(parent)
+  const resolved = resolveModelSetting(modelSetting, { workspace, parent, explicit: target || parent.workflowTarget || {}, mode })
+  registry.requireMode(workspace, mode, { provider: resolved.provider })
   const created = store.createSession({
     workspaceId: parent.workspaceId,
-    provider: parent.provider,
-    model: sessionModel(parent),
-    codex: parent.codex,
-    grok: parent.grok,
-    claude: parent.claude,
+    ...resolved,
   }, writeDir)
   const session = store.updateSession(created.id, {
     mode, name, workflow, childKind: 'workflow',

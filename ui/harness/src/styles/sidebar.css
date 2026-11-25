@@ -40,7 +40,10 @@
 .popup__panel.sidebar__more-panel {
   min-width: 0;
   width: max-content;
-  padding: 2.75rem 1rem 1rem;
+  background: var(--bg-elev);
+  border: 0.0625rem solid var(--border);
+  border-radius: 0.875rem;
+  padding: 2rem;
 }
 
 .popup__panel.sidebar__toolbar-popup {
@@ -51,32 +54,102 @@
   height: calc(100dvh - 4rem);
   max-width: min(80vw, calc(100vw - 2rem));
   max-height: calc(100dvh - 4rem);
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-elev);
+  border: 0.0625rem solid var(--border);
+  border-radius: 0.875rem;
+  box-shadow: 0 1.5rem 4rem rgba(0, 0, 0, 0.65);
 }
 
 .sidebar__more-menu {
-  display: grid;
-  grid-template-columns: repeat(2, auto);
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  width: 100%;
+  max-width: 44rem;
+  margin: auto;
+  padding: 1.75rem;
+  background: var(--bg-elev-2);
+  border: 0.0625rem solid var(--border);
+  border-radius: 0.875rem;
+  box-shadow: 0 0.75rem 2rem rgba(0, 0, 0, 0.3);
+}
+
+.sidebar__more-menu-header {
+  display: flex;
+  flex-direction: column;
   gap: 0.25rem;
+  padding-bottom: 0.875rem;
+  border-bottom: 0.0625rem solid var(--border);
+}
+
+.sidebar__more-menu-title {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+.sidebar__more-menu-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
   align-items: stretch;
 }
 
 .sidebar__more-menu .button {
-  width: auto;
+  width: 100%;
   height: auto;
-  min-height: 1.75rem;
-  padding: 0.35rem 0.5rem;
+  min-height: 4.5rem;
+  padding: 0.875rem 1rem;
   justify-content: flex-start;
+  text-align: left;
+  background: var(--bg-elev);
+  border: 0.0625rem solid var(--border);
+  border-radius: 0.625rem;
+}
+
+.sidebar__more-menu .button:hover:not(:disabled) {
+  background: var(--bg);
+  border-color: var(--accent);
 }
 
 .sidebar__more-menu .button__label {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  width: 100%;
+}
+
+.sidebar__more-menu .button__label > svg {
+  width: 1.125rem;
+  height: 1.125rem;
+  flex-shrink: 0;
+  margin-top: 0.125rem;
+  color: var(--accent);
+}
+
+.sidebar__more-menu-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1875rem;
+  min-width: 0;
 }
 
 .sidebar__more-menu-label {
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--text);
   white-space: nowrap;
+}
+
+.sidebar__more-menu-desc {
+  font-size: 0.75rem;
+  font-weight: 400;
+  line-height: 1.35;
+  color: var(--text-dim);
+  white-space: normal;
 }
 
 .sidebar__workspace {

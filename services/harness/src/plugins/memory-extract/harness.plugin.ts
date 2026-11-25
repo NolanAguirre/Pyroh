@@ -1,9 +1,18 @@
 import { definePlugin, type PluginDefinition } from 'harness/sdk'
 
 export default definePlugin({
-  manifest: { id: 'memory-extract', version: '1.0.0', sdkVersion: 1 },
+  manifest: { id: 'memory-extract', version: '1.1.0', sdkVersion: 1 },
+  modelSettings: [{
+    id: 'extract',
+    label: 'Extract memories',
+    group: 'Memory extraction',
+    allowInherit: true,
+    mode: 'ask',
+    default: { model: 'inherit' },
+  }],
   getModes: () => [{
     id: 'memory-extract',
+    modelSetting: 'extract',
     label: 'Memories',
     hint: 'Reads the transcript and records proposed memories through the memory MCP.',
     base: 'ask',

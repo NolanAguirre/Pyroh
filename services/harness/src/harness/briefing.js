@@ -10,8 +10,8 @@ const { readJson, writeJson, ensureDir } = require('../store/jsonFile')
 const { errorMessage } = require('../store/formatError')
 const { agentPrompt } = require('../prompt/provenance')
 const { eligible, runMetadata, withIdleSource } = require('./idleSummarySource')
+const { resolveInternalModelTarget, applyInternalModelTarget } = require('./internalModelTarget')
 
-const HARNESS_BRIEFING_MODEL = process.env.HARNESS_BRIEFING_MODEL
 const DIRECTORY = path.join(paths.workspaceDir(workspaceStore.SYSTEM_WORKSPACE_ID, config.writeDir), 'briefing')
 const STATE_FILE = path.join(DIRECTORY, 'state.json')
 const SESSION_ID = `s_${crypto.createHash('sha256').update('harness-briefing').digest('hex').slice(0, 32)}`
@@ -166,14 +166,14 @@ const request = () => {
 const getSession = state => {
   const existing = sessionStore.loadSession(SESSION_ID, config.writeDir)
   if (existing) {
-    if (existing.internalRole !== 'harness-briefing' || existing.provider !== 'claude' ||
+    if (existing.internalRole !== 'harness-briefing' ||
       existing.workspaceId !== workspaceStore.SYSTEM_WORKSPACE_ID) throw new Error('Persistent briefing session was changed')
     return existing
   }
   if (state.report?.sessionId || state.pending?.runId) throw new Error('Persistent briefing session is missing')
   const system = workspaceStore.ensureSystemWorkspace(config.writeDir)
-  return sessionStore.createSession({ workspaceId: system.id, provider: 'claude',
-    model: HARNESS_BRIEFING_MODEL?.trim() || 'claude-sonnet-5-5', briefing: true }, config.writeDir)
+  return sessionStore.createSession({ workspaceId: system.id,
+    ...resolveInternalModelTarget('harness:briefing', system), briefing: true }, config.writeDir)
 }
 
 const pump = () => {
@@ -191,9 +191,9 @@ const pump = () => {
     if (!state.pending) return
     try {
       const current = state.pending.version === 2 && withSnapshotSources(state.pending.snapshot, () => {
-        const session = getSession(state)
+        let session = getSession(state)
         lease = sessionLock.acquire(session.id, config.writeDir)
-        sessionStore.recoverSession(session.id, config.writeDir)
+        session = sessionStore.recoverSession(session.id, config.writeDir)
         const pending = state.pending
         if (pending.runId) {
           const run = sessionStore.loadRun(session.id, pending.runId, config.writeDir)
@@ -217,9 +217,9 @@ const pump = () => {
           writeJson(STATE_FILE, state)
           return true
         }
-        sessionStore.updateSession(session.id, {
-          model: HARNESS_BRIEFING_MODEL?.trim() || 'claude-sonnet-5-5', mode: 'ask', name: 'Harness briefing',
-        }, config.writeDir)
+        applyInternalModelTarget(session, resolveInternalModelTarget('harness:briefing',
+          workspaceStore.loadWorkspace(session.workspaceId, config.writeDir)))
+        sessionStore.updateSession(session.id, { name: 'Harness briefing' }, config.writeDir)
         require('./Harness').spawnRun(session.id, 'run', {
           mode: 'ask', prompt: pending.prompt,
           promptProvenance: agentPrompt(pending.prompt, 'Harness-wide briefing snapshot'),

@@ -1,10 +1,22 @@
-import type { CoreMode, Effect, ModeBehavior, PluginManifest, PluginMode, RegistryKind } from '../sdk'
-import { BOOLEAN_MODE_FIELDS, record, validateMode, validationError } from '../sdk'
+import type { CoreMode, Effect, ModelSettingDefinition, ModeBehavior, PluginDefinition, PluginManifest, PluginMode, RegistryKind } from '../sdk'
+import { BOOLEAN_MODE_FIELDS, record, validateMode, validatePlugin, validationError } from '../sdk'
 import { MODES } from './builtins'
 
 export const WHERE_KEYS = ['workspace', 'mode', 'provider'] as const
 const KINDS: RegistryKind[] = ['mode', 'tool', 'panel']
 export type Scope = 'builtin' | 'bundled' | 'global' | 'workspace'
+export interface ModelSettingDescriptor extends ModelSettingDefinition {
+  pluginId: string
+}
+export const normalizeModelSettings = (value: PluginDefinition): ModelSettingDescriptor[] => {
+  const plugin = validatePlugin(value)
+  return (plugin.modelSettings || []).map(setting => ({
+    ...setting,
+    id: `${plugin.manifest!.id}:${setting.id}`,
+    pluginId: plugin.manifest!.id,
+    default: JSON.parse(JSON.stringify(setting.default)) as ModelSettingDefinition['default'],
+  }))
+}
 export interface ModeEntry extends PluginMode {
   base: CoreMode
   kind: 'turn' | 'plugin' | 'workflow'
@@ -59,17 +71,28 @@ export const modeDefaults = (raw: ModeInput): ModeEntry => {
     label,
   }
 }
-export const normalizeMode = (value: unknown, { reserved = new Set<string>(), seen = new Set<string>() } = {}): ModeEntry => {
+export const normalizeMode = (value: unknown, { reserved = new Set<string>(), seen = new Set<string>(), modelSettings = [] as ModelSettingDescriptor[] } = {}): ModeEntry => {
   const mode = validateMode(value)
   if (reserved.has(mode.id)) throw validationError(`mode id clashes with a reserved mode: ${mode.id}`)
   if (seen.has(mode.id)) throw validationError(`duplicate mode id: ${mode.id}`)
   seen.add(mode.id)
+  const modelSettingId = (reference: string): string => {
+    const setting = modelSettings.find(setting => setting.id === `${setting.pluginId}:${reference}`)
+    if (!setting) throw validationError(`${mode.id}: unknown local model setting: ${reference}`)
+    return setting.id
+  }
+  const pipeline = mode.pipeline ? {
+    once: mode.pipeline.once.map(step => ({ ...step, ...(step.modelSetting !== undefined ? { modelSetting: modelSettingId(step.modelSetting) } : {}) })),
+    eachPhase: mode.pipeline.eachPhase.map(step => ({ ...step, ...(step.modelSetting !== undefined ? { modelSetting: modelSettingId(step.modelSetting) } : {}) })),
+  } : undefined
   const turnOverrides: ModeBehavior = {}
   for (const key of BOOLEAN_MODE_FIELDS) if (mode[key] !== undefined) turnOverrides[key] = mode[key]
   if (mode.tools !== undefined) turnOverrides.tools = [...new Set(mode.tools)]
   if (mode.instructions !== undefined) turnOverrides.instructions = mode.instructions
   return modeDefaults({
     ...mode, base: mode.base || 'agent', kind: mode.pipeline ? 'workflow' : 'plugin', turnOverrides,
+    ...(mode.modelSetting !== undefined ? { modelSetting: modelSettingId(mode.modelSetting) } : {}),
+    ...(pipeline ? { pipeline } : {}),
     tools: [...new Set(mode.tools || [])],
     buildPrompt: mode.buildPrompt || ((ctx) => ctx.prompt),
     onComplete: mode.onComplete || null,

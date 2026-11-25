@@ -1,6 +1,22 @@
 export type CoreMode = 'agent' | 'ask' | 'plan'
 export type MaybePromise<T> = T | Promise<T>
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue }
+export type ModelSettingValue = {
+  provider: string
+  model: string | null
+  codex?: Record<string, JsonValue>
+  grok?: Record<string, JsonValue>
+  claude?: Record<string, JsonValue>
+} | { model: 'inherit' }
+export interface ModelSettingDefinition {
+  id: string
+  label: string
+  description?: string
+  group?: string
+  allowInherit: boolean
+  mode?: CoreMode
+  default: ModelSettingValue
+}
 
 export interface PromptSection {
   kind: 'system' | 'user' | 'rewritten' | 'context'
@@ -94,6 +110,7 @@ export interface PluginContext {
 }
 export interface PipelineStep {
   id: string
+  modelSetting?: string
   label?: string
   agentMode: CoreMode
   promptKey: string
@@ -117,6 +134,7 @@ export interface ModeBehavior {
 }
 export interface PluginMode extends ModeBehavior {
   id: string
+  modelSetting?: string
   interaction?: 'turn' | 'continuation' | 'fork'
   base?: CoreMode
   label?: string
@@ -184,6 +202,7 @@ export interface PromptOverlay {
 }
 export interface PluginDefinition {
   manifest?: PluginManifest
+  modelSettings?: ModelSettingDefinition[]
   getModes?: (api: HarnessApi) => PluginMode[]
   prompts?: PromptOverlay
   getPrompts?: (context: PromptContext) => PromptOverlay | null | undefined
@@ -233,6 +252,7 @@ export interface HarnessApi {
 }
 export interface SavedModeDescriptor extends Omit<ModeBehavior, 'instructions'> {
   id: string
+  modelSetting?: string
   sourceSessionId?: string
   base: CoreMode
   kind?: 'plugin' | 'workflow'
