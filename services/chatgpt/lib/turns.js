@@ -137,7 +137,9 @@ export const createTurns = (pool, conversations, oauth, provider, files) => {
       if (!streamStarted) throw error
       logUnexpectedError(error, { boundary: 'stream', action: 'send message', route: '/conversations/:id/messages' })
       if (error.providerStatus !== undefined || error.providerResponse) raw = { body: error.providerResponse ?? raw, http_status: error.providerStatus ?? error.status, request_id: error.requestId, content_type: error.contentType, ...(raw?.tool_activity ? { tool_activity: raw.tool_activity, tool_rounds: raw.tool_rounds } : {}) }
-      const message = controller.signal.aborted ? 'The response was interrupted. The partial reply was saved.' : publicError(error)
+      const reason = controller.signal.aborted ? 'The response was interrupted.' : publicError(error)
+      const toolGuidance = !controller.signal.aborted && error.code === 'server_is_overloaded' && raw?.tool_activity?.length ? ' Review tool activity and current files before retrying because file operations may already have completed.' : ''
+      const message = `${reason}${partial.trim() ? ' The partial reply was saved.' : ''}${toolGuidance}`
       if (error.providerResponse && !controller.signal.aborted && terminalStatus === 'interrupted') terminalStatus = 'failed'
       if (terminalStatus === 'completed') terminalStatus = 'interrupted'
       try {

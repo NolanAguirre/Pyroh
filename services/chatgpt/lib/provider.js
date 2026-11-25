@@ -1,4 +1,4 @@
-import { failure } from './errors.js'
+import { failure, providerFailure } from './errors.js'
 
 const JSON_LIMIT = 32 * 1024 * 1024
 const LINE_LIMIT = 16 * 1024 * 1024
@@ -59,9 +59,8 @@ export const createProvider = (oauth, config) => {
   const contexts = new WeakMap()
   const jsonError = (body, context) => {
     const sanitized = sanitizeBody(body)
-    const code = typeof sanitized?.error?.code === 'string' ? sanitized.error.code : undefined
     const message = safeDiagnostic(sanitized?.error?.message) || safeDiagnostic(sanitized?.error) || safeDiagnostic(sanitized?.detail) || safeDiagnostic(sanitized?.detail?.message) || `OpenAI request failed (${context.providerStatus})`
-    return Object.assign(failure(context.providerStatus >= 400 && context.providerStatus <= 599 ? context.providerStatus : 502, message, code), context, { providerResponse: sanitized })
+    return Object.assign(providerFailure(sanitized, context.providerStatus >= 400 && context.providerStatus <= 599 ? context.providerStatus : 502, message), context, { providerResponse: sanitized })
   }
   const providerError = async response => {
     const context = metadata(response)

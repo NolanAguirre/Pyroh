@@ -1,4 +1,4 @@
-import { failure } from './errors.js'
+import { failure, providerFailure } from './errors.js'
 import { fileTools, fileInstructions } from './files.js'
 
 const ROUND_LIMIT = 8
@@ -66,11 +66,11 @@ export const createResponses = (provider, files) => {
           }
           if (type === 'response.incomplete') {
             status = 'incomplete'
-            throw failure(502, 'OpenAI returned an incomplete response. The partial reply was saved.', event.response?.incomplete_details?.reason || 'response_incomplete')
+            throw failure(502, 'OpenAI returned an incomplete response.', event.response?.incomplete_details?.reason || 'response_incomplete')
           }
           if (type === 'response.failed' || type === 'error') {
             status = 'failed'
-            throw failure(502, 'OpenAI could not complete this response. The partial reply was saved.', event.response?.error?.code || event.code || 'response_failed')
+            throw providerFailure(event)
           }
           return false
         })
