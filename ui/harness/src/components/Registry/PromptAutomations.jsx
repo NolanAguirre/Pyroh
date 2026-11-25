@@ -80,7 +80,7 @@ const AutomationEditor = ({ initial, events, argumentTypes, onSaved, onCancel })
               </div>
             ))}
             <div className="prompt-automations__actions row">
-              <Button variant="secondary" size="sm" onClick={() => change('arguments', [...draft.arguments, { name: '', type: 'word' }])} disabled={saving || draft.arguments.some(argument => argument.type === 'text')}>Add captured argument</Button>
+              <Button variant="secondary" size="sm" onClick={() => change('arguments', [...draft.arguments, { name: '', type: 'word' }])} disabled={saving || draft.arguments.length >= 16 || draft.arguments.some(argument => argument.type === 'text')}>Add captured argument</Button>
             </div>
           </div>
           <div className="prompt-automations__section column">
@@ -93,9 +93,9 @@ const AutomationEditor = ({ initial, events, argumentTypes, onSaved, onCancel })
               </div>
             ))}
             <div className="prompt-automations__actions row">
-              <Button variant="secondary" size="sm" onClick={() => change('programArgs', [...draft.programArgs, ''])} disabled={saving}>Add program argument</Button>
+              <Button variant="secondary" size="sm" onClick={() => change('programArgs', [...draft.programArgs, ''])} disabled={saving || draft.programArgs.length >= 64}>Add program argument</Button>
             </div>
-            <TextField label="Timeout in seconds" type="number" min="1" step="1" value={draft.timeoutMs / 1000} onChange={value => change('timeoutMs', Number(value) * 1000)} disabled={saving} />
+            <TextField label="Timeout in seconds (up to 300)" type="number" min="0.001" max="300" step="0.001" value={draft.timeoutMs / 1000} onChange={value => change('timeoutMs', Number(value) * 1000)} disabled={saving} />
           </div>
           <div className="prompt-automations__section column">
             <strong>Prompt syntax</strong>
@@ -123,6 +123,7 @@ const Execution = ({ execution }) => {
         {execution.error && <p className="registry__error">{execution.error}</p>}
         {execution.stdout && <pre className="prompt-automations__output">{execution.stdout}</pre>}
         {execution.stderr && <pre className="prompt-automations__output">{execution.stderr}</pre>}
+        {execution.truncated && <p className="hint">Output was truncated at 32 KiB.</p>}
       </div>
     </details>
   )
