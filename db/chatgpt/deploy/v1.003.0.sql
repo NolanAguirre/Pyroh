@@ -1,8 +1,6 @@
--- Deploy chatgpt:v1.003.0 to pg
--- requires: v1.002.0
-
 BEGIN;
 
--- XXX Add DDLs here.
+ALTER TABLE chatgpt.conversations
+    ADD COLUMN IF NOT EXISTS pinned BOOLEAN NOT NULL DEFAULT FALSE;
 
 COMMIT;
