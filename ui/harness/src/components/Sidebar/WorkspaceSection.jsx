@@ -22,7 +22,7 @@ const filterWorkspaces = (options, query) => {
     .map(({ option }) => option)
 }
 
-const WorkspaceSection = ({ workspaces, workspace, onSelectWorkspace, onWorkspaceUpdated, onDeleteWorkspace, workspaceShortcutRequest }) => {
+const WorkspaceSection = ({ workspaces, workspace, onSelectWorkspace, onWorkspaceUpdated, onDeleteWorkspace, workspaceShortcutRequest, onWorkspaceShortcutOpened }) => {
   const [deleteBusy, setDeleteBusy] = useState(false)
   const [deleteError, setDeleteError] = useState('')
   const [favoriteBusy, setFavoriteBusy] = useState(false)
@@ -75,6 +75,7 @@ const WorkspaceSection = ({ workspaces, workspace, onSelectWorkspace, onWorkspac
               <div className="sidebar__workspace-picker">
                 <DropdownTypeahead
                   keyboardOpenRequest={workspaceShortcutRequest}
+                  onKeyboardOpen={onWorkspaceShortcutOpened}
                   numberSelection
                   defaultValue={workspace?.id || ''}
                   options={workspaceOptions}

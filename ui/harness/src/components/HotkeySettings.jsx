@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Button } from 'component-library'
 import { DEFAULT_HOTKEYS, DEFAULT_NEW_SESSION_HOTKEYS, HOTKEY_ACTIONS, formatHotkey, hotkeyFromEvent } from '../hotkeys'
 
@@ -10,6 +10,7 @@ const GROUPS = [
 const HotkeySettings = ({ hotkeys, changeHotkey, ready, saving, error, notice }) => {
   const [recording, setRecording] = useState(null)
   const [hint, setHint] = useState('')
+  const recordedSpace = useRef(false)
 
   const cancel = () => {
     setRecording(null)
@@ -18,6 +19,7 @@ const HotkeySettings = ({ hotkeys, changeHotkey, ready, saving, error, notice })
 
   const record = (event, action) => {
     if (recording !== action || event.key === 'Tab') return
+    if (event.key === ' ') recordedSpace.current = true
     event.preventDefault()
     event.stopPropagation()
     if (event.isComposing || event.keyCode === 229 || event.repeat) return
@@ -54,7 +56,10 @@ const HotkeySettings = ({ hotkeys, changeHotkey, ready, saving, error, notice })
                       onClick={() => { setRecording(id) }}
                       onKeyDown={(event) => record(event, id)}
                       onKeyUp={(event) => {
-                        if (event.key === ' ' && recording === id) event.preventDefault()
+                        if (event.key === ' ' && recordedSpace.current) {
+                          event.preventDefault()
+                          recordedSpace.current = false
+                        }
                       }}
                       onBlur={cancel}
                     >

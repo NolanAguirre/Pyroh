@@ -73,7 +73,8 @@ const INPUT_OWNER = 'input, textarea, select, [contenteditable]:not([contentedit
 const POPUP_OWNER = '.popup__backdrop, .drawer__backdrop, dialog[open], [role="dialog"], [aria-modal="true"], [role="menu"], [role="listbox"], .form-dropdown__menu'
 
 export const hasInputFocus = (event) => [event.target, document.activeElement, ...(event.composedPath?.() || [])]
-  .some((element) => element?.isContentEditable || element?.closest?.(INPUT_OWNER))
+  .some((element) => element?.isContentEditable || element?.closest?.(INPUT_OWNER)
+    || (['Enter', ' '].includes(event.key) && element?.closest?.('button, a[href], summary, [role="button"], [role="link"]')))
 
 export const hotkeyBlocked = (event) => {
   if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.getModifierState?.('AltGraph')) return true

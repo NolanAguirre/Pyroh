@@ -279,13 +279,13 @@ const App = () => {
       settingsError={settingsError}
       hotkeySettings={hotkeySettings}
       workspaceShortcutRequest={workspaceShortcutRequest}
+      onWorkspaceShortcutOpened={() => setWorkspaceShortcutRequest(0)}
       onOpenNotes={() => setNotesOpen(true)}
     />
   )
 
   const mainPane = (
     <main className="app__main">
-      {hotkeyError && <p className="hint hint--error" role="alert">{hotkeyError}</p>}
       {activePanel?.placement === 'main' ? (
         PANEL_COMPONENTS[activePanel.id]()
       ) : activeId ? (
@@ -337,6 +337,7 @@ const App = () => {
   return (
     <DevInspector enabled={import.meta.env.DEV} forms={harnessPlugin.forms} views={harnessPlugin.views}>
       <DevScope id="hr7k2m9" state={{ workspace: activeWorkspaceId, session: activeId, view: activePanel ? view : 'sessions', file, term, running: runningCount, mobile }}>
+        {hotkeyError && <p className="hint hint--error" role="alert">{hotkeyError}</p>}
         {activePanel?.placement === 'page' ? (
           PANEL_COMPONENTS[activePanel.id]()
         ) : mobile ? (
