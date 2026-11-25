@@ -37,6 +37,29 @@
   display: inline-flex;
 }
 
+.popup__panel.sidebar__more-panel {
+  min-width: 0;
+  width: max-content;
+  padding: 2.75rem 1rem 1rem;
+}
+
+.sidebar__more-menu {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  align-items: center;
+}
+
+.sidebar__more-menu .button {
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+}
+
+.sidebar__more-menu .button__label {
+  display: inline-flex;
+}
+
 .sidebar__workspace {
   padding: 10px 14px 8px;
   border-bottom: 1px solid var(--border);

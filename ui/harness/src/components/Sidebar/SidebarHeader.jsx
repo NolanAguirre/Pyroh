@@ -15,6 +15,83 @@ const PANEL_DEV_IDS = {
   memories: 'm7e4q2z',
 }
 
+// Workspace create, settings, analytics, and the rules view live in the more menu.
+const MENU_PANEL_IDS = ['analytics', 'registry']
+
+const panelButton = (panel, view, onOpenPanel, workspace, after) => {
+  const toggle = panel.placement === 'main'
+  const open = view === panel.id
+  return (
+    <Button
+      key={panel.id}
+      variant={toggle && open ? 'primary' : 'secondary'}
+      size="sm"
+      devId={PANEL_DEV_IDS[panel.id]}
+      title={panel.title || panel.label}
+      aria-label={panel.label}
+      aria-pressed={toggle ? open : undefined}
+      onClick={() => {
+        after?.()
+        onOpenPanel?.(panel.id)
+      }}
+      disabled={panel.needsWorkspace && !workspace}
+    >
+      {ICONS[panel.icon] ? <Icon d={ICONS[panel.icon]} /> : panel.label.slice(0, 2)}
+    </Button>
+  )
+}
+
+const MoreMenu = ({
+  popup,
+  panels,
+  view,
+  onOpenPanel,
+  workspace,
+  onWorkspaceCreated,
+  transcriptFontSize,
+  onTranscriptFontSize,
+  maxSubagentDepth,
+  onMaxSubagentDepth,
+  audioAutoSubmit,
+  onAudioAutoSubmit,
+  audioAutoSubmitSaving,
+  settingsError,
+  hotkeySettings,
+}) => {
+  const menuPanels = MENU_PANEL_IDS
+    .map((id) => panels.find((panel) => panel.id === id))
+    .filter(Boolean)
+
+  return (
+    <div className="sidebar__more-menu">
+      <Popup devId="hr8v4j2" panelClassName="new-session-panel new-workspace-panel">
+        <NewWorkspaceForm devId="hr0k6t2" onCreated={onWorkspaceCreated} />
+        <Button variant="secondary" size="sm" devId="hr2p9x5" title="Create a new workspace" aria-label="New workspace">
+          <Icon d={ICONS.workspace} />
+        </Button>
+      </Popup>
+      <Popup devId="n7p3v6c" panelClassName="ui-settings-panel">
+        <UiSettingsForm
+          devId="b2x9t5h"
+          transcriptFontSize={transcriptFontSize}
+          onTranscriptFontSize={onTranscriptFontSize}
+          maxSubagentDepth={maxSubagentDepth}
+          onMaxSubagentDepth={onMaxSubagentDepth}
+          audioAutoSubmit={audioAutoSubmit}
+          onAudioAutoSubmit={onAudioAutoSubmit}
+          audioAutoSubmitSaving={audioAutoSubmitSaving}
+          error={settingsError}
+          hotkeySettings={hotkeySettings}
+        />
+        <Button variant="secondary" size="sm" devId="k4m8q2w" title="Settings" aria-label="Settings">
+          <Icon d={ICONS.settings} />
+        </Button>
+      </Popup>
+      {menuPanels.map((panel) => panelButton(panel, view, onOpenPanel, workspace, () => popup?.close()))}
+    </div>
+  )
+}
+
 const SidebarHeader = ({
   workspace,
   providers,
@@ -38,27 +115,11 @@ const SidebarHeader = ({
   <DevScope id="t8w3n6p">
     <div className="sidebar__header">
       <div className="sidebar__header-actions">
-        <Popup devId="n7p3v6c" panelClassName="ui-settings-panel">
-          <UiSettingsForm
-            devId="b2x9t5h"
-            transcriptFontSize={transcriptFontSize}
-            onTranscriptFontSize={onTranscriptFontSize}
-            maxSubagentDepth={maxSubagentDepth}
-            onMaxSubagentDepth={onMaxSubagentDepth}
-            audioAutoSubmit={audioAutoSubmit}
-            onAudioAutoSubmit={onAudioAutoSubmit}
-            audioAutoSubmitSaving={audioAutoSubmitSaving}
-            error={settingsError}
-            hotkeySettings={hotkeySettings}
-          />
-          <Button variant="secondary" size="sm" devId="k4m8q2w" title="Settings" aria-label="Settings">
-            <Icon d={ICONS.settings} />
-          </Button>
-        </Popup>
         <Button variant="secondary" size="sm" devId="x6dy20f" title="Notepad" aria-label="Notepad" onClick={onOpenNotes}>
           <Icon d={ICONS.notepad} />
         </Button>
         {panels.map((panel) => {
+          if (MENU_PANEL_IDS.includes(panel.id)) return null
           // `main` panels toggle inside the layout; `page` panels replace it.
           if (panel.id === 'kanban') return (
             <Button key={panel.id} devId="8j9wmbj" variant={view === panel.id ? 'primary' : 'secondary'} size="sm"
@@ -67,28 +128,34 @@ const SidebarHeader = ({
               <Icon d={ICONS.kanban} />
             </Button>
           )
-          const toggle = panel.placement === 'main'
-          const open = view === panel.id
-          return (
-            <Button
-              key={panel.id}
-              variant={toggle && open ? 'primary' : 'secondary'}
-              size="sm"
-              devId={PANEL_DEV_IDS[panel.id]}
-              title={panel.title || panel.label}
-              aria-label={panel.label}
-              aria-pressed={toggle ? open : undefined}
-              onClick={() => onOpenPanel?.(panel.id)}
-              disabled={panel.needsWorkspace && !workspace}
-            >
-              {ICONS[panel.icon] ? <Icon d={ICONS[panel.icon]} /> : panel.label.slice(0, 2)}
-            </Button>
-          )
+          return panelButton(panel, view, onOpenPanel, workspace)
         })}
-        <Popup devId="hr8v4j2" panelClassName="new-session-panel new-workspace-panel">
-          <NewWorkspaceForm devId="hr0k6t2" onCreated={onWorkspaceCreated} />
-          <Button variant="secondary" size="sm" devId="hr2p9x5" title="Create a new workspace" aria-label="New workspace">
-            <Icon d={ICONS.workspace} />
+        <Popup
+          devId="m3k8p2w"
+          backdropDevId="b7n4q1c"
+          closeDevId="c5r9t2h"
+          contentDevId="n6v1d8s"
+          triggerDevId="t4y7f3a"
+          panelClassName="sidebar__more-panel"
+        >
+          <MoreMenu
+            panels={panels}
+            view={view}
+            onOpenPanel={onOpenPanel}
+            workspace={workspace}
+            onWorkspaceCreated={onWorkspaceCreated}
+            transcriptFontSize={transcriptFontSize}
+            onTranscriptFontSize={onTranscriptFontSize}
+            maxSubagentDepth={maxSubagentDepth}
+            onMaxSubagentDepth={onMaxSubagentDepth}
+            audioAutoSubmit={audioAutoSubmit}
+            onAudioAutoSubmit={onAudioAutoSubmit}
+            audioAutoSubmitSaving={audioAutoSubmitSaving}
+            settingsError={settingsError}
+            hotkeySettings={hotkeySettings}
+          />
+          <Button variant="secondary" size="sm" devId="w8e2j5k" title="More" aria-label="More">
+            <Icon d={ICONS.more} />
           </Button>
         </Popup>
         <Popup devId="hr6d3q8" panelClassName="new-session-panel">
