@@ -14,6 +14,7 @@ help:
 	@echo "CHATGPT_STATE_DIR defaults to ~/.local/state/harness/chatgpt; keep it private and persistent."
 	@echo "CHATGPT_FILES_DIR defaults to CHATGPT_STATE_DIR/files, with a private directory per account."
 	@echo "File tools require Linux /proc/self/fd, limit text files to 256 KiB, and list up to 100 entries."
+	@echo "search_files requires ripgrep (rg) on PATH and searches account text files with optional folder scope."
 	@echo "Uploads: POST /uploads {path} returns a single-use PUT url (15 min) that writes into the account workspace."
 	@echo "CHATGPT_ALLOWED_ORIGINS accepts comma-separated exact browser origins for the proxy or Vite UI."
 	@echo "Defaults allow HTTP on localhost, www.localhost, and this machine's IP addresses at ports 6060 and 6015."

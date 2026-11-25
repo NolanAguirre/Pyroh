@@ -100,6 +100,7 @@ export const createResponses = (provider, files) => {
             call_id: call.call_id,
             name: call.name.slice(0, 100),
             path: typeof args?.path === 'string' ? args.path.slice(0, 1024) : null,
+            ...(typeof args?.query === 'string' ? { query: args.query.slice(0, 1024) } : {}),
             ...(typeof args?.mode === 'string' ? { mode: args.mode.slice(0, 20) } : {}),
             status: 'running'
           }
