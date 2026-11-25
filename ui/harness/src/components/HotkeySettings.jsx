@@ -45,37 +45,39 @@ const HotkeySettings = ({ devId, hotkeys, changeHotkey, ready, saving, error, no
               <section className="ui-settings__hotkey-group" aria-label={label}>
                 <h3 className="ui-settings__hotkey-heading">{label}</h3>
                 <p className="hint">{groupHint}</p>
-                {HOTKEY_ACTIONS.filter((action) => action.scope === scope).map(({ id, label: actionLabel }) => {
-                  return (
-                    <DevScope id="oqc48gr" key={id} state={{ id, recording: recording === id }}>
-                      <div className="ui-settings__hotkey-row">
-                        <span className="field__label">{actionLabel}</span>
-                        <div className="ui-settings__hotkey-actions">
-                          <Button
-                            devId="493b5r4"
-                            variant="secondary"
-                            disabled={!ready || saving}
-                            aria-label={`${actionLabel} shortcut: ${formatHotkey(hotkeys[id])}. Press to rebind.`}
-                            aria-pressed={recording === id}
-                            onClick={() => { setRecording(id) }}
-                            onKeyDown={(event) => record(event, id)}
-                            onKeyUp={(event) => {
-                              if (event.key === ' ' && recordedSpace.current) {
-                                event.preventDefault()
-                                recordedSpace.current = false
-                              }
-                            }}
-                            onBlur={cancel}
-                          >
-                            {recording === id ? 'Press a shortcut…' : formatHotkey(hotkeys[id])}
-                          </Button>
-                          <Button devId="7xditb9" variant="ghost" size="sm" disabled={!ready || saving || !hotkeys[id]} onClick={() => changeHotkey(id, null)}>Disable</Button>
-                          <Button devId="9hbjdfv" variant="ghost" size="sm" disabled={!ready || saving} onClick={() => changeHotkey(id, DEFAULT_HOTKEYS[id])}>Reset</Button>
+                <div className="ui-settings__hotkey-list">
+                  {HOTKEY_ACTIONS.filter((action) => action.scope === scope).map(({ id, label: actionLabel }) => {
+                    return (
+                      <DevScope id="oqc48gr" key={id} state={{ id, recording: recording === id }}>
+                        <div className="ui-settings__hotkey-row">
+                          <span className="field__label">{actionLabel}</span>
+                          <div className="ui-settings__hotkey-actions">
+                            <Button
+                              devId="493b5r4"
+                              variant="secondary"
+                              disabled={!ready || saving}
+                              aria-label={`${actionLabel} shortcut: ${formatHotkey(hotkeys[id])}. Press to rebind.`}
+                              aria-pressed={recording === id}
+                              onClick={() => { setRecording(id) }}
+                              onKeyDown={(event) => record(event, id)}
+                              onKeyUp={(event) => {
+                                if (event.key === ' ' && recordedSpace.current) {
+                                  event.preventDefault()
+                                  recordedSpace.current = false
+                                }
+                              }}
+                              onBlur={cancel}
+                            >
+                              {recording === id ? 'Press a shortcut…' : formatHotkey(hotkeys[id])}
+                            </Button>
+                            <Button devId="7xditb9" variant="ghost" size="sm" disabled={!ready || saving || !hotkeys[id]} onClick={() => changeHotkey(id, null)}>Disable</Button>
+                            <Button devId="9hbjdfv" variant="ghost" size="sm" disabled={!ready || saving} onClick={() => changeHotkey(id, DEFAULT_HOTKEYS[id])}>Reset</Button>
+                          </div>
                         </div>
-                      </div>
-                    </DevScope>
-                  )
-                })}
+                      </DevScope>
+                    )
+                  })}
+                </div>
               </section>
             </DevScope>
           )

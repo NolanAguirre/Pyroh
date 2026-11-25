@@ -530,6 +530,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
                 </div>
               </DevScope>
             )}
+            <DevScope id="ki2tma4" state={{ mode }}>
             <div className="composer__toolbar">
               <div className="composer__toolbar-start">
                 <ModeToggle modes={modes} mode={mode} onChange={changeMode} disabled={composerBusy} />
@@ -546,6 +547,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
               </div>
               <span className="composer__mode-hint">{inputCommand ? commandEntry?.description : modeHint}</span>
             </div>
+            </DevScope>
             {picksSpawnTarget && (
               <NewChatTarget
                 providers={providers}
@@ -562,6 +564,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
                 disabled={composerBusy}
               />
             )}
+            <DevScope id="n93iizh" state={{ count: attachments.items.length }}>
             <ImageAttachments
               className="composer__attachments"
               items={attachments.items}
@@ -575,6 +578,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
               showToolbar={false}
             >
             {({ open }) => (
+            <DevScope id="rllm4cs">
             <div className="composer__input-wrapper">
               <DevScope id="hr8r3c4">
                 <PromptInput
@@ -597,6 +601,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
                   onSubmit={send}
                   rows={isDecompose ? 8 : 3}
                   overlay={(
+                    <DevScope id="8r01lml">
                     <button
                       type="button"
                       className="composer__attach"
@@ -607,9 +612,11 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
                     >
                       <Icon d={ICONS.image} />
                     </button>
+                    </DevScope>
                   )}
                 />
               </DevScope>
+              <DevScope id="g6hc38e" state={{ recording: dictation.recording }}>
               <div className="composer__actions">
                 <span className="composer__shortcut-hint">⌘↵ / Ctrl↵</span>
                 {canQueue && (
@@ -650,18 +657,35 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
                     </span>
                   </Button>
               </div>
+              </DevScope>
             </div>
+            </DevScope>
             )}
             </ImageAttachments>
-            {imageModeError && <p className="composer__error hint hint--error" role="alert">{imageModeError}</p>}
-            {attachments.items.some((item) => item.status !== 'ready') && <p className="hint" role="status">Finish uploading, retry, or remove failed images before sending.</p>}
+            </DevScope>
+            {imageModeError && (
+              <DevScope id="ugie374">
+                <p className="composer__error hint hint--error" role="alert">{imageModeError}</p>
+              </DevScope>
+            )}
+            {attachments.items.some((item) => item.status !== 'ready') && (
+              <DevScope id="kl6yc8j">
+                <p className="hint" role="status">Finish uploading, retry, or remove failed images before sending.</p>
+              </DevScope>
+            )}
             {submission.pending && (
+              <DevScope id="xgkkkr6" state={{ received: Boolean(submission.pending.received) }}>
               <p className="hint" role="status">
                 {submission.pending.received ? 'Received. Waiting for acceptance…' : 'Sending…'}
                 {!connected ? ' Connection lost; your prompt is saved while we reconnect.' : ''}
               </p>
+              </DevScope>
             )}
-            {actionError || submission.error ? <p className="composer__error hint hint--error" role="alert">{actionError || submission.error}</p> : null}
+            {actionError || submission.error ? (
+              <DevScope id="zphocdl">
+                <p className="composer__error hint hint--error" role="alert">{actionError || submission.error}</p>
+              </DevScope>
+            ) : null}
             {submission.pending && submission.error && (
               <Button variant="secondary" size="sm" onClick={submission.retry} disabled={submission.requestBusy} devId="hr8s4r2">
                 Retry confirmation
@@ -669,8 +693,12 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
             )}
             {commandNotice ? <p className="hint" role="status">{commandNotice}</p> : null}
             {commandEntry ? <p className="hint">Command: {commandEntry.usage}</p> : null}
-            {dictation.status ? <p className="hint" role="status">{dictation.status}</p> : null}
-            {dictation.error ? <p className="composer__error hint hint--error" role="alert">Dictation error: {dictation.error}</p> : null}
+            {(dictation.status || dictation.error) && (
+              <DevScope id="7e8z6vm" state={{ error: Boolean(dictation.error) }}>
+                {dictation.status ? <p className="hint" role="status">{dictation.status}</p> : null}
+                {dictation.error ? <p className="composer__error hint hint--error" role="alert">Dictation error: {dictation.error}</p> : null}
+              </DevScope>
+            )}
           </footer>
         </DevScope>
         </SplitPane>

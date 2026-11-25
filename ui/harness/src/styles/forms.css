@@ -47,10 +47,9 @@
 }
 
 .ui-settings__hotkey-groups {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+  display: flex;
+  flex-direction: column;
   gap: 1rem;
-  align-items: start;
 }
 
 .ui-settings__hotkey-group {
@@ -63,6 +62,13 @@
 .ui-settings__hotkey-heading {
   margin: 0;
   font-size: 1rem;
+}
+
+.ui-settings__hotkey-list {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 1rem;
+  align-items: start;
 }
 
 .ui-settings__hotkey-row {
