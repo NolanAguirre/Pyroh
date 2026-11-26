@@ -86,6 +86,7 @@ const normalize = (stored) => {
     transcriptFontSize: size == null ? DEFAULT_TRANSCRIPT_FONT_SIZE : size,
     maxSubagentDepth: depth == null ? DEFAULT_MAX_SUBAGENT_DEPTH : depth,
     sessionNaming: naming == null ? true : naming,
+    briefingSystemPrompts: parseBoolean(stored && stored.briefingSystemPrompts) ?? true,
     audioAutoSubmit: audioAutoSubmit == null ? false : audioAutoSubmit,
     ttsSpeed: ttsSpeed == null ? DEFAULT_TTS_SPEED : ttsSpeed,
     chatgptTtsSpeed: chatgptTtsSpeed == null ? DEFAULT_TTS_SPEED : chatgptTtsSpeed,
@@ -103,6 +104,7 @@ const updateUiSettings = (patch, writeDir) => {
     ['transcriptFontSize', parseTranscriptFontSize, MIN_TRANSCRIPT_FONT_SIZE, MAX_TRANSCRIPT_FONT_SIZE],
     ['maxSubagentDepth', parseMaxSubagentDepth, 0, MAX_SUBAGENT_DEPTH],
     ['sessionNaming', parseBoolean],
+    ['briefingSystemPrompts', parseBoolean],
     ['audioAutoSubmit', parseBoolean],
     ['ttsSpeed', parseTtsSpeed, MIN_TTS_SPEED, MAX_TTS_SPEED],
     ['chatgptTtsSpeed', parseTtsSpeed, MIN_TTS_SPEED, MAX_TTS_SPEED],
@@ -111,7 +113,7 @@ const updateUiSettings = (patch, writeDir) => {
     ['hotkeys', parseHotkeys],
   ]
   if (!fields.some(([key]) => Object.prototype.hasOwnProperty.call(patch || {}, key))) {
-    const err = new Error('transcriptFontSize, maxSubagentDepth, sessionNaming, audioAutoSubmit, ttsSpeed, chatgptTtsSpeed, ttsVoice, ttsSpeakerId, or hotkeys is required')
+    const err = new Error('transcriptFontSize, maxSubagentDepth, sessionNaming, briefingSystemPrompts, audioAutoSubmit, ttsSpeed, chatgptTtsSpeed, ttsVoice, ttsSpeakerId, or hotkeys is required')
     err.status = 400
     throw err
   }

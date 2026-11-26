@@ -16,6 +16,10 @@ const UiSettingsForm = ({ devId, workspaceId, transcriptFontSize, onTranscriptFo
   const [namingAvailable, setNamingAvailable] = useState(null)
   const [sessionNaming, setSessionNaming] = useState(true)
   const [namingError, setNamingError] = useState('')
+  const [briefingSystemPrompts, setBriefingSystemPrompts] = useState(true)
+  const [briefingSettingsLoading, setBriefingSettingsLoading] = useState(true)
+  const [briefingSettingsSaving, setBriefingSettingsSaving] = useState(false)
+  const [briefingSettingsError, setBriefingSettingsError] = useState('')
 
   useEffect(() => {
     let cancelled = false
@@ -35,9 +39,16 @@ const UiSettingsForm = ({ devId, workspaceId, transcriptFontSize, onTranscriptFo
     api
       .getUiSettings()
       .then(({ settings }) => {
+        if (cancelled) return
+        setBriefingSystemPrompts(settings?.briefingSystemPrompts ?? true)
         if (!cancelled && settings && typeof settings.sessionNaming === 'boolean') setSessionNaming(settings.sessionNaming)
       })
-      .catch(() => {})
+      .catch((err) => {
+        if (!cancelled) setBriefingSettingsError(err.message || String(err))
+      })
+      .finally(() => {
+        if (!cancelled) setBriefingSettingsLoading(false)
+      })
     return () => {
       cancelled = true
     }
@@ -55,8 +66,21 @@ const UiSettingsForm = ({ devId, workspaceId, transcriptFontSize, onTranscriptFo
     })
   }
 
+  const changeBriefingSystemPrompts = async (next) => {
+    setBriefingSettingsSaving(true)
+    setBriefingSettingsError('')
+    try {
+      const { settings } = await api.setUiSettings({ briefingSystemPrompts: next })
+      setBriefingSystemPrompts(settings.briefingSystemPrompts)
+    } catch (err) {
+      setBriefingSettingsError(err.message || String(err))
+    } finally {
+      setBriefingSettingsSaving(false)
+    }
+  }
+
   return (
-    <DevScope id={devId} state={{ tab, transcriptFontSize, maxSubagentDepth, ttsSpeed, ttsVoice, ttsSpeakerId, audioAutoSubmit, spellcheck, namingAvailable, sessionNaming }}>
+    <DevScope id={devId} state={{ tab, transcriptFontSize, maxSubagentDepth, ttsSpeed, ttsVoice, ttsSpeakerId, audioAutoSubmit, spellcheck, namingAvailable, sessionNaming, briefingSystemPrompts }}>
       <form className="ui-settings" onSubmit={(event) => event.preventDefault()}>
         <div className="ui-settings__header">
           <h2>Settings</h2>
@@ -90,6 +114,16 @@ const UiSettingsForm = ({ devId, workspaceId, transcriptFontSize, onTranscriptFo
             {namingAvailable === false ? <span className="hint">Categorizer is not running.</span> : null}
           </label>
         </DevScope>
+        <label className="field ui-settings__card">
+          <span className="field__label">Briefing system prompts</span>
+          <FormToggle
+            aria-label="Briefing system prompts"
+            disabled={briefingSettingsLoading || briefingSettingsSaving}
+            field={{ value: briefingSystemPrompts, onChange: (event) => changeBriefingSystemPrompts(event.target.checked) }}
+          />
+          <span className="hint">Include detailed briefing instructions for format, comparisons, and coverage. Applies to the next requested briefing. Earlier instructions remain in its conversation history.</span>
+          {briefingSettingsError ? <span className="hint hint--error" role="alert">{briefingSettingsError}</span> : null}
+        </label>
         <label className="field ui-settings__card">
           <span className="field__label">Audio auto-submit</span>
           <FormToggle

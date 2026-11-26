@@ -5,6 +5,7 @@ const paths = require('../store/paths')
 const workspaceStore = require('../store/workspaceStore')
 const sessionStore = require('../store/sessionStore')
 const sessionLock = require('../store/sessionLock')
+const { getUiSettings } = require('../store/uiSettings')
 const fileLock = require('../store/fileLock')
 const { readJson, writeJson, ensureDir } = require('../store/jsonFile')
 const { errorMessage } = require('../store/formatError')
@@ -85,6 +86,7 @@ const capture = baseline => {
   // publications are captured only by a later explicit request.
   return {
     snapshotAt: Date.now(),
+    briefingSystemPrompts: getUiSettings(config.writeDir).briefingSystemPrompts,
     sources,
     coverage: { pending, excludedIdle, summarized: sources.filter(source => source.summary).length },
     fingerprint: digest(sources.filter(source => source.summary).map(input)),
@@ -108,11 +110,14 @@ const withSnapshotSources = (snapshot, callback) => {
   return visit(0)
 }
 
+const matchesBaseline = (baseline, snapshot) => baseline?.fingerprint === snapshot.fingerprint
+  && (baseline.briefingSystemPrompts ?? true) === snapshot.briefingSystemPrompts
+
 const view = (state, snapshot) => ({
   report: state.report,
   pending: state.pending ? { id: state.pending.id, createdAt: state.pending.createdAt, snapshotAt: state.pending.snapshot.snapshotAt } : null,
   lastError: state.lastError,
-  stale: Boolean(state.report && (state.baseline?.fingerprint !== snapshot.fingerprint || snapshot.coverage.pending.length)),
+  stale: Boolean(state.report && (!matchesBaseline(state.baseline, snapshot) || snapshot.coverage.pending.length)),
   coverage: snapshot.coverage,
 })
 
@@ -128,7 +133,7 @@ const request = () => {
   try {
     const state = readState()
     const snapshot = capture(state.baseline)
-    if (state.pending || state.baseline?.fingerprint === snapshot.fingerprint) {
+    if (state.pending || matchesBaseline(state.baseline, snapshot)) {
       return view(state, snapshot)
     }
     if (!snapshot.coverage.summarized) {
@@ -153,7 +158,7 @@ const request = () => {
     withSnapshotSources(snapshot, () => {
       state.pending = {
         version: 2, id, createdAt: Date.now(), snapshot, runId: null,
-        prompt: `BRIEFING SOURCE DATA (JSON)\n${JSON.stringify(data)}\n\nBRIEFING INSTRUCTION\n${INSTRUCTION}`,
+        prompt: `BRIEFING SOURCE DATA (JSON)\n${JSON.stringify(data)}\n\nBRIEFING INSTRUCTION\n${snapshot.briefingSystemPrompts ? INSTRUCTION : 'Write a harness-wide briefing from the supplied source data.'}`,
       }
       state.lastError = null
       writeJson(STATE_FILE, state)
