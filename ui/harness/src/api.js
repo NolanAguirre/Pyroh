@@ -293,12 +293,17 @@ const api = {
       signal,
     }).then((res) => res.ok ? res.blob() : fail(res))
   },
-  transcribeAudio: (audio, { signal } = {}) => fetch(at(null, '/api/voice/transcriptions'), {
-    method: 'POST',
-    headers: { 'Content-Type': audio.type },
-    body: audio,
-    signal,
-  }).then(json),
+  transcribeAudio: async (audio, { signal } = {}) => {
+    await uiSettingsSave.catch(() => {})
+    const { settings } = await fetch(at(null, '/api/ui'), { signal, cache: 'no-store' }).then(json)
+    const cleanup = settings?.cleanSpeechToTextPrompts !== false
+    return fetch(at(null, `/api/voice/transcriptions?cleanup=${cleanup}`), {
+      method: 'POST',
+      headers: { 'Content-Type': audio.type },
+      body: audio,
+      signal,
+    }).then(json)
+  },
   setUiSettings: (patch) => {
     uiSettingsSave = uiSettingsSave
       .catch(() => {})

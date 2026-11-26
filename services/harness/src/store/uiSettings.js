@@ -88,6 +88,7 @@ const normalize = (stored) => {
     sessionNaming: naming == null ? true : naming,
     briefingSystemPrompts: parseBoolean(stored && stored.briefingSystemPrompts) ?? true,
     audioAutoSubmit: audioAutoSubmit == null ? false : audioAutoSubmit,
+    cleanSpeechToTextPrompts: parseBoolean(stored && stored.cleanSpeechToTextPrompts) ?? true,
     ttsSpeed: ttsSpeed == null ? DEFAULT_TTS_SPEED : ttsSpeed,
     chatgptTtsSpeed: chatgptTtsSpeed == null ? DEFAULT_TTS_SPEED : chatgptTtsSpeed,
     ttsVoice: parseTtsVoice(stored && stored.ttsVoice) ?? '',
@@ -106,6 +107,7 @@ const updateUiSettings = (patch, writeDir) => {
     ['sessionNaming', parseBoolean],
     ['briefingSystemPrompts', parseBoolean],
     ['audioAutoSubmit', parseBoolean],
+    ['cleanSpeechToTextPrompts', parseBoolean],
     ['ttsSpeed', parseTtsSpeed, MIN_TTS_SPEED, MAX_TTS_SPEED],
     ['chatgptTtsSpeed', parseTtsSpeed, MIN_TTS_SPEED, MAX_TTS_SPEED],
     ['ttsVoice', parseTtsVoice],
@@ -113,7 +115,7 @@ const updateUiSettings = (patch, writeDir) => {
     ['hotkeys', parseHotkeys],
   ]
   if (!fields.some(([key]) => Object.prototype.hasOwnProperty.call(patch || {}, key))) {
-    const err = new Error('transcriptFontSize, maxSubagentDepth, sessionNaming, briefingSystemPrompts, audioAutoSubmit, ttsSpeed, chatgptTtsSpeed, ttsVoice, ttsSpeakerId, or hotkeys is required')
+    const err = new Error('transcriptFontSize, maxSubagentDepth, sessionNaming, briefingSystemPrompts, audioAutoSubmit, cleanSpeechToTextPrompts, ttsSpeed, chatgptTtsSpeed, ttsVoice, ttsSpeakerId, or hotkeys is required')
     err.status = 400
     throw err
   }
