@@ -108,6 +108,10 @@ help: ## Show this help
 	@printf '%s\n' '  services.notepad.start           notepad: Start the foreground notepad API'
 	@printf '%s\n' '  services.notepad.help            notepad: Show service help'
 	@printf '%s\n' '  services.kokoro.help              Kokoro setup, CPU/CUDA options, model download and startup'
+	@printf '%s\n' '  services.wavenet.help             WaveNet credentials, cloud speech setup and startup'
+	@printf '%s\n' '  services.wavenet.install          Install WaveNet service dependencies'
+	@printf '%s\n' '  services.wavenet.start            Start the WaveNet API in the foreground'
+	@printf '%s\n' '  services.wavenet.bounce           Restart the supervised WaveNet API; reread configured env'
 	@printf '%s\n' '  services.voice.install           Install voice service dependencies'
 	@printf '%s\n' '  services.voice.build             Run the voice service build if configured'
 	@printf '%s\n' '  services.voice.start             Start the voice transcription API'
@@ -474,6 +478,7 @@ install.system: ## Install Ubuntu/Fedora/Amazon Linux/macOS system dependencies
 install: ## Install all services and UIs, including python venvs
 	$(MAKE) services.harness.install
 	$(MAKE) services.voice.install
+	$(MAKE) services.wavenet.install
 	$(MAKE) services.kokoro.install.js
 	$(MAKE) services.kokoro.install
 	$(MAKE) services.agent-spawn.install
@@ -495,6 +500,7 @@ install: ## Install all services and UIs, including python venvs
 install.js: ## Install only JS packages across all services and UIs
 	$(MAKE) services.harness.install
 	$(MAKE) services.voice.install
+	$(MAKE) services.wavenet.install
 	$(MAKE) services.agent-spawn.install
 	$(MAKE) services.terminal.install
 	$(MAKE) services.editor.install
@@ -700,3 +706,8 @@ infrastructure.chatgpt.help infrastructure.chatgpt.reload:
 
 services.kokoro.help services.kokoro.install services.kokoro.install.js services.kokoro.install.python services.kokoro.install.model services.kokoro.build services.kokoro.start services.kokoro.consumer services.kokoro.package services.kokoro.deploy services.kokoro.bounce:
 	$(MAKE) -C services/kokoro $(patsubst services.kokoro.%,%,$@)
+
+.PHONY: services.wavenet.help services.wavenet.install services.wavenet.start services.wavenet.bounce
+
+services.wavenet.help services.wavenet.install services.wavenet.start services.wavenet.bounce:
+	$(MAKE) -C services/wavenet $(patsubst services.wavenet.%,%,$@)

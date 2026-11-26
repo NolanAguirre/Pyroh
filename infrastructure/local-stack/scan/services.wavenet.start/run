@@ -1,0 +1,9 @@
+#!/bin/sh
+set -e
+cd "$(dirname "$0")"
+# Keep detached application children from retaining the stack lifecycle lock.
+exec 9>&-
+printf '%s\n' "$$" > .run-pid
+cd "../../../../services/wavenet"
+exec >>start.log 2>&1
+exec ./scripts/run-with-env-dir ./env-dir node index.js
