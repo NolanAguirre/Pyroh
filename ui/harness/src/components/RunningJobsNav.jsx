@@ -66,14 +66,15 @@ const RunningJobsNav = ({
   const [filterActiveOnly, setFilterActiveOnly] = useState(false)
   const nameById = Object.fromEntries(workspaces.map((item) => [item.id, item.name]))
 
-  const activeJobs = jobs.filter((j) => j.status === 'running' || j.status === 'awaiting_input' || j.status === 'subagent')
-  const displayedJobs = filterActiveOnly ? activeJobs : jobs
+  const visibleJobs = jobs.filter((job) => job.workspaceId !== 'w_system')
+  const activeJobs = visibleJobs.filter((j) => j.status === 'running' || j.status === 'awaiting_input' || j.status === 'subagent')
+  const displayedJobs = filterActiveOnly ? activeJobs : visibleJobs
 
   if (collapsed) {
     return (
-      <DevScope id={devId} state={{ count: jobs.length, collapsed: true }}>
+      <DevScope id={devId} state={{ count: visibleJobs.length, collapsed: true }}>
         <aside className="jobs-nav jobs-nav--collapsed">
-          <DevScope id="sec5v5m" state={{ count: jobs.length, running: activeJobs.length > 0 }}>
+          <DevScope id="sec5v5m" state={{ count: visibleJobs.length, running: activeJobs.length > 0 }}>
             <button
               type="button"
               className="jobs-nav__collapsed-btn"
@@ -81,7 +82,7 @@ const RunningJobsNav = ({
               title="Expand Jobs panel"
             >
               <span className="jobs-nav__collapsed-text">Jobs</span>
-              <Badge size="small" variant={activeJobs.length > 0 ? 'info' : 'neutral'} count={activeJobs.length || jobs.length} showZero />
+              <Badge size="small" variant={activeJobs.length > 0 ? 'info' : 'neutral'} count={activeJobs.length || visibleJobs.length} showZero />
             </button>
           </DevScope>
         </aside>
@@ -90,17 +91,17 @@ const RunningJobsNav = ({
   }
 
   return (
-    <DevScope id={devId} state={{ count: jobs.length, session: activeId, collapsed: false }}>
+    <DevScope id={devId} state={{ count: visibleJobs.length, session: activeId, collapsed: false }}>
       <aside className="jobs-nav">
         <DevScope id="a541bhg" state={{ active: filterActiveOnly }}>
           <div className="jobs-nav__filter-bar">
-            <DevScope id="rjd0q3g" state={{ selected: !filterActiveOnly, count: jobs.length }}>
+            <DevScope id="rjd0q3g" state={{ selected: !filterActiveOnly, count: visibleJobs.length }}>
               <button
                 type="button"
                 className={`jobs-nav__tab${!filterActiveOnly ? ' jobs-nav__tab--active' : ''}`}
                 onClick={() => setFilterActiveOnly(false)}
               >
-                All ({jobs.length})
+                All ({visibleJobs.length})
               </button>
             </DevScope>
             <DevScope id="ugtnyfv" state={{ selected: filterActiveOnly, count: activeJobs.length }}>
