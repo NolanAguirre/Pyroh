@@ -279,7 +279,10 @@ const api = {
       signal,
     }).then(json)
   },
-  getUiSettings: () => fetch(at(null, '/api/ui')).then(json),
+  getUiSettings: async () => {
+    await uiSettingsSave.catch(() => {})
+    return fetch(at(null, '/api/ui'), { cache: 'no-store' }).then(json)
+  },
   getConfig: () => fetch(at(null, '/api/config')).then(json),
   getVoiceConfig: ({ signal } = {}) => fetch(at(null, '/api/voice/config'), { signal, cache: 'no-store' }).then(json),
   getTtsVoices: async ({ signal } = {}) => {
@@ -326,7 +329,12 @@ const api = {
   setUiSettings: (patch) => {
     uiSettingsSave = uiSettingsSave
       .catch(() => {})
-      .then(() => send('PATCH', at(null, '/api/ui'), patch).then(json))
+      .then(() => fetch(at(null, '/api/ui'), {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+        keepalive: true,
+      }).then(json))
     return uiSettingsSave
   },
   listWorkDir: (path, machine = null) =>

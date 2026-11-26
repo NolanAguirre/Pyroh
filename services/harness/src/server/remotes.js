@@ -3,12 +3,14 @@ const path = require('path')
 const { execFile } = require('child_process')
 const { promisify } = require('util')
 const { readSource, validate, renderConf, renderPublic } = require('../../../nginx/render-machines')
+const { readSection, updateSection } = require('../store/metadata')
+const fileLock = require('../store/fileLock')
 
 const nginxDir = path.resolve(__dirname, '../../../nginx')
 const execute = promisify(execFile)
 let saving = false
 
-const read = () => readSource()
+const read = () => readSection('remotes', { legacy: readSource })
 
 const replace = async (name, content) => {
   const destination = path.join(nginxDir, name)
@@ -50,7 +52,18 @@ const save = async (body) => {
   }
   saving = true
   const previous = new Map()
+  let lock
+  let reloaded = false
+  const args = ['-p', nginxDir, '-c', 'nginx.conf']
   try {
+    try {
+      lock = fileLock.acquire(path.join(nginxDir, 'machines.json.lock'), { nonblock: true })
+    } catch (err) {
+      if (err.code === 'LOCK_BUSY') err.status = 409
+      throw err
+    }
+    // Migrate before changing derived files and reject unreadable metadata up front.
+    read()
     const files = {
       'machines.json': `${JSON.stringify(config, null, 2)}\n`,
       'machines.conf': renderConf(config),
@@ -68,10 +81,12 @@ const save = async (body) => {
       for (const [name, content] of Object.entries(files)) await replace(name, content)
       const running = await nginxRunning()
       if (running) {
-        const args = ['-p', nginxDir, '-c', 'nginx.conf']
         await execute('nginx', [...args, '-t'], { timeout: 10000 })
         await execute('nginx', [...args, '-s', 'reload'], { timeout: 10000 })
+        reloaded = true
       }
+      // Keep the metadata lock short: nginx work must not block other settings.
+      updateSection('remotes', () => config, { legacy: readSource })
       return { config, applied: running }
     } catch (err) {
       const failures = []
@@ -83,10 +98,19 @@ const save = async (body) => {
           failures.push(`${name}: ${restoreError.message}`)
         }
       }
+      if (reloaded) {
+        try {
+          await execute('nginx', [...args, '-t'], { timeout: 10000 })
+          await execute('nginx', [...args, '-s', 'reload'], { timeout: 10000 })
+        } catch (restoreError) {
+          failures.push(`nginx reload: ${restoreError.message}`)
+        }
+      }
       throw new Error(`Could not apply remote config: ${err.message}${failures.length ? `. Could not restore ${failures.join('; ')}` : '. Previous config restored.'}`)
     }
   } finally {
     saving = false
+    if (lock) lock.release()
   }
 }
 

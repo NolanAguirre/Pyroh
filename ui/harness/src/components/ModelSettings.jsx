@@ -71,7 +71,7 @@ const ModelSettings = ({ workspaceId }) => {
     setSaved(false)
     setError('')
     try {
-      const result = await api.patchModelSettings(workspaceId, changes, { signal: controller.signal })
+      const result = await api.patchModelSettings(workspaceId, changes)
       const body = Array.isArray(result?.settings) && result?.values ? result : await api.getModelSettings(workspaceId, { signal: controller.signal })
       if (controller.signal.aborted) return
       setConfig(body)

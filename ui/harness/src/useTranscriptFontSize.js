@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import api from './api'
 
-// Global UI settings. Font size and depth changes save after a short pause.
+// Enqueue every edit immediately. The API serializes saves across mounted views.
 const useTranscriptFontSize = () => {
   const [transcriptFontSize, setTranscriptFontSize] = useState(13)
   const [maxSubagentDepth, setMaxSubagentDepth] = useState(2)
@@ -19,8 +19,8 @@ const useTranscriptFontSize = () => {
   const ttsSelectionTouched = useRef(false)
   const ttsSelectionBusy = useRef(false)
   const audioAutoSubmitTouched = useRef(false)
-  const fontSaveTimer = useRef(null)
-  const depthSaveTimer = useRef(null)
+  const settingsRevision = useRef({})
+  const audioAutoSubmitBusy = useRef(false)
 
   useEffect(() => {
     let cancelled = false
@@ -48,26 +48,30 @@ const useTranscriptFontSize = () => {
           setTtsSpeakerId(Number.isSafeInteger(settings.ttsSpeakerId) && settings.ttsSpeakerId >= 0 ? settings.ttsSpeakerId : '')
         }
       })
-      .catch(() => {})
+      .catch((err) => {
+        if (!cancelled) setSettingsError(err.message || String(err))
+      })
     return () => {
       cancelled = true
-      if (fontSaveTimer.current) clearTimeout(fontSaveTimer.current)
-      if (depthSaveTimer.current) clearTimeout(depthSaveTimer.current)
     }
   }, [])
 
+  const saveSetting = (patch) => {
+    const field = Object.keys(patch)[0]
+    const revision = (settingsRevision.current[field] || 0) + 1
+    settingsRevision.current[field] = revision
+    setSettingsError('')
+    api.setUiSettings(patch).catch((err) => {
+      if (revision === settingsRevision.current[field]) setSettingsError(err.message || String(err))
+    })
+  }
+
   const changeTranscriptFontSize = (value) => {
     const next = Number(value)
-    if (!Number.isInteger(next)) return
+    if (!Number.isInteger(next) || next < 12 || next > 24) return
     transcriptFontTouched.current = true
     setTranscriptFontSize(next)
-    setSettingsError('')
-    if (fontSaveTimer.current) clearTimeout(fontSaveTimer.current)
-    fontSaveTimer.current = setTimeout(() => {
-      api
-        .setUiSettings({ transcriptFontSize: next })
-        .catch((err) => setSettingsError(err && err.message ? err.message : String(err)))
-    }, 300)
+    saveSetting({ transcriptFontSize: next })
   }
 
   const changeMaxSubagentDepth = (value) => {
@@ -75,13 +79,7 @@ const useTranscriptFontSize = () => {
     if (!Number.isInteger(next) || next < 0 || next > 10) return
     maxSubagentDepthTouched.current = true
     setMaxSubagentDepth(next)
-    setSettingsError('')
-    if (depthSaveTimer.current) clearTimeout(depthSaveTimer.current)
-    depthSaveTimer.current = setTimeout(() => {
-      api
-        .setUiSettings({ maxSubagentDepth: next })
-        .catch((err) => setSettingsError(err && err.message ? err.message : String(err)))
-    }, 300)
+    saveSetting({ maxSubagentDepth: next })
   }
 
   const changeTtsSpeed = (value) => {
@@ -89,10 +87,7 @@ const useTranscriptFontSize = () => {
     if (!Number.isFinite(next) || next < 0.5 || next > 2) return
     ttsSpeedTouched.current = true
     setTtsSpeed(next)
-    setSettingsError('')
-    api
-      .setUiSettings({ ttsSpeed: next })
-      .catch((err) => setSettingsError(err && err.message ? err.message : String(err)))
+    saveSetting({ ttsSpeed: next })
   }
 
   const changeTtsSelection = async ({ ttsVoice: voice, ttsSpeakerId: speakerId, ttsMode: mode = ttsMode }) => {
@@ -142,9 +137,10 @@ const useTranscriptFontSize = () => {
   }
 
   const changeAudioAutoSubmit = async (next) => {
-    if (typeof next !== 'boolean' || audioAutoSubmitSaving) return
+    if (typeof next !== 'boolean' || audioAutoSubmitBusy.current) return
     const previous = audioAutoSubmit
     audioAutoSubmitTouched.current = true
+    audioAutoSubmitBusy.current = true
     setAudioAutoSubmit(next)
     setAudioAutoSubmitSaving(true)
     setSettingsError('')
@@ -154,6 +150,7 @@ const useTranscriptFontSize = () => {
       setAudioAutoSubmit(previous)
       setSettingsError(err && err.message ? err.message : String(err))
     } finally {
+      audioAutoSubmitBusy.current = false
       setAudioAutoSubmitSaving(false)
     }
   }

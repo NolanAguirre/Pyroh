@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { DevScope, FormRange, FormToggle, Tab, TabList, TabsDisplay } from 'component-library'
 import api from '../api'
 import TtsVoiceSettings from '../common/TtsVoiceSettings'
@@ -19,6 +19,10 @@ const UiSettingsForm = ({ devId, workspaceId, transcriptFontSize, onTranscriptFo
   const [namingAvailable, setNamingAvailable] = useState(null)
   const [sessionNaming, setSessionNaming] = useState(true)
   const [namingError, setNamingError] = useState('')
+  const [namingSaving, setNamingSaving] = useState(false)
+  const namingBusy = useRef(false)
+  const briefingBusy = useRef(false)
+  const cleanupBusy = useRef(false)
   const [briefingSystemPrompts, setBriefingSystemPrompts] = useState(true)
   const [briefingSettingsLoading, setBriefingSettingsLoading] = useState(true)
   const [briefingSettingsSaving, setBriefingSettingsSaving] = useState(false)
@@ -79,17 +83,27 @@ const UiSettingsForm = ({ devId, workspaceId, transcriptFontSize, onTranscriptFo
   const effectiveTtsMode = getTtsMode({ ttsMode }, voiceConfig)
   const ttsSelection = getTtsSelection({ ttsMode, ttsVoice, ttsSpeakerId }, effectiveTtsMode)
 
-  const changeSessionNaming = (next) => {
+  const changeSessionNaming = async (next) => {
+    if (briefingSettingsLoading || namingBusy.current) return
+    namingBusy.current = true
     const previous = sessionNaming
     setSessionNaming(next)
+    setNamingSaving(true)
     setNamingError('')
-    api.setUiSettings({ sessionNaming: next }).catch((err) => {
+    try {
+      await api.setUiSettings({ sessionNaming: next })
+    } catch (err) {
       setSessionNaming(previous)
       setNamingError(err && err.message ? err.message : String(err))
-    })
+    } finally {
+      namingBusy.current = false
+      setNamingSaving(false)
+    }
   }
 
   const changeBriefingSystemPrompts = async (next) => {
+    if (briefingSettingsLoading || briefingBusy.current) return
+    briefingBusy.current = true
     setBriefingSettingsSaving(true)
     setBriefingSettingsError('')
     try {
@@ -98,11 +112,14 @@ const UiSettingsForm = ({ devId, workspaceId, transcriptFontSize, onTranscriptFo
     } catch (err) {
       setBriefingSettingsError(err.message || String(err))
     } finally {
+      briefingBusy.current = false
       setBriefingSettingsSaving(false)
     }
   }
 
   const changeCleanSpeechToTextPrompts = async (next) => {
+    if (cleanupSettingsLoading || cleanupBusy.current) return
+    cleanupBusy.current = true
     setCleanupSettingsSaving(true)
     setCleanupSettingsError('')
     try {
@@ -111,6 +128,7 @@ const UiSettingsForm = ({ devId, workspaceId, transcriptFontSize, onTranscriptFo
     } catch (err) {
       setCleanupSettingsError(err.message || String(err))
     } finally {
+      cleanupBusy.current = false
       setCleanupSettingsSaving(false)
     }
   }
@@ -144,7 +162,7 @@ const UiSettingsForm = ({ devId, workspaceId, transcriptFontSize, onTranscriptFo
             <span className="field__label">Session naming</span>
             <FormToggle
               aria-label="Session naming"
-              disabled={!namingAvailable}
+              disabled={!namingAvailable || briefingSettingsLoading || namingSaving}
               field={{ value: sessionNaming, onChange: (event) => changeSessionNaming(event.target.checked) }}
             />
             {namingAvailable === false ? <span className="hint">Categorizer is not running.</span> : null}

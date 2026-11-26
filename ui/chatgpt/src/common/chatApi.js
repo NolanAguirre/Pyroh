@@ -1,5 +1,7 @@
 import { getTtsMode, getTtsPath, getTtsSelection } from '../../../harness/src/common/ttsMode'
 
+let uiSettingsSave = Promise.resolve()
+
 const createChatApi = () => {
   const base = '/chatgpt/api'
 
@@ -100,14 +102,22 @@ const createChatApi = () => {
     return result.settings
   }
 
-  const getUiSettings = (options = {}) => requestUiSettings(options)
+  const getUiSettings = async (options = {}) => {
+    await uiSettingsSave.catch(() => {})
+    return requestUiSettings(options)
+  }
 
-  const saveChatgptTtsSpeed = (speed, options = {}) => requestUiSettings({
-    ...options,
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ chatgptTtsSpeed: speed }),
-  })
+  const saveChatgptTtsSpeed = (speed, options = {}) => {
+    uiSettingsSave = uiSettingsSave.catch(() => {}).then(() => requestUiSettings({
+      ...options,
+      signal: undefined,
+      keepalive: true,
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chatgptTtsSpeed: speed }),
+    }))
+    return uiSettingsSave
+  }
 
   const synthesizeSpeech = async (text, { signal } = {}) => {
     const [settings, config] = await Promise.all([
