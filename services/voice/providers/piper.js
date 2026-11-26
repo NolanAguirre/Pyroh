@@ -92,7 +92,7 @@ const createPiper = ({ url, defaultVoice = '' }) => {
     const chosen = await selection(voice, speakerId, signal)
     let response
     try {
-      response = await fetch(url, {
+      response = await fetch(new URL('/synthesize', url), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text, length_scale: 1 / speed, ...chosen }),
