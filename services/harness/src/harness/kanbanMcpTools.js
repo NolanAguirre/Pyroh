@@ -7,6 +7,12 @@ const title = { type: 'string', minLength: 1, maxLength: 200 }
 const description = { type: 'string', maxLength: 20000 }
 const offset = { type: 'integer', minimum: 0, maximum: 2147483647 }
 const pagination = { limit: { type: 'integer', minimum: 1, maximum: 100 }, offset }
+const searchFields = {
+  // The shared validator uses typeof for arrays. allOf keeps the public schema array-only.
+  type: ['array', 'object'], allOf: [{ type: 'array' }],
+  items: { type: 'string', enum: ['title', 'description', 'comments'] }, minItems: 1, maxItems: 3, uniqueItems: true,
+  default: ['title', 'description'], description: 'Nonempty subset. Comments includes replies.',
+}
 const parentId = { ...nullableId, description: 'Parent card ID. Must be a top-level epic, possibly on another board.' }
 const createParentId = { ...parentId, description: parentId.description + ' Omit or use null to create a top-level card.' }
 const editParentId = { ...parentId, description: parentId.description + ' Omit to preserve the current parent. Use null to remove the parent.' }
@@ -36,6 +42,11 @@ const entries = [
       archived: { type: 'string', enum: ['active', 'archived', 'all'], description: 'Default active.' },
       limit: pagination.limit, columnOffset: offset, itemOffset: offset }, ['boardId']),
   tool('get_item', 'getItem', 'Read a Kanban item (UI card), including its full description, board, column, parent, epic flag, author and archive state.', { itemId: id }, ['itemId']),
+  tool('search_items', 'searchItems',
+    'Search Kanban items (UI cards), including epics and child tasks. Query is trimmed and must be nonempty. Always uses fuzzy search with literal text, not SQL wildcard or regular-expression syntax. No mode toggle. Fields is a nonempty subset of title, description and comments (including replies), default title and description. Archived is active, archived or all, default active. Omit boardId to use the authenticated session current workspace board without creating it. A missing board returns empty results. An explicit boardId must exist and searches only that board. Internal selected-board scope also applies when boardId is omitted. Returns one result per card with id, title, board, column, parent, epic, archivedAt, matchedFields and snippets. Limit defaults to 50, maximum 100, offset defaults to 0. Pass the complete next object as the next call arguments until next is null. Concurrent changes can shift pages.',
+    { query: { type: 'string', minLength: 1, pattern: '\\S' }, boardId: id, fields: searchFields,
+      archived: { type: 'string', enum: ['active', 'archived', 'all'], default: 'active' },
+      limit: { ...pagination.limit, default: 50 }, offset: { ...offset, default: 0 } }, ['query']),
   tool('create_item', 'createItem', 'Create a Kanban item (UI card) in an explicit board and column, appended in its scope. Set epic: true for an epic or parentId for a child task. Defaults: empty description, no parent, epic false. Author name defaults to Harness and uses the UI self-reported name operation, creating the author if needed.',
     { boardId: id, columnId: id, title, description, parentId: createParentId, epic: { type: 'boolean' },
       authorName: { type: 'string', minLength: 1, maxLength: 100 } }, ['boardId', 'columnId', 'title']),
@@ -59,7 +70,7 @@ const availableTools = context => context?.toolScope === 'kanban'
 const handlers = Object.fromEntries(entries.map(({ definition, operation }) => [definition.name,
   (context, args) => context?.toolScope === 'kanban'
     ? agentScope.call(context, definition.name, operation, args)
-    : operation === 'getWorkspaceKanban' ? kanban[operation](context, args) : kanban[operation](args),
+    : ['getWorkspaceKanban', 'searchItems'].includes(operation) ? kanban[operation](context, args) : kanban[operation](args),
 ]))
 
 module.exports = { tools, availableTools, handlers }

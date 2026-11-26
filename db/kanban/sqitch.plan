@@ -13,3 +13,4 @@ v1.008.0 [v1.007.0] 2026-11-14T21:19:00Z nolan <nolan@nolan> # Move cards betwee
 v1.009.0 [v1.008.0] 2026-11-14T21:34:01Z nolan <nolan@nolan> # Persistent epic rows and task ordering within parent and status
 v1.010.0 [v1.009.0] 2026-11-16T00:00:00Z nolan <nolan@nolan> # Allow moving tasks without an epic
 v1.011.0 [v1.010.0] 2026-11-17T00:00:00Z nolan <nolan@nolan> # Local file attachments on cards and epics
+v1.012.0 [v1.011.0] 2026-11-26T04:44:18Z nolan <nolan@nolan> # Indexed fuzzy card search with bounded snippets and board-safe parent context

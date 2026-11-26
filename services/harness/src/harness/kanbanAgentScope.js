@@ -23,6 +23,7 @@ const call = async (context, name, operation, args) => {
     return { workspaceId: target.workspaceId, workspaceName: target.workspaceName, board }
   }
   if (operation === 'listBoards') return { items: args.offset ? [] : [board], next: null }
+  if (operation === 'searchItems') return kanban.searchItems(context, { ...args, boardId: target.boardId })
   return kanban[operation](args)
 }
 

@@ -97,6 +97,26 @@ const createKanban = () => {
     }`, { id: boardId, limit, offset })
     return page(required(data.boardById, 'Board').boardColumnsByBoardId, offset, limit)
   }
+  const searchItems = async (context, { query, boardId, fields = ['title', 'description'], archived = 'active', limit = 50, offset = 0 }) => {
+    if (typeof query !== 'string' || !query.trim()) throw new Error('Query must not be blank')
+    if (!Array.isArray(fields) || !fields.length || fields.some(field => !['title', 'description', 'comments'].includes(field))
+      || new Set(fields).size !== fields.length) throw new Error('Fields must be a nonempty subset of title, description and comments')
+    if (!['active', 'archived', 'all'].includes(archived)) throw new Error('Invalid archived filter')
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error('Limit must be an integer from 1 to 100')
+    if (!Number.isInteger(offset) || offset < 0 || offset > 2147483647) throw new Error('Offset must be an integer from 0 to 2147483647')
+    const board = boardId === undefined
+      ? (await getWorkspaceKanban(context, { create: false })).board
+      : await getBoard({ boardId })
+    if (!board) return { boardId: null, items: [], next: null }
+    const args = { query: query.trim(), boardId: board.id, fields, archived, limit, offset }
+    const data = await request(`query SearchItems($query: String!, $boardId: UUID!, $fields: [String!]!,
+      $archived: String!, $limit: Int!, $offset: Int!) {
+      searchItems(searchQuery: $query, searchBoardId: $boardId, searchFields: $fields,
+        searchArchived: $archived, searchLimit: $limit, searchOffset: $offset)
+    }`, args)
+    const result = required(data.searchItems, 'Search result')
+    return { ...result, boardId: board.id, next: result.next ? { ...args, offset: result.next.offset } : null }
+  }
   const listItems = async ({ boardId, columnId, parentId, epic, archived = 'active', limit = 50, columnOffset = 0, itemOffset = 0 }) => {
     if (columnId) await getColumn(columnId, boardId)
     const condition = {
@@ -170,7 +190,7 @@ const createKanban = () => {
   }
 
   return {
-    getWorkspaceKanban, listBoards, getBoard, getColumn, listColumns, listItems, getItem, createItem, updateItem, moveItem, listEpics,
+    getWorkspaceKanban, listBoards, getBoard, getColumn, listColumns, searchItems, listItems, getItem, createItem, updateItem, moveItem, listEpics,
     createBoard: ({ title }) => mutate('createBoard', 'CreateBoardInput', { board: { title: titleValue(title) } }, 'board', boardFields),
     updateBoard: ({ boardId, title }) => mutate('updateBoardById', 'UpdateBoardByIdInput', { id: boardId, boardPatch: { title: titleValue(title) } }, 'board', boardFields),
     deleteBoard: ({ boardId }) => mutate('deleteBoardById', 'DeleteBoardByIdInput', { id: boardId }, 'board', 'id title'),
