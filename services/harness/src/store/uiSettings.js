@@ -77,6 +77,7 @@ const normalize = (stored) => {
   const audioAutoSubmit = parseBoolean(stored && stored.audioAutoSubmit)
   const ttsSpeed = parseTtsSpeed(stored && stored.ttsSpeed)
   const chatgptTtsSpeed = parseTtsSpeed(stored && stored.chatgptTtsSpeed)
+  const ttsMode = parseTtsMode(stored && stored.ttsMode)
   return {
     transcriptFontSize: size == null ? DEFAULT_TRANSCRIPT_FONT_SIZE : size,
     maxSubagentDepth: depth == null ? DEFAULT_MAX_SUBAGENT_DEPTH : depth,
@@ -86,9 +87,10 @@ const normalize = (stored) => {
     cleanSpeechToTextPrompts: parseBoolean(stored && stored.cleanSpeechToTextPrompts) ?? true,
     ttsSpeed: ttsSpeed == null ? DEFAULT_TTS_SPEED : ttsSpeed,
     chatgptTtsSpeed: chatgptTtsSpeed == null ? DEFAULT_TTS_SPEED : chatgptTtsSpeed,
-    ttsMode: parseTtsMode(stored && stored.ttsMode) ?? 'local',
-    ttsVoice: parseTtsVoice(stored && stored.ttsVoice) ?? '',
-    ttsSpeakerId: parseTtsSpeakerId(stored && stored.ttsSpeakerId) ?? '',
+    ttsMode: ttsMode ?? 'cloud',
+    // Legacy selections without a mode belong to the old local default.
+    ttsVoice: ttsMode ? parseTtsVoice(stored && stored.ttsVoice) ?? '' : '',
+    ttsSpeakerId: ttsMode ? parseTtsSpeakerId(stored && stored.ttsSpeakerId) ?? '' : '',
     hotkeys: parseHotkeys(stored && stored.hotkeys) || { newChat: { ...DEFAULT_NEW_CHAT_HOTKEY } },
   }
 }
@@ -143,7 +145,7 @@ const updateUiSettings = (patch, writeDir) => normalize(updateSection('ui', (sto
       }
       next.hotkeys = bindings
     } else {
-      if (key === 'ttsMode' && normalize(next).ttsMode !== value) {
+      if (key === 'ttsMode' && parseTtsMode(next.ttsMode) !== value) {
         next.ttsVoice = ''
         next.ttsSpeakerId = ''
       }

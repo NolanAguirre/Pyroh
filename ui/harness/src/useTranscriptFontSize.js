@@ -6,7 +6,7 @@ const useTranscriptFontSize = () => {
   const [transcriptFontSize, setTranscriptFontSize] = useState(13)
   const [maxSubagentDepth, setMaxSubagentDepth] = useState(2)
   const [ttsSpeed, setTtsSpeed] = useState(1)
-  const [ttsMode, setTtsMode] = useState('local')
+  const [ttsMode, setTtsMode] = useState('cloud')
   const [ttsVoice, setTtsVoice] = useState('')
   const [ttsSpeakerId, setTtsSpeakerId] = useState('')
   const [ttsSelectionSaving, setTtsSelectionSaving] = useState(false)
@@ -43,9 +43,10 @@ const useTranscriptFontSize = () => {
           setTtsSpeed(settings.ttsSpeed)
         }
         if (!ttsSelectionTouched.current) {
-          setTtsMode(settings.ttsMode === 'cloud' ? 'cloud' : 'local')
-          setTtsVoice(typeof settings.ttsVoice === 'string' ? settings.ttsVoice : '')
-          setTtsSpeakerId(Number.isSafeInteger(settings.ttsSpeakerId) && settings.ttsSpeakerId >= 0 ? settings.ttsSpeakerId : '')
+          const hasTtsMode = ['local', 'cloud'].includes(settings.ttsMode)
+          setTtsMode(settings.ttsMode === 'local' ? 'local' : 'cloud')
+          setTtsVoice(hasTtsMode && typeof settings.ttsVoice === 'string' ? settings.ttsVoice : '')
+          setTtsSpeakerId(hasTtsMode && Number.isSafeInteger(settings.ttsSpeakerId) && settings.ttsSpeakerId >= 0 ? settings.ttsSpeakerId : '')
         }
       })
       .catch((err) => {

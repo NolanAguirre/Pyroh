@@ -11,7 +11,7 @@ import ModelSettings from './ModelSettings'
 const MIN_TRANSCRIPT_FONT_SIZE = 12
 const MAX_TRANSCRIPT_FONT_SIZE = 24
 
-const UiSettingsForm = ({ devId, workspaceId, transcriptFontSize, onTranscriptFontSize, maxSubagentDepth, onMaxSubagentDepth, ttsSpeed = 1, onTtsSpeed, ttsMode = 'local', onTtsMode, ttsVoice = '', ttsSpeakerId = '', onTtsSelection, ttsSelectionSaving, audioAutoSubmit = false, onAudioAutoSubmit, audioAutoSubmitSaving, error, hotkeySettings }) => {
+const UiSettingsForm = ({ devId, workspaceId, transcriptFontSize, onTranscriptFontSize, maxSubagentDepth, onMaxSubagentDepth, ttsSpeed = 1, onTtsSpeed, ttsMode = 'cloud', onTtsMode, ttsVoice = '', ttsSpeakerId = '', onTtsSelection, ttsSelectionSaving, audioAutoSubmit = false, onAudioAutoSubmit, audioAutoSubmitSaving, error, hotkeySettings }) => {
   const [tab, setTab] = useState(0)
   const [spellcheck, setSpellcheck] = useState(null)
   const [voiceConfig, setVoiceConfig] = useState(null)
@@ -221,6 +221,7 @@ const UiSettingsForm = ({ devId, workspaceId, transcriptFontSize, onTranscriptFo
             <span className="hint">Turn on for WaveNet cloud speech. Turn off for local speech.</span>
           </label>}
           {voiceConfig && <TtsVoiceSettings key={`${ttsMode}:${effectiveTtsMode}`} client={api}
+            timeoutMs={effectiveTtsMode === 'cloud' ? null : 5000}
             voice={ttsSelection.voice} speakerId={ttsSelection.speakerId}
             onChange={patch => onTtsSelection({ ...patch, ttsMode: effectiveTtsMode })} disabled={ttsSelectionSaving} />}
         </div>

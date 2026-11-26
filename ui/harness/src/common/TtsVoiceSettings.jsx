@@ -16,7 +16,7 @@ const VoiceSelect = ({ label, value, options, onChange, disabled }) => {
   )
 }
 
-const TtsVoiceSettings = ({ client, voice = '', speakerId = '', onChange, disabled = false }) => {
+const TtsVoiceSettings = ({ client, voice = '', speakerId = '', onChange, disabled = false, timeoutMs = 5000 }) => {
   const [catalog, setCatalog] = useState(null)
   const [loading, setLoading] = useState(true)
   const [attempt, setAttempt] = useState(0)
@@ -24,7 +24,7 @@ const TtsVoiceSettings = ({ client, voice = '', speakerId = '', onChange, disabl
   useEffect(() => {
     const controller = new AbortController()
     let active = true
-    const timer = setTimeout(() => controller.abort(), 5000)
+    const timer = timeoutMs == null ? null : setTimeout(() => controller.abort(), timeoutMs)
     setLoading(true)
     setCatalog(null)
     Promise.resolve().then(() => client.getTtsVoices({ signal: controller.signal }))
@@ -41,7 +41,7 @@ const TtsVoiceSettings = ({ client, voice = '', speakerId = '', onChange, disabl
       clearTimeout(timer)
       controller.abort()
     }
-  }, [client, attempt])
+  }, [client, attempt, timeoutMs])
 
   const voices = catalog?.voices || []
   const defaultVoice = voices.find(item => item.id === catalog?.defaultVoice)

@@ -1,7 +1,7 @@
 const createHttpTts = require('./httpTts')
 
 const createWavenet = ({ url }) => {
-  const { synthesize, listVoices } = createHttpTts({ url, name: 'WaveNet' })
+  const { synthesize, listVoices } = createHttpTts({ url, name: 'WaveNet', catalogTimeoutMs: null })
   return { synthesize, listVoices }
 }
 

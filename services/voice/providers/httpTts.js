@@ -33,7 +33,7 @@ const isWav = audio => {
   return offset === audio.length && blockAlign === 2 && dataBytes > 0
 }
 
-const createHttpTts = ({ url, name, defaultVoice = '' }) => {
+const createHttpTts = ({ url, name, defaultVoice = '', catalogTimeoutMs = 3000 }) => {
   const request = async (path, signal, options = {}) => {
     let response
     try {
@@ -92,7 +92,7 @@ const createHttpTts = ({ url, name, defaultVoice = '' }) => {
   }
 
   const listVoices = async signal => {
-    const catalogSignal = AbortSignal.any([signal, AbortSignal.timeout(3000)])
+    const catalogSignal = catalogTimeoutMs == null ? signal : AbortSignal.any([signal, AbortSignal.timeout(catalogTimeoutMs)])
     try {
       return await readVoices(catalogSignal)
     } catch (err) {

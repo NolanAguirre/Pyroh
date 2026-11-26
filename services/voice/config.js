@@ -67,7 +67,7 @@ module.exports = {
   ttsAvailable: TTS_ENABLED === 'true',
   wavenetAvailable: TTS_ENABLED === 'true' && WAVENET_ENABLED === 'true',
   wavenetUrl: wavenetUrl.href.replace(/\/+$/, ''),
-  wavenetTimeoutMs: Math.min(wavenetTimeoutMs, Math.floor(ttsTimeoutMs / 2)),
+  wavenetTimeoutMs: Math.min(wavenetTimeoutMs, ttsTimeoutMs),
   kokoroUrl: kokoroUrl.href.replace(/\/$/, ''),
   kokoroVoice: (KOKORO_VOICE || '').trim() || 'af_heart',
   piperUrl: `http://127.0.0.1:${piperPort}`,
