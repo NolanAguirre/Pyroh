@@ -48,6 +48,19 @@ const promptParts = records => {
   return parts
 }
 
+// A run can contain several provider segments. Match complete adjacent text
+// records, so each segment's result need not repeat its streamed body.
+const containsResult = (texts, result) => texts.includes(result) || ['', '\n', '\n\n'].some(separator =>
+  texts.some((text, index) => {
+    let joined = text
+    let next = index + 1
+    while (joined.length < result.length && result.startsWith(joined) && next < texts.length) {
+      joined += separator + texts[next]
+      next += 1
+    }
+    return joined === result
+  }))
+
 // Scan the complete immutable idle boundary before sending anything. Tool-only
 // spans cost local reads, never model requests. Merging across read boundaries
 // keeps streamed replacements and final results from duplicating source text.
@@ -75,7 +88,7 @@ const snapshot = async (source, previous, runs, end) => {
         adjacent?.type === event.type && adjacent.runId === event.runId ? adjacent : null
       const record = prior || { type: event.type, runId: event.runId, itemId: event.itemId,
         questionId: event.type === 'question' ? event.id : undefined,
-        messageType: event.messageType, ts: event.ts, from }
+        messageType: event.messageType, steer: event.steer, ts: event.ts, from }
       record.text = prior && !event.replace && (event.delta || !key)
         ? (prior.text || '') + text : text
       record.ref = `events.jsonl#bytes=${record.from}-${through}`
@@ -111,18 +124,29 @@ const snapshot = async (source, previous, runs, end) => {
   }
   records.sort((a, b) => (a.ts || 0) - (b.ts || 0))
   const textByRun = new Map()
-  for (const record of records.filter(record => record.type === 'text')) {
+  const prompts = new Set()
+  for (const record of records) {
+    if (!record.runId) continue
+    // Steers are separate user messages even when they repeat the run prompt.
+    if (record.type === 'user' && !record.steer) {
+      prompts.add(JSON.stringify([record.runId, record.messageType || 'user', record.text.trim()]))
+    }
+    if (record.type !== 'text' || !record.text.trim()) continue
     const texts = textByRun.get(record.runId) || []
     texts.push(record.text.trim())
     textByRun.set(record.runId, texts)
   }
   const results = new Set()
   const compact = records.filter(record => {
+    if (!record.runId) return true
+    if (record.type === 'source_prompt') {
+      return !prompts.has(JSON.stringify([record.runId, record.messageType, record.text.trim()]))
+    }
     if (record.type !== 'result') return true
     const text = record.text.trim()
     const texts = textByRun.get(record.runId) || []
     const key = `${record.runId}:${text}`
-    if (results.has(key) || texts.includes(text) || texts.join('').trim() === text || texts.join('\n').trim() === text || texts.join('\n\n').trim() === text) return false
+    if (results.has(key) || containsResult(texts, text)) return false
     results.add(key)
     return true
   })

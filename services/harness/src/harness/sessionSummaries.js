@@ -64,28 +64,22 @@ const continuityContext = (summarizer, state) => {
   const runs = sessionStore.listRuns(summarizer.id, config.writeDir)
   const aggregate = state.aggregate || runs.findLast(run => run.id !== state.pending?.lastRunId &&
     run.status === 'completed' && typeof run.result === 'string' && run.result.trim())?.result
-  return [
-    state.summary?.text && `PUBLISHED SUMMARY\n${state.summary.text}`,
-    aggregate && `LATEST PRIVATE AGGREGATE\n${aggregate}`,
-  ].filter(Boolean).join('\n\n')
+  return aggregate ? `LATEST PRIVATE AGGREGATE\n${aggregate}`
+    : state.summary?.text ? `PUBLISHED SUMMARY\n${state.summary.text}` : ''
 }
 
 const settle = (state, file, summarizer, idle) => {
   const pending = state.pending
-  if (pending && pending.sourceFingerprint !== idle.fingerprint) {
-    state.pending = null
-    state.transcript = null
-    state.lastError = null
-    writeJson(file, state)
-    return
-  }
   if (!pending?.runId) return
   const run = sessionStore.loadRun(summarizer.id, pending.runId, config.writeDir)
   if (!run) throw new Error(`Summary run missing: ${pending.runId}`)
   if (run.status === 'running') return
   if (run.status === 'completed' && typeof run.result === 'string' && run.result.trim()) {
-    // Intermediate batches remain private. Only a complete, still-idle source
-    // boundary becomes a briefing input, atomically with its cursor.
+    // Keep accepted parts even when the source grows. The saved part index and
+    // aggregate advance together, but only current coverage may be published.
+    // Older v3 pending batches used caughtUp for snapshot completion as well.
+    const snapshotComplete = pending.snapshotComplete ?? pending.caughtUp
+    const publish = pending.caughtUp && pending.sourceFingerprint === idle.fingerprint
     const summary = {
       text: run.result.trim(),
       sourceSessionId: state.sourceSessionId,
@@ -97,13 +91,13 @@ const settle = (state, file, summarizer, idle) => {
       generatedAt: run.endedAt,
       through: pending.cursor,
       snapshotEnd: pending.snapshotEnd,
-      caughtUpAtSnapshot: pending.caughtUp,
-      sourceFingerprint: idle.fingerprint,
+      caughtUpAtSnapshot: snapshotComplete,
+      sourceFingerprint: pending.sourceFingerprint,
     }
-    if (pending.caughtUp) state.summary = summary
-    state.needsPublication = !pending.caughtUp
+    if (publish) state.summary = summary
+    state.needsPublication = !publish
     state.aggregate = summary.text
-    if (pending.caughtUp || !state.transcript) {
+    if (snapshotComplete || !state.transcript) {
       state.cursor = pending.cursor
       state.transcript = null
     } else if (state.transcript) state.transcript.index += 1
@@ -162,7 +156,6 @@ const processSource = async (source, sessions, system, dir, canLaunch) => {
         state.continuity = null
         writeJson(file, state)
       }
-      if (state.transcript && state.transcript.sourceFingerprint !== idle.fingerprint) state.transcript = null
       if (summarizer) settle(state, file, summarizer, idle)
       if (state.pending?.runId || state.pending?.stopped || ['running', 'awaiting_input', 'stopped'].includes(summarizer?.status)) return null
       if (now - quiet.since < IDLE_DELAY) return null
@@ -191,17 +184,21 @@ const processSource = async (source, sessions, system, dir, canLaunch) => {
           if (changed) writeJson(file, state)
           return false
         }
-        state.transcript = { ...next, sourceFingerprint: current.fingerprint }
+        // A captured transcript is immutable, including its source boundary.
+        // Finish its remaining parts before extending from its final cursor.
+        const sourceFingerprint = next.sourceFingerprint || current.fingerprint
+        state.transcript = { ...next, sourceFingerprint }
         const id = crypto.randomUUID()
-        const caughtUp = next.index >= next.parts.length - 1
+        const snapshotComplete = next.index >= next.parts.length - 1
+        const caughtUp = snapshotComplete && sourceFingerprint === current.fingerprint
         const transcript = [
           `batch=${id} source=${source.id} workspace=${source.workspaceId}`,
           `fromByte=${state.cursor.offset} snapshotEnd=${next.end} part=${next.index + 1}/${Math.max(1, next.parts.length)} caughtUp=${caughtUp}`,
           `References are relative to sessions/${source.id}/. Byte receipts commit after all parts succeed.`,
           next.parts[next.index] || '[No new conversation text. Complete the prior private aggregate.]',
         ].join('\n\n')
-        state.pending = { id, cursor: next.cursor, snapshotEnd: next.end, caughtUp,
-          sourceFingerprint: current.fingerprint,
+        state.pending = { id, cursor: next.cursor, snapshotEnd: next.end, snapshotComplete, caughtUp,
+          sourceFingerprint,
           prompt: `SOURCE TRANSCRIPT TEXT\n${transcript}\n\nSUMMARY INSTRUCTION\n${SUMMARY_INSTRUCTION}`,
           attempts: 0, runId: null, createdAt: Date.now() }
         writeJson(file, state)
