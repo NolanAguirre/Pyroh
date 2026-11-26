@@ -194,6 +194,11 @@ export const validatePlugin = (value: unknown): PluginDefinition => {
     validateModelSettings(input.modelSettings)
     if (!input.manifest) throw validationError('plugin.modelSettings requires a manifest')
   }
+  if (input.mcpServices !== undefined) {
+    require('../registry/mcpValidation').services(input.mcpServices)
+    if (!input.manifest) throw validationError('plugin.mcpServices requires a manifest')
+    if (['harness', 'user'].includes((input.manifest as PluginManifest).id)) throw validationError('Reserved MCP plugin namespace')
+  }
   if (input.getModes !== undefined && typeof input.getModes !== 'function') throw validationError('plugin.getModes must be a function')
   if (input.getPrompts !== undefined && typeof input.getPrompts !== 'function') throw validationError('plugin.getPrompts must be a function')
   if (input.prompts !== undefined) validatePromptOverlay(input.prompts)
@@ -223,7 +228,8 @@ export const validatePromptOverlay = (value: unknown): PromptOverlay => {
   if (input.triggers !== undefined) {
     for (const [key, value] of Object.entries(record(input.triggers, 'prompts.triggers'))) {
       const trigger = record(value, `prompts.triggers.${key}`)
-      for (const field of Object.keys(trigger)) if (!['patterns', 'excludePatterns', 'scope'].includes(field)) throw validationError(`unknown prompt trigger field: ${field}`)
+      for (const field of Object.keys(trigger)) if (!['patterns', 'excludePatterns', 'scope', 'mcpServices'].includes(field)) throw validationError(`unknown prompt trigger field: ${field}`)
+      if (trigger.mcpServices !== undefined) require('../registry/mcpValidation').strings(trigger.mcpServices, 'mcpServices', require('../registry/mcpValidation').reference)
       if (trigger.scope !== undefined && trigger.scope !== 'first' && trigger.scope !== 'message') throw validationError(`${key}.scope must be first or message`)
       for (const field of ['patterns', 'excludePatterns']) {
         if (trigger[field] !== undefined && (!Array.isArray(trigger[field]) || trigger[field].some(pattern => !(pattern instanceof RegExp)))) throw validationError(`${key}.${field} must be an array of regular expressions`)

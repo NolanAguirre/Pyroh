@@ -188,9 +188,23 @@ export interface PromptTemplate {
   firstMessage?: boolean
   messageTypes?: ('user' | 'agent')[]
 }
+export interface McpServiceSettings {
+  enabled?: boolean
+  alwaysInclude?: boolean
+  aliases?: string[]
+  keywords?: string[]
+  promptTriggers?: string[]
+}
+export interface McpServiceDefinition extends McpServiceSettings {
+  id: string
+  url: string
+  label?: string
+  description?: string
+}
 export interface PromptTrigger {
   patterns?: RegExp[]
   excludePatterns?: RegExp[]
+  mcpServices?: string[]
   scope?: 'first' | 'message'
 }
 export interface PromptOverlay {
@@ -206,6 +220,7 @@ export interface PromptOverlay {
 export interface PluginDefinition {
   manifest?: PluginManifest
   modelSettings?: ModelSettingDefinition[]
+  mcpServices?: McpServiceDefinition[]
   getModes?: (api: HarnessApi) => PluginMode[]
   prompts?: PromptOverlay
   getPrompts?: (context: PromptContext) => PromptOverlay | null | undefined
