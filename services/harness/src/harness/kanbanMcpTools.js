@@ -8,8 +8,7 @@ const description = { type: 'string', maxLength: 20000 }
 const offset = { type: 'integer', minimum: 0, maximum: 2147483647 }
 const pagination = { limit: { type: 'integer', minimum: 1, maximum: 100 }, offset }
 const searchFields = {
-  // The shared validator uses typeof for arrays. allOf keeps the public schema array-only.
-  type: ['array', 'object'], allOf: [{ type: 'array' }],
+  type: 'array',
   items: { type: 'string', enum: ['title', 'description', 'comments'] }, minItems: 1, maxItems: 3, uniqueItems: true,
   default: ['title', 'description'], description: 'Nonempty subset. Comments includes replies.',
 }

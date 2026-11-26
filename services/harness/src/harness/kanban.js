@@ -114,7 +114,8 @@ const createKanban = () => {
       searchItems(searchQuery: $query, searchBoardId: $boardId, searchFields: $fields,
         searchArchived: $archived, searchLimit: $limit, searchOffset: $offset)
     }`, args)
-    const result = required(data.searchItems, 'Search result')
+    const payload = required(data.searchItems, 'Search result')
+    const result = typeof payload === 'string' ? JSON.parse(payload) : payload
     return { ...result, boardId: board.id, next: result.next ? { ...args, offset: result.next.offset } : null }
   }
   const listItems = async ({ boardId, columnId, parentId, epic, archived = 'active', limit = 50, columnOffset = 0, itemOffset = 0 }) => {

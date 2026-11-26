@@ -12,7 +12,8 @@ const validateArguments = (schema, args) => {
     const validType = types.some(type => type === 'null' ? value === null
       : type === 'integer' ? Number.isSafeInteger(value)
         : type === 'number' ? typeof value === 'number' && Number.isFinite(value)
-          : typeof value === type)
+          : type === 'array' ? Array.isArray(value)
+            : typeof value === type)
     if (!validType || (property.enum && !property.enum.includes(value))) throw new Error(`Invalid ${key}`)
     if (typeof value === 'string' && ((property.minLength !== undefined && value.length < property.minLength)
       || (property.maxLength !== undefined && value.length > property.maxLength)
