@@ -7,6 +7,7 @@ const useMcpRegistry = workspaceId => {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const [notice, setNotice] = useState(null)
+  const [actionError, setActionError] = useState(false)
   const [conflict, setConflict] = useState(false)
   const [version, setVersion] = useState(0)
   const mounted = useRef(false)
@@ -38,6 +39,7 @@ const useMcpRegistry = workspaceId => {
   const refresh = () => {
     setConflict(false)
     setNotice(null)
+    setActionError(false)
     setLoading(true)
     setVersion(value => value + 1)
   }
@@ -47,6 +49,7 @@ const useMcpRegistry = workspaceId => {
     writing.current = true
     setBusy(true)
     setNotice(null)
+    setActionError(false)
     try {
       const result = await operation()
       if (!mounted.current) return false
@@ -58,6 +61,7 @@ const useMcpRegistry = workspaceId => {
       return true
     } catch (err) {
       if (!mounted.current) return false
+      setActionError(true)
       setConflict(err.status === 409)
       setNotice(err.status === 409
         ? 'The registry changed elsewhere. Your changes were not saved. Reload the registry and reopen the editor before saving.'
@@ -69,7 +73,7 @@ const useMcpRegistry = workspaceId => {
     }
   }
 
-  return { data, loading, busy, error, notice, conflict, refresh, mutate }
+  return { data, loading, busy, error, notice, actionError, conflict, refresh, mutate }
 }
 
 export default useMcpRegistry

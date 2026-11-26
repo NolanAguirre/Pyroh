@@ -1,0 +1,109 @@
+.registry-mcp,
+.registry-mcp__cards,
+.registry-mcp__section,
+.registry-mcp__editor,
+.registry-mcp__field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.registry-mcp__heading,
+.registry-mcp__actions,
+.registry-mcp__fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.registry-mcp__heading {
+  justify-content: space-between;
+  align-items: flex-start;
+}
+
+.registry-mcp__intro {
+  flex: 1 1 20rem;
+}
+
+.registry-mcp h3,
+.registry-mcp p {
+  margin: 0;
+}
+
+.registry-mcp h3 {
+  font-size: 1rem;
+  margin-bottom: 0.5rem;
+}
+
+.registry-mcp__field {
+  flex: 1 1 12rem;
+  gap: 0.5rem;
+  font-size: 0.8125rem;
+}
+
+.registry-mcp__editor > .registry-mcp__field {
+  flex-basis: auto;
+}
+
+.registry-mcp__field input,
+.registry-mcp__field textarea {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.registry-mcp__details {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0;
+  font-size: 0.8125rem;
+}
+
+.registry-mcp__details > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+}
+
+.registry-mcp__details dt {
+  flex: 0 0 10rem;
+  color: var(--text-dim);
+}
+
+.registry-mcp__details dd {
+  flex: 1 1 14rem;
+  margin: 0;
+  min-width: 0;
+}
+
+.registry-mcp code,
+.registry-mcp__details dd,
+.registry-mcp__error {
+  overflow-wrap: anywhere;
+}
+
+.registry-mcp__inheritance {
+  font-size: 0.8125rem;
+  padding: 0.75rem;
+  border: 0.0625rem solid var(--border);
+  border-radius: 0.25rem;
+}
+
+.registry-mcp__inheritance summary {
+  cursor: pointer;
+}
+
+.registry-mcp__inheritance[open] > * + * {
+  margin-top: 0.75rem;
+}
+
+.registry-mcp__error {
+  color: var(--danger, #e5484d);
+  font-size: 0.8125rem;
+}
+
+.registry-mcp__notice {
+  font-size: 0.8125rem;
+}
