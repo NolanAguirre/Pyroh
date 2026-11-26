@@ -86,6 +86,7 @@ const runOneTurn = async ({
   delegationEligible,
 }) => {
   const summarizer = ['session-summarizer', 'harness-briefing'].includes(session.internalRole)
+  if (summarizer) require('./internalAgentDelivery').assertThread(session)
   const kanbanAssistant = session.internalRole === 'kanban-assistant'
   const promptFree = summarizer || kanbanAssistant
   if (promptFree && fresh) {
@@ -251,6 +252,12 @@ const runOneTurn = async ({
     }
     let providerAgentId = driver.providerAgentId()
     if ((nativeFork || summarizer && session.providerAgentId) && providerAgentId !== session.providerAgentId) throw new Error('Persistent conversation resume returned a different provider thread')
+    if (summarizer) {
+      if (!providerAgentId) throw new Error('Internal conversation has no durable provider thread identity')
+      sessionStore.updateSession(session.id, {
+        providerAgentId, internalThread: { provider: session.provider, providerAgentId },
+      }, writeDir)
+    }
     configuration.settings = { ...configuration.settings, ...driver.resolvedSettings?.() }
     const promptContext = () => ({ cwd: settings.cwd, workspaceId: session.workspaceId,
       model: driver.resolvedSettings?.().model || configuration.settings.model || settings.model, mode: logicalMode, messageType, appliedPromptIds: [...includedPromptIds] })
@@ -284,12 +291,21 @@ const runOneTurn = async ({
       pendingInclusions = []
       saveInclusions()
     }
+    let deliveryAccepted = false
+    const acceptDelivery = () => {
+      if (!summarizer || !runId || deliveryAccepted) return
+      sessionStore.updateRun(session.id, runId, {
+        internalDelivery: { status: 'accepted', provider: session.provider, providerAgentId },
+      }, writeDir)
+      deliveryAccepted = true
+    }
     const handleEvent = (event, collector = requestMetrics) => {
       if (event.type === 'provider_prompt') {
         pendingInclusions = promptIds(event)
         providerAgentId = event.providerAgentId || driver.providerAgentId() || providerAgentId
       }
       if (['text', 'thinking', 'tool_call', 'question'].includes(event.type)) commitInclusions()
+      if (['text', 'thinking', 'reasoning', 'tool_call', 'question'].includes(event.type)) acceptDelivery()
       if (['model_request', 'model_request_evidence'].includes(event.type) && collector) {
         if (!collector.observe(event)) return
         // The OTLP receiver also persists delayed batches after this daemon exits.
@@ -426,6 +442,9 @@ const runOneTurn = async ({
         instructions: options.instructions,
         images: segmentImages.map(({ id, sessionId, name, mimeType, size }) => ({ id, sessionId, name, mimeType, size })),
       }))
+      if (summarizer && runId) sessionStore.updateRun(session.id, runId, {
+        internalDelivery: { status: 'attempting', provider: session.provider, providerAgentId },
+      }, writeDir)
       const inflight = firstSend ? await driver.send(sendPrompt.text, options) : await sendFollowUp(sendPrompt.text, options)
       historySent = true
       if (historyObserved) markHistorySeeded()
@@ -449,6 +468,7 @@ const runOneTurn = async ({
         stopWatch?.()
       }
       if (segment.status === 'completed') {
+        acceptDelivery()
         commitInclusions()
         markHistorySeeded()
       }

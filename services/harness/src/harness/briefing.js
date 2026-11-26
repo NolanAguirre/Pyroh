@@ -6,7 +6,6 @@ const paths = require('../store/paths')
 const workspaceStore = require('../store/workspaceStore')
 const sessionStore = require('../store/sessionStore')
 const sessionLock = require('../store/sessionLock')
-const eventLog = require('../store/eventLog')
 const { getUiSettings } = require('../store/uiSettings')
 const fileLock = require('../store/fileLock')
 const { readJson, writeJson, ensureDir } = require('../store/jsonFile')
@@ -14,6 +13,7 @@ const { errorMessage } = require('../store/formatError')
 const { agentPrompt } = require('../prompt/provenance')
 const { eligible, runMetadata, withIdleSource } = require('./idleSummarySource')
 const { resolveInternalModelTarget, applyInternalModelTarget } = require('./internalModelTarget')
+const { assertThread, prepareDelivery, deliveryReceipt } = require('./internalAgentDelivery')
 
 const DIRECTORY = path.join(paths.workspaceDir(workspaceStore.SYSTEM_WORKSPACE_ID, config.writeDir), 'briefing')
 const STATE_FILE = path.join(DIRECTORY, 'state.json')
@@ -45,12 +45,12 @@ const emptyThread = session => ({
   summaries: [], snapshots: [], latest: null, instruction: null,
 })
 
-// Definitions are immutable and content addressed. An uncertain send can be
-// repeated without applying a patch twice or trusting an attempted report.
+// Definitions are immutable and content addressed. Only unsent definitions may
+// be delivered; retries refer to definitions already accepted by this thread.
 const preparePrompt = (pending, session, thread) => {
-  const sameThread = session.providerAgentId && thread?.provider === session.provider &&
-    thread.providerAgentId === session.providerAgentId
-  const coverage = sameThread ? thread : emptyThread(session)
+  assertThread(session)
+  assertThread(session, thread)
+  const coverage = thread || emptyThread(session)
   const summaries = new Set(coverage.summaries)
   const snapshots = new Set(coverage.snapshots)
   const sections = []
@@ -85,11 +85,13 @@ const preparePrompt = (pending, session, thread) => {
     sections.push(`DEFINE ${id} FROM ${snapshotKey(base)}\n${changes.join('\n\n')}\nEND SNAPSHOT`)
     snapshots.add(id)
   }
-  // A fresh provider receives the successful baseline once, then only the
-  // differences needed to reconstruct this immutable request.
-  define(pending.baseline, coverage.latest)
-  const base = coverage.latest || pending.baseline
-  define(pending.snapshot, base)
+  if (pending.baseline && !snapshots.has(snapshotKey(pending.baseline))) {
+    if (summarySources(pending.baseline).length) {
+      throw new Error('Briefing baseline delivery receipts are missing. Restore its saved thread coverage; baseline replay is blocked.')
+    }
+    define(pending.baseline, coverage.latest)
+  }
+  define(pending.snapshot, coverage.latest)
   const instructions = pending.snapshot.briefingSystemPrompts
     ? INSTRUCTION : 'Write a harness-wide briefing from the supplied source data.'
   const prompt = [
@@ -110,17 +112,18 @@ const preparePrompt = (pending, session, thread) => {
 
 const recordDelivery = (state, pending, session, run) => {
   const delivery = pending.delivery
-  if (!delivery || !run.providerAgentId || session.provider !== delivery.provider ||
-    session.providerAgentId !== run.providerAgentId ||
-    delivery.providerAgentId && delivery.providerAgentId !== run.providerAgentId) return false
-  // Starting a daemon or creating a provider thread does not prove delivery.
-  // Output does, even if the report later fails or its source is invalidated.
-  const accepted = run.status === 'completed' ||
-    typeof run.result === 'string' && Boolean(run.result.trim()) ||
-    eventLog.readFrom(session.id, pending.eventOffset || 0, config.writeDir).events.some(event =>
-      event.runId === run.id && ['text', 'thinking', 'tool_call', 'question'].includes(event.type))
-  if (accepted) state.thread = { ...delivery, providerAgentId: run.providerAgentId }
-  return Boolean(accepted)
+  const receipt = deliveryReceipt(session, run, config.writeDir, pending.eventOffset || 0)
+  if (receipt.status === 'uncertain') {
+    throw new Error(`Briefing delivery is uncertain for run ${run.id}. Resolve its delivery receipt on the saved thread before retrying; summary replay is blocked.`)
+  }
+  if (receipt.status !== 'accepted') return false
+  assertThread(session)
+  assertThread(session, state.thread)
+  assertThread(session, receipt)
+  if (delivery?.providerAgentId) assertThread(session, delivery)
+  if (!delivery) throw new Error('Accepted briefing input has no saved coverage receipts. Preserve its pending job and restore those receipts before continuing.')
+  state.thread = { ...delivery, providerAgentId: receipt.providerAgentId }
+  return true
 }
 
 const capture = baseline => {
@@ -260,7 +263,7 @@ const getSession = state => {
       existing.workspaceId !== workspaceStore.SYSTEM_WORKSPACE_ID) throw new Error('Persistent briefing session was changed')
     return existing
   }
-  if (state.report?.sessionId || state.pending?.runId) throw new Error('Persistent briefing session is missing')
+  if (state.report?.sessionId || state.pending?.runId || state.thread) throw new Error('Persistent briefing session is missing')
   const system = workspaceStore.ensureSystemWorkspace(config.writeDir)
   return sessionStore.createSession({ workspaceId: system.id,
     ...resolveInternalModelTarget('harness:briefing', system), briefing: true }, config.writeDir)
@@ -284,22 +287,28 @@ const pump = () => {
       lease = sessionLock.acquire(session.id, config.writeDir)
       session = sessionStore.recoverSession(session.id, config.writeDir)
       const pending = state.pending
+      assertThread(session)
+      assertThread(session, state.thread)
       const run = pending.runId && sessionStore.loadRun(session.id, pending.runId, config.writeDir)
       if (pending.runId && !run) throw new Error(`Briefing run missing: ${pending.runId}`)
       if (run?.status === 'running') return
       // Settle delivery before checking source receipts. An obsolete attempt
       // can still have taught this provider summaries that need not be resent.
       const delivered = run && recordDelivery(state, pending, session, run)
-      if (run && (run.status !== 'completed' || typeof run.result !== 'string' || !run.result.trim() ||
-        pending.version === 3 && !delivered)) {
+      if (run && (run.status !== 'completed' || typeof run.result !== 'string' || !run.result.trim() || !delivered)) {
         state.lastError = run.error ? errorMessage(run.error)
           : run.status !== 'completed' || typeof run.result !== 'string' || !run.result.trim()
             ? `Briefing run ${run.status} without a usable result`
             : 'Briefing provider context changed before its result could be accepted'
-        state.pending = null
+        pending.lastRunId = run.id
+        pending.runId = null
+        pending.attempts = (pending.attempts || 0) + 1
+        pending.retryAt = Date.now() + Math.min(3600000, 60000 * 2 ** Math.min(pending.attempts, 6))
+        if (run.status === 'cancelled' || session.status === 'stopped') pending.stopped = true
         writeJson(STATE_FILE, state)
         return
       }
+      if (pending.stopped || session.status === 'stopped' || !run && Date.now() < (pending.retryAt || 0)) return
       const current = [2, 3].includes(pending.version) && withSnapshotSources(pending.snapshot, () => {
         if (run) {
           // Commit only while every new source input still matches its idle receipt.
@@ -337,6 +346,7 @@ const pump = () => {
           promptProvenance: agentPrompt(pending.prompt, 'Harness-wide briefing snapshot'),
           onPrepared: run => {
             pending.runId = run.id
+            prepareDelivery(session, run, config.writeDir)
             writeJson(STATE_FILE, state)
           },
         })
@@ -352,9 +362,8 @@ const pump = () => {
     } catch (err) {
       if (err.status === 409) return
       state.lastError = err.message || String(err)
-      // A prepared daemon may still complete. Retain its durable job for settle.
-      const run = state.pending?.runId && sessionStore.loadRun(SESSION_ID, state.pending.runId, config.writeDir)
-      if (!run || run.status !== 'running') state.pending = null
+      // Keep the immutable job and its receipts for recovery. Clearing them
+      // could resend input whose delivery was accepted or is still uncertain.
       writeJson(STATE_FILE, state)
     }
   } finally {

@@ -1,6 +1,7 @@
 const config = require('../config')
 const sessionStore = require('../store/sessionStore')
 const sessionLock = require('../store/sessionLock')
+const { assertThread } = require('./internalAgentDelivery')
 
 const resolveInternalModelTarget = (id, workspace) => require('../store/modelSettings').resolveModelSetting(id, {
   workspace, mode: 'ask', writeDir: config.writeDir,
@@ -11,6 +12,12 @@ const applyInternalModelTarget = (session, target) => {
   if (!sessionLock.holds(session.id, config.writeDir)) throw new Error('Internal model changes require the session lock')
   if (['running', 'awaiting_input', 'subagent', 'queued'].includes(session.status)) {
     throw Object.assign(new Error('Internal session is busy'), { status: 409 })
+  }
+  if (['session-summarizer', 'harness-briefing'].includes(session.internalRole)) {
+    assertThread(session)
+    if (session.providerAgentId && session.provider !== target.provider) {
+      throw new Error('Changing the internal provider would lose its persistent conversation. Restore the previous provider setting to continue without replaying history.')
+    }
   }
   return sessionStore.updateSession(session.id, {
     provider: target.provider,

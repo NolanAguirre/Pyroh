@@ -65,6 +65,10 @@ const containsResult = (texts, result) => texts.includes(result) || ['', '\n', '
 // spans cost local reads, never model requests. Merging across read boundaries
 // keeps streamed replacements and final results from duplicating source text.
 const snapshot = async (source, previous, runs, end) => {
+  if (!previous || !Number.isFinite(previous.offset) || previous.offset < 0 ||
+    !previous.runs || !previous.answers) {
+    throw new Error(`Source transcript receipts are missing: ${source.id}. Restore the saved cursor before continuing; history replay is blocked.`)
+  }
   if (end < previous.offset) throw new Error(`Source transcript was truncated: ${source.id}`)
   const cursor = { offset: previous.offset, runs: { ...previous.runs }, answers: { ...previous.answers } }
   const records = []
