@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
-import { DevScope, FormRange, FormToggle, Tab, TabList, TabsDisplay, TtsVoiceSettings } from 'component-library'
+import { DevScope, FormRange, FormToggle, Tab, TabList, TabsDisplay } from 'component-library'
 import api from '../api'
+import TtsVoiceSettings from '../common/TtsVoiceSettings'
+import { getTtsMode, getTtsSelection } from '../common/ttsMode'
 import HotkeySettings from './HotkeySettings'
 import RemoteSettings from './RemoteSettings'
 import SessionDefaultsSettings from './SessionDefaultsSettings'
@@ -9,9 +11,10 @@ import ModelSettings from './ModelSettings'
 const MIN_TRANSCRIPT_FONT_SIZE = 12
 const MAX_TRANSCRIPT_FONT_SIZE = 24
 
-const UiSettingsForm = ({ devId, workspaceId, transcriptFontSize, onTranscriptFontSize, maxSubagentDepth, onMaxSubagentDepth, ttsSpeed = 1, onTtsSpeed, ttsVoice = '', ttsSpeakerId = '', onTtsSelection, ttsSelectionSaving, audioAutoSubmit = false, onAudioAutoSubmit, audioAutoSubmitSaving, error, hotkeySettings }) => {
+const UiSettingsForm = ({ devId, workspaceId, transcriptFontSize, onTranscriptFontSize, maxSubagentDepth, onMaxSubagentDepth, ttsSpeed = 1, onTtsSpeed, ttsMode = 'local', onTtsMode, ttsVoice = '', ttsSpeakerId = '', onTtsSelection, ttsSelectionSaving, audioAutoSubmit = false, onAudioAutoSubmit, audioAutoSubmitSaving, error, hotkeySettings }) => {
   const [tab, setTab] = useState(0)
   const [spellcheck, setSpellcheck] = useState(null)
+  const [voiceConfig, setVoiceConfig] = useState(null)
   // Whether the categorizer is configured, and the saved on/off choice.
   const [namingAvailable, setNamingAvailable] = useState(null)
   const [sessionNaming, setSessionNaming] = useState(true)
@@ -27,6 +30,13 @@ const UiSettingsForm = ({ devId, workspaceId, transcriptFontSize, onTranscriptFo
 
   useEffect(() => {
     let cancelled = false
+    api.getVoiceConfig()
+      .then(config => {
+        if (!cancelled) setVoiceConfig(config || {})
+      })
+      .catch(() => {
+        if (!cancelled) setVoiceConfig({})
+      })
     api
       .getConfig()
       .then((body) => {
@@ -66,6 +76,8 @@ const UiSettingsForm = ({ devId, workspaceId, transcriptFontSize, onTranscriptFo
   }, [])
 
   const spellcheckLabel = spellcheck == null ? 'Unknown' : spellcheck ? 'On' : 'Off'
+  const effectiveTtsMode = getTtsMode({ ttsMode }, voiceConfig)
+  const ttsSelection = getTtsSelection({ ttsMode, ttsVoice, ttsSpeakerId }, effectiveTtsMode)
 
   const changeSessionNaming = (next) => {
     const previous = sessionNaming
@@ -104,7 +116,7 @@ const UiSettingsForm = ({ devId, workspaceId, transcriptFontSize, onTranscriptFo
   }
 
   return (
-    <DevScope id={devId} state={{ tab, transcriptFontSize, maxSubagentDepth, ttsSpeed, ttsVoice, ttsSpeakerId, audioAutoSubmit, cleanSpeechToTextPrompts, spellcheck, namingAvailable, sessionNaming, briefingSystemPrompts }}>
+    <DevScope id={devId} state={{ tab, transcriptFontSize, maxSubagentDepth, ttsSpeed, ttsMode, ttsVoice, ttsSpeakerId, audioAutoSubmit, cleanSpeechToTextPrompts, spellcheck, namingAvailable, sessionNaming, briefingSystemPrompts }}>
       <form className="ui-settings" onSubmit={(event) => event.preventDefault()}>
         <div className="ui-settings__header">
           <h2>Settings</h2>
@@ -181,8 +193,18 @@ const UiSettingsForm = ({ devId, workspaceId, transcriptFontSize, onTranscriptFo
           <span className="hint">Below 1× is slower. Above 1× is faster; try 1.5× for faster speech. Applies to new Harness read-aloud and briefings. Audio already generated keeps its original speed.</span>
         </label>
         <div className="ui-settings__card">
-          <TtsVoiceSettings client={api} voice={ttsVoice} speakerId={ttsSpeakerId}
-            onChange={onTtsSelection} disabled={ttsSelectionSaving} />
+          {voiceConfig?.wavenetAvailable === true && <label className="field">
+            <span className="field__label">Text-to-speech: {effectiveTtsMode === 'cloud' ? 'Cloud' : 'Local'}</span>
+            <FormToggle
+              aria-label="Cloud text-to-speech"
+              disabled={ttsSelectionSaving}
+              field={{ value: effectiveTtsMode === 'cloud', onChange: event => onTtsMode(event.target.checked ? 'cloud' : 'local') }}
+            />
+            <span className="hint">Turn on for WaveNet cloud speech. Turn off for local speech.</span>
+          </label>}
+          {voiceConfig && <TtsVoiceSettings key={`${ttsMode}:${effectiveTtsMode}`} client={api}
+            voice={ttsSelection.voice} speakerId={ttsSelection.speakerId}
+            onChange={patch => onTtsSelection({ ...patch, ttsMode: effectiveTtsMode })} disabled={ttsSelectionSaving} />}
         </div>
         <DevScope id="d8w1j4r" state={{ transcriptFontSize }}>
           <label className="field ui-settings__card">

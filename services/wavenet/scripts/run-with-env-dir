@@ -1,0 +1,39 @@
+#!/bin/sh
+set -e
+
+env_dir=${1:-}
+if [ -z "$env_dir" ] || [ "$#" -lt 2 ]
+then
+    echo 'usage: run-with-env-dir <env-dir> <command> [args...]' >&2
+    exit 2
+fi
+shift
+if [ ! -d "$env_dir/default" ]
+then
+    echo 'env-dir/default is required' >&2
+    exit 2
+fi
+env_user=${ENV_USER:-${USER:-default}}
+
+read_setting () {
+    if [ -f "$env_dir/$env_user/$1" ]
+    then
+        cat "$env_dir/$env_user/$1"
+    elif [ -f "$env_dir/default/$1" ]
+    then
+        cat "$env_dir/default/$1"
+    fi
+}
+
+# Explicit exports preserve inherited shell values ahead of env-dir overlays.
+export HOST="${HOST-$(read_setting HOST)}"
+export PORT="${PORT-$(read_setting PORT)}"
+export WAVENET_VOICE="${WAVENET_VOICE-$(read_setting WAVENET_VOICE)}"
+export WAVENET_LANGUAGE_CODE="${WAVENET_LANGUAGE_CODE-$(read_setting WAVENET_LANGUAGE_CODE)}"
+export WAVENET_TIMEOUT_MS="${WAVENET_TIMEOUT_MS-$(read_setting WAVENET_TIMEOUT_MS)}"
+export WAVENET_MAX_CONCURRENCY="${WAVENET_MAX_CONCURRENCY-$(read_setting WAVENET_MAX_CONCURRENCY)}"
+export GOOGLE_APPLICATION_CREDENTIALS="${GOOGLE_APPLICATION_CREDENTIALS-$(read_setting GOOGLE_APPLICATION_CREDENTIALS)}"
+export GOOGLE_CLOUD_PROJECT="${GOOGLE_CLOUD_PROJECT-$(read_setting GOOGLE_CLOUD_PROJECT)}"
+export GOOGLE_CLOUD_QUOTA_PROJECT="${GOOGLE_CLOUD_QUOTA_PROJECT-$(read_setting GOOGLE_CLOUD_QUOTA_PROJECT)}"
+
+exec "$@"

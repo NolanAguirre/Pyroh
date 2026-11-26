@@ -16,7 +16,11 @@ const componentLibrary = () => ({
       ],
     },
     // The linked source is outside this app; watch and transform it directly.
-    server: { fs: { allow: [fileURLToPath(new URL('.', import.meta.url)), source] } },
+    server: { fs: { allow: [
+      fileURLToPath(new URL('.', import.meta.url)),
+      fileURLToPath(new URL('../harness/src/common/ttsMode.js', import.meta.url)),
+      source,
+    ] } },
     optimizeDeps: {
       exclude: ['component-library'],
       esbuildOptions: { loader: { '.js': 'jsx' } },

@@ -67,6 +67,8 @@ const SessionsSidebar = ({
   onMaxSubagentDepth,
   ttsSpeed,
   onTtsSpeed,
+  ttsMode,
+  onTtsMode,
   ttsVoice,
   ttsSpeakerId,
   onTtsSelection,
@@ -199,6 +201,8 @@ const SessionsSidebar = ({
           onMaxSubagentDepth={onMaxSubagentDepth}
           ttsSpeed={ttsSpeed}
           onTtsSpeed={onTtsSpeed}
+          ttsMode={ttsMode}
+          onTtsMode={onTtsMode}
           ttsVoice={ttsVoice}
           ttsSpeakerId={ttsSpeakerId}
           onTtsSelection={onTtsSelection}

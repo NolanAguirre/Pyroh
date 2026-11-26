@@ -67,6 +67,8 @@ const MoreMenu = ({
   onMaxSubagentDepth,
   ttsSpeed,
   onTtsSpeed,
+  ttsMode,
+  onTtsMode,
   ttsVoice,
   ttsSpeakerId,
   onTtsSelection,
@@ -108,6 +110,8 @@ const MoreMenu = ({
             onMaxSubagentDepth={onMaxSubagentDepth}
             ttsSpeed={ttsSpeed}
             onTtsSpeed={onTtsSpeed}
+            ttsMode={ttsMode}
+            onTtsMode={onTtsMode}
             ttsVoice={ttsVoice}
             ttsSpeakerId={ttsSpeakerId}
             onTtsSelection={onTtsSelection}
@@ -146,6 +150,8 @@ const SidebarHeader = ({
   onMaxSubagentDepth,
   ttsSpeed,
   onTtsSpeed,
+  ttsMode,
+  onTtsMode,
   ttsVoice,
   ttsSpeakerId,
   onTtsSelection,
@@ -203,6 +209,8 @@ const SidebarHeader = ({
             onMaxSubagentDepth={onMaxSubagentDepth}
             ttsSpeed={ttsSpeed}
             onTtsSpeed={onTtsSpeed}
+            ttsMode={ttsMode}
+            onTtsMode={onTtsMode}
             ttsVoice={ttsVoice}
             ttsSpeakerId={ttsSpeakerId}
             onTtsSelection={onTtsSelection}

@@ -6,6 +6,7 @@ const useTranscriptFontSize = () => {
   const [transcriptFontSize, setTranscriptFontSize] = useState(13)
   const [maxSubagentDepth, setMaxSubagentDepth] = useState(2)
   const [ttsSpeed, setTtsSpeed] = useState(1)
+  const [ttsMode, setTtsMode] = useState('local')
   const [ttsVoice, setTtsVoice] = useState('')
   const [ttsSpeakerId, setTtsSpeakerId] = useState('')
   const [ttsSelectionSaving, setTtsSelectionSaving] = useState(false)
@@ -42,6 +43,7 @@ const useTranscriptFontSize = () => {
           setTtsSpeed(settings.ttsSpeed)
         }
         if (!ttsSelectionTouched.current) {
+          setTtsMode(settings.ttsMode === 'cloud' ? 'cloud' : 'local')
           setTtsVoice(typeof settings.ttsVoice === 'string' ? settings.ttsVoice : '')
           setTtsSpeakerId(Number.isSafeInteger(settings.ttsSpeakerId) && settings.ttsSpeakerId >= 0 ? settings.ttsSpeakerId : '')
         }
@@ -93,9 +95,9 @@ const useTranscriptFontSize = () => {
       .catch((err) => setSettingsError(err && err.message ? err.message : String(err)))
   }
 
-  const changeTtsSelection = async ({ ttsVoice: voice, ttsSpeakerId: speakerId }) => {
+  const changeTtsSelection = async ({ ttsVoice: voice, ttsSpeakerId: speakerId, ttsMode: mode = ttsMode }) => {
     if (ttsSelectionBusy.current) return
-    const previous = { voice: ttsVoice, speakerId: ttsSpeakerId }
+    const previous = { mode: ttsMode, voice: ttsVoice, speakerId: ttsSpeakerId }
     ttsSelectionTouched.current = true
     ttsSelectionBusy.current = true
     setTtsVoice(voice)
@@ -103,8 +105,33 @@ const useTranscriptFontSize = () => {
     setTtsSelectionSaving(true)
     setSettingsError('')
     try {
-      await api.setUiSettings({ ttsVoice: voice, ttsSpeakerId: speakerId })
+      await api.setUiSettings({ ttsMode: mode, ttsVoice: voice, ttsSpeakerId: speakerId })
+      setTtsMode(mode)
     } catch (err) {
+      setTtsMode(previous.mode)
+      setTtsVoice(previous.voice)
+      setTtsSpeakerId(previous.speakerId)
+      setSettingsError(err && err.message ? err.message : String(err))
+    } finally {
+      ttsSelectionBusy.current = false
+      setTtsSelectionSaving(false)
+    }
+  }
+
+  const changeTtsMode = async next => {
+    if (!['local', 'cloud'].includes(next) || next === ttsMode || ttsSelectionBusy.current) return
+    const previous = { mode: ttsMode, voice: ttsVoice, speakerId: ttsSpeakerId }
+    ttsSelectionTouched.current = true
+    ttsSelectionBusy.current = true
+    setTtsSelectionSaving(true)
+    setSettingsError('')
+    try {
+      const { settings } = await api.setUiSettings({ ttsMode: next, ttsVoice: '', ttsSpeakerId: '' })
+      setTtsMode(settings.ttsMode)
+      setTtsVoice(settings.ttsVoice)
+      setTtsSpeakerId(settings.ttsSpeakerId)
+    } catch (err) {
+      setTtsMode(previous.mode)
       setTtsVoice(previous.voice)
       setTtsSpeakerId(previous.speakerId)
       setSettingsError(err && err.message ? err.message : String(err))
@@ -131,7 +158,7 @@ const useTranscriptFontSize = () => {
     }
   }
 
-  return { transcriptFontSize, changeTranscriptFontSize, maxSubagentDepth, changeMaxSubagentDepth, ttsSpeed, changeTtsSpeed, ttsVoice, ttsSpeakerId, changeTtsSelection, ttsSelectionSaving, audioAutoSubmit, changeAudioAutoSubmit, audioAutoSubmitSaving, settingsError }
+  return { transcriptFontSize, changeTranscriptFontSize, maxSubagentDepth, changeMaxSubagentDepth, ttsSpeed, changeTtsSpeed, ttsMode, changeTtsMode, ttsVoice, ttsSpeakerId, changeTtsSelection, ttsSelectionSaving, audioAutoSubmit, changeAudioAutoSubmit, audioAutoSubmitSaving, settingsError }
 }
 
 export default useTranscriptFontSize

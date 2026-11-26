@@ -95,7 +95,7 @@ const App = () => {
     }
   }, [])
 
-  const { transcriptFontSize, changeTranscriptFontSize, maxSubagentDepth, changeMaxSubagentDepth, ttsSpeed, changeTtsSpeed, ttsVoice, ttsSpeakerId, changeTtsSelection, ttsSelectionSaving, audioAutoSubmit, changeAudioAutoSubmit, audioAutoSubmitSaving, settingsError } = useTranscriptFontSize()
+  const { transcriptFontSize, changeTranscriptFontSize, maxSubagentDepth, changeMaxSubagentDepth, ttsSpeed, changeTtsSpeed, ttsMode, changeTtsMode, ttsVoice, ttsSpeakerId, changeTtsSelection, ttsSelectionSaving, audioAutoSubmit, changeAudioAutoSubmit, audioAutoSubmitSaving, settingsError } = useTranscriptFontSize()
   const hotkeySettings = useHotkeys()
   const leaveSession = () => go(activeWorkspaceId, null, { replace: true })
   const {
@@ -281,6 +281,8 @@ const App = () => {
       onMaxSubagentDepth={changeMaxSubagentDepth}
       ttsSpeed={ttsSpeed}
       onTtsSpeed={changeTtsSpeed}
+      ttsMode={ttsMode}
+      onTtsMode={changeTtsMode}
       ttsVoice={ttsVoice}
       ttsSpeakerId={ttsSpeakerId}
       onTtsSelection={changeTtsSelection}

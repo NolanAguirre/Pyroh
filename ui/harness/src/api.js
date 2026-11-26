@@ -286,7 +286,7 @@ const api = {
     await uiSettingsSave
     const [{ settings }, config] = await Promise.all([
       fetch(at(null, '/api/ui'), { signal, cache: 'no-store' }).then(json),
-      api.getVoiceConfig({ signal }),
+      fetch(at(null, '/api/voice/config'), { signal, cache: 'no-store' }).then(json),
     ])
     const mode = getTtsMode(settings, config)
     return fetch(at(null, getTtsPath(mode, 'voices')), { signal, cache: 'no-store' }).then(json)
@@ -295,7 +295,7 @@ const api = {
     await uiSettingsSave
     const [{ settings }, config] = await Promise.all([
       fetch(at(null, '/api/ui'), { signal, cache: 'no-store' }).then(json),
-      api.getVoiceConfig({ signal }),
+      fetch(at(null, '/api/voice/config'), { signal, cache: 'no-store' }).then(json),
     ])
     const mode = getTtsMode(settings, config)
     const savedSpeed = settings?.ttsSpeed
