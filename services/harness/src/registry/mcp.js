@@ -1,0 +1,143 @@
+const crypto = require('crypto')
+const config = require('../config')
+const store = require('../store/mcpRegistry')
+const validate = require('./mcpValidation')
+const { matchMcpKeywords } = require('../prompt/triggers')
+const { fingerprint } = require('../harness/providerConfiguration')
+
+const defaults = value => ({ enabled: true, alwaysInclude: false, aliases: [], keywords: [], promptTriggers: [],
+  ...Object.fromEntries(['enabled', 'alwaysInclude', 'aliases', 'keywords', 'promptTriggers']
+    .filter(key => value[key] !== undefined).map(key => [key, value[key]])) })
+const builtins = () => [
+  { id: 'harness:agents', name: 'harness_agents', label: 'Harness tools', aliases: ['harness_agents'], alwaysInclude: true,
+    locked: true, dynamic: 'run', requirements: ['active authenticated run'], available: true },
+  { id: 'harness:dev-ids', name: 'mcpdevid', label: 'Development IDs', aliases: ['mcpdevid', 'dev-ids'], promptTriggers: ['devIds'],
+    dynamic: 'session', requirements: ['HARNESS_DEVID_MCP_URL', 'workspace'], available: Boolean(config.devIdMcpUrl) },
+  { id: 'harness:memory', name: 'harness_memory', label: 'Memory extraction', aliases: ['harness_memory'],
+    locked: true, dynamic: 'source-session', requirements: ['HARNESS_MEMORY_MCP_URL', 'source session', 'create_memory tool permission'], available: Boolean(config.memoryMcpUrl) },
+].map(entry => ({ ...entry, transport: 'http', scope: 'builtin', source: 'builtin', file: null, default: defaults(entry) }))
+const serverName = id => `harness_mcp_${id.replace(/[^a-z0-9]/g, '_').slice(0, 32)}_${crypto.createHash('sha256').update(id).digest('hex').slice(0, 10)}`
+const registration = (definition, namespace, source) => {
+  const id = validate.reference(`${namespace}:${definition.id}`)
+  return { id, localId: definition.id, label: definition.label || definition.id, description: definition.description || '',
+    url: definition.url, transport: 'http', name: serverName(id), ...source, default: defaults(definition),
+    locked: false, dynamic: null, available: true, requirements: [] }
+}
+const resolve = (workspace, { replacement } = {}) => {
+  const scopes = [store.describe(null), ...(workspace ? [store.describe(workspace)] : [])]
+    .map(layer => replacement?.scope === layer.scope ? { ...layer, ...replacement, error: null } : layer)
+  for (const layer of scopes) if (layer.error) throw validate.invalid(`Invalid ${layer.scope} MCP configuration: ${layer.error}`)
+  const entries = new Map(builtins().map(entry => [entry.id, entry]))
+  const sources = []
+  const pluginIds = new Set()
+  for (const plugin of require('./sources').loadPlugins(workspace)) {
+    const source = { scope: plugin.scope, source: plugin.name, file: plugin.file, error: plugin.error, services: [] }
+    sources.push(source)
+    if (!plugin.exports?.mcpServices) continue
+    const pluginId = plugin.exports.manifest.id
+    if (pluginIds.has(pluginId)) throw validate.invalid(`Duplicate MCP plugin namespace: ${pluginId}`)
+    pluginIds.add(pluginId)
+    for (const definition of validate.services(plugin.exports.mcpServices)) {
+      const entry = registration(definition, pluginId, { scope: plugin.scope, source: plugin.name, file: plugin.file,
+        pluginId, pluginVersion: plugin.exports.manifest.version })
+      entries.set(entry.id, entry)
+      source.services.push(entry.id)
+    }
+  }
+  for (const layer of scopes) {
+    for (const definition of layer.services) {
+      const entry = registration(definition, 'user', { scope: layer.scope, source: 'user', file: layer.file })
+      const previous = entries.get(entry.id)
+      entries.set(entry.id, { ...entry, ...(previous ? { shadows: { scope: previous.scope, file: previous.file } } : {}) })
+    }
+  }
+  const aliases = new Map()
+  const services = [...entries.values()].map(entry => {
+    const overrides = scopes.filter(layer => Object.hasOwn(layer.settings, entry.id))
+      .map(layer => ({ scope: layer.scope, value: layer.settings[entry.id] }))
+    const effective = overrides.reduce((value, layer) => ({ ...value, ...layer.value }), entry.default)
+    for (const alias of [entry.id, ...effective.aliases]) {
+      if (aliases.has(alias) && aliases.get(alias) !== entry.id) throw validate.invalid(`Ambiguous MCP alias: ${alias}`)
+      aliases.set(alias, entry.id)
+    }
+    const selectionVersion = fingerprint({ entry, effective, revisions: scopes.map(layer => layer.revision) })
+    return { ...entry, effective, overrides, selectionVersion }
+  })
+  return { services, aliases, scopes, sources,
+    orphanSettings: scopes.flatMap(layer => Object.keys(layer.settings).filter(id => !entries.has(id)).map(id => ({ scope: layer.scope, id }))) }
+}
+const describe = workspace => {
+  try {
+    const { aliases, ...resolved } = resolve(workspace)
+    return { ...resolved, aliases: Object.fromEntries(aliases), error: null,
+      activation: 'next-provider-turn', keywordMatching: 'case-insensitive literal substring',
+      precedence: ['builtin/plugin declaration', 'global user registration', 'workspace user registration', 'global settings', 'workspace settings'] }
+  } catch (error) {
+    return { services: [], aliases: {}, scopes: [store.describe(null), ...(workspace ? [store.describe(workspace)] : [])],
+      sources: [], orphanSettings: [], error: error.message, activation: 'next-provider-turn' }
+  }
+}
+const lookup = (resolved, reference) => {
+  validate.reference(reference)
+  const id = resolved.aliases.get(reference)
+  const entry = resolved.services.find(entry => entry.id === id)
+  if (!entry) throw validate.invalid(`Unknown registered MCP service: ${reference}`, 404)
+  return entry
+}
+const evaluate = (resolved, text, context = {}, conditions = [], overlay) => {
+  if (context.tokenOnly || context.textOnly) return []
+  const applied = new Set(conditions.filter(condition => condition.effect === 'applied').map(condition => condition.id))
+  const referenced = new Map()
+  for (const [promptId, trigger] of overlay?.triggers || []) {
+    if (!applied.has(promptId)) continue
+    for (const reference of trigger.mcpServices || []) {
+      const entry = lookup(resolved, reference)
+      referenced.set(entry.id, [...(referenced.get(entry.id) || []), promptId])
+    }
+  }
+  return resolved.services.map(entry => {
+    const matches = matchMcpKeywords(text, entry.effective.keywords)
+    const triggers = [...new Set([...entry.effective.promptTriggers.filter(id => applied.has(id)), ...(referenced.get(entry.id) || [])])]
+    const reasons = [
+      ...(entry.effective.alwaysInclude ? ['alwaysInclude'] : []),
+      ...(matches.length ? ['keyword'] : []),
+      ...triggers.map(id => `prompt:${id}`),
+    ]
+    if (entry.id === 'harness:memory' && context.memoryAllowed) reasons.push('create_memory')
+    if (!reasons.length) return null
+    const available = entry.available && (entry.id !== 'harness:dev-ids' || Boolean(context.workspaceId))
+      && (entry.id !== 'harness:memory' || Boolean(context.memoryAllowed && context.sourceSessionId))
+    return { id: `mcp:${entry.id}`, serviceId: entry.id, label: entry.label, target: 'mcp', defaultOn: false,
+      effect: entry.effective.enabled && available ? 'applied' : 'excluded', reasons, matches,
+      description: !entry.effective.enabled ? 'MCP service is disabled' : !available ? 'MCP prerequisites are missing' : 'Included for the next provider turn' }
+  }).filter(Boolean)
+}
+const workspaceForContext = context => context.workspace || (context.workspaceId
+  ? require('../store/workspaceStore').loadWorkspace(context.workspaceId, config.writeDir)
+  : context.cwd ? require('../store/workspaceStore').findWorkspaceByCwd(context.cwd, config.writeDir) : null)
+const conditionsForPrompt = (text, context, conditions, overlay) => evaluate(resolve(workspaceForContext(context)), text, context, conditions, overlay)
+const forTurn = (session, text, context, requests = []) => {
+  const workspace = require('./harnessApi').sessionWorkspace(session)
+  const resolved = resolve(workspace)
+  const conditions = require('../prompt/conditions').evaluateConditions(text, { ...context, skipMcp: true })
+  const overlay = require('../prompts/overlays').resolve(context)
+  const evaluation = evaluate(resolved, text, { ...context, sourceSessionId: session.sourceSessionId }, conditions, overlay)
+  const selected = new Set(evaluation.filter(item => item.effect === 'applied').map(item => item.serviceId))
+  const rejected = []
+  for (const request of requests) {
+    const entry = resolved.services.find(entry => entry.id === request.id)
+    if (!entry || entry.selectionVersion !== request.selectionVersion || !entry.effective.enabled || !entry.available || entry.locked) {
+      rejected.push({ id: request.id, reason: 'Registration or settings changed since inclusion was requested' })
+      continue
+    }
+    selected.add(entry.id)
+  }
+  const services = resolved.services.filter(entry => selected.has(entry.id))
+  const servers = services.flatMap(entry => {
+    if (entry.id === 'harness:dev-ids') return session.workspaceId && config.devIdMcpUrl
+      ? [{ name: entry.name, url: `${config.devIdMcpUrl}/mcp/${[session.workspaceId, session.id].map(encodeURIComponent).join('/')}` }] : []
+    return entry.dynamic ? [] : [{ name: entry.name, url: entry.url }]
+  })
+  return { servers, evaluation, rejected, ids: services.map(entry => entry.id) }
+}
+module.exports = { resolve, describe, lookup, evaluate, conditionsForPrompt, forTurn }

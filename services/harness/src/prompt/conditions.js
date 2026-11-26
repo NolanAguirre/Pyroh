@@ -75,7 +75,8 @@ const evaluateConditions = (text, context = {}) => {
     id, label: overlay.entries.get(id).name, description: 'Plugin prompt trigger', target: 'prepend', defaultOn: false,
     patterns: trigger.patterns, eligible: context => inScope(trigger, context),
   }))
-  return [...buildConditions(entries, triggers), ...extra].map(condition => condition.evaluate(text, context)).filter(Boolean)
+  const evaluated = [...buildConditions(entries, triggers), ...extra].map(condition => condition.evaluate(text, context)).filter(Boolean)
+  return context.skipMcp ? evaluated : [...evaluated, ...require('../registry/mcp').conditionsForPrompt(text, context, evaluated, overlay)]
 }
 
 const highlightsFor = triggered => {

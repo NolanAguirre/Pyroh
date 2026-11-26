@@ -104,3 +104,5 @@ export const findTriggers = (text, options = {}) => {
 }
 
 export const hasTrigger = (text, id, options) => findTriggers(text, options).some((match) => match.id === id)
+
+export { matchMcpKeywords } from './mcp.js'

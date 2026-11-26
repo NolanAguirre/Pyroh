@@ -1,7 +1,6 @@
 const config = require('../config')
 const prompts = require('../prompts')
 const { sessionContext } = require('./context')
-const { DEVID_SERVER_NAME } = require('../agents/driver')
 const provenance = require('./provenance')
 const { evaluateConditions } = require('./conditions')
 
@@ -42,11 +41,6 @@ const actions = {
   devIds: {
     // Preview describes the instructions without reserving ids on each keystroke.
     preview: (session, context = sessionContext(session)) => prompts.render('devIds', { ids: 'none' }, session.provider, context),
-    // mcpdevid records who each id was issued to from the URL path.
-    mcpServers: (session) => {
-      if (!config.devIdMcpUrl || !session.workspaceId) return []
-      return [{ name: DEVID_SERVER_NAME, url: `${config.devIdMcpUrl}/mcp/${devIdRoute(session)}` }]
-    },
     prepend: async (session, context = sessionContext(session)) => {
       if (!config.devIdMcpUrl || !session.workspaceId) return null
       return prompts.render('devIds', { ids: await prefetchDevIds(session) }, session.provider, context)
@@ -60,10 +54,13 @@ const firedActions = (matches, provider, context = {}) => [...new Set(matches.ma
   .map((id) => actions[id])
   .filter(Boolean)
 
-const actionsForPrompt = (text, context = {}) => evaluateConditions(text, context)
+const actionsFromConditions = evaluated => evaluated
   .filter(entry => entry.target === 'action' && entry.effect === 'applied')
+  .filter(entry => entry.id !== 'devIds' || evaluated.some(item => item.serviceId === 'harness:dev-ids' && item.effect === 'applied'))
   .map(entry => actions[entry.id])
   .filter(Boolean)
+
+const actionsForPrompt = (text, context = {}) => actionsFromConditions(evaluateConditions(text, context))
 
 for (const [id, action] of Object.entries(actions)) action.id = id
 
@@ -80,4 +77,4 @@ const prependNotesWithProvenance = async (fired, session, prompt, { preview = fa
 const prependNotes = async (fired, session, text) =>
   (await prependNotesWithProvenance(fired, session, provenance.supplied(text))).text
 
-module.exports = { actions, firedActions, actionsForPrompt, triggerMcpServers, prependNotes, prependNotesWithProvenance }
+module.exports = { actions, actionsFromConditions, firedActions, actionsForPrompt, triggerMcpServers, prependNotes, prependNotesWithProvenance }

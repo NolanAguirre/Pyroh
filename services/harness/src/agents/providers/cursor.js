@@ -142,7 +142,9 @@ const mcpOptions = (servers) => Array.isArray(servers) && servers.length
   : {}
 
 const createDriver = ({ apiKey = config.cursorApiKey, tools = {}, sdkStoreDir } = {}) => {
-  const harnessMcp = mcpOptions(tools.mcpServers)
+  const harnessMcp = tools.mcpRegistry
+    ? { mcpServers: Object.fromEntries((tools.mcpServers || []).map(server => [server.name, { type: 'http', url: server.url }])) }
+    : mcpOptions(tools.mcpServers)
   const nativeOptions = (mode) => ({
     ...modeOptions(mode),
     ...(tools.disableNativeSpawning || tools.restrictedChild ? { disallowedTools: [...new Set([

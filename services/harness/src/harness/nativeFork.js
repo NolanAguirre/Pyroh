@@ -15,7 +15,7 @@ const sourceConfiguration = (source, mode, runs) => {
   if (source.providerConfiguration) return source.providerConfiguration
   // Older sessions predate configuration snapshots. Reconstruct the Harness
   // configuration from their first prompt and current registry without replaying it.
-  const { actionsForPrompt, triggerMcpServers } = require('../prompt/actions')
+  const mcpRegistry = require('../registry/mcp')
   const first = readForkHistory(source.id)?.runs?.[0] || runs[0]
   const list = registry.toolsFor(registry.sessionWorkspace(source), { mode, provider: source.provider })
   return {
@@ -23,9 +23,9 @@ const sourceConfiguration = (source, mode, runs) => {
     settings: { model: source.model, cwd: source.cwd, mode },
     tools: {
       list, askUserEnabled: list.includes('ask_user'),
-      mcpServers: triggerMcpServers(actionsForPrompt(first?.prompt || '', {
+      mcpServers: mcpRegistry.forTurn(source, first?.prompt || '', {
         first: true, provider: source.provider, model: source.model, mode, workspaceId: source.workspaceId,
-      }), source),
+      }).servers,
       disableNativeSpawning: true,
       restrictedChild: Boolean(source.parentRunId) && !source.delegationDetached && mode !== 'agent',
     },
@@ -90,10 +90,15 @@ const ensureNativeFork = async (source, { mode, workspaceId, prompt, images, ret
     if (sourceRunId !== request.sourceRunId || source.providerAgentId !== request.sourceProviderAgentId) fail('The source changed before its native fork was created; this saved fork cannot move to a later point')
     const configuration = session.fork.sourceConfiguration
     const { askUserEnabled, ...tools } = configuration.tools
+    // Materialization has no user turn and must not reconnect saved endpoints,
+    // particularly a parent's authenticated Harness URL. The first child turn
+    // resolves its own live registry and credentials.
+    const removedMcpServers = [...new Set([...(tools.removedMcpServers || []), ...(tools.mcpServers || []).map(server => server.name)])]
+      .filter(name => ['harness_agents', 'harness_memory', 'mcpdevid'].includes(name) || name.startsWith('harness_mcp_'))
     driver = createDriver({
       provider: session.provider, writeDir, codex: session.codex, claude: session.claude,
       permissions: session.claudePermissions,
-      tools: { ...tools, ...(askUserEnabled ? { askUser: async () => { throw new Error('A fork cannot request user input before its first turn') } } : {}) },
+      tools: { ...tools, mcpRegistry: true, mcpServers: [], removedMcpServers, ...(askUserEnabled ? { askUser: async () => { throw new Error('A fork cannot request user input before its first turn') } } : {}) },
     })
     save({ state: 'creating', attemptStartedAt: Date.now() })
     store.updateSession(session.id, { fork: { ...session.fork, state: 'creating' } }, writeDir)

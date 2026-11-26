@@ -213,6 +213,7 @@ export const explain = (workspace: Workspace | null, { provider }: ResolveOption
   return {
     workspace: workspace ? { id: workspace.id, name: workspace.name, cwd: workspace.cwd } : null,
     provider: provider || null, sources: resolved.sources,
+    mcp: require('./mcp').describe(workspace),
     rules: resolved.ruleSets.map(({ scope, file, rules: list, error }) => ({ scope, file, error,
       rules: list.map(({ scope: _scope, file: _file, ...rule }) => rule) })),
     policies: resolved.policies.map(({ scope, name, file }) => ({ scope, name, file })),

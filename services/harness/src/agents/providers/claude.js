@@ -510,7 +510,7 @@ const createDriver = ({ tools = {}, claude = {}, permissions = [], onPermissions
       ? { ...grantsWithoutAllow, disallowedTools: policy.tools.disallowed }
       : grants.options
     const harnessAllowed = harnessMcp.map((server) => `mcp__${server.name}`)
-    const grantOptions = harnessMcp.length
+    const grantOptions = harnessMcp.length || tools.mcpRegistry
       ? {
         ...baseGrants,
         allowedTools: [...new Set([...(baseGrants.allowedTools || []), ...harnessAllowed])],

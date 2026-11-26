@@ -525,7 +525,12 @@ const createDriver = ({ tools = {}, codex = {}, writeDir = config.writeDir, requ
         web_search: options.webSearch,
         ...(options.reasoningEffort || settings.reasoningEffort ? { model_reasoning_effort: options.reasoningEffort || settings.reasoningEffort } : {}),
         ...(tools.disableNativeSpawning ? { 'features.multi_agent': false } : {}),
-        ...(harnessMcp.length ? { mcp_servers: Object.fromEntries(harnessMcp.map((server) => [server.name, { url: server.url }])) } : {}),
+        // Set only Harness-owned keys so native MCP registrations remain intact.
+        ...Object.fromEntries((tools.removedMcpServers || []).map(name => [`mcp_servers.${name}.enabled`, false])),
+        ...Object.fromEntries(harnessMcp.flatMap(server => [
+          [`mcp_servers.${server.name}.url`, server.url],
+          [`mcp_servers.${server.name}.enabled`, true],
+        ])),
       },
       dynamicTools: typeof tools.askUser === 'function' ? [askTool({ cwd: settings.cwd, model, mode: settings.logicalMode || settings.mode || 'agent' })] : [],
     }

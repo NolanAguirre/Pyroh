@@ -41,7 +41,7 @@ const resolve = (session, requested) => {
   return { mode, entry, inPlace, harness }
 }
 
-const enqueue = (sessionId, { prompt = '', mode, promptProvenance, images } = {}) => {
+const enqueue = (sessionId, { prompt = '', mode, promptProvenance, images } = {}, mcp = {}) => {
   images = require('../store/imageStore').normalizeImages(sessionId, images, config.writeDir)
   if (typeof prompt !== 'string' || (!prompt.trim() && !images.length && !promptProvenance?.promptAutomationId)) fail('prompt or images are required')
   loadSession(sessionId)
@@ -50,7 +50,7 @@ const enqueue = (sessionId, { prompt = '', mode, promptProvenance, images } = {}
   promptProvenance = prepared.prompt
   return withDeliveryLock(sessionId, () => {
     const selected = resolve(loadSession(sessionId), mode)
-    return queue.enqueue(sessionId, prompt, selected.mode, config.writeDir, promptProvenance, images)
+    return queue.enqueue(sessionId, prompt, selected.mode, config.writeDir, promptProvenance, images, mcp)
   })
 }
 
@@ -152,7 +152,7 @@ const send = async (sessionId, messageId) => {
       resolve(session, message.mode)
       const run = require('./Harness').spawnRun(sessionId, prepared.mode === 'plan' ? 'plan' : 'run', {
         ...prepared,
-        queuedMessage: { messageId },
+        queuedMessage: { messageId, ...(message.mcpIncludes ? { mcpIncludes: message.mcpIncludes } : {}) },
         onPrepared: run => {
           message.runId = run.id
           message.retryAt = Date.now() + 30000
@@ -162,6 +162,7 @@ const send = async (sessionId, messageId) => {
       return { run }
     })
     if (started) return started
+    if (message.mcpIncludes) fail('MCP activation waits for the current run to finish; it cannot be sent as a steer', 409)
     resolve(loadSession(sessionId), message.mode)
     const steer = require('./Harness').steer(sessionId, prepared.prompt, { queuedMessageId: messageId, promptProvenance: prepared.promptProvenance, images: prepared.images })
     state.messages = state.messages.filter(item => item.id !== messageId)
@@ -205,7 +206,7 @@ const dispatchOne = async (sessionId) => {
       queue.save(sessionId, state)
       require('./Harness').spawnRun(sessionId, prepared.mode === 'plan' ? 'plan' : 'run', {
         ...prepared,
-        queuedMessage: { messageId: head.id },
+        queuedMessage: { messageId: head.id, ...(head.mcpIncludes ? { mcpIncludes: head.mcpIncludes } : {}) },
         onPrepared: run => {
           head.runId = run.id
           queue.save(sessionId, state)

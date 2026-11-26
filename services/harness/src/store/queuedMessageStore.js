@@ -31,9 +31,10 @@ const save = (sessionId, state, writeDir = config.writeDir) => {
   if (!state.messages.length) fs.rmSync(marker, { force: true })
 }
 
-const enqueue = (sessionId, text, mode, writeDir = config.writeDir, promptProvenance, images) => {
+const enqueue = (sessionId, text, mode, writeDir = config.writeDir, promptProvenance, images, mcp = {}) => {
   const state = read(sessionId, writeDir)
   const message = { id: `q_${crypto.randomUUID()}`, text, mode, createdAt: Date.now(),
+    ...(mcp.mcpIncludes ? { mcpIncludes: mcp.mcpIncludes, mcpRequest: mcp.mcpRequest } : {}),
     ...(images?.length ? { images } : {}),
     ...(promptProvenance ? { promptProvenance: require('../prompt/provenance').supplied(text, promptProvenance) } : {}) }
   state.messages.push(message)

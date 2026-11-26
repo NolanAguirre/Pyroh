@@ -12,8 +12,9 @@ const provenance = require('../prompt/provenance')
 const prompts = require('../prompts')
 const { promptIds, appliedPromptIds } = require('../prompt/inclusions')
 const { sessionModel } = require('../prompt/context')
-const { actionsForPrompt, triggerMcpServers, prependNotesWithProvenance } = require('../prompt/actions')
+const { actionsForPrompt, prependNotesWithProvenance } = require('../prompt/actions')
 const { publishPrompt } = require('./promptPublisher')
+const mcpRegistry = require('../registry/mcp')
 
 const addUsage = (total, usage) => {
   if (!usage) return total
@@ -157,16 +158,33 @@ const runOneTurn = async ({
   const fired = promptFree ? [] : actionsForPrompt(prompt, { first, textOnly, provider: session.provider, appliedPromptIds: initialPromptIds,
     cwd: settings.cwd, workspaceId: session.workspaceId, model: settings.model, mode: logicalMode, messageType })
   const previousTools = session.providerConfiguration?.tools
-  const extraMcpServers = promptFree ? [] : [...(previousTools?.mcpServers || []).filter(server => !['harness_agents', MEMORY_SERVER_NAME].includes(server.name))]
-  for (const server of triggerMcpServers(fired, session)) {
-    if (!extraMcpServers.some(previous => previous.name === server.name)) extraMcpServers.push(server)
-  }
-  if (!textOnly) extraMcpServers.push(delegation.open(session, runId, mode, {
-    delegationAllowed: eligible && delegation.canDelegate(delegationSession),
-  }))
-  if (managed && session.provider === 'grok') onEvent?.({ type: 'status', status: 'Native spawning cannot be fully blocked by Grok; harness-only delegation is instructed.' })
   const allowedTools = inheritedConfiguration?.tools.list && Array.isArray(harnessTools)
     ? inheritedConfiguration.tools.list.filter(id => harnessTools.includes(id)) : harnessTools
+  const requestedMcp = runId ? sessionStore.loadRun(session.id, runId, writeDir)?.queuedMessage?.mcpIncludes || [] : []
+  const selectMcp = (text, context) => {
+    if (promptFree || textOnly) {
+      if (requestedMcp.length) throw new Error('This turn does not permit registered MCP services')
+      return { servers: [], ids: [], evaluation: [], rejected: [] }
+    }
+    const selection = mcpRegistry.forTurn(session, text, { provider: session.provider, cwd: settings.cwd,
+      workspaceId: session.workspaceId, model: settings.model, mode: logicalMode, messageType,
+      memoryAllowed: allowedTools?.includes('create_memory'), ...context }, requestedMcp)
+    if (selection.rejected.length) throw new Error(`MCP continuation could not activate: ${selection.rejected.map(item => `${item.id}: ${item.reason}`).join(', ')}`)
+    return selection
+  }
+  let selectedMcp = selectMcp(prompt, { first, appliedPromptIds: initialPromptIds })
+  // Only current declarations and settings select services. Saved configurations
+  // are evidence for removals, never an inclusion source.
+  const managedMcpNames = new Set([...(previousTools?.mcpServers || []), ...(inheritedConfiguration?.tools.mcpServers || [])]
+    .map(server => server.name).filter(name => ['harness_agents', MEMORY_SERVER_NAME, 'mcpdevid'].includes(name) || name.startsWith('harness_mcp_')))
+  for (const name of [...(previousTools?.removedMcpServers || []), ...(inheritedConfiguration?.tools.removedMcpServers || [])]) {
+    if (['harness_agents', MEMORY_SERVER_NAME, 'mcpdevid'].includes(name) || name.startsWith('harness_mcp_')) managedMcpNames.add(name)
+  }
+  const agentServer = !textOnly ? delegation.open(session, runId, mode, {
+    delegationAllowed: eligible && delegation.canDelegate(delegationSession),
+  }) : null
+  const extraMcpServers = [...selectedMcp.servers, ...(agentServer ? [agentServer] : [])]
+  if (managed && session.provider === 'grok') onEvent?.({ type: 'status', status: 'Native spawning cannot be fully blocked by Grok; harness-only delegation is instructed.' })
   const configuredTools = {
     ...(textOnly ? {} : driverTools({ askUser, harnessTools: allowedTools, session, extraMcpServers })),
     disableNativeSpawning: promptFree || managed || Boolean(inheritedConfiguration?.tools.disableNativeSpawning),
@@ -175,6 +193,14 @@ const runOneTurn = async ({
     ...(session.internalRole === 'harness-briefing' ? { briefingOnly: true } : {}),
     restrictedChild: (child && mode !== 'agent') || Boolean(inheritedConfiguration?.tools.restrictedChild),
   }
+  const trackMcp = () => {
+    configuredTools.mcpRegistry = true
+    configuredTools.mcpServers ||= []
+    const currentNames = new Set(configuredTools.mcpServers.map(server => server.name))
+    configuredTools.removedMcpServers = [...managedMcpNames].filter(name => !currentNames.has(name))
+    for (const name of currentNames) managedMcpNames.add(name)
+  }
+  trackMcp()
   const configuration = require('./providerConfiguration').snapshot(session.provider, settings, configuredTools, { instructions, outputSchema })
   sessionStore.updateSession(session.id, { providerConfiguration: configuration }, writeDir)
   if (nativeFork) {
@@ -344,6 +370,25 @@ const runOneTurn = async ({
     assembled = promptFree ? assembled : await prependNotesWithProvenance(fired, { ...session, ...promptContext() }, assembled,
       { context: { ...promptContext(), provider: session.provider, first, terse, textOnly } })
     if (assembled.text !== prompt) onPromptRewrite?.(assembled.text, assembled)
+    const refreshMcp = async (text, context) => {
+      const selection = selectMcp(text, context)
+      const next = textOnly ? [] : driverTools({ askUser, harnessTools: allowedTools, session,
+        extraMcpServers: [...selection.servers, ...(agentServer ? [agentServer] : [])] }).mcpServers || []
+      if (JSON.stringify(next) !== JSON.stringify(configuredTools.mcpServers)) {
+        await driver.close()
+        configuredTools.mcpServers = next
+        trackMcp()
+        driver = makeDriver()
+        await driver.resume(providerAgentId, settings)
+        if (driver.providerAgentId() !== providerAgentId) throw new Error('MCP refresh returned a different provider conversation')
+        configuration.tools = require('./providerConfiguration').snapshot(session.provider, settings, configuredTools).tools
+        sessionStore.updateSession(session.id, { providerConfiguration: configuration }, writeDir)
+      }
+      selectedMcp = selection
+      if (runId) sessionStore.updateRun(session.id, runId, { mcp: { ids: selection.ids, evaluation: selection.evaluation } }, writeDir)
+      onEvent?.({ type: 'mcp_configuration', ids: selection.ids, activation: 'provider-turn' })
+    }
+    if (runId) sessionStore.updateRun(session.id, runId, { mcp: { ids: selectedMcp.ids, evaluation: selectedMcp.evaluation } }, writeDir)
     let firstSend = true
     let segmentImages = require('../store/imageStore').resolveImages(session.id, images, writeDir)
     const pendingSteers = []
@@ -432,6 +477,7 @@ const runOneTurn = async ({
         ].filter(Boolean).join('\n\n')
       }
       const sources = []
+      const mcpSources = []
       const pendingPromptIds = new Set(includedPromptIds)
       for (const steer of steers) {
         const automation = require('../store/promptAutomations').prepare(session.id, provenance.supplied(steer.text, { ...steer.promptProvenance,
@@ -439,6 +485,7 @@ const runOneTurn = async ({
         const source = automation.prompt
         require('../store/promptAutomations').replayStart(source.promptAutomationId, session.id, runId, writeDir)
         if (!source.text.trim() && !steer.images?.length) continue
+        mcpSources.push(source.text)
         const context = { ...promptContext(), terse, messageType: source.messageType, appliedPromptIds: [...pendingPromptIds] }
         const rewritten = await rewritePromptWithProvenance(source,
           { cwd: settings.cwd, first: false, provider: session.provider, workspaceId: session.workspaceId, textOnly, ...context })
@@ -451,6 +498,7 @@ const runOneTurn = async ({
       }
       if (!sources.length) break
       messageType = sources.some(source => source.messageType === 'user') ? 'user' : 'agent'
+      await refreshMcp(mcpSources.join('\n\n'), { ...promptContext(), first: false })
       const sections = sources.flatMap((source, index) => source.sections.map((part, partIndex) => ({
         ...part, text: part.text + (index < sources.length - 1 && partIndex === source.sections.length - 1 ? '\n\n' : ''),
       })))

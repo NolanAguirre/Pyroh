@@ -201,6 +201,15 @@ const providerQuery = (req) => (typeof req.query.provider === 'string' && req.qu
 
 const sendError = (res, err) => res.status(err.status || 400).json({ error: err && err.message ? err.message : String(err) })
 
+router.get('/registry/mcp', require('../routes/getMcpRegistry'))
+router.put('/registry/mcp/services/:serviceId', require('../routes/putMcpService'))
+router.delete('/registry/mcp/services/:serviceId', require('../routes/deleteMcpService'))
+router.patch('/registry/mcp/settings', require('../routes/patchMcpSettings'))
+router.get('/workspaces/:id/registry/mcp', require('../routes/getMcpRegistry'))
+router.put('/workspaces/:id/registry/mcp/services/:serviceId', require('../routes/putMcpService'))
+router.delete('/workspaces/:id/registry/mcp/services/:serviceId', require('../routes/deleteMcpService'))
+router.patch('/workspaces/:id/registry/mcp/settings', require('../routes/patchMcpSettings'))
+
 router.get('/registry', (req, res) => {
   res.json(registry.listAllowed(null, { provider: providerQuery(req) }))
 })

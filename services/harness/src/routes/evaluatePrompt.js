@@ -8,7 +8,7 @@ const { evaluatePrompt } = require('../prompt/rewrite')
 const { highlightsFor } = require('../prompt/conditions')
 const { userPrompt } = require('../prompt/provenance')
 const { appliedPromptIds } = require('../prompt/inclusions')
-const { actions, prependNotesWithProvenance } = require('../prompt/actions')
+const { actionsFromConditions, prependNotesWithProvenance } = require('../prompt/actions')
 const { INPUT_COMMANDS, parseInputCommand } = require('../prompt/triggers')
 
 const evaluatePromptRoute = async (req, res) => {
@@ -68,8 +68,7 @@ const evaluatePromptRoute = async (req, res) => {
     }
     // Evaluate rewrites without starting agents, allocating ids, or attaching tools.
     const result = await evaluatePrompt(stripped.prompt, context)
-    const fired = result.triggered.filter(entry => entry.target === 'action' && entry.effect === 'applied')
-      .map(entry => actions[entry.id]).filter(Boolean)
+    const fired = actionsFromConditions(result.triggered)
     const preview = await prependNotesWithProvenance(fired, { ...session, ...context }, result.prompt, { preview: true, context })
     // Feedback shows changes from the default; prompt assembly still uses every applied condition.
     const triggered = result.triggered.filter(entry => (entry.effect === 'applied') !== entry.defaultOn)
