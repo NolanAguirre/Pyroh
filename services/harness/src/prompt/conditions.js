@@ -26,7 +26,10 @@ const condition = ({ id, label, description, target, defaultOn, eligible, patter
     if (!overlay.enabled(id)) return {
       id, label, target, defaultOn, effect: 'excluded', description: 'Excluded by a prompt overlay', matches,
     }
-    if (!prompts.text(id, context.provider, context)) return null
+    // Bootstrap only selects linked MCP services, so it needs no prompt text.
+    if (id === 'bootstrapServices'
+      ? !prompts.appliesTo(id, context.provider, context)
+      : !prompts.text(id, context.provider, context)) return null
     const exclusions = NEGATIVE_TRIGGERS.filter(trigger => trigger.id === id && inScope(trigger, matchContext))
     const excluded = trigger?.excludePatterns === undefined ? hasNegativeTrigger(text, id, matchContext)
       : matchesFor(text, trigger.excludePatterns).length > 0
@@ -46,7 +49,7 @@ const condition = ({ id, label, description, target, defaultOn, eligible, patter
 })
 
 // One backend condition list is used for draft feedback and actual sends.
-// A condition returns null when it leaves the prompt alone.
+// A condition returns null when neither prompt text nor MCP selection applies.
 const buildConditions = (entries = TEMPLATES, triggers = TRIGGERS) => [
   ...entries.filter(entry => entry.firstMessage).map(entry => condition({
     id: entry.id, label: entry.name, description: entry.description, target: 'first', defaultOn: true,

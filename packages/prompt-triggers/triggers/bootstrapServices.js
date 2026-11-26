@@ -1,7 +1,7 @@
 export const bootstrapServices = {
   id: 'bootstrapServices',
   label: 'Bootstrap services',
-  description: 'Adds bootstrap scaffolding instructions when the prompt indicates service creation.',
+  description: 'Includes linked MCP services on each matching service-creation request without adding prompt text.',
   scope: 'message',
   patterns: [
     /\bnew\s+(?:[\w-]+\s+)?services?\b/gi,

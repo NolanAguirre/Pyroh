@@ -128,7 +128,7 @@ const defaultMessageTypes = (id, provider, { model, mode } = {}) => {
   if (model != null && mode != null) types = modelEdits(model)?.prompts?.[id]?.messageTypes ?? types
   return types
 }
-const supportsIncludeOnce = id => !['devIds', 'devIdPaths', 'sessionIdPaths'].includes(id)
+const supportsIncludeOnce = id => !['bootstrapServices', 'devIds', 'devIdPaths', 'sessionIdPaths'].includes(id)
   && (get(id).firstMessage === true || TRIGGERS.some(trigger => trigger.id === id))
 const defaultIncludeOnce = (id, provider, { model, mode } = {}) => {
   let once = get(id).includeOnce ?? false

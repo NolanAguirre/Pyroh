@@ -82,14 +82,13 @@ Continue useful coordination while children run. Never poll, sleep, or wait for 
   ...FIRST_MESSAGE_TEMPLATES,
   {
     id: 'bootstrapServices',
-    includeOnce: true,
-    activation: { kind: 'Text trigger', condition: 'A prompt indicating service creation, such as “new service”, “add a service”, or “bootstrap service add”. Applies to the first matching message in each conversation by default.' },
+    activation: { kind: 'Text trigger', condition: 'Each prompt indicating service creation, such as “new service”, “add a service”, or “bootstrap service add”. Includes linked MCP services without adding prompt text.' },
     name: 'Bootstrap services',
     group: 'flags',
-    description: 'Prepended to matching service-creation requests with bootstrap scaffolding instructions.',
-    usedBy: ['prompt/actions.js'],
+    description: 'Includes MCP services linked through bootstrapServices on each matching service-creation request.',
+    usedBy: ['prompt/conditions.js', 'registry/mcp.js'],
     vars: [],
-    template: 'When adding a new service, run bootstrap service add <name> --type=nodejs from the repository root, then implement the service inside the generated services/<name>/ directory. Use bootstrap for the service scaffold, Makefile, environment directories, and port allocation instead of creating them manually. Then update the root Makefile and make start so the new service launches with the stack.\nAdd the appropriate repeatable support options: --support=http, --support=fs, --support=db, or --support=python. Check bootstrap service add --help for current options and prerequisites. For database support, first create the matching database with bootstrap db add <name> --support=<backend>.',
+    template: '',
   },
   {
     id: 'toolkitTerminology',
