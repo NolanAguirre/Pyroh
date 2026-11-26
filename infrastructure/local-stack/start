@@ -39,9 +39,8 @@ sh ../../scripts/check-spawn-deps
 "$STACK_MAKE" -C ../.. db.mcpdevid.deploy
 "$STACK_MAKE" -C ../.. db.kanban.deploy
 
-# Kokoro may be staged down while an existing stack is running. Enable it only
-# on this explicit fresh stack start. Legacy Piper stays opt-in via its down file.
-rm -f scan/services.kokoro.start/down scan/services.kokoro.consumer/down
+# Enable both speech engines on an explicit fresh stack start.
+rm -f scan/services.kokoro.start/down scan/services.kokoro.consumer/down scan/infrastructure.voice.piper-start/down
 
 printf '%s\n' 1 > shutdown-status
 printf '%s\n' 'Logs: services/<name>/start.log, services/<name>/consumer.log, ui/harness/dev.log, ui/<name>/start.log'

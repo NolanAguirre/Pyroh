@@ -1,14 +1,13 @@
 const config = require('../config')
-const createKokoro = require('../providers/kokoro')
+const tts = require('../providers')
 
 const createVoicesRoute = () => {
-  const kokoro = createKokoro({ url: config.kokoroUrl, defaultVoice: config.kokoroVoice })
   const maxActiveRequests = 2
   let activeRequests = 0
 
   const unavailable = error => ({
     available: false,
-    defaultVoice: config.kokoroVoice,
+    defaultVoice: '',
     voices: [],
     ...(error ? { error } : {}),
   })
@@ -19,7 +18,7 @@ const createVoicesRoute = () => {
     if (req.aborted || res.destroyed) return
     if (activeRequests >= maxActiveRequests) {
       res.set('Retry-After', '1')
-      return res.status(503).json(unavailable('Local Kokoro voice requests are busy. Try again shortly'))
+      return res.status(503).json(unavailable('Voice requests are busy. Try again shortly'))
     }
 
     activeRequests += 1
@@ -32,18 +31,18 @@ const createVoicesRoute = () => {
       timedOut = true
       controller.abort()
       if (!req.aborted && !res.destroyed) {
-        res.status(504).json(unavailable('Local Kokoro voice request timed out'))
+        res.status(504).json(unavailable('Voice request timed out'))
       }
     }, config.ttsTimeoutMs)
 
     try {
-      const catalog = await kokoro.listVoices(controller.signal)
+      const catalog = await tts.listVoices(controller.signal)
       if (timedOut || req.aborted || res.destroyed) return
       return res.json(catalog)
     } catch (err) {
       if (timedOut || req.aborted || res.destroyed) return
-      const status = [400, 429, 502, 503, 504].includes(err.status) ? err.status : 502
-      const error = [400, 429, 502, 503, 504].includes(err.status) ? err.message : 'Could not read voices from the local Kokoro engine'
+      const status = [400, 413, 415, 422, 429, 502, 503, 504].includes(err.status) ? err.status : 502
+      const error = [400, 413, 415, 422, 429, 502, 503, 504].includes(err.status) ? err.message : 'Could not read voices from the speech engine'
       if (err.retryAfter) res.set('Retry-After', err.retryAfter)
       return res.status(status).json(unavailable(error))
     } finally {

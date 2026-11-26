@@ -10,7 +10,6 @@ case "${1:-all}" in
         set --
         for service in scan/*; do
             [ -d "$service" ] || continue
-            [ "$service" = scan/infrastructure.voice.piper-start ] && continue
             set -- "$@" "$service"
         done
         [ "$#" -gt 0 ] || exit 0

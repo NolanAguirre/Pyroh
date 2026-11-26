@@ -1,10 +1,9 @@
 const express = require('express')
 const config = require('../config')
-const createKokoro = require('../providers/kokoro')
+const tts = require('../providers')
 const sanitizeSpeechText = require('../sanitizeSpeechText')
 
 const createSpeechRoute = () => {
-  const kokoro = createKokoro({ url: config.kokoroUrl, defaultVoice: config.kokoroVoice })
   const maxActiveRequests = 1
   let activeRequests = 0
 
@@ -37,11 +36,11 @@ const createSpeechRoute = () => {
     if (speakerId !== '' && (!Number.isSafeInteger(speakerId) || speakerId < 0)) {
       return res.status(400).json({ error: 'speakerId must be a nonnegative integer or an empty string' })
     }
-    if (!config.ttsAvailable) return res.status(503).json({ error: 'Text to speech is disabled. Set TTS_ENABLED to true and start Kokoro' })
+    if (!config.ttsAvailable) return res.status(503).json({ error: 'Text to speech is disabled. Set TTS_ENABLED to true and start Kokoro or Piper' })
     if (req.aborted || res.destroyed) return
     if (activeRequests >= maxActiveRequests) {
       res.set('Retry-After', '1')
-      return res.status(503).json({ error: 'Local Kokoro engine is busy. Try again shortly' })
+      return res.status(503).json({ error: 'Speech requests are busy. Try again shortly' })
     }
 
     activeRequests += 1
@@ -55,19 +54,19 @@ const createSpeechRoute = () => {
       timedOut = true
       controller.abort()
       if (!req.aborted && !res.destroyed) {
-        res.status(504).json({ error: 'Local Kokoro synthesis timed out. Try shorter text' })
+        res.status(504).json({ error: 'Speech synthesis timed out. Try shorter text' })
       }
     }, config.ttsTimeoutMs)
 
     try {
-      const audio = await kokoro.synthesize(text, controller.signal, speed, voice)
+      const audio = await tts.synthesize(text, controller.signal, speed, voice, speakerId)
       if (timedOut || req.aborted || res.destroyed) return
       res.set('Content-Type', 'audio/wav')
       return res.status(200).send(audio)
     } catch (err) {
       if (timedOut || req.aborted || res.destroyed) return
-      const status = [400, 429, 502, 503, 504].includes(err.status) ? err.status : 502
-      const error = [400, 429, 502, 503, 504].includes(err.status) ? err.message : 'Could not read audio from the local Kokoro engine'
+      const status = [400, 413, 415, 422, 429, 502, 503, 504].includes(err.status) ? err.status : 502
+      const error = [400, 413, 415, 422, 429, 502, 503, 504].includes(err.status) ? err.message : 'Could not read audio from the speech engine'
       if (err.retryAfter) res.set('Retry-After', err.retryAfter)
       return res.status(status).json({ error })
     } finally {

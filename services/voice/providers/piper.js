@@ -40,19 +40,20 @@ const voiceLabel = (id, metadata = {}) => {
 }
 
 const createPiper = ({ url, defaultVoice = '' }) => {
-  let catalog = null
-  let catalogExpires = 0
-
-  const listVoices = async () => {
-    if (catalog && Date.now() < catalogExpires) return catalog
-    const signal = AbortSignal.timeout(3000)
+  const listVoices = async parentSignal => {
+    const signal = AbortSignal.any([parentSignal, AbortSignal.timeout(3000)])
     const read = async path => {
-      const response = await fetch(new URL(path, url), { signal, redirect: 'error' })
-      if (!response.ok) {
-        await response.body?.cancel()
-        throw providerError(503, 'Installed voices are unavailable')
+      try {
+        const response = await fetch(new URL(path, url), { signal, redirect: 'error' })
+        if (!response.ok) {
+          await response.body?.cancel()
+          throw providerError(503, 'Local Piper voices are unavailable')
+        }
+        return await response.json()
+      } catch (err) {
+        if (parentSignal.aborted || err.status) throw err
+        throw providerError(503, 'Local Piper voices are unavailable. Start Piper and try again')
       }
-      return response.json()
     }
     const [metadata, info] = await Promise.all([read('/voices'), read('/info').catch(() => null)])
     if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) {
@@ -70,29 +71,25 @@ const createPiper = ({ url, defaultVoice = '' }) => {
         return { id, label: voiceLabel(id, value), speakers }
       })
       .sort((a, b) => a.label.localeCompare(b.label))
-    const currentDefault = info?.voice?.name || defaultVoice
-    catalog = { available: true, defaultVoice: currentDefault, voices }
-    catalogExpires = Date.now() + 30000
-    return catalog
+    if (!voices.length) throw providerError(503, 'Local Piper has no installed voices')
+    const currentDefault = [defaultVoice, info?.voice?.name].find(id => voices.some(voice => voice.id === id)) || voices[0].id
+    return { available: true, defaultVoice: currentDefault, voices }
   }
 
-  const selection = async (voice, speakerId) => {
-    if (!voice && speakerId === '') return {}
-    try {
-      const available = await listVoices()
-      const selected = available.voices.find(item => item.id === (voice || available.defaultVoice))
-      if (!selected) return {}
-      return {
-        ...(voice ? { voice: selected.id } : {}),
-        ...(selected.speakers.some(speaker => speaker.id === speakerId) ? { speaker_id: speakerId } : {}),
-      }
-    } catch {
-      return {}
+  const selection = async (voice, speakerId, signal) => {
+    const available = await listVoices(signal)
+    const savedVoice = available.voices.find(item => item.id === voice)
+    const selected = savedVoice || available.voices.find(item => item.id === available.defaultVoice)
+    // A speaker ID belongs to its voice. Discard it when replacing a saved Kokoro or missing voice.
+    const keepSpeaker = (!voice || savedVoice) && selected.speakers.some(speaker => speaker.id === speakerId)
+    return {
+      voice: selected.id,
+      ...(keepSpeaker ? { speaker_id: speakerId } : {}),
     }
   }
 
   const synthesize = async (text, signal, speed = 1, voice = '', speakerId = '') => {
-    const chosen = await selection(voice, speakerId)
+    const chosen = await selection(voice, speakerId, signal)
     let response
     try {
       response = await fetch(url, {
@@ -109,7 +106,10 @@ const createPiper = ({ url, defaultVoice = '' }) => {
 
     if (!response.ok) {
       await response.body?.cancel()
-      throw providerError(502, 'Local Piper engine could not synthesize speech')
+      const status = [400, 413, 415, 422, 429, 502, 503, 504].includes(response.status) ? response.status : 502
+      throw providerError(status, status >= 400 && status < 429
+        ? 'Local Piper engine rejected the text, voice, speaker, or speed'
+        : 'Local Piper engine could not synthesize speech')
     }
     if (!response.body) throw providerError(502, 'Local Piper engine returned no audio')
     if (Number(response.headers.get('content-length')) > MAX_AUDIO_BYTES) {

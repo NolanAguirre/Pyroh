@@ -43,9 +43,12 @@ const createKokoro = ({ url, defaultVoice = 'af_heart' }) => {
       throw providerError(503, 'Local Kokoro engine is unavailable. Start Kokoro and try again')
     }
     if (!response.ok) {
-      const status = [400, 429, 502, 503, 504].includes(response.status) ? response.status : 502
+      const status = [400, 413, 415, 422, 429, 502, 503, 504].includes(response.status) ? response.status : 502
       const messages = {
         400: 'Local Kokoro engine rejected the text, voice, or speed',
+        413: 'Local Kokoro engine rejected the text or audio size',
+        415: 'Local Kokoro engine rejected the request format',
+        422: 'Local Kokoro engine rejected the request fields',
         429: 'Local Kokoro engine is busy. Try again shortly',
         502: 'Local Kokoro engine returned an invalid response',
         503: 'Local Kokoro engine is busy, loading, or unavailable. Try again shortly',
@@ -58,7 +61,19 @@ const createKokoro = ({ url, defaultVoice = 'af_heart' }) => {
     return response
   }
 
-  const listVoices = async signal => {
+  const isReady = async signal => {
+    const healthSignal = AbortSignal.any([signal, AbortSignal.timeout(500)])
+    try {
+      const response = await request('healthz', healthSignal)
+      const health = await response.json()
+      return health?.ready === true
+    } catch (err) {
+      if (signal.aborted) throw err
+      return false
+    }
+  }
+
+  const readVoices = async signal => {
     const response = await request('voices', signal)
     const catalog = await response.json()
     if (catalog?.available === false) {
@@ -73,6 +88,18 @@ const createKokoro = ({ url, defaultVoice = 'af_heart' }) => {
       available: true,
       defaultVoice: catalog.voices.some(voice => voice.id === defaultVoice) ? defaultVoice : catalog.defaultVoice,
       voices: catalog.voices.map(({ id, label }) => ({ id, label, speakers: [] })),
+    }
+  }
+
+  const listVoices = async signal => {
+    const catalogSignal = AbortSignal.any([signal, AbortSignal.timeout(3000)])
+    try {
+      return await readVoices(catalogSignal)
+    } catch (err) {
+      if (!signal.aborted && catalogSignal.aborted) {
+        throw providerError(504, 'Local Kokoro voice request timed out')
+      }
+      throw err
     }
   }
 
@@ -114,7 +141,7 @@ const createKokoro = ({ url, defaultVoice = 'af_heart' }) => {
     return audio
   }
 
-  return { synthesize, listVoices }
+  return { synthesize, listVoices, isReady }
 }
 
 module.exports = createKokoro

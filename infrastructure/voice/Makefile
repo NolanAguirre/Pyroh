@@ -2,8 +2,8 @@
 .PHONY: help reload piper-install piper-download piper-start piper-up piper-down piper-restart
 
 help:
-	@echo 'Speech synthesis uses services/kokoro. Setup: make -C ../../services/kokoro help'
-	@echo 'The Piper commands below are legacy manual tools, excluded from stack startup.'
+	@echo 'Speech synthesis prefers ready Kokoro with automatic local Piper fallback.'
+	@echo 'Root make start starts both engines. Kokoro setup: make -C ../../services/kokoro help'
 	@echo 'reload  Reload nginx with voice API routing'
 	@echo 'API     /api/voice/transcriptions and /api/voice/speech (also under /harness)'
 	@echo 'piper-install   Install Piper 1.8.0 with HTTP support and the five-voice bundle (Python 3.9+)'
@@ -23,8 +23,8 @@ help:
 	@printf '%s\n' '  Use environment variables or services/voice/env-dir/$${ENV_USER:-$$USER}/{PIPER_VOICE,PIPER_PORT,TTS_ENABLED}.'
 	@printf '%s\n' '  Piper targets load services/voice/env-dir; env-dir values override inherited variables.'
 	@printf '%s\n' '  Install and download never start Piper. Use a separate start command when ready.'
-	@printf '%s\n' '  PIPER_PORT defaults to 5000 for the legacy standalone engine.'
-	@printf '%s\n' '  The voice API uses KOKORO_URL. Piper settings no longer configure its speech provider.'
+	@printf '%s\n' '  PIPER_PORT defaults to 5000 on 127.0.0.1 for both the engine and voice API fallback.'
+	@printf '%s\n' '  The voice API prefers KOKORO_URL and uses PIPER_VOICE when switching to Piper.'
 	@printf '%s\n' '  CPU inference only. Request cancellation closes HTTP but may not stop Piper inference already running.'
 
 reload:

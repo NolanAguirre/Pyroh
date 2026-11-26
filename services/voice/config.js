@@ -6,6 +6,8 @@ const VOICE_TRANSCRIPTION_MODEL = process.env.VOICE_TRANSCRIPTION_MODEL
 const TTS_ENABLED = process.env.TTS_ENABLED
 const KOKORO_URL = process.env.KOKORO_URL
 const KOKORO_VOICE = process.env.KOKORO_VOICE
+const PIPER_PORT = process.env.PIPER_PORT
+const PIPER_VOICE = process.env.PIPER_VOICE
 const TTS_TIMEOUT_MS = process.env.TTS_TIMEOUT_MS
 
 const port = Number(PORT)
@@ -23,6 +25,11 @@ if (!Number.isSafeInteger(ttsTimeoutMs) || ttsTimeoutMs < 1000 || ttsTimeoutMs >
   throw new Error('TTS_TIMEOUT_MS must be an integer between 1000 and 120000')
 }
 
+const piperPort = Number(PIPER_PORT || 5000)
+if (!Number.isSafeInteger(piperPort) || piperPort < 1 || piperPort > 65535) {
+  throw new Error('PIPER_PORT must be an integer between 1 and 65535')
+}
+
 module.exports = {
   host: HOST || 'localhost',
   port,
@@ -32,5 +39,7 @@ module.exports = {
   ttsAvailable: TTS_ENABLED === 'true',
   kokoroUrl: kokoroUrl.href.replace(/\/$/, ''),
   kokoroVoice: (KOKORO_VOICE || '').trim() || 'af_heart',
+  piperUrl: `http://127.0.0.1:${piperPort}`,
+  piperVoice: (PIPER_VOICE || '').trim() || 'en_US-hifi_tts_92-medium',
   ttsTimeoutMs,
 }
