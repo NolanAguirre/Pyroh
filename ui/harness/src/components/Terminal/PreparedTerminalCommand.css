@@ -18,8 +18,8 @@
 .prepared-terminal__command {
   box-sizing: border-box;
   width: 100%;
-  min-height: 3.5rem;
-  max-height: 12rem;
+  min-height: 14rem;
+  max-height: 48rem;
   resize: vertical;
   padding: 0.5rem;
   font-family: monospace;
