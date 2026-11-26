@@ -6,7 +6,9 @@ import TaskAttachments from './TaskAttachments'
 import CardRelationships from './CardRelationships'
 import CardAgentForm, { SpawnAgentButton } from './CardAgentForm'
 import { createCardHierarchy } from './hierarchy'
-import { Button, PopupDisplay, Matrix, FormInput, DevScope, Fold, FoldTrigger, FoldContent, SplitPane, useBrowserLocation } from 'component-library'
+import { Button, PopupDisplay, Matrix, FormInput, DevScope, Fold, FoldTrigger, FoldContent, SplitPane, useAudioDictation, useBrowserLocation } from 'component-library'
+import api from '../../api'
+import { Icon, ICONS } from '../Session/icons'
 import KanbanQuery from './KanbanQuery'
 import KanbanRows from './KanbanRows'
 import KanbanAssistant from './KanbanAssistant'
@@ -22,6 +24,14 @@ const Editor = ({ devId, user, editor, boards, hierarchy, busy, error, onSave, o
   const [columnId, setColumnId] = useState(editor.item.columnId || '')
   const [parentId, setParentId] = useState(editor.item.parentId || '')
   const [epic, setEpic] = useState(Boolean(editor.item.epic))
+  const dictation = useAudioDictation({
+    scopeKey: editor.item.id || 'new',
+    contextKey: 'card-description',
+    enabled: editor.kind === 'card' && !busy,
+    transcribeAudio: api.transcribeAudio,
+    onFinal: text => setDescription(value => [value.trim(), text].filter(Boolean).join('\n\n')),
+  })
+  const descriptionBlocked = dictation.recording || dictation.pending || description.length > 20000
   const columns = boards.find((board) => board.id === boardId)?.boardColumnsByBoardId.nodes || []
   const validColumn = editor.kind !== 'card' || columns.some((column) => column.id === columnId)
   const children = hierarchy.getChildren(editor.item.id)
@@ -34,13 +44,24 @@ const Editor = ({ devId, user, editor, boards, hierarchy, busy, error, onSave, o
     <div role="dialog" aria-modal="true" aria-label={`${editor.item.id ? 'Edit' : 'New'} ${noun}`}>
     <form onSubmit={(event) => {
       event.preventDefault()
-      if (title.trim() && validColumn) onSave({ title: title.trim(), description, columnId, parentId: parentId || null, epic: epicLocked || epic })
+      if (!busy && !descriptionBlocked && title.trim() && validColumn) onSave({ title: title.trim(), description, columnId, parentId: parentId || null, epic: epicLocked || epic })
     }}>
       {editor.kind !== 'card' && <h2>{editor.item.id ? `Edit ${noun}` : `New ${noun}`}</h2>}
       <fieldset disabled={busy}>
         <label className={editor.kind === 'card' ? 'kanban__editor-title' : undefined}>Title<DevScope id="ox3tq2n"><input autoFocus required maxLength={200} value={title} onChange={(event) => setTitle(event.target.value)} /></DevScope></label>
         {editor.kind === 'card' && <>
           <DevScope id="dw8r404"><label>Description<textarea rows={7} maxLength={20000} placeholder="Add a little more detail…" value={description} onChange={(event) => setDescription(event.target.value)} /></label></DevScope>
+          <div className="kanban__description-actions row">
+            <Button type="button" size="sm" variant={dictation.recording ? 'danger' : 'secondary'}
+              onClick={dictation.toggle} disabled={dictation.pending || !dictation.supported}
+              aria-pressed={dictation.recording} aria-busy={dictation.pending} devId="kbdescriptionvoice">
+              <Icon d={ICONS.mic} />{dictation.recording ? 'Stop and transcribe' : 'Dictate description'}
+            </Button>
+            {(dictation.recording || dictation.pending) && <Button type="button" size="sm" variant="secondary" onClick={dictation.discard} devId="kbdescriptiondiscard">Discard recording</Button>}
+          </div>
+          {dictation.status && <p role="status">{dictation.status}</p>}
+          {dictation.error && <p className="kanban__error" role="alert">{dictation.error}</p>}
+          {description.length > 20000 && <p className="kanban__error" role="alert">Shorten the description to 20,000 characters before saving.</p>}
           <div className="kanban__advanced">
             <Fold>
               <FoldTrigger devId="qa42ny7">Advanced</FoldTrigger>
@@ -84,10 +105,10 @@ const Editor = ({ devId, user, editor, boards, hierarchy, busy, error, onSave, o
         <div className="kanban__editor-actions">
           {editor.item.id && <Button type="button" variant="danger" size="sm" onClick={onDelete} devId="ce03obf">Delete {noun}</Button>}
           {editor.kind === 'card' && editor.item.id && <Button type="button" variant="secondary" size="sm" onClick={onArchive} devId="ilzmmz9">{editor.item.archivedAt ? 'Restore card' : 'Archive card'}</Button>}
-          {editor.kind === 'card' && <Button type="button" variant="secondary" size="sm" disabled={!workspace || !title.trim() || !description.trim() || !validColumn} onClick={() => onSaveAndSpawn({ title: title.trim(), description, columnId, parentId: parentId || null, epic: epicLocked || epic })} devId="kw8vfw0">Save and spawn agent</Button>}
+          {editor.kind === 'card' && <Button type="button" variant="secondary" size="sm" disabled={descriptionBlocked || !workspace || !title.trim() || !description.trim() || !validColumn} onClick={() => onSaveAndSpawn({ title: title.trim(), description, columnId, parentId: parentId || null, epic: epicLocked || epic })} devId="kw8vfw0">Save and spawn agent</Button>}
           <span />
           <Button type="button" variant="secondary" size="sm" onClick={popup.close} devId="43vqubf">Cancel</Button>
-          <Button type="submit" size="sm" disabled={!title.trim() || !validColumn} devId="wd0pmd7">{busy ? 'Saving…' : 'Save'}</Button>
+          <Button type="submit" size="sm" disabled={descriptionBlocked || !title.trim() || !validColumn} devId="wd0pmd7">{busy ? 'Saving…' : 'Save'}</Button>
         </div>
       </fieldset>
     </form>
