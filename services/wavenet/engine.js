@@ -4,6 +4,13 @@ const { splitText, readPcm, combinePcm } = require('./audio')
 
 const failure = (message, status) => Object.assign(new Error(message), { status })
 
+const errorDetail = error => String(error?.message || 'Unknown provider error')
+  .replace(/-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----/g, '[redacted]')
+  .replace(/\bBearer\s+\S+/gi, 'Bearer [redacted]')
+  .replace(/((?:access_token|refresh_token|client_secret|api_key|authorization)["']?\s*[:=]\s*)["']?[^\s,"'}]+["']?/gi, '$1[redacted]')
+  .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+  .slice(0, 2000)
+
 const abortable = (work, signal) => new Promise((resolve, reject) => {
   const abort = () => reject(signal.reason)
   if (signal.aborted) abort()
@@ -26,6 +33,7 @@ const createEngine = () => {
 
   const invoke = async (method, request, context) => {
     const { signal, deadline } = context
+    context.operation = method
     signal.throwIfAborted()
     initialization ||= client.initialize()
     await abortable(initialization, signal)
@@ -78,9 +86,14 @@ const createEngine = () => {
       if (error.status !== 499) {
         cloudAvailable = false
         catalogExpires = 0
+        const code = Number.isInteger(error.code) ? ` (${error.code})` : ''
+        const message = error.status
+          ? errorDetail(error)
+          : `WaveNet ${context.operation || 'request'} failed${code}: ${errorDetail(error)}`
+        console.error(message)
+        throw failure(message, error.status || (error.code === 4 ? 504 : 502))
       }
-      if (error.status) throw error
-      throw failure('WaveNet provider failed', error.code === 4 ? 504 : 502)
+      throw error
     } finally {
       clearTimeout(timer)
       signal.removeEventListener('abort', cancel)

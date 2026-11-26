@@ -1,4 +1,34 @@
 const MAX_AUDIO_BYTES = 32 * 1024 * 1024
+const MAX_ERROR_BYTES = 16384
+
+const readProviderError = async (response, signal) => {
+  if (!response.headers.get('content-type')?.includes('application/json') || !response.body) {
+    await response.body?.cancel()
+    return ''
+  }
+  const reader = response.body.getReader()
+  const chunks = []
+  let size = 0
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      size += value.byteLength
+      if (size > MAX_ERROR_BYTES) {
+        await reader.cancel()
+        return ''
+      }
+      chunks.push(Buffer.from(value))
+    }
+    const body = JSON.parse(Buffer.concat(chunks, size).toString('utf8'))
+    return typeof body?.error === 'string' ? body.error.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 2200) : ''
+  } catch (error) {
+    signal.throwIfAborted()
+    return ''
+  } finally {
+    reader.releaseLock()
+  }
+}
 
 const providerError = (status, message, retryAfter = null) => {
   return Object.assign(new Error(message), { status, retryAfter })
@@ -33,7 +63,7 @@ const isWav = audio => {
   return offset === audio.length && blockAlign === 2 && dataBytes > 0
 }
 
-const createHttpTts = ({ url, name, defaultVoice = '', catalogTimeoutMs = 3000 }) => {
+const createHttpTts = ({ url, name, defaultVoice = '', catalogTimeoutMs = 3000, exposeProviderErrors = false }) => {
   const request = async (path, signal, options = {}) => {
     let response
     try {
@@ -55,8 +85,10 @@ const createHttpTts = ({ url, name, defaultVoice = '', catalogTimeoutMs = 3000 }
         504: `${name} synthesis timed out. Try shorter text`,
       }
       const retryAfter = response.headers.get('retry-after')
-      await response.body?.cancel()
-      throw providerError(status, messages[status], retryAfter)
+      const detail = exposeProviderErrors ? await readProviderError(response, signal) : ''
+      if (!exposeProviderErrors) await response.body?.cancel()
+      signal.throwIfAborted()
+      throw providerError(status, detail || messages[status], retryAfter)
     }
     return response
   }
