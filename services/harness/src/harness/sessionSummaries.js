@@ -48,6 +48,9 @@ const getSummarizer = (source, state, sessions, file, system) => {
   // The deterministic session ID also covers a crash before linking the session.
   const existing = sessions.find(session => session.workspaceId === system.id &&
     session.internalRole === 'session-summarizer' && session.summarySource?.sessionId === source.id)
+  if (existing && sessionStore.listRuns(existing.id, config.writeDir).length) {
+    throw new Error('Existing summarizer has no saved source link. Restore its summary state before continuing; transcript replay is blocked.')
+  }
   if (!existing && (state.thread || state.aggregate || state.summary || state.cursor?.offset || state.transcript?.index)) {
     throw new Error('Persistent summarizer is missing. Restore its session to continue without replaying history.')
   }
@@ -171,7 +174,9 @@ const processSource = async (source, sessions, system, dir, canLaunch) => {
         state.version = 3
         writeJson(file, state)
       }
-      if (!state.cursor || !Number.isFinite(state.cursor.offset)) throw new Error('Saved summary cursor is missing; refusing to restart source ingestion')
+      if (!state.cursor || !Number.isFinite(state.cursor.offset) || !state.cursor.runs || !state.cursor.answers) {
+        throw new Error('Saved summary cursor receipts are missing; refusing to restart source ingestion')
+      }
       if (summarizer) {
         retainThread(summarizer, state)
         settle(state, file, summarizer, idle)

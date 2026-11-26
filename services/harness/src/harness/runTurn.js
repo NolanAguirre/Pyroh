@@ -86,7 +86,13 @@ const runOneTurn = async ({
   delegationEligible,
 }) => {
   const summarizer = ['session-summarizer', 'harness-briefing'].includes(session.internalRole)
-  if (summarizer) require('./internalAgentDelivery').assertThread(session)
+  if (summarizer) {
+    require('./internalAgentDelivery').assertThread(session)
+    const delivery = runId && sessionStore.loadRun(session.id, runId, writeDir)?.internalDelivery
+    if (delivery && delivery.status !== 'prepared') {
+      throw new Error('This internal run already attempted delivery. Settle its saved receipt before issuing another request; replay is blocked.')
+    }
+  }
   const kanbanAssistant = session.internalRole === 'kanban-assistant'
   const promptFree = summarizer || kanbanAssistant
   if (promptFree && fresh) {

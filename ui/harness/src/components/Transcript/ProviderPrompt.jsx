@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { CodeDiff, DevScope, Fold, FoldContent, FoldDisplay, FoldTrigger } from 'component-library'
+import CopyButton from '../../common/CopyButton'
 
 const kinds = {
   system: 'Harness instructions',
@@ -42,6 +43,11 @@ const ProviderPrompt = ({ prompt, devId, plain = false }) => {
               return (
                 <DevScope key={index} id="3utx2t3" state={{ index, kind }}>
                   <div className={`tx__prompt-section tx__prompt-section--${kind}`}>
+                    <CopyButton
+                      text={section.text}
+                      label={`Copy ${section.label || kinds[section.kind] || 'section text'}`}
+                      className="tx__user-copy tx__prompt-copy"
+                    />
                     <Fold defaultOpen={kind === 'rewritten' || (kind === 'user' && !hasRewrittenSection)}>
                       <FoldTrigger>{section.label || kinds[section.kind] || 'Source unavailable'}</FoldTrigger>
                       <FoldContent>

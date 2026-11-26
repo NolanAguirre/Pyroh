@@ -334,9 +334,19 @@
 }
 
 .tx__prompt-section {
+  position: relative;
   border: 1px solid var(--border);
   border-radius: 4px;
   overflow: hidden;
+}
+
+.tx__prompt-copy {
+  position: absolute;
+  top: 0.125rem;
+  right: 0.375rem;
+  z-index: 1;
+  width: 1.375rem;
+  height: 1.375rem;
 }
 
 .tx__prompt-section .fold {
@@ -345,7 +355,7 @@
 }
 
 .tx__prompt-section .fold__trigger {
-  padding: 6px 8px;
+  padding: 0.375rem 2.125rem 0.375rem 0.5rem;
   background: transparent;
   color: inherit;
   font-family: inherit;
