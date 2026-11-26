@@ -4,6 +4,9 @@ const VOICE_ENABLED = process.env.VOICE_ENABLED
 const OPENAI_API_KEY = process.env.OPENAI_API_KEY
 const VOICE_TRANSCRIPTION_MODEL = process.env.VOICE_TRANSCRIPTION_MODEL
 const TTS_ENABLED = process.env.TTS_ENABLED
+const WAVENET_ENABLED = process.env.WAVENET_ENABLED
+const WAVENET_URL = process.env.WAVENET_URL
+const WAVENET_TIMEOUT_MS = process.env.WAVENET_TIMEOUT_MS
 const KOKORO_URL = process.env.KOKORO_URL
 const KOKORO_VOICE = process.env.KOKORO_VOICE
 const PIPER_PORT = process.env.PIPER_PORT
@@ -25,6 +28,16 @@ if (!['http:', 'https:'].includes(kokoroUrl.protocol) || kokoroUrl.username || k
 const ttsTimeoutMs = Number(TTS_TIMEOUT_MS || 120000)
 if (!Number.isSafeInteger(ttsTimeoutMs) || ttsTimeoutMs < 1000 || ttsTimeoutMs > 120000) {
   throw new Error('TTS_TIMEOUT_MS must be an integer between 1000 and 120000')
+}
+
+const wavenetUrl = new URL((WAVENET_URL || '').trim() || 'http://127.0.0.1:6018')
+if (!['http:', 'https:'].includes(wavenetUrl.protocol) || wavenetUrl.username || wavenetUrl.password || wavenetUrl.search || wavenetUrl.hash) {
+  throw new Error('WAVENET_URL must be an HTTP or HTTPS base URL without credentials, query, or fragment')
+}
+
+const wavenetTimeoutMs = Number(WAVENET_TIMEOUT_MS || 15000)
+if (!Number.isSafeInteger(wavenetTimeoutMs) || wavenetTimeoutMs < 1000 || wavenetTimeoutMs > 60000) {
+  throw new Error('WAVENET_TIMEOUT_MS must be an integer between 1000 and 60000')
 }
 
 const piperPort = Number(PIPER_PORT || 5000)
@@ -52,6 +65,9 @@ module.exports = {
   cleanupUrl: cleanupUrl?.href.replace(/\/+$/, '') || null,
   cleanupTimeoutMs,
   ttsAvailable: TTS_ENABLED === 'true',
+  wavenetAvailable: TTS_ENABLED === 'true' && WAVENET_ENABLED === 'true',
+  wavenetUrl: wavenetUrl.href.replace(/\/+$/, ''),
+  wavenetTimeoutMs: Math.min(wavenetTimeoutMs, Math.floor(ttsTimeoutMs / 2)),
   kokoroUrl: kokoroUrl.href.replace(/\/$/, ''),
   kokoroVoice: (KOKORO_VOICE || '').trim() || 'af_heart',
   piperUrl: `http://127.0.0.1:${piperPort}`,

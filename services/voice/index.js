@@ -4,6 +4,8 @@ const voiceConfig = require('./routes/config')
 const transcriptions = require('./routes/transcriptions')
 const speech = require('./routes/speech')
 const voices = require('./routes/voices')
+const wavenetSpeech = require('./routes/wavenetSpeech')
+const wavenetVoices = require('./routes/wavenetVoices')
 
 const createVoiceService = () => {
   const app = express()
@@ -11,6 +13,10 @@ const createVoiceService = () => {
   app.get('/api/voice/voices', voices)
   app.post('/api/voice/transcriptions', transcriptions)
   app.post('/api/voice/speech', speech)
+  if (config.wavenetAvailable) {
+    app.post('/api/voice/wavenet/speech', wavenetSpeech)
+    app.get('/api/voice/wavenet/voices', wavenetVoices)
+  }
 
   const start = () => {
     const server = app.listen(config.port, config.host, () => {

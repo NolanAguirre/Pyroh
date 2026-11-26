@@ -1,3 +1,5 @@
+import { getTtsMode, getTtsPath, getTtsSelection } from './common/ttsMode'
+
 const fail = async (res) => {
   let body = null
   try {
@@ -280,16 +282,28 @@ const api = {
   getUiSettings: () => fetch(at(null, '/api/ui')).then(json),
   getConfig: () => fetch(at(null, '/api/config')).then(json),
   getVoiceConfig: ({ signal } = {}) => fetch(at(null, '/api/voice/config'), { signal, cache: 'no-store' }).then(json),
-  getTtsVoices: ({ signal } = {}) => fetch(at(null, '/api/voice/voices'), { signal, cache: 'no-store' }).then(json),
+  getTtsVoices: async ({ signal } = {}) => {
+    await uiSettingsSave
+    const [{ settings }, config] = await Promise.all([
+      fetch(at(null, '/api/ui'), { signal, cache: 'no-store' }).then(json),
+      api.getVoiceConfig({ signal }),
+    ])
+    const mode = getTtsMode(settings, config)
+    return fetch(at(null, getTtsPath(mode, 'voices')), { signal, cache: 'no-store' }).then(json)
+  },
   synthesizeSpeech: async (text, { signal } = {}) => {
     await uiSettingsSave
-    const { settings } = await fetch(at(null, '/api/ui'), { signal, cache: 'no-store' }).then(json)
+    const [{ settings }, config] = await Promise.all([
+      fetch(at(null, '/api/ui'), { signal, cache: 'no-store' }).then(json),
+      api.getVoiceConfig({ signal }),
+    ])
+    const mode = getTtsMode(settings, config)
     const savedSpeed = settings?.ttsSpeed
     const speed = Number.isFinite(savedSpeed) && savedSpeed >= 0.5 && savedSpeed <= 2 ? savedSpeed : 1
-    return fetch(at(null, '/api/voice/speech'), {
+    return fetch(at(null, getTtsPath(mode, 'speech')), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, speed, voice: settings?.ttsVoice || '', speakerId: settings?.ttsSpeakerId ?? '' }),
+      body: JSON.stringify({ text, speed, ...getTtsSelection(settings, mode) }),
       signal,
     }).then((res) => res.ok ? res.blob() : fail(res))
   },

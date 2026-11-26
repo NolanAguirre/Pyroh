@@ -1,3 +1,5 @@
+import { getTtsMode, getTtsPath, getTtsSelection } from '../../../harness/src/common/ttsMode'
+
 const createChatApi = () => {
   const base = '/chatgpt/api'
 
@@ -108,14 +110,22 @@ const createChatApi = () => {
   })
 
   const synthesizeSpeech = async (text, { signal } = {}) => {
-    const settings = await getUiSettings({ signal })
+    const [settings, config] = await Promise.all([
+      getUiSettings({ signal }),
+      fetch('/api/voice/config', { signal, cache: 'no-store', credentials: 'same-origin' }).then(async response => {
+        const result = await response.json().catch(() => ({}))
+        if (!response.ok) throw new Error(typeof result.error === 'string' ? result.error : 'Could not load speech configuration.')
+        return result
+      }),
+    ])
+    const mode = getTtsMode(settings, config)
     const savedSpeed = settings?.chatgptTtsSpeed
     const speed = Number.isFinite(savedSpeed) && savedSpeed >= 0.5 && savedSpeed <= 2 ? savedSpeed : 1
-    const response = await fetch('/api/voice/speech', {
+    const response = await fetch(getTtsPath(mode, 'speech'), {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, speed, voice: settings?.ttsVoice || '', speakerId: settings?.ttsSpeakerId ?? '' }),
+      body: JSON.stringify({ text, speed, ...getTtsSelection(settings, mode) }),
       signal,
     })
     if (!response.ok) {
