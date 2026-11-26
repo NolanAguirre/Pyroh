@@ -17,7 +17,7 @@ help:
 	@printf '%s\n' '  Credentials need permission to use Cloud TTS and the quota project. Do not commit credentials.'
 	@printf '%s\n' '  Authentication: https://docs.cloud.google.com/text-to-speech/docs/authentication'
 	@printf '%s\n' '  Shell environment overrides env-dir/$${ENV_USER:-$$USER}, which overrides env-dir/default.'
-	@printf '%s\n' '  HOST=127.0.0.1 PORT=6018; PORT can be overridden when invoking make start.'
+	@printf '%s\n' '  HOST=127.0.0.1 PORT=6019; PORT can be overridden when invoking make start.'
 	@printf '%s\n' '  WAVENET_VOICE=en-US-Wavenet-F; must exist in the Google WaveNet catalog.'
 	@printf '%s\n' '  WAVENET_LANGUAGE_CODE is optional and overrides the default voice language only.'
 	@printf '%s\n' '  Other selected voices use the language in their Google voice name.'

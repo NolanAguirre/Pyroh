@@ -31,7 +31,7 @@ help:
 	@printf '%s\n' '  Restart after config changes. Timeouts and client disconnects abort forwarding; Kokoro holds its inference slot until completion.'
 	@printf '%s\n' '  POST /api/voice/speech: application/json {"text":"..."} -> audio/wav, no-store.'
 	@printf '%s\n' '  Cloud TTS: set WAVENET_ENABLED=true with TTS_ENABLED=true to register POST /api/voice/wavenet/speech and GET /api/voice/wavenet/voices.'
-	@printf '%s\n' '  WAVENET_ENABLED defaults to false and requires exact true. WAVENET_URL defaults to http://127.0.0.1:6018.'
+	@printf '%s\n' '  WAVENET_ENABLED defaults to false and requires exact true. WAVENET_URL defaults to http://127.0.0.1:6019.'
 	@printf '%s\n' '  WAVENET_TIMEOUT_MS defaults to 15000 (1000..60000), capped at half TTS_TIMEOUT_MS to reserve Piper time.'
 	@printf '%s\n' '  Cloud routes use WaveNet then Piper only, including catalogs. All upstream errors can fall back while the parent request remains alive.'
 	@printf '%s\n' '  WaveNet uses POST /synthesize and GET /voices. Health checks are optional and are not required by this API.'

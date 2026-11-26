@@ -20,7 +20,7 @@ if (!/^[a-z]{2,3}-[A-Za-z0-9-]+-Wavenet-[A-Z]$/.test(defaultVoice)) {
 
 module.exports = {
   host: (HOST || '').trim() || '127.0.0.1',
-  port: integer(PORT, 6018, 1, 65535, 'PORT'),
+  port: integer(PORT, 6019, 1, 65535, 'PORT'),
   defaultVoice,
   languageCode: (WAVENET_LANGUAGE_CODE || '').trim(),
   timeoutMs: integer(WAVENET_TIMEOUT_MS, 15000, 1000, 30000, 'WAVENET_TIMEOUT_MS'),
