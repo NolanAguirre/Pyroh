@@ -9,6 +9,8 @@ const KOKORO_VOICE = process.env.KOKORO_VOICE
 const PIPER_PORT = process.env.PIPER_PORT
 const PIPER_VOICE = process.env.PIPER_VOICE
 const TTS_TIMEOUT_MS = process.env.TTS_TIMEOUT_MS
+const VOICE_CLEANUP_URL = process.env.VOICE_CLEANUP_URL
+const VOICE_CLEANUP_TIMEOUT_MS = process.env.VOICE_CLEANUP_TIMEOUT_MS
 
 const port = Number(PORT)
 if (!Number.isSafeInteger(port) || port < 1 || port > 65535) {
@@ -30,12 +32,25 @@ if (!Number.isSafeInteger(piperPort) || piperPort < 1 || piperPort > 65535) {
   throw new Error('PIPER_PORT must be an integer between 1 and 65535')
 }
 
+const cleanupUrl = (VOICE_CLEANUP_URL || '').trim() ? new URL(VOICE_CLEANUP_URL.trim()) : null
+if (cleanupUrl && (!['http:', 'https:'].includes(cleanupUrl.protocol) || cleanupUrl.username || cleanupUrl.password || cleanupUrl.search || cleanupUrl.hash)) {
+  throw new Error('VOICE_CLEANUP_URL must be an HTTP or HTTPS base URL without credentials, query, or fragment')
+}
+
+// Leave room under the voice proxy's 150-second deadline after transcription.
+const cleanupTimeoutMs = Number(VOICE_CLEANUP_TIMEOUT_MS || 25000)
+if (!Number.isSafeInteger(cleanupTimeoutMs) || cleanupTimeoutMs < 1000 || cleanupTimeoutMs > 25000) {
+  throw new Error('VOICE_CLEANUP_TIMEOUT_MS must be an integer between 1000 and 25000')
+}
+
 module.exports = {
   host: HOST || 'localhost',
   port,
   speechAvailable: VOICE_ENABLED === 'true' && Boolean((OPENAI_API_KEY || '').trim()),
   openaiApiKey: (OPENAI_API_KEY || '').trim(),
   transcriptionModel: (VOICE_TRANSCRIPTION_MODEL || '').trim() || 'gpt-transcribe',
+  cleanupUrl: cleanupUrl?.href.replace(/\/+$/, '') || null,
+  cleanupTimeoutMs,
   ttsAvailable: TTS_ENABLED === 'true',
   kokoroUrl: kokoroUrl.href.replace(/\/$/, ''),
   kokoroVoice: (KOKORO_VOICE || '').trim() || 'af_heart',
