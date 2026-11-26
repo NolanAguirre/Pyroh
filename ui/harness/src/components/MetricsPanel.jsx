@@ -22,6 +22,11 @@ const MetricsPanel = ({ devId, session, runs }) => {
   const cacheWrite = tokens.cacheWrite || 0
   const freshInput = Math.max(0, (tokens.input || 0) - cacheRead)
   const ownRuns = runs.filter((run) => !run.inherited)
+  const turnCounts = ownRuns.reduce((counts, run) => {
+    const mode = run.mode || 'unknown'
+    counts.set(mode, (counts.get(mode) || 0) + 1)
+    return counts
+  }, new Map())
   const durationMs = session?.totals?.durationMs || 0
   const context = session?.context
   const used = context?.usedTokens
@@ -114,6 +119,18 @@ const MetricsPanel = ({ devId, session, runs }) => {
           <DevScope id="hr7x1c4">
             <Card>
               <CardHeader>Run Timeline</CardHeader>
+              <CardRow>
+                <CardSection>
+                  <CardLabel>Total Turns</CardLabel>
+                  <div className="metrics__stat-val">{formatNumber(ownRuns.length)}</div>
+                </CardSection>
+                {Array.from(turnCounts, ([mode, count]) => (
+                  <CardSection key={mode}>
+                    <CardLabel>{mode}</CardLabel>
+                    <div className="metrics__stat-val">{formatNumber(count)}</div>
+                  </CardSection>
+                ))}
+              </CardRow>
               <CardSection>
                 <div className="metrics__timeline">
                   <Timeline
