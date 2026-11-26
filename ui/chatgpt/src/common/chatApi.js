@@ -119,6 +119,18 @@ const createChatApi = () => {
     return uiSettingsSave
   }
 
+  const saveChatgptTranscriptFontSize = (size, options = {}) => {
+    uiSettingsSave = uiSettingsSave.catch(() => {}).then(() => requestUiSettings({
+      ...options,
+      signal: undefined,
+      keepalive: true,
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chatgptTranscriptFontSize: size }),
+    }))
+    return uiSettingsSave
+  }
+
   const synthesizeSpeech = async (text, { signal } = {}) => {
     const [settings, config] = await Promise.all([
       getUiSettings({ signal }),
@@ -145,7 +157,7 @@ const createChatApi = () => {
     return response.blob()
   }
 
-  return { get, post, sendMessage, exportUrl, transcribeAudio, synthesizeSpeech, getUiSettings, saveChatgptTtsSpeed }
+  return { get, post, sendMessage, exportUrl, transcribeAudio, synthesizeSpeech, getUiSettings, saveChatgptTtsSpeed, saveChatgptTranscriptFontSize }
 }
 
 export default createChatApi

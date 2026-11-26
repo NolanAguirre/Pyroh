@@ -1,9 +1,24 @@
 import { Button, DevScope, TextArea } from 'component-library'
 import SpeechSpeed from '../components/SpeechSpeed.jsx'
+import TextSize from '../components/TextSize.jsx'
 
-const Composer = ({ devId, draft, onDraft, onSend, dictation, speech, disabled, sending, planEnabled, modelName, filesEnabled }) => {
+const Composer = ({
+  devId,
+  draft,
+  onDraft,
+  onSend,
+  dictation,
+  speech,
+  disabled,
+  sending,
+  planEnabled,
+  modelName,
+  filesEnabled,
+  transcriptFontSize,
+  onTranscriptFontSize,
+}) => {
   return (
-    <DevScope id={devId} state={{ disabled, sending, planEnabled }}>
+    <DevScope id={devId} state={{ disabled, sending, planEnabled, transcriptFontSize }}>
       <form className="composer column card-section" onSubmit={onSend}>
         <div className="row composer__top">
           <label htmlFor="chat-message" className="composer__label">Message</label>
@@ -20,6 +35,7 @@ const Composer = ({ devId, draft, onDraft, onSend, dictation, speech, disabled, 
             <DevScope id="g0kk4su"><a href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer">Manage usage</a></DevScope>
           </div>
           <div className="row composer__actions">
+            <TextSize value={transcriptFontSize} onChange={onTranscriptFontSize} />
             <SpeechSpeed />
             <Button
               type="button"

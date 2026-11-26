@@ -159,6 +159,8 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, workspaceBusy, onBusy }) =>
   const [filesEnabled, setFilesEnabled] = useState(true)
   const [welcome, setWelcome] = useState(false)
   const [showArchived, setShowArchived] = useState(false)
+  const [transcriptFontSize, setTranscriptFontSize] = useState(15)
+  const transcriptFontTouched = useRef(false)
   const selection = useRef(0)
   const busy = useRef(false)
   const requests = useRef(null)
@@ -185,9 +187,29 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, workspaceBusy, onBusy }) =>
   }, [])
 
   useEffect(() => {
+    const controller = new AbortController()
+    api.getUiSettings({ signal: controller.signal })
+      .then(settings => {
+        if (controller.signal.aborted || transcriptFontTouched.current) return
+        const size = settings?.chatgptTranscriptFontSize
+        if (Number.isInteger(size) && size >= 12 && size <= 24) setTranscriptFontSize(size)
+      })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [])
+
+  useEffect(() => {
     onBusy(sending || actingState)
     return () => onBusy(false)
   }, [sending, actingState, onBusy])
+
+  const changeTranscriptFontSize = value => {
+    const next = Number(value)
+    if (!Number.isInteger(next) || next < 12 || next > 24) return
+    transcriptFontTouched.current = true
+    setTranscriptFontSize(next)
+    api.saveChatgptTranscriptFontSize(next).catch(() => {})
+  }
 
   const dictation = useDictation({
     sessionId: conversation?.id || 'new',
@@ -674,7 +696,11 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, workspaceBusy, onBusy }) =>
           </aside>
         </DevScope>
         <DevScope id="dozi20a" state={{ conversationId: conversation?.id || null, sending, loading }}>
-          <section className="chatgpt__conversation column" aria-label="Conversation">
+          <section
+            className="chatgpt__conversation column"
+            aria-label="Conversation"
+            style={Number.isInteger(transcriptFontSize) ? { '--chatgpt-font-size': `${transcriptFontSize}px` } : undefined}
+          >
             <header className="chatgpt__topbar row">
               <div className="column chatgpt__heading">
                 <div className="row chatgpt__title-row">
@@ -748,7 +774,21 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, workspaceBusy, onBusy }) =>
               onSuggestion={text => setDraft(text)}
             />
             <div className="chatgpt__composer-shell">
-              <Composer devId="2twlua9" draft={draft} onDraft={setDraft} onSend={send} dictation={dictation} speech={speech} disabled={!planEnabled || loading || acting || !activeModel} sending={sending} planEnabled={planEnabled} modelName={activeModelName} filesEnabled={filesEnabled} />
+              <Composer
+                devId="2twlua9"
+                draft={draft}
+                onDraft={setDraft}
+                onSend={send}
+                dictation={dictation}
+                speech={speech}
+                disabled={!planEnabled || loading || acting || !activeModel}
+                sending={sending}
+                planEnabled={planEnabled}
+                modelName={activeModelName}
+                filesEnabled={filesEnabled}
+                transcriptFontSize={transcriptFontSize}
+                onTranscriptFontSize={changeTranscriptFontSize}
+              />
             </div>
           </section>
         </DevScope>

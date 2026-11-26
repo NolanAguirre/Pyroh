@@ -5,6 +5,7 @@ const { readSection, updateSection } = require('./metadata')
 const MIN_TRANSCRIPT_FONT_SIZE = 12
 const MAX_TRANSCRIPT_FONT_SIZE = 24
 const DEFAULT_TRANSCRIPT_FONT_SIZE = 13
+const DEFAULT_CHATGPT_TRANSCRIPT_FONT_SIZE = 15
 const DEFAULT_MAX_SUBAGENT_DEPTH = 2
 const MAX_SUBAGENT_DEPTH = 10
 const MIN_TTS_SPEED = 0.5
@@ -72,6 +73,7 @@ const storageOptions = (writeDir) => ({ writeDir, legacy: () => readJson(paths.u
 
 const normalize = (stored) => {
   const size = parseTranscriptFontSize(stored && stored.transcriptFontSize)
+  const chatgptSize = parseTranscriptFontSize(stored && stored.chatgptTranscriptFontSize)
   const depth = parseMaxSubagentDepth(stored && stored.maxSubagentDepth)
   const naming = parseBoolean(stored && stored.sessionNaming)
   const audioAutoSubmit = parseBoolean(stored && stored.audioAutoSubmit)
@@ -80,6 +82,7 @@ const normalize = (stored) => {
   const ttsMode = parseTtsMode(stored && stored.ttsMode)
   return {
     transcriptFontSize: size == null ? DEFAULT_TRANSCRIPT_FONT_SIZE : size,
+    chatgptTranscriptFontSize: chatgptSize == null ? DEFAULT_CHATGPT_TRANSCRIPT_FONT_SIZE : chatgptSize,
     maxSubagentDepth: depth == null ? DEFAULT_MAX_SUBAGENT_DEPTH : depth,
     sessionNaming: naming == null ? true : naming,
     briefingSystemPrompts: parseBoolean(stored && stored.briefingSystemPrompts) ?? true,
@@ -101,6 +104,7 @@ const updateUiSettings = (patch, writeDir) => normalize(updateSection('ui', (sto
   const next = { ...stored }
   const fields = [
     ['transcriptFontSize', parseTranscriptFontSize, MIN_TRANSCRIPT_FONT_SIZE, MAX_TRANSCRIPT_FONT_SIZE],
+    ['chatgptTranscriptFontSize', parseTranscriptFontSize, MIN_TRANSCRIPT_FONT_SIZE, MAX_TRANSCRIPT_FONT_SIZE],
     ['maxSubagentDepth', parseMaxSubagentDepth, 0, MAX_SUBAGENT_DEPTH],
     ['sessionNaming', parseBoolean],
     ['briefingSystemPrompts', parseBoolean],
@@ -114,7 +118,7 @@ const updateUiSettings = (patch, writeDir) => normalize(updateSection('ui', (sto
     ['hotkeys', parseHotkeys],
   ]
   if (!fields.some(([key]) => Object.prototype.hasOwnProperty.call(patch || {}, key))) {
-    const err = new Error('transcriptFontSize, maxSubagentDepth, sessionNaming, briefingSystemPrompts, audioAutoSubmit, cleanSpeechToTextPrompts, ttsSpeed, chatgptTtsSpeed, ttsMode, ttsVoice, ttsSpeakerId, or hotkeys is required')
+    const err = new Error('transcriptFontSize, chatgptTranscriptFontSize, maxSubagentDepth, sessionNaming, briefingSystemPrompts, audioAutoSubmit, cleanSpeechToTextPrompts, ttsSpeed, chatgptTtsSpeed, ttsMode, ttsVoice, ttsSpeakerId, or hotkeys is required')
     err.status = 400
     throw err
   }
@@ -160,6 +164,7 @@ module.exports = {
   MIN_TRANSCRIPT_FONT_SIZE,
   MAX_TRANSCRIPT_FONT_SIZE,
   DEFAULT_TRANSCRIPT_FONT_SIZE,
+  DEFAULT_CHATGPT_TRANSCRIPT_FONT_SIZE,
   DEFAULT_MAX_SUBAGENT_DEPTH,
   MAX_SUBAGENT_DEPTH,
   getUiSettings,
