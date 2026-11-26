@@ -8,6 +8,7 @@ import {
   TabsDisplay,
 } from 'component-library'
 import FlagsView from './FlagsView'
+import McpsView from './McpsView'
 import ModesCard from './ModesCard'
 import PanelsCard from './PanelsCard'
 import PromptsView from './PromptsView'
@@ -21,11 +22,12 @@ import './Registry.css'
 const GLOBAL = '__global'
 const ANY = '__any'
 
-const SECTIONS = ['Overview', 'Flags', 'Prompts', 'Automation']
+const SECTIONS = ['Overview', 'Flags', 'Prompts', 'Automation', 'MCPs']
 const OVERVIEW_TAB = SECTIONS.indexOf('Overview')
 const FLAGS_TAB = SECTIONS.indexOf('Flags')
 const PROMPTS_TAB = SECTIONS.indexOf('Prompts')
 const AUTOMATION_TAB = SECTIONS.indexOf('Automation')
+const MCPS_TAB = SECTIONS.indexOf('MCPs')
 
 const RegistryView = ({ devId, workspaces = [], providers = [], workspaceId = null, onBack }) => {
   const [scope, setScope] = useState(workspaceId || GLOBAL)
@@ -74,6 +76,7 @@ const RegistryView = ({ devId, workspaces = [], providers = [], workspaceId = nu
         <main className="registry__body">
           {section === PROMPTS_TAB && <PromptsView providers={providers} />}
           {section === AUTOMATION_TAB && <PromptAutomations />}
+          {section === MCPS_TAB && <McpsView scope={scope} scopeOptions={scopeOptions} onScopeChange={setScope} />}
           {scopedSection && error && <DevScope id="u0589gi"><p className="registry__error">{error}</p></DevScope>}
           {scopedSection && !data && !error && <DevScope id="mqywtwk"><p className="hint">Loading registry…</p></DevScope>}
           {data && section === FLAGS_TAB && <FlagsView flags={data.flags || []} modes={data.modes} />}

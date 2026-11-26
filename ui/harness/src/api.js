@@ -197,7 +197,20 @@ const listTerminalItems = async (kind, key, tag, workspace, { all = false } = {}
   return { [key]: lists.flat() }
 }
 
+const mcpUrl = (workspaceId, suffix = '') => {
+  const { id, machine } = splitId(workspaceId)
+  return at(machine, `/api${id ? `/workspaces/${encodeURIComponent(id)}` : ''}/registry/mcp${suffix}`)
+}
+
 const api = {
+  getMcpRegistry: (workspaceId, { signal } = {}) =>
+    fetch(mcpUrl(workspaceId), { signal, cache: 'no-store' }).then(json),
+  putMcpService: (workspaceId, localId, body) =>
+    send('PUT', mcpUrl(workspaceId, `/services/${encodeURIComponent(localId)}`), body).then(json),
+  deleteMcpService: (workspaceId, localId, body) =>
+    send('DELETE', mcpUrl(workspaceId, `/services/${encodeURIComponent(localId)}`), body).then(json),
+  patchMcpSettings: (workspaceId, body) =>
+    send('PATCH', mcpUrl(workspaceId, '/settings'), body).then(json),
   getUsage: ({ start, end, refresh = false, signal } = {}) => {
     const query = new URLSearchParams({ start, end })
     if (refresh) query.set('refresh', 'true')
