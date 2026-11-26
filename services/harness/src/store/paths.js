@@ -2,6 +2,8 @@ const fs = require('fs')
 const path = require('path')
 const config = require('../config')
 
+const metadataFile = (writeDir = config.writeDir) => path.join(writeDir, 'metadata.json')
+
 const uiSettingsFile = (writeDir = config.writeDir) => path.join(writeDir, 'ui.json')
 
 const sessionDefaultsFile = (writeDir = config.writeDir) => path.join(writeDir, 'session-defaults.json')
@@ -178,6 +180,7 @@ const stepWriteFile = (sessionId, phase, filename, writeDir = config.writeDir) =
 }
 
 module.exports = {
+  metadataFile,
   uiSettingsFile,
   sessionDefaultsFile,
   promptsFile,

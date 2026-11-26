@@ -1,7 +1,7 @@
 const path = require('path')
 const config = require('../config')
-const { readJson, writeJson, ensureDir } = require('./jsonFile')
-const fileLock = require('./fileLock')
+const { readJson } = require('./jsonFile')
+const { readSection, updateSection } = require('./metadata')
 const { listProviders } = require('../agents/driver')
 const { providerMode } = require('../agents/providerModes')
 const { normalizeCodexOptions } = require('../agents/providers/codexOptions')
@@ -18,6 +18,7 @@ const TARGET_FIELDS = ['provider', 'model', ...Object.keys(NORMALIZERS)]
 const SETTING_ID = /^[a-z0-9][a-z0-9-]*:[a-z0-9][a-z0-9-]*$/
 const invalid = (message, status = 400) => Object.assign(new Error(message), { status })
 const settingsFile = (writeDir = config.writeDir) => path.join(writeDir, 'model-settings.json')
+const storageOptions = (writeDir) => ({ writeDir, legacy: () => readJson(settingsFile(writeDir), {}) })
 
 const safeObject = (value, label) => {
   if (!value || typeof value !== 'object' || Array.isArray(value) ||
@@ -102,7 +103,7 @@ const definitions = (workspace) => {
   })
 }
 
-const readValues = (writeDir) => safeObject(readJson(settingsFile(writeDir), {}), 'Saved model settings')
+const readValues = (writeDir) => safeObject(readSection('modelSettings', storageOptions(writeDir)), 'Saved model settings')
 const describe = (entries, stored) => ({
   settings: entries.map(entry => ({ ...entry, value: Object.hasOwn(stored, entry.id) ? stored[entry.id] : entry.default })),
   values: Object.fromEntries(entries.filter(entry => Object.hasOwn(stored, entry.id)).map(entry => [entry.id, stored[entry.id]])),
@@ -116,19 +117,17 @@ const patchModelSettings = (body, { workspace, writeDir = config.writeDir } = {}
   safeObject(body.values, 'values')
   const entries = definitions(workspace)
   const byId = new Map(entries.map(entry => [entry.id, entry]))
-  ensureDir(writeDir)
-  const lock = fileLock.acquire(`${settingsFile(writeDir)}.lock`)
-  try {
-    const next = { ...readValues(writeDir) }
+  const saved = updateSection('modelSettings', (stored) => {
+    const next = { ...safeObject(stored, 'Saved model settings') }
     for (const [id, value] of Object.entries(body.values)) {
       const entry = byId.get(id)
       if (!entry) throw invalid(`Model setting is not registered in this workspace: ${id}`)
       if (value === null) delete next[id]
       else next[id] = normalizeValue(value, entry, { preserved: [entry.default, next[id]] })
     }
-    writeJson(settingsFile(writeDir), next)
-    return describe(entries, next)
-  } finally { lock.release() }
+    return next
+  }, storageOptions(writeDir))
+  return describe(entries, saved)
 }
 
 const targetOptions = (value = {}) => {

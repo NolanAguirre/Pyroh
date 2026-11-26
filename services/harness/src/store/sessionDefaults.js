@@ -1,6 +1,7 @@
 const path = require('path')
 const paths = require('./paths')
-const { readJson, writeJson } = require('./jsonFile')
+const { readJson } = require('./jsonFile')
+const { readSection, updateSection } = require('./metadata')
 const { listProviders } = require('../agents/driver')
 const { normalizeCodexOptions } = require('../agents/providers/codexOptions')
 const { normalizeGrokOptions } = require('../agents/providers/grokOptions')
@@ -9,6 +10,7 @@ const { normalizeClaudeOptions } = require('../agents/providers/claudeOptions')
 const MODELS_FILE = path.join(__dirname, '..', 'agents', 'models.json')
 const CONTEXTS = ['harness', 'external']
 const NORMALIZERS = { codex: normalizeCodexOptions, grok: normalizeGrokOptions, claude: normalizeClaudeOptions }
+const storageOptions = (writeDir) => ({ writeDir, legacy: () => readJson(paths.sessionDefaultsFile(writeDir), {}) })
 
 const invalid = (message) => Object.assign(new Error(message), { status: 400 })
 
@@ -72,13 +74,7 @@ const initialDefaults = (catalog) => ({
 
 const getSessionDefaults = (writeDir) => {
   const defaults = initialDefaults(readJson(MODELS_FILE, {}))
-  let stored
-  try {
-    stored = readJson(paths.sessionDefaultsFile(writeDir), {})
-  } catch (err) {
-    if (err instanceof SyntaxError) return defaults
-    throw err
-  }
+  const stored = readSection('sessionDefaults', storageOptions(writeDir))
   for (const context of CONTEXTS) {
     if (stored?.[context] === undefined) continue
     try {
@@ -96,7 +92,7 @@ const saveSessionDefaults = (value, writeDir) => {
     if (!CONTEXTS.includes(key)) throw invalid(`Unknown session defaults context: ${key}`)
   }
   const saved = Object.fromEntries(CONTEXTS.map((context) => [context, normalizePreset(value[context])]))
-  writeJson(paths.sessionDefaultsFile(writeDir), saved)
+  updateSection('sessionDefaults', () => saved, storageOptions(writeDir))
   return saved
 }
 

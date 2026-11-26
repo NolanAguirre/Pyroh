@@ -1,5 +1,6 @@
 const paths = require('./paths')
-const { readJson, writeJson } = require('./jsonFile')
+const { readJson } = require('./jsonFile')
+const { readSection, updateSection } = require('./metadata')
 
 const MIN_TRANSCRIPT_FONT_SIZE = 12
 const MAX_TRANSCRIPT_FONT_SIZE = 24
@@ -67,15 +68,7 @@ const parseTranscriptFontSize = (value) => {
   return value
 }
 
-const readStored = (writeDir) => {
-  try {
-    const stored = readJson(paths.uiSettingsFile(writeDir), {})
-    return stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {}
-  } catch (err) {
-    if (err instanceof SyntaxError) return {}
-    throw err
-  }
-}
+const storageOptions = (writeDir) => ({ writeDir, legacy: () => readJson(paths.uiSettingsFile(writeDir), {}) })
 
 const normalize = (stored) => {
   const size = parseTranscriptFontSize(stored && stored.transcriptFontSize)
@@ -100,10 +93,10 @@ const normalize = (stored) => {
   }
 }
 
-const getUiSettings = (writeDir) => normalize(readStored(writeDir))
+const getUiSettings = (writeDir) => normalize(readSection('ui', storageOptions(writeDir)))
 
-const updateUiSettings = (patch, writeDir) => {
-  const next = { ...readStored(writeDir) }
+const updateUiSettings = (patch, writeDir) => normalize(updateSection('ui', (stored) => {
+  const next = { ...stored }
   const fields = [
     ['transcriptFontSize', parseTranscriptFontSize, MIN_TRANSCRIPT_FONT_SIZE, MAX_TRANSCRIPT_FONT_SIZE],
     ['maxSubagentDepth', parseMaxSubagentDepth, 0, MAX_SUBAGENT_DEPTH],
@@ -158,9 +151,8 @@ const updateUiSettings = (patch, writeDir) => {
       next[key] = value
     }
   }
-  writeJson(paths.uiSettingsFile(writeDir), next)
-  return normalize(next)
-}
+  return next
+}, storageOptions(writeDir)))
 
 module.exports = {
   MIN_TRANSCRIPT_FONT_SIZE,
