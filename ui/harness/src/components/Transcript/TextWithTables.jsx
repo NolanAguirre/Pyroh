@@ -3,6 +3,7 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { DevScope } from 'component-library'
 import MermaidDiagram from './MermaidDiagram'
+import TextWithLinks, { MarkdownLink } from '../../common/TextWithLinks'
 
 const fenceOpen = (line) => {
   const match = line.match(/^(\s*)(`{3,}|~{3,})(.*)$/)
@@ -126,7 +127,7 @@ const splitMarkdownTables = (text) => {
 const TextWithTables = ({ text }) => {
   const parts = splitMarkdownTables(text)
   if (!parts.some((part) => part.kind !== 'text')) {
-    return <span className="transcript__text">{text}</span>
+    return <span className="transcript__text"><TextWithLinks text={text} /></span>
   }
   return (
     <div className="transcript__text">
@@ -134,7 +135,7 @@ const TextWithTables = ({ text }) => {
         if (part.kind === 'table') {
           return (
             <div key={index} className="transcript__table">
-              <ReactMarkdown remarkPlugins={[remarkGfm]}>{part.text}</ReactMarkdown>
+              <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ a: MarkdownLink }}>{part.text}</ReactMarkdown>
             </div>
           )
         }
@@ -148,7 +149,7 @@ const TextWithTables = ({ text }) => {
           )
         }
         if (part.kind === 'code') return <CodeFence key={index} language={part.language} code={part.text} />
-        return <span key={index}>{part.text}</span>
+        return <TextWithLinks key={index} text={part.text} />
       })}
     </div>
   )

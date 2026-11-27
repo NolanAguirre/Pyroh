@@ -2,6 +2,7 @@ import { useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { Button } from 'component-library'
+import { MarkdownLink } from '../../common/TextWithLinks'
 
 const PlanMarkdown = ({ plan }) => {
   const [raw, setRaw] = useState(false)
@@ -37,7 +38,7 @@ const PlanMarkdown = ({ plan }) => {
         ? <pre className="tx__pre tx__markdown-raw">{plan}</pre>
         : (
           <div className="tx__markdown">
-            <ReactMarkdown remarkPlugins={[remarkGfm]}>{plan}</ReactMarkdown>
+            <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ a: MarkdownLink }}>{plan}</ReactMarkdown>
           </div>
         )}
     </div>
