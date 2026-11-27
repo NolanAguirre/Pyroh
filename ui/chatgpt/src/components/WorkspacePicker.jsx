@@ -4,7 +4,7 @@ import createChatApi from '../common/chatApi.js'
 
 const api = createChatApi()
 
-const WorkspacePicker = ({ devId, workspaceId, onSelect, disabled, onBusy }) => {
+const WorkspacePicker = ({ devId, accountId, workspaceId, onSelect, disabled, onBusy }) => {
   const [workspaces, setWorkspaces] = useState([])
   const [name, setName] = useState('')
   const [loading, setLoading] = useState(true)
@@ -20,7 +20,7 @@ const WorkspacePicker = ({ devId, workspaceId, onSelect, disabled, onBusy }) => 
       setLoading(true)
       setError('')
       try {
-        const result = await api.get('/workspaces', { signal: controller.signal })
+        const result = await api.get(`/workspaces?account_id=${encodeURIComponent(accountId)}`, { signal: controller.signal })
         if (!controller.signal.aborted) setWorkspaces(result.workspaces)
       } catch (failure) {
         if (!controller.signal.aborted) setError(failure.message)
@@ -30,7 +30,7 @@ const WorkspacePicker = ({ devId, workspaceId, onSelect, disabled, onBusy }) => 
     }
     load()
     return () => controller.abort()
-  }, [reload])
+  }, [accountId, reload])
 
   const create = async event => {
     event.preventDefault()
@@ -45,7 +45,7 @@ const WorkspacePicker = ({ devId, workspaceId, onSelect, disabled, onBusy }) => 
     onBusy(true)
     setError('')
     try {
-      const result = await api.post('/workspaces', { name: trimmed }, { signal })
+      const result = await api.post('/workspaces', { name: trimmed, account_id: accountId }, { signal })
       if (signal.aborted) return
       setWorkspaces(current => [...current, result.workspace])
       setName('')

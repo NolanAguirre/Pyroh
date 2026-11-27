@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
+import { speechSourcePositions } from 'component-library'
 import api from '../api'
 
 const FileLinkContext = createContext(null)
@@ -72,11 +73,11 @@ const preserveText = ({ fileLinks = false } = {}) => (tree, file) => {
   links.forEach((link) => {
     const start = link.position.start.offset
     const end = link.position.end.offset
-    if (start > offset) children.push({ type: 'text', value: text.slice(offset, start) })
+    if (start > offset) children.push({ type: 'text', value: text.slice(offset, start), position: { start: { offset }, end: { offset: start } } })
     children.push(link)
     offset = end
   })
-  if (offset < text.length) children.push({ type: 'text', value: text.slice(offset) })
+  if (offset < text.length) children.push({ type: 'text', value: text.slice(offset), position: { start: { offset }, end: { offset: text.length } } })
   tree.children = [{ type: 'paragraph', children }]
 }
 
@@ -85,7 +86,7 @@ const components = { a: MarkdownLink, p: InlineText }
 const TextWithLinks = ({ text }) => {
   const openFile = useContext(FileLinkContext)
 
-  return <ReactMarkdown remarkPlugins={[[preserveText, { fileLinks: Boolean(openFile) }]]} components={components}>{String(text ?? '')}</ReactMarkdown>
+  return <ReactMarkdown remarkPlugins={[[preserveText, { fileLinks: Boolean(openFile) }]]} rehypePlugins={[speechSourcePositions]} components={components}>{String(text ?? '')}</ReactMarkdown>
 }
 
 export default TextWithLinks

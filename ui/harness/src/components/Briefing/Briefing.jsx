@@ -1,7 +1,6 @@
 import { useEffect, useId, useRef } from 'react'
 import { Button } from 'component-library'
 import MarkdownPreview from '../../common/MarkdownPreview'
-import renderedSpeechText from '../../common/renderedSpeechText'
 import useBriefingPlayback from './useBriefingPlayback'
 import { selectionFromUrl } from '../../appUrl'
 import './Briefing.css'
@@ -59,7 +58,6 @@ const Acknowledgements = ({ ids, label, disabled, onAcknowledge }) => {
 const Briefing = ({ briefing, onOpenSession }) => {
   const titleId = useId()
   const container = useRef(null)
-  const briefText = useRef(new Map())
   const { state, isOpen, requesting, error, saves, completedIds, acknowledge, complete, retrySave, refresh, close } = briefing
   const report = state?.report
   const pending = state?.pending
@@ -72,7 +70,7 @@ const Briefing = ({ briefing, onOpenSession }) => {
     blockedIds,
     complete,
     isOpen,
-    getText: id => renderedSpeechText(briefText.current.get(id)),
+    getText: id => briefs.find(brief => brief.id === id)?.brief || '',
   })
   const mark = (ids, kind) => {
     speech.stopFor(ids)
@@ -179,10 +177,7 @@ const Briefing = ({ briefing, onOpenSession }) => {
                   </div>
                   {speech.activeId === brief.id && <span className="briefing__playing">{speech.paused ? 'Paused here' : 'Current brief'}</span>}
                 </div>
-                <div ref={element => {
-                  if (element) briefText.current.set(brief.id, element)
-                  else briefText.current.delete(brief.id)
-                }}><MarkdownPreview text={brief.brief} /></div>
+                <div><MarkdownPreview text={brief.brief} /></div>
                 <Acknowledgements ids={[brief.id]} label={`brief from ${brief.title || brief.sessionId}`} disabled={savingIds.has(brief.id)} onAcknowledge={mark} />
               </article>
             ))}

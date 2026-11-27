@@ -36,7 +36,7 @@ const closingBracket = (text, start, open, close) => {
   return -1
 }
 
-// Resolve references before client chunking so their definitions can be far from the link.
+// Resolve references from the full source before paging speech.
 export const mapSpeechLinks = (source, render, onEdits = () => {}, protect = () => {}) => {
   const references = new Set()
   const definitions = []
@@ -104,22 +104,3 @@ export const speechLinkLabel = label => unescapeMarkdown(label)
   .replace(/__([^_]+)__/g, '$1')
   .replace(/\s+/g, ' ')
   .trim()
-
-// Keep a small, recognizable link token until the voice service speaks the label.
-// Removing destinations here also prevents a long URL from straddling speech chunks.
-export const prepareSpeechLinks = text => mapSpeechLinks(text, label => {
-  const pieces = []
-  let remaining = label || 'link'
-  while (remaining) {
-    let end = Math.min(remaining.length, 1800)
-    if (end < remaining.length) {
-      const boundary = remaining.slice(0, end).lastIndexOf(' ')
-      if (boundary > end / 2) end = boundary
-      const last = remaining.charCodeAt(end - 1)
-      if (last >= 0xD800 && last <= 0xDBFF) end -= 1
-    }
-    pieces.push(`[${remaining.slice(0, end).replace(/[\\[\]]/g, '\\$&')}](speech-link)`)
-    remaining = remaining.slice(end).trimStart()
-  }
-  return pieces.join(' ')
-})

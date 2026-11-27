@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { DevScope } from 'component-library'
+import { DevScope, speechSourcePositions } from 'component-library'
 import MermaidDiagram from './MermaidDiagram'
 import TextWithLinks, { MarkdownLink } from '../../common/TextWithLinks'
 
@@ -35,7 +35,7 @@ const CheckIcon = () => (
   </svg>
 )
 
-const CodeFence = ({ language, code }) => {
+const CodeFence = ({ language, code, start, end }) => {
   const [copied, setCopied] = useState(false)
 
   const copy = () => {
@@ -47,7 +47,7 @@ const CodeFence = ({ language, code }) => {
 
   return (
     <div className="transcript__code">
-      <div className="transcript__code-bar">
+      <div className="transcript__code-bar" data-speech-ignore>
         {language ? <span className="transcript__code-lang">{language}</span> : null}
         <DevScope id="hr4c8k2">
           <button
@@ -61,7 +61,7 @@ const CodeFence = ({ language, code }) => {
           </button>
         </DevScope>
       </div>
-      <pre className="transcript__code-pre"><code>{code}</code></pre>
+      <pre className="transcript__code-pre" data-speech-start={start} data-speech-end={end}><code>{code}</code></pre>
     </div>
   )
 }
@@ -79,10 +79,16 @@ const splitMarkdownTables = (text) => {
   const lines = String(text).split('\n')
   const parts = []
   let buffer = []
+  let offset = 0
+  const offsets = lines.map(line => {
+    const start = offset
+    offset += line.length + 1
+    return start
+  })
 
   const flush = () => {
     if (!buffer.length) return
-    parts.push({ kind: 'text', text: buffer.join('\n') })
+    parts.push({ kind: 'text', text: buffer.join('\n'), start: offsets[index - buffer.length] })
     buffer = []
   }
 
@@ -94,30 +100,33 @@ const splitMarkdownTables = (text) => {
       flush()
       const body = []
       index += 1
+      const start = offsets[index] ?? text.length
       while (index < lines.length && !fenceClose(lines[index].replace(/\r$/, ''), open.marker)) {
         body.push(lines[index].replace(/\r$/, ''))
         index += 1
       }
       const closed = index < lines.length
+      const end = offsets[index] ?? text.length
       if (closed) index += 1
-      parts.push({ kind: 'code', language: languageOf(open.info), text: body.join('\n'), closed })
+      parts.push({ kind: 'code', language: languageOf(open.info), text: body.join('\n'), closed, start, end })
       continue
     }
     const next = lines[index + 1]?.replace(/\r$/, '')
     if (next !== undefined && isTableRow(line) && isSeparatorRow(next)) {
       flush()
-      const table = [line, next]
+      const table = [lines[index], lines[index + 1]]
+      const start = offsets[index]
       index += 2
       while (index < lines.length) {
         const row = lines[index].replace(/\r$/, '')
         if (fenceLine(row) || !isTableRow(row) || isSeparatorRow(row)) break
-        table.push(row)
+        table.push(lines[index])
         index += 1
       }
-      parts.push({ kind: 'table', text: table.join('\n') })
+      parts.push({ kind: 'table', text: table.join('\n'), start })
       continue
     }
-    buffer.push(line)
+    buffer.push(lines[index])
     index += 1
   }
   flush()
@@ -134,8 +143,8 @@ const TextWithTables = ({ text, sourceId }) => {
       {parts.map((part, index) => {
         if (part.kind === 'table') {
           return (
-            <div key={index} className="transcript__table">
-              <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ a: MarkdownLink }}>{part.text}</ReactMarkdown>
+            <div key={index} className="transcript__table" data-speech-offset={part.start}>
+              <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[speechSourcePositions]} components={{ a: MarkdownLink }}>{part.text}</ReactMarkdown>
             </div>
           )
         }
@@ -144,12 +153,12 @@ const TextWithTables = ({ text, sourceId }) => {
             <MermaidDiagram
               key={index}
               code={part.text}
-              fallback={<CodeFence language={part.language} code={part.text} />}
+              fallback={<CodeFence language={part.language} code={part.text} start={part.start} end={part.end} />}
             />
           )
         }
-        if (part.kind === 'code') return <CodeFence key={index} language={part.language} code={part.text} />
-        return <TextWithLinks key={index} text={part.text} />
+        if (part.kind === 'code') return <CodeFence key={index} language={part.language} code={part.text} start={part.start} end={part.end} />
+        return <span key={index} data-speech-offset={part.start}><TextWithLinks text={part.text} /></span>
       })}
     </div>
   )

@@ -23,8 +23,7 @@ export const providerSections = (prompt) => {
 export const captureSpeechSource = (root, sourceId, text) => {
   const element = [...(root?.querySelectorAll('[data-speech-source-id]') || [])]
     .find((node) => node.dataset.speechSourceId === sourceId)
-  const source = element ? createSpeechSource(element, sourceId) : null
-  return source?.text?.trim() ? source : { sourceId, text }
+  return createSpeechSource(element, sourceId, text)
 }
 
 export const promptSpeechSources = (root, item, text, full = false) => {

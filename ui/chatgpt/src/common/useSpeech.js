@@ -17,8 +17,7 @@ const useSpeech = ({ conversationId, accountId, workspaceId, message, speechRef 
     const sourceId = messageSpeechId(conversationId, message?.id)
     const element = [...(speechRef.current?.querySelectorAll('[data-speech-source-id]') || [])]
       .find((node) => node.dataset.speechSourceId === sourceId)
-    const captured = element ? createSpeechSource(element, sourceId) : null
-    const source = captured?.text?.trim() ? captured : { sourceId, text }
+    const source = createSpeechSource(element, sourceId, text)
     return speech.toggle({ sources: text.trim() ? [source] : [] })
   }
 

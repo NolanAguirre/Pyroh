@@ -47,9 +47,7 @@ const createPlayback = onChange => {
     state.resume?.()
     wake()
   }
-  const play = async text => {
-    setStatus('Preparing speech…')
-    const blob = await api.synthesizeSpeech(text, { signal: controller.signal })
+  const playPage = async result => {
     await waitForResume()
     if (controller.signal.aborted) return false
     return new Promise((resolve, reject) => {
@@ -63,7 +61,7 @@ const createPlayback = onChange => {
       state.finish = finish
       audio.onended = () => finish(true)
       audio.onerror = () => finish(false, new Error('Could not play the brief audio'))
-      state.url = URL.createObjectURL(blob)
+      state.url = URL.createObjectURL(result.blob)
       audio.src = state.url
       state.resume = () => {
         if (state.paused || controller.signal.aborted || !state.finish) return
@@ -85,6 +83,22 @@ const createPlayback = onChange => {
       setStatus('Reading the highlighted brief…')
       state.resume()
     })
+  }
+  const play = async text => {
+    let cursor = 0
+    while (cursor !== null) {
+      await waitForResume()
+      if (controller.signal.aborted) return false
+      setStatus('Preparing speech…')
+      const result = await api.synthesizeSpeech(text, { signal: controller.signal, cursor })
+      const nextCursor = result.nextCursor ?? null
+      if (nextCursor !== null && (!Number.isSafeInteger(nextCursor) || nextCursor <= cursor)) {
+        throw new Error('Invalid speech page cursor')
+      }
+      if (!await playPage(result)) return false
+      cursor = nextCursor
+    }
+    return true
   }
   return { play, stop, pause, resume, waitForResume, setStatus, signal: controller.signal }
 }

@@ -6,6 +6,9 @@ import { createSessions } from './lib/sessions.js'
 import { createOAuth } from './lib/oauth.js'
 import { createProvider } from './lib/provider.js'
 import { createConversations } from './lib/conversations.js'
+import { createSettings } from './lib/settings.js'
+import settings from './routes/settings.js'
+import settingsUpdate from './routes/settingsUpdate.js'
 import { createWorkspaces } from './lib/workspaces.js'
 import { createTurns } from './lib/turns.js'
 import { createUsage } from './lib/usage.js'
@@ -50,6 +53,7 @@ const sessions = createSessions(pool, config)
 const oauth = createOAuth(pool, credentials, sessions, config)
 const provider = createProvider(oauth, config)
 const workspaceStore = createWorkspaces(pool)
+const settingsStore = createSettings(pool, workspaceStore)
 const store = createConversations(pool, workspaceStore)
 const usage = createUsage(pool, {
   getInheritance: async (accountId, conversations) => new Map(conversations.map(conversation => [conversation.id, {
@@ -84,6 +88,8 @@ app.post('/auth/start', authStart(oauth))
 app.post('/auth/select', authSelect(oauth))
 app.post('/auth/logout', authLogout(oauth))
 app.get('/models', models(sessions, provider))
+app.get('/settings', settings(sessions, settingsStore))
+app.post('/settings', settingsUpdate(sessions, settingsStore))
 app.get('/workspaces', workspaces(sessions, workspaceStore))
 app.post('/workspaces', workspaceCreate(sessions, workspaceStore))
 app.get('/conversations', conversations(sessions, store, usage))
