@@ -155,8 +155,8 @@ const KanbanAssistant = ({ board, boards, workspaceId }) => {
   const [open, setOpen] = useState(false)
   const [selectedId, setSelectedId] = useState('')
   const target = board || boards.find(item => item.id === selectedId)
-  return <section className="kanban-assistant card-section" aria-label="Kanban assistant">
-    <Button type="button" size="sm" variant="secondary" onClick={() => setOpen(value => !value)} aria-expanded={open} devId="kbassistant">{open ? 'Close request' : 'Dictate work request'}</Button>
+  return <section className="kanban-assistant" aria-label="Kanban assistant">
+    <Button type="button" size="sm" variant="ghost" className="kanban-assistant__trigger" onClick={() => setOpen(value => !value)} aria-expanded={open} aria-label={open ? 'Close request' : 'Dictate work request'} title={open ? 'Close request' : 'Dictate work request'} devId="kbassistant"><Icon d={ICONS.mic} /></Button>
     {open && <div className="kanban-assistant__panel">
       {!board && <label className="kanban-assistant__label">Target board
         <select value={selectedId} onChange={event => setSelectedId(event.target.value)}>
