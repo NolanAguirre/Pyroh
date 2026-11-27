@@ -246,7 +246,8 @@ const api = {
   getProviders: (workspaceId) => fetch(at(splitId(workspaceId).machine, '/api/providers')).then(json),
   getSessionDefaults: (workspaceId) =>
     fetch(at(splitId(workspaceId).machine, '/api/session-defaults'), { cache: 'no-store' }).then(json),
-  saveSessionDefaults: (config) => send('PUT', at(null, '/api/session-defaults'), config).then(json),
+  saveSessionDefaults: (config, workspaceId) =>
+    send('PUT', at(splitId(workspaceId).machine, '/api/session-defaults'), config).then(json),
   getCouncilConfig: (workspaceId, { signal } = {}) =>
     fetch(at(splitId(workspaceId).machine, '/api/council/config'), { signal, cache: 'no-store' }).then(json),
   saveCouncilConfig: (workspaceId, config) =>

@@ -39,6 +39,9 @@ const NewSessionForm = ({
   const [loadedDefaults, setLoadedDefaults] = useState(null)
   const [defaultsError, setDefaultsError] = useState('')
   const [defaultsAttempt, setDefaultsAttempt] = useState(0)
+  const [savingDefaults, setSavingDefaults] = useState(false)
+  const [saveDefaultsError, setSaveDefaultsError] = useState('')
+  const [defaultsSaved, setDefaultsSaved] = useState(false)
   const initialDefaults = useRef(defaults)
   const submissionLock = useRef(false)
 
@@ -46,6 +49,11 @@ const NewSessionForm = ({
   const workspaceOptions = (workspaces || []).map((item) => ({ value: item.id, displayValue: item.name }))
   const defaultsMachine = api.machineOf(selectedWorkspace?.id)
   const defaultsReady = loadedDefaults?.machine === defaultsMachine && loadedDefaults?.attempt === defaultsAttempt
+
+  useEffect(() => {
+    setSaveDefaultsError('')
+    setDefaultsSaved(false)
+  }, [selectedWorkspace?.id, defaultsAttempt, provider, model, codex, grok, claude])
 
   useEffect(() => {
     let cancelled = false
@@ -85,6 +93,50 @@ const NewSessionForm = ({
 
   const implemented = Boolean(current?.implemented)
   const selectedModel = current?.models?.find((entry) => entry.id === model) || current?.models?.find((entry) => entry.id === defaultModelId) || current?.models?.[0]
+
+  const changeSetting = (setValue, value) => {
+    if (submissionLock.current || !defaultsReady || createdSession) return
+    setError(null)
+    setValue(value)
+  }
+
+  const saveProviderDefaults = async () => {
+    if (submissionLock.current || !defaultsReady || createdSession || !selectedWorkspace || !implemented || current?.error) return
+    submissionLock.current = true
+    setSavingDefaults(true)
+    onBusyChange?.(true)
+    setSaveDefaultsError('')
+    setDefaultsSaved(false)
+    try {
+      const config = await api.getSessionDefaults(selectedWorkspace.id)
+      const preset = {
+        ...config.harness.providers?.[provider],
+        provider,
+        model: model || null,
+        ...(provider === 'codex' ? { codex } : {}),
+        ...(provider === 'grok' ? { grok } : {}),
+        ...(provider === 'claude' ? { claude } : {}),
+      }
+      const saved = await api.saveSessionDefaults({
+        ...config,
+        harness: {
+          ...config.harness,
+          ...(config.harness.provider === provider ? preset : {}),
+          providers: { ...config.harness.providers, [provider]: preset },
+        },
+      }, selectedWorkspace.id)
+      setLoadedDefaults(previous => previous?.machine === defaultsMachine && previous?.attempt === defaultsAttempt
+        ? { ...previous, context: saved.harness }
+        : previous)
+      setDefaultsSaved(true)
+    } catch (err) {
+      setSaveDefaultsError(err.message)
+    } finally {
+      submissionLock.current = false
+      setSavingDefaults(false)
+      onBusyChange?.(false)
+    }
+  }
 
   const submit = async () => {
     if (submissionLock.current || !defaultsReady) return
@@ -131,7 +183,7 @@ const NewSessionForm = ({
           )}
         </div>
 
-        <div className="new-session__settings" inert={busy || Boolean(createdSession)}>
+        <div className="new-session__settings" inert={busy || savingDefaults || Boolean(createdSession)}>
         {workspaceOptions.length > 0 && (
           <DevScope id="w5k2n8r" state={{ workspaceId }}>
             <div className="field">
@@ -139,7 +191,11 @@ const NewSessionForm = ({
               <DropdownTypeahead
                 defaultValue={workspaceId}
                 options={workspaceOptions}
-                change={setWorkspaceId}
+                change={value => {
+                  if (submissionLock.current || createdSession) return
+                  setError(null)
+                  setWorkspaceId(value)
+                }}
               >
                 <DropdownTypeaheadTrigger />
                 <DropdownTypeaheadMenu />
@@ -155,7 +211,10 @@ const NewSessionForm = ({
             <ProviderPicker
               value={provider}
               providers={providers}
+              disabled={busy || savingDefaults || !defaultsReady || Boolean(createdSession)}
               onChange={(value) => {
+                if (submissionLock.current || !defaultsReady || createdSession) return
+                setError(null)
                 const preset = providerSessionDefaults(loadedDefaults?.context, value, providers)
                 setProvider(value)
                 setModel(preset.model)
@@ -175,6 +234,8 @@ const NewSessionForm = ({
               defaultValue={model || ''}
               options={modelOptions.length ? modelOptions : [{ value: '', displayValue: 'default' }]}
               change={(value) => {
+                if (submissionLock.current || !defaultsReady || createdSession) return
+                setError(null)
                 setModel(value)
                 setCodex((prev) => ({ ...prev, reasoningEffort: '' }))
                 setGrok((prev) => ({ ...prev, reasoningEffort: '' }))
@@ -189,13 +250,13 @@ const NewSessionForm = ({
 
         <div className="new-session__provider-settings">
           <div className={provider === 'codex' ? undefined : 'is-inactive'} inert={provider !== 'codex'}>
-            <CodexSettings devId="t3q8j5n" value={codex} model={selectedModel} onChange={setCodex} />
+            <CodexSettings devId="t3q8j5n" value={codex} model={selectedModel} onChange={value => changeSetting(setCodex, value)} />
           </div>
           <div className={provider === 'grok' ? undefined : 'is-inactive'} inert={provider !== 'grok'}>
-            <GrokSettings devId="m4x8r1q" value={grok} model={selectedModel} onChange={setGrok} />
+            <GrokSettings devId="m4x8r1q" value={grok} model={selectedModel} onChange={value => changeSetting(setGrok, value)} />
           </div>
           <div className={provider === 'claude' ? undefined : 'is-inactive'} inert={provider !== 'claude'}>
-            <ClaudeSettings devId="c46cfdw" value={claude} model={selectedModel} onChange={setClaude} />
+            <ClaudeSettings devId="c46cfdw" value={claude} model={selectedModel} onChange={value => changeSetting(setClaude, value)} />
           </div>
           <div className={provider === 'cursor' ? undefined : 'is-inactive'} inert={provider !== 'cursor'}>
             <div className="provider-settings provider-settings--single">
@@ -209,6 +270,20 @@ const NewSessionForm = ({
         )}
         </div>
         </div>
+        <div className="row">
+          <Button
+            type="button"
+            size="sm"
+            onClick={saveProviderDefaults}
+            loading={savingDefaults}
+            disabled={busy || savingDefaults || !defaultsReady || Boolean(createdSession) || !implemented || !selectedWorkspace || Boolean(current?.error)}
+          >
+            Save provider defaults
+          </Button>
+          {savingDefaults ? <span className="hint" role="status">Saving provider defaults…</span> : null}
+          {defaultsSaved ? <span className="hint" role="status">Provider defaults saved.</span> : null}
+        </div>
+        {saveDefaultsError ? <p className="hint hint--error" role="alert">{saveDefaultsError}</p> : null}
         {!defaultsReady && !defaultsError ? <p className="hint" role="status">Loading session defaults…</p> : null}
         {defaultsError ? <p className="hint hint--error" role="alert">{defaultsError}</p> : null}
         {defaultsError ? <Button type="button" onClick={() => setDefaultsAttempt(previous => previous + 1)}>Retry loading defaults</Button> : null}
@@ -217,7 +292,7 @@ const NewSessionForm = ({
 
         <div className="new-session__actions">
           {popup && (
-            <Button variant="ghost" size="sm" disabled={busy} onClick={() => popup.close()} devId="q4v8b1e">
+            <Button variant="ghost" size="sm" disabled={busy || savingDefaults} onClick={() => popup.close()} devId="q4v8b1e">
               Cancel
             </Button>
           )}
@@ -225,7 +300,7 @@ const NewSessionForm = ({
             variant="primary"
             onClick={submit}
             loading={busy}
-            disabled={busy || !defaultsReady || !implemented || !selectedWorkspace || Boolean(current?.error)}
+            disabled={busy || savingDefaults || !defaultsReady || !implemented || !selectedWorkspace || Boolean(current?.error)}
             devId="hr0x6m8"
           >
             {error && createdSession ? 'Retry' : submitLabel}
