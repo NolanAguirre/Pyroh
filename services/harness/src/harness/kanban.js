@@ -7,6 +7,7 @@ const createKanban = () => {
   const columnFields = 'id boardId title position'
   const itemFields = 'id title columnId parentId epic position archivedAt userByAuthorId { id name }'
   const itemDetails = `${itemFields} description boardColumnByColumnId { boardId }`
+  const commentFields = 'id cardId body createdAt userByAuthorId { id name }'
   const pageFields = 'pageInfo { hasNextPage }'
 
   const request = async (query, variables = {}) => {
@@ -60,6 +61,23 @@ const createKanban = () => {
     const data = await request(`query Item($id: UUID!) { cardById(id: $id) { ${itemDetails} } }`, { id: itemId })
     const { boardColumnByColumnId, ...item } = required(data.cardById, 'Item')
     return { ...item, boardId: boardColumnByColumnId.boardId }
+  }
+  const listItemComments = async ({ itemId, limit = 50, offset = 0 }) => {
+    await getItem({ itemId })
+    const data = await request(`query ItemComments($id: UUID!, $limit: Int!, $offset: Int!) {
+      allCardComments(condition: { cardId: $id }, first: $limit, offset: $offset, orderBy: [CREATED_AT_ASC, ID_ASC]) {
+        nodes { ${commentFields} } ${pageFields}
+      }
+    }`, { id: itemId, limit, offset })
+    return page(data.allCardComments, offset, limit)
+  }
+  const addItemComment = async ({ itemId, body, authorName = 'Harness' }) => {
+    if (typeof body !== 'string' || !body.trim() || body.length > 20000) throw new Error('Comment body must contain 1 to 20,000 characters and not be blank')
+    if (typeof authorName !== 'string' || !authorName.trim() || authorName.length > 100) throw new Error('Author name must contain 1 to 100 characters and not be blank')
+    await getItem({ itemId })
+    const author = await mutate('signIn', 'SignInInput', { userName: authorName.trim() }, 'user', 'id name')
+    return mutate('createCardComment', 'CreateCardCommentInput',
+      { cardComment: { cardId: itemId, body: body.trim(), authorId: author.id } }, 'cardComment', commentFields)
   }
   const getWorkspaceKanban = async (context, { create = false }) => {
     const session = required(await sessions.loadSessionAsync(context.sessionId, config.writeDir), 'Authenticated session')
@@ -192,6 +210,7 @@ const createKanban = () => {
 
   return {
     getWorkspaceKanban, listBoards, getBoard, getColumn, listColumns, searchItems, listItems, getItem, createItem, updateItem, moveItem, listEpics,
+    listItemComments, addItemComment,
     createBoard: ({ title }) => mutate('createBoard', 'CreateBoardInput', { board: { title: titleValue(title) } }, 'board', boardFields),
     updateBoard: ({ boardId, title }) => mutate('updateBoardById', 'UpdateBoardByIdInput', { id: boardId, boardPatch: { title: titleValue(title) } }, 'board', boardFields),
     deleteBoard: ({ boardId }) => mutate('deleteBoardById', 'DeleteBoardByIdInput', { id: boardId }, 'board', 'id title'),

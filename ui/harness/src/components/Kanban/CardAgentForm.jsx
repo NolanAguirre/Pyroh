@@ -3,16 +3,51 @@ import { Button } from 'component-library'
 import api from '../../api'
 import NewSessionForm from '../NewSessionForm'
 
+const createTaskPrompt = ({ card, board, parent }, workspace) => {
+  const context = {
+    workspace: { id: workspace.id, name: workspace.name, cwd: workspace.cwd },
+    board: {
+      id: board.id,
+      title: board.title,
+      columns: board.boardColumnsByBoardId.nodes.map((column) => ({ id: column.id, title: column.title })),
+    },
+    card: {
+      id: card.id,
+      title: card.title,
+      description: card.description,
+      columnId: card.columnId,
+      parentId: card.parentId || null,
+      epic: card.epic,
+    },
+    parent: parent ? { id: parent.id, title: parent.title, description: parent.description, boardId: parent.boardId, boardTitle: parent.boardTitle } : null,
+  }
+  return [
+    'Work on the exact non-epic Kanban item identified below. Its title and description define the task. Parent details provide context only and do not authorize work on the whole epic or other cards.',
+    'Use the existing workspace checkout and follow the workspace and user instructions.',
+    'Kanban context at launch:',
+    JSON.stringify(context, null, 2),
+    `Use Harness MCP kanban_get_item with itemId ${card.id} to read this exact card before working and again before reporting completion. Use explicit boardId ${board.id} for board reads, not an assumed current workspace board. If the card has moved, use its current board and column. Follow list pagination until next is null. The UI may move this card from To do to In progress after launch.`,
+    'If the card is now an epic, archived, missing, or its scope has materially changed, stop and report the issue rather than executing stale instructions. Epic execution is deferred.',
+    `When this task is complete and its acceptance requirements are satisfied, update this exact item using kanban_move_item with itemId ${card.id} and the current board's Done column ID from kanban_list_columns. Do not move its parent or other items. If no clear Done column exists, report completion on this card without inventing a column.`,
+    `Use the supported Harness MCP card-comment tool to leave a visible report on itemId ${card.id}. Describe what was implemented and what was actually verified. If work remains outside this session's scope, is blocked, or requires user verification, leave the item unfinished and comment on this same item with the remaining work and next steps. Do not replace the card description with the report.`,
+    'Do not claim that tests, builds, or verification ran unless they did. Follow any instruction that reserves verification for the user. Distinguish implementation complete from acceptance verified, and do not mark Done when required acceptance is still pending. If a Kanban reporting tool fails, say so in the session response without claiming the card was updated.',
+  ].join('\n\n')
+}
+
 export const SpawnAgentButton = ({ card, busy, onSpawn }) => {
+  if (card.epic) return null
   return <Button type="button" variant="ghost" size="sm" disabled={busy} aria-label={`Spawn agent for ${card.title}`} onClick={() => onSpawn(card)}>Spawn agent</Button>
 }
 
-const CardAgentForm = ({ card, workspace, providers, onStarted, onCreated, onBusyChange, popup }) => {
+const CardAgentForm = ({ card, workspace, providers, getSpawnContext, onStarted, onCreated, onBusyChange, popup }) => {
   const started = useRef(false)
   const afterCreate = async (session) => {
     if (!started.current) {
       try {
-        await api.run(session.id, { prompt: card.description, mode: 'agent' })
+        if (card.epic) throw new Error('Epic execution is not supported. Spawn an agent for a non-epic task.')
+        const context = getSpawnContext(card)
+        if (context.card.epic) throw new Error('Epic execution is not supported. Spawn an agent for a non-epic task.')
+        await api.run(session.id, { prompt: createTaskPrompt(context, workspace), mode: 'agent' })
         started.current = true
       } catch (error) {
         throw new Error(`The agent could not be started: ${error.message}`)
@@ -25,6 +60,7 @@ const CardAgentForm = ({ card, workspace, providers, onStarted, onCreated, onBus
     }
   }
 
+  if (card.epic) return <p role="alert">Epic execution is not supported. Spawn an agent for a non-epic task.</p>
   return <div role="dialog" aria-modal="true" aria-label={`Spawn agent for ${card.title}`}>
     <p>{card.title}</p>
     <NewSessionForm devId="kbspawnform" workspace={workspace} providers={providers} title="Spawn agent" submitLabel="Spawn agent" afterCreate={afterCreate} reuseSessionOnRetry onBusyChange={onBusyChange} onCreated={onCreated} popup={popup} />

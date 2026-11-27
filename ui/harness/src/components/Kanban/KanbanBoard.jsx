@@ -100,12 +100,13 @@ const Editor = ({ devId, user, editor, boards, hierarchy, busy, error, onSave, o
           </div>
           {editor.item.id && <DevScope id="w22yyj6" state={{ card: editor.item.id }}><CardRelationships card={hierarchy.getCard(editor.item.id) || editor.item} hierarchy={hierarchy} busy={busy} onOpenCard={onOpenCard} expanded /></DevScope>}
         </>}
-        {editor.kind === 'card' && (!description.trim() || !workspace) && <p className="kanban__advanced-hint">{!workspace ? 'Select a workspace to spawn an agent.' : 'Add a description to spawn an agent.'}</p>}
+        {editor.kind === 'card' && (epicLocked || epic) && <p className="kanban__advanced-hint">Epic execution is not supported. Spawn an agent for a non-epic task.</p>}
+        {editor.kind === 'card' && !epicLocked && !epic && (!description.trim() || !workspace) && <p className="kanban__advanced-hint">{!workspace ? 'Select a workspace to spawn an agent.' : 'Add a description to spawn an agent.'}</p>}
         {error && <DevScope id="ddju0kr"><p role="alert" className="kanban__error">{error}</p></DevScope>}
         <div className="kanban__editor-actions">
           {editor.item.id && <Button type="button" variant="danger" size="sm" onClick={onDelete} devId="ce03obf">Delete {noun}</Button>}
           {editor.kind === 'card' && editor.item.id && <Button type="button" variant="secondary" size="sm" onClick={onArchive} devId="ilzmmz9">{editor.item.archivedAt ? 'Restore card' : 'Archive card'}</Button>}
-          {editor.kind === 'card' && <Button type="button" variant="secondary" size="sm" disabled={descriptionBlocked || !workspace || !title.trim() || !description.trim() || !validColumn} onClick={() => onSaveAndSpawn({ title: title.trim(), description, columnId, parentId: parentId || null, epic: epicLocked || epic })} devId="kw8vfw0">Save and spawn agent</Button>}
+          {editor.kind === 'card' && !epicLocked && !epic && <Button type="button" variant="secondary" size="sm" disabled={descriptionBlocked || !workspace || !title.trim() || !description.trim() || !validColumn} onClick={() => onSaveAndSpawn({ title: title.trim(), description, columnId, parentId: parentId || null, epic: epicLocked || epic })} devId="kw8vfw0">Save and spawn agent</Button>}
           <span />
           <Button type="button" variant="secondary" size="sm" onClick={popup.close} devId="43vqubf">Cancel</Button>
           <Button type="submit" size="sm" disabled={descriptionBlocked || !title.trim() || !validColumn} devId="wd0pmd7">{busy ? 'Saving…' : 'Save'}</Button>
@@ -311,6 +312,7 @@ const BoardWorkspace = ({ devId, user, onSwitchUser, allBoards, scopedBoardId = 
     else setEditor({ kind, item })
   }
   const spawnDestination = (card, currentBoards) => {
+    if (card.epic) throw new Error('Epic execution is not supported. Spawn an agent for a non-epic task.')
     const sourceBoard = currentBoards.find((item) => item.boardColumnsByBoardId.nodes.some((column) => column.id === card.columnId))
     if (!sourceBoard) throw new Error('The card’s board could not be found.')
     const sourceColumns = sourceBoard.boardColumnsByBoardId.nodes
@@ -319,6 +321,16 @@ const BoardWorkspace = ({ devId, user, onSwitchUser, allBoards, scopedBoardId = 
     const target = sourceColumns.find((column) => columnKey(column) === 'in progress')
     if (!target) throw new Error('Add an In progress column to this board before spawning an agent.')
     return { boardId: sourceBoard.id, columnId: target.id }
+  }
+  const getSpawnContext = (savedCard) => {
+    const current = currentData.current
+    const card = current.hierarchy.getCard(savedCard.id)
+    if (!card) throw new Error('The card could not be found.')
+    if (!card.description?.trim()) throw new Error('Add and save a description before spawning an agent.')
+    spawnDestination(card, current.boards)
+    const board = current.boards.find((item) => item.id === card.boardId)
+    const parent = current.hierarchy.getCard(card.parentId)
+    return { card, board, parent }
   }
   const openSpawn = (card) => {
     if (mutationLock.current) return
@@ -347,6 +359,10 @@ const BoardWorkspace = ({ devId, user, onSwitchUser, allBoards, scopedBoardId = 
     setSpawning(value)
   }
   const save = async ({ title, description, columnId, parentId, epic }, { spawn = false } = {}) => {
+    if (spawn && (epic || hierarchy.getChildren(editor.item.id).length)) {
+      setError('Epic execution is not supported. Spawn an agent for a non-epic task.')
+      return
+    }
     if (spawn && !description?.trim()) {
       setError('Add a description before spawning an agent.')
       return
@@ -446,7 +462,7 @@ const BoardWorkspace = ({ devId, user, onSwitchUser, allBoards, scopedBoardId = 
             {editor ? <Editor devId="z22w4qd" user={user} key={`${editor.kind}-${editor.item.id || 'new'}`} editor={editor} boards={boards} hierarchy={hierarchy} busy={busy} error={error} workspace={workspace} onSave={save} onSaveAndSpawn={(values) => save(values, { spawn: true })} onDelete={() => remove(editor)} onArchive={() => toggleArchive(editor.item, { close: !editor.item.archivedAt })} onOpenCard={(boardId, item) => openEditor('card', item, boardId)} onCommentChange={change} /> : <span />}
           </PopupDisplay>
           <PopupDisplay devId="kbspawn" isOpen={Boolean(spawnTarget)} close={() => { if (!mutationLock.current) setSpawnTarget(null) }} lockScroll={!scopedBoardId} panelClassName="new-session-panel">
-            {spawnTarget ? <CardAgentForm key={`${spawnTarget.workspace.id}:${spawnTarget.card.id}`} {...spawnTarget} onStarted={markAgentStarted} onBusyChange={setAgentBusy} onCreated={(session) => {
+            {spawnTarget ? <CardAgentForm key={`${spawnTarget.workspace.id}:${spawnTarget.card.id}`} {...spawnTarget} getSpawnContext={getSpawnContext} onStarted={markAgentStarted} onBusyChange={setAgentBusy} onCreated={(session) => {
               onCreated?.(session, { stay: true })
               setAgentNotice(`Agent started for ${spawnTarget.card.title}.`)
               setSpawnTarget(null)
