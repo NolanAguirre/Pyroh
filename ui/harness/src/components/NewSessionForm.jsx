@@ -11,7 +11,7 @@ import CodexSettings from './CodexSettings'
 import GrokSettings from './GrokSettings'
 import ClaudeSettings from './ClaudeSettings'
 import ProviderPicker from '../common/ProviderPicker'
-import { DEFAULT_PROVIDER, DEFAULT_CODEX_SETTINGS, DEFAULT_GROK_SETTINGS, DEFAULT_CLAUDE_SETTINGS } from '../newSessionDefaults'
+import { DEFAULT_PROVIDER, DEFAULT_CODEX_SETTINGS, DEFAULT_GROK_SETTINGS, DEFAULT_CLAUDE_SETTINGS, providerSessionDefaults } from '../newSessionDefaults'
 
 const NewSessionForm = ({
   devId,
@@ -55,15 +55,14 @@ const NewSessionForm = ({
       .then(config => {
         if (cancelled) return
         const overrides = initialDefaults.current
-        const preset = config.harness
-        const sameProvider = !overrides.provider || overrides.provider === preset.provider
-        const options = { ...(sameProvider ? preset : {}), ...overrides }
+        const preset = providerSessionDefaults(config.harness, overrides.provider || config.harness.provider, providers)
+        const options = { ...preset, ...overrides }
         setProvider(options.provider)
         setModel(options.model ?? null)
-        setCodex({ ...DEFAULT_CODEX_SETTINGS, reasoningEffort: '', ...(sameProvider ? preset.codex : {}), ...overrides.codex })
-        setGrok({ ...DEFAULT_GROK_SETTINGS, ...(sameProvider ? preset.grok : {}), ...overrides.grok })
-        setClaude({ ...DEFAULT_CLAUDE_SETTINGS, ...(sameProvider ? preset.claude : {}), ...overrides.claude })
-        setLoadedDefaults({ machine: defaultsMachine, attempt: defaultsAttempt })
+        setCodex({ ...DEFAULT_CODEX_SETTINGS, reasoningEffort: '', ...preset.codex, ...overrides.codex })
+        setGrok({ ...DEFAULT_GROK_SETTINGS, ...preset.grok, ...overrides.grok })
+        setClaude({ ...DEFAULT_CLAUDE_SETTINGS, ...preset.claude, ...overrides.claude })
+        setLoadedDefaults({ machine: defaultsMachine, attempt: defaultsAttempt, context: config.harness })
       })
       .catch(err => { if (!cancelled) setDefaultsError(err.message) })
     return () => { cancelled = true }
@@ -157,11 +156,12 @@ const NewSessionForm = ({
               value={provider}
               providers={providers}
               onChange={(value) => {
+                const preset = providerSessionDefaults(loadedDefaults?.context, value, providers)
                 setProvider(value)
-                setModel('')
-                setCodex((prev) => ({ ...prev, reasoningEffort: '' }))
-                setGrok((prev) => ({ ...prev, reasoningEffort: '' }))
-                setClaude((prev) => ({ ...prev, reasoningEffort: '' }))
+                setModel(preset.model)
+                setCodex({ ...DEFAULT_CODEX_SETTINGS, reasoningEffort: '', ...preset.codex })
+                setGrok({ ...DEFAULT_GROK_SETTINGS, ...preset.grok })
+                setClaude({ ...DEFAULT_CLAUDE_SETTINGS, ...preset.claude })
               }}
             />
           </div>

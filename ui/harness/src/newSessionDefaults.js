@@ -3,6 +3,18 @@ export const DEFAULT_CODEX_SETTINGS = { reasoningEffort: 'high', sandbox: 'dange
 export const DEFAULT_GROK_SETTINGS = { reasoningEffort: '' }
 export const DEFAULT_CLAUDE_SETTINGS = { reasoningEffort: '', permissionMode: 'bypassPermissions' }
 
+export const providerSessionDefaults = (context, provider, catalog = []) => {
+  if (context?.providers?.[provider]) return context.providers[provider]
+  if (context?.provider === provider) return context
+  const models = catalog.find(item => item.id === provider)?.models || []
+  const model = models.find(item => item.isDefault) || models[0]
+  return { provider, model: model?.id || null,
+    ...(provider === 'codex' ? { codex: { ...DEFAULT_CODEX_SETTINGS, reasoningEffort: model?.defaultReasoningEffort || '' } } : {}),
+    ...(provider === 'grok' ? { grok: { ...DEFAULT_GROK_SETTINGS, reasoningEffort: model?.defaultReasoningEffort || '' } } : {}),
+    ...(provider === 'claude' ? { claude: { ...DEFAULT_CLAUDE_SETTINGS, reasoningEffort: model?.defaultReasoningEffort || '' } } : {}),
+  }
+}
+
 export const defaultSessionOptions = (providers) => {
   const provider = providers.find((item) => item.id === DEFAULT_PROVIDER) || providers[0]
   return {

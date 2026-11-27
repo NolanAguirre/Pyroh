@@ -72,13 +72,43 @@ const initialDefaults = (catalog) => ({
   },
 })
 
+const normalizeContext = (value, catalog, previous) => {
+  requireObject(value, 'session defaults context')
+  const { providers: entries, ...legacy } = value
+  const preset = normalizePreset({ ...legacy, model: legacy.model === undefined && entries !== undefined ? null : legacy.model })
+  const providers = Object.fromEntries(listProviders().map(provider => [
+    provider, previous?.providers?.[provider] || catalogPreset(provider, catalog),
+  ]))
+  if (entries === undefined) {
+    // Old clients can still save their preset without erasing other providers.
+    for (const provider of Object.keys(NORMALIZERS)) {
+      if (legacy[provider] !== undefined) providers[provider] = { ...providers[provider], [provider]: preset[provider] }
+    }
+    providers[preset.provider] = { provider: preset.provider, model: preset.model,
+      ...(Object.hasOwn(NORMALIZERS, preset.provider) ? { [preset.provider]: preset[preset.provider] } : {}),
+    }
+  } else {
+    requireObject(entries, 'provider presets')
+    for (const [provider, entry] of Object.entries(entries)) {
+      if (!listProviders().includes(provider)) throw invalid(`unknown provider: ${provider}`)
+      requireObject(entry, `${provider} preset`)
+      if (entry.provider !== undefined && entry.provider !== provider) throw invalid(`provider preset must use ${provider}`)
+      providers[provider] = normalizePreset({ ...entry, provider })
+    }
+  }
+  // Keep the selected preset at the top level for existing readers.
+  return { ...providers[preset.provider], providers }
+}
+
 const getSessionDefaults = (writeDir) => {
-  const defaults = initialDefaults(readJson(MODELS_FILE, {}))
+  const catalog = readJson(MODELS_FILE, {})
+  const defaults = Object.fromEntries(Object.entries(initialDefaults(catalog))
+    .map(([context, preset]) => [context, normalizeContext(preset, catalog)]))
   const stored = readSection('sessionDefaults', storageOptions(writeDir))
   for (const context of CONTEXTS) {
     if (stored?.[context] === undefined) continue
     try {
-      defaults[context] = normalizePreset(stored[context])
+      defaults[context] = normalizeContext(stored[context], catalog)
     } catch (err) {
       if (err.status !== 400) throw err
     }
@@ -91,7 +121,9 @@ const saveSessionDefaults = (value, writeDir) => {
   for (const key of Object.keys(value)) {
     if (!CONTEXTS.includes(key)) throw invalid(`Unknown session defaults context: ${key}`)
   }
-  const saved = Object.fromEntries(CONTEXTS.map((context) => [context, normalizePreset(value[context])]))
+  const catalog = readJson(MODELS_FILE, {})
+  const previous = getSessionDefaults(writeDir)
+  const saved = Object.fromEntries(CONTEXTS.map((context) => [context, normalizeContext(value[context], catalog, previous[context])]))
   updateSection('sessionDefaults', () => saved, storageOptions(writeDir))
   return saved
 }
@@ -102,7 +134,7 @@ const resolveSessionDefaults = (request = {}, writeDir) => {
   const context = validateContext(request.defaultsContext === undefined ? 'external' : request.defaultsContext)
   const saved = getSessionDefaults(writeDir)[context]
   const provider = request.provider === undefined ? saved.provider : request.provider
-  const base = provider === saved.provider ? saved : catalogPreset(provider, readJson(MODELS_FILE, {}))
+  const base = Object.hasOwn(saved.providers, provider) ? saved.providers[provider] : catalogPreset(provider, readJson(MODELS_FILE, {}))
   const model = request.model === undefined ? base.model : request.model
   const resolved = { provider, model }
   if (Object.hasOwn(NORMALIZERS, provider)) {

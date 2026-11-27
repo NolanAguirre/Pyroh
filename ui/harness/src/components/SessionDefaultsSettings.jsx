@@ -5,13 +5,7 @@ import ProviderPicker from '../common/ProviderPicker'
 import CodexSettings from './CodexSettings'
 import GrokSettings from './GrokSettings'
 import ClaudeSettings from './ClaudeSettings'
-import { DEFAULT_CODEX_SETTINGS, DEFAULT_GROK_SETTINGS, DEFAULT_CLAUDE_SETTINGS } from '../newSessionDefaults'
-
-const PROVIDER_SETTINGS = {
-  codex: DEFAULT_CODEX_SETTINGS,
-  grok: DEFAULT_GROK_SETTINGS,
-  claude: DEFAULT_CLAUDE_SETTINGS,
-}
+import { DEFAULT_CODEX_SETTINGS, DEFAULT_GROK_SETTINGS, DEFAULT_CLAUDE_SETTINGS, providerSessionDefaults } from '../newSessionDefaults'
 
 const CONTEXTS = [
   { id: 'harness', label: 'Harness', description: 'New sessions opened in Harness, including keyboard shortcuts.' },
@@ -20,6 +14,7 @@ const CONTEXTS = [
 
 const SessionDefaultsSettings = () => {
   const [config, setConfig] = useState(null)
+  const [editing, setEditing] = useState({})
   const [providers, setProviders] = useState([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -63,12 +58,14 @@ const SessionDefaultsSettings = () => {
 
   return (
     <div className="session-defaults column">
-      <p className="hint">Choose the provider, model, and settings to load for new sessions. Explicit caller choices take priority.</p>
+      <p className="hint">Choose a default provider and save starting settings for each provider. Explicit caller choices take priority.</p>
       {loading ? <p className="hint" role="status">Loading session defaults…</p> : null}
       {config && !loading ? (
         <fieldset className="session-defaults__fields column" disabled={saving}>
           {CONTEXTS.map(context => {
-            const value = config[context.id]
+            const preset = config[context.id]
+            const editingProvider = editing[context.id] || preset.provider
+            const value = providerSessionDefaults(preset, editingProvider, providers)
             const provider = providers.find(item => item.id === value.provider)
             const models = provider?.models || []
             const selectedModel = models.find(item => item.id === value.model)
@@ -78,19 +75,32 @@ const SessionDefaultsSettings = () => {
               ...(value.model && !models.some(item => item.id === value.model) ? [{ value: value.model, displayValue: value.model }] : []),
               ...models.map(item => ({ value: item.id, displayValue: item.displayName || item.id })),
             ]
-            const update = next => change(context.id, next)
+            const update = next => change(context.id, {
+              ...preset,
+              ...(editingProvider === preset.provider ? next : {}),
+              providers: { ...preset.providers, [editingProvider]: next },
+            })
 
             return (
               <section key={context.id} className="session-defaults__preset card-section column" aria-label={`${context.label} defaults`}>
                 <h3 className="session-defaults__heading">{context.label}</h3>
                 <p className="hint">{context.description}</p>
                 <div className="field">
-                  <span className="field__label">Provider</span>
-                  <ProviderPicker providers={providers} value={value.provider} disabled={saving} onChange={next => update({
-                    provider: next,
-                    model: null,
-                    ...(PROVIDER_SETTINGS[next] ? { [next]: { ...PROVIDER_SETTINGS[next], reasoningEffort: '' } } : {}),
-                  })} />
+                  <span className="field__label">Default provider</span>
+                  <ProviderPicker label="Default provider" providers={providers} value={preset.provider} disabled={saving} onChange={next => {
+                    setEditing(previous => ({ ...previous, [context.id]: editingProvider }))
+                    change(context.id, { ...preset, ...providerSessionDefaults(preset, next, providers) })
+                  }} />
+                </div>
+                <div className="field">
+                  <span className="field__label">Edit provider settings</span>
+                  <p className="hint">Editing settings does not change the default provider.</p>
+                  <DropdownTypeahead key={editingProvider} defaultValue={editingProvider}
+                    options={providers.map(item => ({ value: item.id, displayValue: item.displayName || item.name || item.id }))}
+                    change={next => setEditing(previous => ({ ...previous, [context.id]: next }))}>
+                    <DropdownTypeaheadTrigger />
+                    <DropdownTypeaheadMenu />
+                  </DropdownTypeahead>
                 </div>
                 <div className="field">
                   <span className="field__label">Model</span>
