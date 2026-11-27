@@ -13,8 +13,11 @@ const useBriefing = () => {
   const busy = useRef(false)
   const queue = useRef(Promise.resolve())
   const acknowledged = useRef(new Set())
+  const pendingSaves = useRef(new Map())
+  const snapshot = useRef(null)
+  const readVersion = useRef(0)
 
-  // Reads and writes share a queue so older snapshots cannot overtake a save.
+  // Serialize saves without making a click wait for a source scan.
   const enqueue = useCallback(task => {
     const request = queue.current.then(task)
     queue.current = request.catch(() => {})
@@ -22,26 +25,36 @@ const useBriefing = () => {
   }, [])
 
   const apply = useCallback(next => {
+    snapshot.current = next
+    if (!next) return
+    const hidden = new Set(acknowledged.current)
+    pendingSaves.current.forEach(operation => operation.briefIds.forEach(id => hidden.add(id)))
     setState({
       ...next,
       topics: next.topics?.map(topic => ({
         ...topic,
-        briefs: topic.briefs.filter(brief => !acknowledged.current.has(brief.id)),
+        briefs: topic.briefs.filter(brief => !hidden.has(brief.id)),
       })).filter(topic => topic.briefs.length),
     })
   }, [])
 
   const save = useCallback(async operation => {
+    if (pendingSaves.current.has(operation.briefIds)) return false
+    pendingSaves.current.set(operation.briefIds, operation)
+    apply(snapshot.current)
     setSaves(current => [...current.filter(item => item.briefIds !== operation.briefIds), { ...operation, pending: true }])
     try {
-      await enqueue(async () => {
-        const next = await api.acknowledgeBriefing(operation.briefIds, operation.kind)
-        operation.briefIds.forEach(id => acknowledged.current.add(id))
-        apply(next)
-      })
+      await enqueue(() => api.acknowledgeBriefing(operation.briefIds, operation.kind))
+      operation.briefIds.forEach(id => acknowledged.current.add(id))
+      pendingSaves.current.delete(operation.briefIds)
+      // Save responses must not replace newer generation or coverage reads.
+      apply(snapshot.current)
       setSaves(current => current.filter(item => item.briefIds !== operation.briefIds))
       return true
     } catch (err) {
+      pendingSaves.current.delete(operation.briefIds)
+      apply(snapshot.current)
+      setCompletedIds(current => current.filter(id => !operation.briefIds.includes(id) || acknowledged.current.has(id)))
       setSaves(current => current.map(item => item.briefIds === operation.briefIds
         ? { ...operation, pending: false, error: err.message || 'Could not save briefing progress' }
         : item))
@@ -65,15 +78,17 @@ const useBriefing = () => {
     busy.current = true
     setRequesting(true)
     setError('')
+    const version = ++readVersion.current
     try {
-      await enqueue(async () => apply(await api.requestBriefing()))
+      const next = await api.requestBriefing()
+      if (version === readVersion.current) apply(next)
     } catch (err) {
-      setError(err.message || 'Could not request a briefing. Try Refresh briefing.')
+      if (version === readVersion.current) setError(err.message || 'Could not request a briefing. Try Refresh briefing.')
     } finally {
       busy.current = false
       setRequesting(false)
     }
-  }, [enqueue, apply])
+  }, [apply])
 
   const open = useCallback(() => {
     setIsOpen(true)
@@ -87,16 +102,15 @@ const useBriefing = () => {
     const controller = new AbortController()
     const timer = { id: null }
     const poll = async () => {
+      if (controller.signal.aborted || busy.current) return
+      const version = ++readVersion.current
       try {
-        await enqueue(async () => {
-          if (controller.signal.aborted) return
-          const next = await api.getBriefing({ signal: controller.signal })
-          if (controller.signal.aborted) return
-          apply(next)
-          setError('')
-        })
+        const next = await api.getBriefing({ signal: controller.signal })
+        if (controller.signal.aborted || version !== readVersion.current) return
+        apply(next)
+        setError('')
       } catch (err) {
-        if (controller.signal.aborted) return
+        if (controller.signal.aborted || version !== readVersion.current) return
         setError(err.message || 'Could not update the briefing. Retrying…')
         timer.id = setTimeout(poll, POLL_INTERVAL_MS)
       }
@@ -106,7 +120,7 @@ const useBriefing = () => {
       controller.abort()
       clearTimeout(timer.id)
     }
-  }, [isOpen, requesting, state, enqueue, apply])
+  }, [isOpen, requesting, state, apply])
 
   return { isOpen, state, requesting, error, saves, completedIds, acknowledge, complete, retrySave: save, open, close, refresh }
 }

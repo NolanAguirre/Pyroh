@@ -166,25 +166,27 @@ const Briefing = ({ briefing, onOpenSession }) => {
               </div>
               <Acknowledgements ids={ids} label={`all displayed briefs in ${topic.name}`} disabled={ids.some(id => savingIds.has(id))} onAcknowledge={mark} />
             </header>
-            {topic.briefs.map(brief => (
-              <article className={`briefing__brief column${speech.activeId === brief.id ? ' briefing__brief--active' : ''}`} key={brief.id} aria-current={speech.activeId === brief.id ? 'true' : undefined}>
-                <div className="briefing__brief-header row">
-                  <div className="briefing__source">
-                    {brief.url ? <a href={brief.url}>{brief.title || brief.sessionId || 'Open source session'}</a> : (
-                      <Button type="button" variant="secondary" size="sm" onClick={() => onOpenSession(brief.workspaceId || topic.workspaceId, brief.sessionId)}>{brief.title || 'Open source session'}</Button>
-                    )}
-                    {(brief.workspaceName || topic.workspaceName) && <span className="briefing__workspace"> — {brief.workspaceName || topic.workspaceName}</span>}
+            <div className="briefing__briefs">
+              {topic.briefs.map(brief => (
+                <article className={`briefing__brief column${speech.activeId === brief.id ? ' briefing__brief--active' : ''}`} key={brief.id} aria-current={speech.activeId === brief.id ? 'true' : undefined}>
+                  <div className="briefing__brief-header row">
+                    <div className="briefing__source">
+                      {brief.url ? <a href={brief.url}>{brief.title || brief.sessionId || 'Open source session'}</a> : (
+                        <Button type="button" variant="secondary" size="sm" onClick={() => onOpenSession(brief.workspaceId || topic.workspaceId, brief.sessionId)}>{brief.title || 'Open source session'}</Button>
+                      )}
+                      {(brief.workspaceName || topic.workspaceName) && <span className="briefing__workspace"> — {brief.workspaceName || topic.workspaceName}</span>}
+                    </div>
+                    {speech.activeId === brief.id && <span className="briefing__playing">{speech.paused ? 'Paused here' : 'Current brief'}</span>}
                   </div>
-                  {speech.activeId === brief.id && <span className="briefing__playing">{speech.paused ? 'Paused here' : 'Current brief'}</span>}
-                </div>
-                <div><MarkdownPreview text={brief.brief} /></div>
-                <Acknowledgements ids={[brief.id]} label={`brief from ${brief.title || brief.sessionId}`} disabled={savingIds.has(brief.id)} onAcknowledge={mark} />
-              </article>
-            ))}
+                  <div><MarkdownPreview text={brief.brief} /></div>
+                  <Acknowledgements ids={[brief.id]} label={`brief from ${brief.title || brief.sessionId}`} disabled={savingIds.has(brief.id)} onAcknowledge={mark} />
+                </article>
+              ))}
+            </div>
           </section>
         )
       })}
-      {state?.topics && !briefs.length && <p className="briefing__empty card-section">No unread briefs. Your saved progress is up to date.{!pending && !requesting && ' Refresh briefing to look for updates.'}</p>}
+      {state?.topics && !briefs.length && <p className="briefing__empty card-section">No unread briefs. {saves.some(save => save.pending) ? 'Saving your progress…' : saves.length ? 'Some progress could not be saved. Retry saving above.' : 'Your saved progress is up to date.'}{!pending && !requesting && ' Refresh briefing to look for updates.'}</p>}
       {state && !state.topics && (report?.text ? (
         <article className="briefing__report card-section"><MarkdownPreview text={report.text} /></article>
       ) : !requesting && !pending && <p className="briefing__empty">No briefing yet. Use Refresh briefing to request one.</p>)}

@@ -17,6 +17,7 @@ const { assertThread, prepareDelivery, deliveryReceipt } = require('./internalAg
 
 const DIRECTORY = path.join(paths.workspaceDir(workspaceStore.SYSTEM_WORKSPACE_ID, config.writeDir), 'briefing')
 const STATE_FILE = path.join(DIRECTORY, 'state.json')
+const latestCapture = { current: null }
 const INSTRUCTION = `Return only a JSON object with exactly two string fields: {"brief":"...","topic":"..."}.
 Write about three short sentences in plain language describing the important new work, decisions, or reported outcomes in this source session. Preserve uncertainty and attribute unverified claims. Include a blocker or requested next step only when useful. Do not invent work or infer completion from an idle or archived session.
 If a previous consumed summary is supplied, compare it with the current summary and report only meaningful changes. Do not repeat previously covered work, ongoing blockers, or next steps that did not change. If there is no meaningful new work, return an empty brief. Without a previous summary, describe the current known work without claiming all its history is new.
@@ -118,13 +119,15 @@ const capture = baseline => {
   pending.sort((a, b) => a.sessionId.localeCompare(b.sessionId))
   // This frozen input is the cutoff. Later source activity and summary
   // publications are captured only by a later explicit request.
-  return {
+  const snapshot = {
     snapshotAt: Date.now(),
     briefingSystemPrompts: getUiSettings(config.writeDir).briefingSystemPrompts,
     sources,
     coverage: { pending, excludedIdle, summarized: sources.filter(source => source.summary).length },
     fingerprint: digest(sources.filter(source => source.summary).map(input)),
   }
+  latestCapture.current = snapshot
+  return snapshot
 }
 
 // Validate just this source while launching and committing. Other sessions can
@@ -202,7 +205,13 @@ const acknowledge = body => {
       if (body.kind === 'listened') brief.listenedAt ??= now
     }
     save(state)
-    return view(state, capture(state.baseline))
+    // Acknowledgments change progress, not source coverage. Reuse the latest
+    // observed snapshot. Only get/request scan sources to refresh coverage.
+    const snapshot = [latestCapture.current, state.pending?.snapshot, state.baseline]
+      .filter(Boolean).reduce((latest, candidate) => candidate.snapshotAt > latest.snapshotAt ? candidate : latest, {
+        snapshotAt: 0, sources: [], coverage: { pending: [], excludedIdle: 0, summarized: 0 },
+      })
+    return view(state, snapshot)
   })
 }
 
