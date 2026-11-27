@@ -174,7 +174,7 @@ const SidebarHeader = ({
         <Button variant="secondary" size="sm" devId="b4r7f2g" title="Briefing" aria-label="Briefing" aria-haspopup="dialog" onClick={onOpenBriefing}>
           <Icon d="M2 2h12v12H2zM4.5 4.5h7M4.5 7h7M4.5 9.5h3M4.5 12h5" />
         </Button>
-        <Button variant="secondary" size="sm" devId="c9h2p4m" title="ChatGPT" aria-label="ChatGPT" onClick={() => { window.location.assign('/chatgpt') }}>
+        <Button variant="secondary" size="sm" devId="c9h2p4m" title="ChatGPT" aria-label="ChatGPT" onClick={() => { window.open('/chatgpt', '_blank', 'noopener,noreferrer') }}>
           <Icon d={ICONS.chat} />
         </Button>
         {panels.map((panel) => {
