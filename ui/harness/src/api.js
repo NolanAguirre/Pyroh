@@ -223,6 +223,7 @@ const api = {
   getKanbanAssistant: (id, { signal } = {}) => fetch(at(null, `/api/kanban/requests/${encodeURIComponent(id)}`), { signal, cache: 'no-store' }).then(json),
   getBriefing: ({ signal } = {}) => fetch(at(null, '/api/briefing'), { signal, cache: 'no-store' }).then(json),
   requestBriefing: () => post(at(null, '/api/briefing')),
+  acknowledgeBriefing: (briefIds, kind) => post(at(null, '/api/briefing/acknowledge'), { briefIds, kind }),
   loadMachines,
   getRemotes: () => fetch(at(null, '/api/remotes'), { cache: 'no-store' }).then(json),
   setRemotes: async (config) => {

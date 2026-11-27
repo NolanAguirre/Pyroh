@@ -251,6 +251,78 @@
       ]
     },
     {
+      "id": "sonnet",
+      "displayName": "Sonnet 5.5",
+      "description": "Most efficient for simpler tasks",
+      "isDefault": false,
+      "defaultReasoningEffort": null,
+      "supportedReasoningEfforts": [
+        {
+          "reasoningEffort": "low"
+        },
+        {
+          "reasoningEffort": "medium"
+        },
+        {
+          "reasoningEffort": "high"
+        },
+        {
+          "reasoningEffort": "xhigh"
+        },
+        {
+          "reasoningEffort": "max"
+        }
+      ]
+    },
+    {
+      "id": "fable",
+      "displayName": "Fable 5.2",
+      "description": "For your toughest challenges",
+      "isDefault": false,
+      "defaultReasoningEffort": null,
+      "supportedReasoningEfforts": [
+        {
+          "reasoningEffort": "low"
+        },
+        {
+          "reasoningEffort": "medium"
+        },
+        {
+          "reasoningEffort": "high"
+        },
+        {
+          "reasoningEffort": "xhigh"
+        },
+        {
+          "reasoningEffort": "max"
+        }
+      ]
+    },
+    {
+      "id": "haiku",
+      "displayName": "Haiku 5.5",
+      "description": "Fastest for quick answers",
+      "isDefault": false,
+      "defaultReasoningEffort": null,
+      "supportedReasoningEfforts": [
+        {
+          "reasoningEffort": "low"
+        },
+        {
+          "reasoningEffort": "medium"
+        },
+        {
+          "reasoningEffort": "high"
+        },
+        {
+          "reasoningEffort": "xhigh"
+        },
+        {
+          "reasoningEffort": "max"
+        }
+      ]
+    },
+    {
       "id": "claude-fable-5-1",
       "displayName": "Fable 5.1",
       "description": "Most capable for your hardest and longest-running tasks",
@@ -275,7 +347,7 @@
       ]
     },
     {
-      "id": "haiku",
+      "id": "claude-haiku-4-5-20251001",
       "displayName": "Haiku 4.5",
       "description": "Fastest for quick answers",
       "isDefault": false,
@@ -283,7 +355,7 @@
       "supportedReasoningEfforts": []
     },
     {
-      "id": "sonnet",
+      "id": "claude-sonnet-5",
       "displayName": "Sonnet 5",
       "description": "Efficient for routine tasks",
       "isDefault": false,
@@ -573,9 +645,57 @@
   ],
   "grok": [
     {
+      "id": "grok-4.7",
+      "displayName": "Grok 4.7",
+      "isDefault": true,
+      "defaultReasoningEffort": "high",
+      "supportedReasoningEfforts": [
+        {
+          "reasoningEffort": "xhigh",
+          "description": "Maximum reasoning for the hardest tasks."
+        },
+        {
+          "reasoningEffort": "high",
+          "description": "Thorough reasoning and quality. Recommended."
+        },
+        {
+          "reasoningEffort": "medium",
+          "description": "Strong quality with a faster turnaround."
+        },
+        {
+          "reasoningEffort": "low",
+          "description": "Fastest responses. Best for simple tasks."
+        }
+      ]
+    },
+    {
+      "id": "grok-4.7-build-fast",
+      "displayName": "Grok 4.7 Fast",
+      "isDefault": false,
+      "defaultReasoningEffort": "high",
+      "supportedReasoningEfforts": [
+        {
+          "reasoningEffort": "xhigh",
+          "description": "Maximum reasoning for the hardest tasks."
+        },
+        {
+          "reasoningEffort": "high",
+          "description": "Thorough reasoning and quality. Recommended."
+        },
+        {
+          "reasoningEffort": "medium",
+          "description": "Strong quality with a faster turnaround."
+        },
+        {
+          "reasoningEffort": "low",
+          "description": "Fastest responses. Best for simple tasks."
+        }
+      ]
+    },
+    {
       "id": "grok-4.6",
       "displayName": "Grok 4.6",
-      "isDefault": true,
+      "isDefault": false,
       "defaultReasoningEffort": "high",
       "supportedReasoningEfforts": [
         {
