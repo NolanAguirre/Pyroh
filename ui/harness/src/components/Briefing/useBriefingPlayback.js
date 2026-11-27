@@ -1,0 +1,168 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import api from '../../api'
+
+const createPlayback = onChange => {
+  const controller = new AbortController()
+  const audio = new Audio()
+  const state = { paused: false, status: '', url: null, finish: null, resume: null, attempt: 0 }
+  const waiting = new Set()
+  const notify = () => onChange({ paused: state.paused, status: state.paused ? 'Paused' : state.status })
+  const setStatus = status => {
+    state.status = status
+    notify()
+  }
+  const release = () => {
+    state.attempt += 1
+    state.resume = null
+    audio.onended = null
+    audio.onerror = null
+    audio.pause()
+    audio.removeAttribute('src')
+    audio.load()
+    if (state.url) URL.revokeObjectURL(state.url)
+    state.url = null
+  }
+  const wake = () => {
+    waiting.forEach(resolve => resolve())
+    waiting.clear()
+  }
+  const waitForResume = () => state.paused && !controller.signal.aborted
+    ? new Promise(resolve => waiting.add(resolve))
+    : Promise.resolve()
+  const stop = () => {
+    controller.abort()
+    wake()
+    if (state.finish) state.finish(false)
+    else release()
+  }
+  const pause = () => {
+    state.paused = true
+    state.attempt += 1
+    audio.pause()
+    notify()
+  }
+  const resume = () => {
+    state.paused = false
+    notify()
+    state.resume?.()
+    wake()
+  }
+  const play = async text => {
+    setStatus('Preparing speech…')
+    const blob = await api.synthesizeSpeech(text, { signal: controller.signal })
+    await waitForResume()
+    if (controller.signal.aborted) return false
+    return new Promise((resolve, reject) => {
+      const finish = (completed, error) => {
+        if (!state.finish) return
+        state.finish = null
+        release()
+        if (error) reject(error)
+        else resolve(completed)
+      }
+      state.finish = finish
+      audio.onended = () => finish(true)
+      audio.onerror = () => finish(false, new Error('Could not play the brief audio'))
+      state.url = URL.createObjectURL(blob)
+      audio.src = state.url
+      state.resume = () => {
+        if (state.paused || controller.signal.aborted || !state.finish) return
+        if (audio.ended) {
+          finish(true)
+          return
+        }
+        state.attempt += 1
+        const attempt = state.attempt
+        const failed = error => {
+          if (attempt === state.attempt && !state.paused && !controller.signal.aborted) finish(false, error)
+        }
+        try {
+          audio.play().catch(failed)
+        } catch (error) {
+          failed(error)
+        }
+      }
+      setStatus('Reading the highlighted brief…')
+      state.resume()
+    })
+  }
+  return { play, stop, pause, resume, waitForResume, setStatus, signal: controller.signal }
+}
+
+const useBriefingPlayback = ({ briefs, blockedIds, complete, isOpen, getText }) => {
+  const latest = useRef(null)
+  latest.current = { briefs, blockedIds, complete, getText }
+  const current = useRef(null)
+  const [state, setState] = useState({ activeId: null, paused: false, status: '' })
+  const [error, setError] = useState('')
+
+  const stop = useCallback(() => {
+    const run = current.current
+    current.current = null
+    run?.playback.stop()
+    setState({ activeId: null, paused: false, status: '' })
+  }, [])
+
+  useEffect(() => {
+    if (!isOpen) stop()
+    return () => {
+      const run = current.current
+      current.current = null
+      run?.playback.stop()
+    }
+  }, [isOpen, stop])
+
+  useEffect(() => {
+    const run = current.current
+    if (run?.activeId && !run.saving && !briefs.some(brief => brief.id === run.activeId)) stop()
+  }, [briefs, stop])
+
+  const start = async () => {
+    if (current.current) return
+    // Keep this snapshot fixed: new arrivals wait for the next explicit play.
+    const ids = latest.current.briefs.filter(brief => !latest.current.blockedIds.has(brief.id)).map(brief => brief.id)
+    const run = { activeId: null, saving: false, playback: null }
+    run.playback = createPlayback(next => {
+      if (current.current === run) setState({ activeId: run.activeId, ...next })
+    })
+    current.current = run
+    setError('')
+    try {
+      for (const id of ids) {
+        await run.playback.waitForResume()
+        if (current.current !== run) return
+        const brief = latest.current.briefs.find(item => item.id === id)
+        if (!brief || latest.current.blockedIds.has(id)) continue
+        const text = latest.current.getText(id)
+        if (!text.trim()) throw new Error('This brief has no readable text')
+        run.activeId = id
+        const completed = await run.playback.play(text)
+        if (!completed || current.current !== run) return
+        run.saving = true
+        run.playback.setStatus('Saving listened progress…')
+        const saved = await latest.current.complete(id)
+        if (current.current !== run || !saved) return
+        run.saving = false
+        run.activeId = null
+      }
+    } catch (err) {
+      if (current.current === run && !run.playback.signal.aborted) setError(err.message || 'Could not read the brief')
+    } finally {
+      run.playback.stop()
+      if (current.current === run) {
+        current.current = null
+        setState({ activeId: null, paused: false, status: '' })
+      }
+    }
+  }
+
+  const stopFor = ids => {
+    if (ids.includes(current.current?.activeId)) stop()
+  }
+  const pause = () => current.current?.playback.pause()
+  const resume = () => current.current?.playback.resume()
+
+  return { ...state, active: Boolean(state.activeId), error, start, stop, stopFor, pause, resume }
+}
+
+export default useBriefingPlayback
