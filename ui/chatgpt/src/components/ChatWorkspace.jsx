@@ -9,6 +9,7 @@ import { PinIcon, RestoreIcon, TrashIcon } from '../common/ConversationIcons.jsx
 import CacheTimer from './CacheTimer.jsx'
 import ChatMetrics from './ChatMetrics.jsx'
 import ContextSpend from './ContextSpend.jsx'
+import ForkConversation from './ForkConversation.jsx'
 import Tabs from '../common/Tabs.jsx'
 
 const api = createChatApi()
@@ -421,6 +422,43 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, workspaceBusy, onBusy }) =>
     setLoading(false)
   }
 
+  const forkConversation = async requestedMode => {
+    if (!conversation || busy.current || acting || loading || activity.current) return
+    const signal = requests.current.signal
+    const mode = requestedMode || (conversation.can_fork_native ? 'native' : 'replay')
+    dictation.discard()
+    const version = ++selection.current
+    setActing(true)
+    setError('')
+    setNotice('')
+    try {
+      const result = await api.post(`/conversations/${encodeURIComponent(conversation.id)}/fork`, { account_id: accountId, mode }, { signal })
+      if (signal.aborted || version !== selection.current) return
+      const fork = result.conversation
+      setConversation(fork)
+      setMessages([])
+      setView('chat')
+      setShowArchived(false)
+      setSearch('')
+      setConversations(current => [fork, ...current.filter(chat => !chat.archived)])
+      setNotice(mode === 'native' ? 'Fork created from the saved response.' : 'Replay fork created. Older tool context may be incomplete.')
+      const results = await Promise.allSettled([
+        api.get(`/conversations/${encodeURIComponent(fork.id)}`, { signal }),
+        api.get(listPath(false, workspaceId), { signal })
+      ])
+      if (signal.aborted || version !== selection.current) return
+      if (results[0].status === 'fulfilled') {
+        setConversation(results[0].value.conversation)
+        setMessages(results[0].value.messages)
+      } else setError('The fork was created, but its transcript could not be loaded. Use Reload to open it.')
+      if (results[1].status === 'fulfilled') setConversations(results[1].value.conversations)
+    } catch (failure) {
+      if (!signal.aborted && version === selection.current) setError(failure.message)
+    } finally {
+      if (!signal.aborted) setActing(false)
+    }
+  }
+
   const upsertMessage = message => {
     setMessages(current => current.some(item => item.id === message.id)
       ? current.map(item => item.id === message.id ? message : item)
@@ -768,6 +806,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, workspaceBusy, onBusy }) =>
                     </label>
                   </DevScope>
                   {conversation && <Button devId="qglxpk0" type="button" variant="ghost" size="sm" disabled={sending || loading} onClick={() => openConversation(conversation.id)}>Reload</Button>}
+                  {conversation && <ForkConversation conversation={conversation} disabled={sending || acting || loading} onFork={forkConversation} />}
                   {conversation && <DevScope id="s486mp5" state={{ conversationId: conversation.id }}><a className="chatgpt__export" href={api.exportUrl(conversation.id)} download>Export JSON</a></DevScope>}
                 </div>
               </DevScope>

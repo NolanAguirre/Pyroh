@@ -13,7 +13,8 @@ const ForkConversation = ({ conversation, disabled, onFork }) => {
 
   return (
     <span className="row fork-conversation" title={description}>
-      <Button devId="forkchat" type="button" variant="ghost" size="sm" disabled={disabled || !conversation || !onFork} onClick={() => onFork()}>{label}</Button>
+      <Button devId="forkchat" type="button" variant="ghost" size="sm" disabled={disabled || !conversation || !onFork} onClick={() => onFork(native ? 'native' : 'replay')}>{label}</Button>
+      {native && <Button devId="replayfork" type="button" variant="ghost" size="sm" disabled={disabled || !onFork} title="Copy the available context if the saved provider response has expired. Older tool context may be incomplete." onClick={() => onFork('replay')}>Replay fork</Button>}
     </span>
   )
 }
