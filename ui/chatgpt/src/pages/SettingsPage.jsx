@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Button, Card, CardHeader, CardSection, SelectDisplay } from 'component-library'
+import { Button, Card, CardHeader, CardSection, DevScope, SelectDisplay } from 'component-library'
 import createChatApi from '../common/chatApi.js'
 
 const api = createChatApi()
@@ -65,35 +65,47 @@ const SettingsPage = ({ accountId }) => {
   }
 
   return (
-    <section className="chatgpt-settings column" aria-label="Settings">
-      <header className="chatgpt-settings__header column">
-        <h2>Settings</h2>
-        <p className="chatgpt-settings__hint">Preferences for the selected ChatGPT account.</p>
-      </header>
-      {!accountId ? <p>Choose an account in Chat to manage settings.</p> : (
-        <Card>
-          <CardHeader>Workspace</CardHeader>
-          <CardSection>
-            <form className="chatgpt-settings__form column" onSubmit={save}>
-              <label className="chatgpt-settings__field column">
-                <span>Default workspace</span>
-                <SelectDisplay selected={workspaceId || ''} select={value => {
-                  setWorkspaceId(value || null)
-                  setSaved(false)
-                }} options={[{ value: '', displayValue: 'Default (no workspace)' }, ...workspaces.map(workspace => ({ value: workspace.id, displayValue: workspace.name }))]} disabled={!ready || loading || saving} />
-              </label>
-              <p className="chatgpt-settings__hint">Used when the page loads or you switch accounts. Saving does not change your current workspace. The header picker changes only this session.</p>
-              <div className="chatgpt-settings__actions row">
-                <Button type="submit" variant="primary" size="sm" disabled={!ready || loading || saving} loading={saving}>Save default workspace</Button>
-                <Button type="button" variant="ghost" size="sm" disabled={loading || saving} onClick={() => setReload(current => current + 1)}>Reload</Button>
-              </div>
-              <p className="chatgpt-settings__hint" role="status">{loading ? 'Loading settings…' : saving ? 'Saving…' : saved ? 'Saved. This choice applies on page load or account switch.' : ''}</p>
-              {error && <p className="chatgpt-settings__error" role="alert">{error}</p>}
-            </form>
-          </CardSection>
-        </Card>
-      )}
-    </section>
+    <DevScope id="ihbq51d" state={{ accountId: accountId || '', loading, saving, saved, ready }}>
+      <section className="chatgpt-settings column" aria-label="Settings">
+        <header className="chatgpt-settings__header column">
+          <h2>Settings</h2>
+          <p className="chatgpt-settings__hint">Preferences for the selected ChatGPT account.</p>
+        </header>
+        {!accountId ? <DevScope id="j2ygkzl"><p>Choose an account in Chat to manage settings.</p></DevScope> : (
+          <DevScope id="r8p4ht6" state={{ workspaceId: workspaceId || '' }}>
+            <Card>
+              <CardHeader>Workspace</CardHeader>
+              <CardSection>
+                <DevScope id="zor5g48" state={{ ready, saving }}>
+                  <form className="chatgpt-settings__form column" onSubmit={save}>
+                    <DevScope id="f9b4xzq" state={{ workspaceId: workspaceId || '' }}>
+                      <label className="chatgpt-settings__field column">
+                        <span>Default workspace</span>
+                        <SelectDisplay selected={workspaceId || ''} select={value => {
+                          setWorkspaceId(value || null)
+                          setSaved(false)
+                        }} options={[{ value: '', displayValue: 'Default (no workspace)' }, ...workspaces.map(workspace => ({ value: workspace.id, displayValue: workspace.name }))]} disabled={!ready || loading || saving} />
+                      </label>
+                    </DevScope>
+                    <p className="chatgpt-settings__hint">Used when the page loads or you switch accounts. Saving does not change your current workspace. The header picker changes only this session.</p>
+                    <DevScope id="fl8zf4s" state={{ ready, loading, saving }}>
+                      <div className="chatgpt-settings__actions row">
+                        <Button devId="zkt4yfc" type="submit" variant="primary" size="sm" disabled={!ready || loading || saving} loading={saving}>Save default workspace</Button>
+                        <Button devId="3y4uu5o" type="button" variant="ghost" size="sm" disabled={loading || saving} onClick={() => setReload(current => current + 1)}>Reload</Button>
+                      </div>
+                    </DevScope>
+                    <DevScope id="vgvo3tm" state={{ loading, saving, saved }}>
+                      <p className="chatgpt-settings__hint" role="status">{loading ? 'Loading settings…' : saving ? 'Saving…' : saved ? 'Saved. This choice applies on page load or account switch.' : ''}</p>
+                    </DevScope>
+                    {error && <DevScope id="q5vejq5"><p className="chatgpt-settings__error" role="alert">{error}</p></DevScope>}
+                  </form>
+                </DevScope>
+              </CardSection>
+            </Card>
+          </DevScope>
+        )}
+      </section>
+    </DevScope>
   )
 }
 

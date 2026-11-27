@@ -10,11 +10,23 @@ import { ICONS } from '../../harness/src/components/Sidebar/icons.jsx'
 const HARNESS_WORKSPACE = { name: 'harness', cwdPatterns: [/\/harness\/?$/], label: 'harness' }
 const harnessPlugin = createHarnessPlugin({ speech: true, baseUrl: '/harness/api', workspace: HARNESS_WORKSPACE })
 const api = createChatApi()
+const ROUTE_BASE = '/chatgpt'
 const TABS = ['chat', 'files', 'settings']
+
+const tabFromPath = pathname => {
+  const path = pathname.replace(/\/+$/, '') || '/'
+  if (path === ROUTE_BASE) return 'chat'
+  const prefix = `${ROUTE_BASE}/`
+  if (!path.startsWith(prefix)) return 'chat'
+  const name = path.slice(prefix.length).split('/')[0]
+  return TABS.includes(name) ? name : 'chat'
+}
+
+const tabUrl = tab => `${ROUTE_BASE}/${tab}${window.location.search}${window.location.hash}`
 
 const AccountWorkspace = ({ auth, setAuth }) => {
   const accountId = auth?.authenticated ? auth.account?.id : null
-  const [tab, setTab] = useState('chat')
+  const [tab, setTab] = useState(() => tabFromPath(window.location.pathname))
   const [workspaceId, setWorkspaceId] = useState(null)
   const [chatBusy, setChatBusy] = useState(false)
   const [workspaceBusy, setWorkspaceBusy] = useState(false)
@@ -41,11 +53,27 @@ const AccountWorkspace = ({ auth, setAuth }) => {
     return () => controller.abort()
   }, [accountId, reload])
 
+  useEffect(() => {
+    const apply = () => setTab(tabFromPath(window.location.pathname))
+    const current = window.location.pathname.replace(/\/+$/, '') || '/'
+    const next = `${ROUTE_BASE}/${tabFromPath(window.location.pathname)}`
+    if (current !== next) window.history.replaceState(null, '', tabUrl(tabFromPath(window.location.pathname)))
+    window.addEventListener('popstate', apply)
+    return () => window.removeEventListener('popstate', apply)
+  }, [])
+
+  const selectTab = index => {
+    const next = TABS[index] || 'chat'
+    setTab(next)
+    const current = window.location.pathname.replace(/\/+$/, '') || '/'
+    if (current !== `${ROUTE_BASE}/${next}`) window.history.pushState(null, '', tabUrl(next))
+  }
+
   return (
     <div className="chatgpt__shell column">
       <DevScope id="0ch1lkg" state={{ tab, workspaceId: workspaceId || '', chatBusy, workspaceBusy }}>
         <header className="chatgpt__header row">
-          <TabsDisplay index={TABS.indexOf(tab)} select={index => setTab(TABS[index])}>
+          <TabsDisplay index={TABS.indexOf(tab)} select={selectTab}>
             <TabList>
               <Tab>Chat</Tab>
               <Tab>Files</Tab>
