@@ -108,6 +108,7 @@ export const createConversations = (pool, workspaces) => {
         ...state,
         mode,
         fork_mode: mode,
+        inherited_message_ids: copies.map(message => message.id),
         forked_from_response_id: state.previous_response_id ?? null,
         previous_response_id: mode === 'native' ? state.previous_response_id : null,
         head_message_id: mode === 'native' ? copies.find(message => message.source_id === state.head_message_id).id : null

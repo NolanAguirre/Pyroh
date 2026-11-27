@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { Badge, DevScope } from 'component-library'
 import ToolActivity from './ToolActivity.jsx'
+import { messageSpeechId } from './useSpeech.js'
 
 const SUGGESTIONS = [
   {
@@ -37,7 +38,7 @@ const statusTones = {
   interrupted: 'warning',
 }
 
-const Transcript = ({ devId, messages, busy, modelName, filesEnabled, onSuggestion }) => {
+const Transcript = ({ devId, messages, busy, modelName, filesEnabled, onSuggestion, conversationId, speechRef }) => {
   const end = useRef(null)
   const follow = useRef(true)
 
@@ -52,7 +53,7 @@ const Transcript = ({ devId, messages, busy, modelName, filesEnabled, onSuggesti
 
   return (
     <DevScope id={devId} state={{ busy, count: messages.length }}>
-      <div className="transcript column" onScroll={trackScroll} role="log" aria-label="Chat transcript" aria-busy={busy}>
+      <div ref={speechRef} className="transcript column" onScroll={trackScroll} role="log" aria-label="Chat transcript" aria-busy={busy}>
         <div className="transcript__inner column">
           {messages.length === 0 && (
             <div className="transcript__empty column">
@@ -97,7 +98,7 @@ const Transcript = ({ devId, messages, busy, modelName, filesEnabled, onSuggesti
                     )}
                   </header>
                   <ToolActivity devId="9leqilq" activity={message.tool_activity} />
-                  <div className="message__content">
+                  <div className="message__content" data-speech-source-id={message.content ? messageSpeechId(conversationId, message.id) : undefined}>
                     {message.content || (busy ? 'Waiting for a reply…' : message.tool_activity?.length ? 'File activity is shown above.' : 'No text was returned.')}
                   </div>
                   {message.error && <p className="message__error">{message.error}</p>}

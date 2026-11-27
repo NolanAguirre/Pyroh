@@ -16,7 +16,7 @@ const sanitizeSpeechText = async (prompt, withSource = false) => {
   mapSpeechLinks(prepareSpeechMarkdown(prompt, source.edit), label => {
     const index = labels.push(label ? `link to ${label}` : 'link') - 1
     return `\uE000${index}\uE001`
-  }, source.edit)
+  }, source.edit, source.protect)
   const text = source.replace(/\*/g, '')
   // Match the editor's path formats, keeping quoted paths and link destinations together.
   const tokens = /\[([^\]\n]*)\]\(([^)\n]+)\)|`([^`\n]+)`|<([^<>\n]+)>|"([^"\n]+)"|'([^'\n]+)'|[^\s`<>"'()[\]{}]+/g

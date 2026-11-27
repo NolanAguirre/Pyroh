@@ -1,4 +1,5 @@
 import { getTtsMode, getTtsPath, getTtsSelection, getWavenetOptions } from '../../../harness/src/common/ttsMode'
+import { decodeSpeech } from 'component-library'
 
 let uiSettingsSave = Promise.resolve()
 
@@ -159,7 +160,7 @@ const createChatApi = () => {
     const mode = getTtsMode(settings, config)
     const savedSpeed = settings?.chatgptTtsSpeed
     const speed = Number.isFinite(savedSpeed) && savedSpeed >= 0.5 && savedSpeed <= 2 ? savedSpeed : 1
-    const response = await fetch(getTtsPath(mode, 'speech'), {
+    const response = await fetch(getTtsPath(mode, 'speech/aligned'), {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
@@ -170,7 +171,7 @@ const createChatApi = () => {
       const result = await response.json().catch(() => ({}))
       throw new Error(typeof result.error === 'string' ? result.error : 'Could not prepare speech.')
     }
-    return response.blob()
+    return decodeSpeech(await response.json(), text)
   }
 
   return { get, post, sendMessage, exportUrl, transcribeAudio, synthesizeSpeech, getUiSettings, setUiSettings, getVoiceConfig, getTtsVoices, saveChatgptTtsSpeed, saveChatgptTranscriptFontSize }

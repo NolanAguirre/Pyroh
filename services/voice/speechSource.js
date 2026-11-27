@@ -1,6 +1,7 @@
 const createSpeechSource = source => {
   let text = source
   let spans = Array.from({ length: source.length }, (_, start) => ({ start, end: start + 1 }))
+  const protectedRanges = []
 
   // Edits use offsets in the current text. Replacements retain their source range.
   const edit = edits => {
@@ -35,8 +36,12 @@ const createSpeechSource = source => {
     return edit(edits)
   }
 
-  const snapshot = () => ({ text, spans })
-  return { edit, replace, snapshot }
+  const protect = (start, end) => {
+    if (end > start) protectedRanges.push({ start: spans[start].start, end: spans[end - 1].end })
+  }
+
+  const snapshot = () => ({ text, spans, protectedRanges })
+  return { edit, replace, protect, snapshot }
 }
 
 module.exports = createSpeechSource

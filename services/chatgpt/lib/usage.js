@@ -36,7 +36,7 @@ const requestsFor = message => {
   const requests = [...rounds]
   if (raw.id || raw.usage) {
     const index = raw.id ? requests.findIndex(request => request.id === raw.id) : -1
-    if (index >= 0) requests[index] = { ...requests[index], ...raw }
+    if (index >= 0) requests[index] = { ...requests[index], ...raw, completed_at: raw.completed_at ?? requests[index].completed_at }
     else requests.push(raw)
   }
   return requests
@@ -161,7 +161,7 @@ export const createUsage = (pool, { getInheritance, getModelMetadata } = {}) => 
     ])
     return new Map([...groups].map(([id, group]) => {
       const lineage = inheritance?.get(id)
-      const forked = Boolean(group.conversation.parent_conversation_id || group.conversation.source_conversation_id || group.conversation.forked_from_conversation_id)
+      const forked = Boolean(group.conversation.forked_from_id || group.conversation.parent_conversation_id || group.conversation.source_conversation_id || group.conversation.forked_from_conversation_id)
       const marked = group.messages.some(message => message.source_message_id)
       return [id, summarizeConversationUsage({
         ...group,

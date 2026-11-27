@@ -147,6 +147,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, workspaceBusy, onBusy }) =>
   const [metricsError, setMetricsError] = useState('')
   const [draft, setDraftState] = useState('')
   const draftRef = useRef('')
+  const speechRef = useRef(null)
   const setDraft = value => {
     draftRef.current = value
     setDraftState(value)
@@ -181,7 +182,8 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, workspaceBusy, onBusy }) =>
     conversationId: conversation?.id,
     accountId,
     workspaceId,
-    text: messages.at(-1)?.content || '',
+    message: messages.at(-1),
+    speechRef,
   })
 
   useEffect(() => {
@@ -806,6 +808,8 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, workspaceBusy, onBusy }) =>
                 {conversation ? <ChatMetrics metrics={metrics?.conversationId === conversation.id ? metrics : null} loading={metricsLoading} error={metricsError} /> : <p className="chatgpt__hint">Select a chat to see its context and token usage.</p>}
               </div>
             ) : <Transcript
+              speechRef={speechRef}
+              conversationId={conversation?.id}
               devId="kt89bkl"
               key={conversation?.id || 'new'}
               messages={messages}

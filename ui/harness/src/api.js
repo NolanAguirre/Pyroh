@@ -1,4 +1,5 @@
 import { getTtsMode, getTtsPath, getTtsSelection, getWavenetOptions } from './common/ttsMode'
+import { decodeSpeech } from 'component-library'
 
 const fail = async (res) => {
   let body = null
@@ -303,12 +304,12 @@ const api = {
     const mode = getTtsMode(settings, config)
     const savedSpeed = settings?.ttsSpeed
     const speed = Number.isFinite(savedSpeed) && savedSpeed >= 0.5 && savedSpeed <= 2 ? savedSpeed : 1
-    return fetch(at(null, getTtsPath(mode, 'speech')), {
+    return fetch(at(null, getTtsPath(mode, 'speech/aligned')), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ text, speed, ...getTtsSelection(settings, mode), ...getWavenetOptions(settings, mode) }),
       signal,
-    }).then((res) => res.ok ? res.blob() : fail(res))
+    }).then(json).then(result => decodeSpeech(result, text))
   },
   transcribeAudio: async (audio, { signal } = {}) => {
     await uiSettingsSave.catch(() => {})

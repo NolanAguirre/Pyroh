@@ -37,7 +37,7 @@ const closingBracket = (text, start, open, close) => {
 }
 
 // Resolve references before client chunking so their definitions can be far from the link.
-export const mapSpeechLinks = (source, render, onEdits = () => {}) => {
+export const mapSpeechLinks = (source, render, onEdits = () => {}, protect = () => {}) => {
   const references = new Set()
   const definitions = []
   const text = source.replace(/^ {0,3}\[((?:\\.|[^\]\\\n])+)\]:[ \t]*(?:<[^>\n]*>|\S+)[^\n]*(?:\n[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^\n]*\))[ \t]*)?/gm, (definition, key, start) => {
@@ -78,11 +78,13 @@ export const mapSpeechLinks = (source, render, onEdits = () => {}) => {
       linked = true
     } else if (text[end] === '[') {
       const referenceEnd = closingBracket(text, end, '[', ']')
+      if (referenceEnd >= 0) protect(index, referenceEnd + 1)
       if (referenceEnd >= 0 && references.has(referenceKey(text.slice(end + 1, referenceEnd) || label))) {
         end = referenceEnd + 1
         linked = true
       }
     } else if (references.has(referenceKey(label))) linked = true
+    protect(index, end)
     if (linked) {
       const replacement = image ? speechLinkLabel(label) : render(speechLinkLabel(label))
       result += replacement

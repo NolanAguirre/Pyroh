@@ -57,6 +57,8 @@ const readErrorBody = async response => {
 
 export const createProvider = (oauth, config) => {
   const contexts = new WeakMap()
+  const modelCatalogs = new Map()
+  const modelMetadata = (accountId, model) => modelCatalogs.get(accountId)?.get(model) || null
   const jsonError = (body, context) => {
     const sanitized = sanitizeBody(body)
     const message = safeDiagnostic(sanitized?.error?.message) || safeDiagnostic(sanitized?.error) || safeDiagnostic(sanitized?.detail) || safeDiagnostic(sanitized?.detail?.message) || `OpenAI request failed (${context.providerStatus})`
@@ -83,7 +85,12 @@ export const createProvider = (oauth, config) => {
     if (!response.ok) throw await providerError(response)
     const data = await response.json().catch(() => null)
     if (!Array.isArray(data?.models)) throw associate(failure(502, 'OpenAI returned an invalid model catalog'), metadata(response))
-    return data.models.filter(model => model.visibility === 'list' && typeof model.slug === 'string').map(model => ({ id: model.slug, name: model.display_name || model.slug }))
+    const catalog = data.models.filter(model => model.visibility === 'list' && typeof model.slug === 'string').map(model => {
+      const contextWindow = [model.context_window, model.context_window_tokens, model.max_context_tokens].find(value => Number.isSafeInteger(value) && value > 0) ?? null
+      return { id: model.slug, name: model.display_name || model.slug, context_window: contextWindow }
+    })
+    modelCatalogs.set(account.id, new Map(catalog.map(model => [model.id, { model: model.id, contextWindow: model.context_window, source: 'catalog' }])))
+    return catalog
   }
   const open = async (token, model, input, signal, options = {}) => {
     if (options.previous_response_id && options.store === false) throw failure(400, 'Native continuation requires stored responses', 'native_storage_required')
@@ -231,5 +238,5 @@ export const createProvider = (oauth, config) => {
       contexts.delete(body)
     }
   }
-  return { models, open, consume }
+  return { models, modelMetadata, open, consume }
 }

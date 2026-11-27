@@ -2,12 +2,13 @@ const MAX_CHUNK_LENGTH = 1800
 const MAX_SEGMENTS = 128
 const sentenceSegmenter = new Intl.Segmenter('en', { granularity: 'sentence' })
 
-const speechSegments = ({ text, spans }) => {
+const speechSegments = ({ text, spans, protectedRanges = [] }) => {
   const segments = []
   const safeBoundary = index => {
     if (index <= 0 || index >= text.length) return true
     // Link labels and generated narration are atomic source replacements.
     if (spans[index - 1].end > spans[index].start) return false
+    if (protectedRanges.some(range => spans[index - 1].end > range.start && spans[index].start < range.end)) return false
     return !(/[\uD800-\uDBFF]/.test(text[index - 1]) && /[\uDC00-\uDFFF]/.test(text[index]))
   }
 

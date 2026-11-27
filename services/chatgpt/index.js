@@ -26,6 +26,7 @@ import conversationExport from './routes/conversationExport.js'
 import conversationArchive from './routes/conversationArchive.js'
 import conversationPin from './routes/conversationPin.js'
 import conversationMetrics from './routes/conversationMetrics.js'
+import conversationFork from './routes/conversationFork.js'
 import messageCreate from './routes/messageCreate.js'
 import uploadCreate from './routes/uploadCreate.js'
 import upload from './routes/upload.js'
@@ -50,7 +51,13 @@ const oauth = createOAuth(pool, credentials, sessions, config)
 const provider = createProvider(oauth, config)
 const workspaceStore = createWorkspaces(pool)
 const store = createConversations(pool, workspaceStore)
-const usage = createUsage(pool)
+const usage = createUsage(pool, {
+  getInheritance: async (accountId, conversations) => new Map(conversations.map(conversation => [conversation.id, {
+    messageIds: conversation.provider_state?.inherited_message_ids || [],
+    complete: !conversation.forked_from_id || Array.isArray(conversation.provider_state?.inherited_message_ids)
+  }])),
+  getModelMetadata: async (accountId, conversations) => new Map(conversations.map(conversation => [conversation.id, provider.modelMetadata(accountId, conversation.model)]))
+})
 const files = createFiles(config.filesDir)
 const uploads = createUploads(files)
 const turns = createTurns(pool, store, oauth, provider, files)
@@ -83,6 +90,7 @@ app.get('/conversations', conversations(sessions, store, usage))
 app.post('/conversations', conversationCreate(sessions, store, provider))
 app.get('/conversations/:id', conversation(sessions, store))
 app.get('/conversations/:id/metrics', conversationMetrics(sessions, usage))
+app.post('/conversations/:id/fork', conversationFork(sessions, store))
 app.get('/conversations/:id/export', conversationExport(sessions, store))
 app.post('/conversations/:id/archive', conversationArchive(sessions, store))
 app.post('/conversations/:id/pin', conversationPin(sessions, store))
