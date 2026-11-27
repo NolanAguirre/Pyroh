@@ -48,6 +48,7 @@ const CacheTimer = ({ lastActivityAt, active = false, cacheWindowMs = DEFAULT_CA
 
   return (
     <span className={`cache-timer cache-timer--${tone}`} title={`${tooltip}${pendingTooltip}`}>
+      <span className="cache-timer__dot" aria-hidden="true" />
       <span className="cache-timer__label">Cache</span>
       {available && (
         <span
