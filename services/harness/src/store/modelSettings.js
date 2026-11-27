@@ -40,7 +40,7 @@ const builtins = () => [
   id: `harness:${id}`, pluginId: 'harness', label, group: 'Internal services',
   description: 'Runs with native tools disabled. Supported providers: Claude and Cursor.',
   supportedProviders: ['claude', 'cursor'],
-  allowInherit: false, mode: 'ask', default: { provider: 'claude', model: model?.trim() || 'claude-sonnet-5-5' },
+  allowInherit: false, mode: 'ask', default: { provider: 'claude', model: model?.trim() || 'sonnet' },
 }))
 
 const assertProviderMode = (provider, mode) => {
