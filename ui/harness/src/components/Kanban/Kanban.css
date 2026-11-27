@@ -195,7 +195,7 @@
 .kanban__expand { flex-shrink: 0; color: #8ec0ff; font-size: .875rem; text-decoration: none; padding: .5rem; }
 .kanban__expand:hover, .kanban__expand:focus-visible { text-decoration: underline; }
 
-.kanban__board-canvas--rows { display: block; overflow: auto; }
+.kanban__board-canvas--rows { display: block; overflow: auto; padding-top: 0; }
 .kanban__board-canvas--rows > .button { margin-top: 1rem; }
 .kanban__epic-table { border-collapse: separate; border-spacing: 0; table-layout: fixed; width: max-content; }
 .kanban__epic-table th, .kanban__epic-table td { box-sizing: border-box; vertical-align: top; text-align: left; border-right: .0625rem solid #4a5262; border-bottom: .0625rem solid #4a5262; }
