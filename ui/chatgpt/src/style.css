@@ -150,12 +150,23 @@ select:focus,
   overflow: hidden;
 }
 
-.chatgpt__tabs {
-  justify-content: flex-start;
-  gap: 0.35rem;
+.chatgpt__header {
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
   padding: 0.4rem 0.85rem;
   background: var(--bg-sidebar);
   border-bottom: 0.0625rem solid var(--border);
+  flex-shrink: 0;
+}
+
+.chatgpt__tabs {
+  justify-content: flex-start;
+  gap: 0.35rem;
+  padding: 0;
+  background: transparent;
+  border-bottom: 0;
   flex-shrink: 0;
 }
 
@@ -169,11 +180,14 @@ select:focus,
 }
 
 .workspace-picker {
-  flex-shrink: 0;
-  gap: 0.4rem;
-  padding: 0.65rem 0.85rem;
-  background: var(--bg-sidebar);
-  border-bottom: 0.0625rem solid var(--border);
+  flex: 1 1 18rem;
+  align-items: flex-end;
+  gap: 0.35rem;
+  max-width: 42rem;
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  border-bottom: 0;
 }
 
 .workspace-picker__controls,
