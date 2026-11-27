@@ -4,6 +4,7 @@ import { transformWithEsbuild } from 'vite'
 
 const source = realpathSync(fileURLToPath(new URL('../../component-library/src', import.meta.url)))
 const speechLinks = fileURLToPath(new URL('../../services/voice/speechLinks.mjs', import.meta.url))
+const speechMarkdown = fileURLToPath(new URL('../../services/voice/speechMarkdown.mjs', import.meta.url))
 
 const componentLibrary = () => ({
   name: 'component-library-source',
@@ -15,6 +16,7 @@ const componentLibrary = () => ({
         { find: /^component-library$/, replacement: `${source}/index.js` },
         // Resolve from this project even when the library is symlinked outside it.
         { find: '../../../services/voice/speechLinks.mjs', replacement: speechLinks },
+        { find: '../../../services/voice/speechMarkdown.mjs', replacement: speechMarkdown },
         { find: /^component-library\/dist\/component-library\.css$/, replacement: '\0component-library-css' },
       ],
     },
@@ -25,6 +27,7 @@ const componentLibrary = () => ({
       fileURLToPath(new URL('../harness/src/components/WavenetSettings.jsx', import.meta.url)),
       fileURLToPath(new URL('../harness/src/components/WavenetSettings.css', import.meta.url)),
       speechLinks,
+      speechMarkdown,
       source,
     ] } },
     optimizeDeps: {

@@ -8,8 +8,9 @@ const isFilePath = (text) => {
 
 const sanitizeSpeechText = async (prompt) => {
   const { mapSpeechLinks } = await import('./speechLinks.mjs')
+  const { prepareSpeechMarkdown } = await import('./speechMarkdown.mjs')
   const labels = []
-  const text = mapSpeechLinks(prompt, label => {
+  const text = mapSpeechLinks(prepareSpeechMarkdown(prompt), label => {
     const index = labels.push(label ? `link to ${label}` : 'link') - 1
     return `\uE000${index}\uE001`
   }).replace(/\*/g, '')
