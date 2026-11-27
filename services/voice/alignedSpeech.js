@@ -24,7 +24,7 @@ const alignedSpeech = async ({ source, tts, signal, speed, voice, speakerId, opt
     segments.push({ start: sentence.start, end: sentence.end, ...timing, words: sentence.wordTiming.estimate(timing) })
   }
   signal.throwIfAborted()
-  return { ...audio.finish(), segments, wordTiming: 'estimated' }
+  return { ...audio.finish(), segments, highlightExclusions: source.highlightExclusions || [], wordTiming: 'estimated' }
 }
 
 module.exports = alignedSpeech

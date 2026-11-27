@@ -35,7 +35,7 @@ const speechPage = (source, cursor) => {
     if (/[\uD800-\uDBFF]/.test(text[end - 1]) && /[\uDC00-\uDFFF]/.test(text[end])) end -= 1
   }
   return {
-    source: { text: text.slice(cursor, end), spans: spans.slice(cursor, end), protectedRanges },
+    source: { ...source, text: text.slice(cursor, end), spans: spans.slice(cursor, end) },
     nextCursor: end < text.length ? end : null,
   }
 }

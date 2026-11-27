@@ -40,6 +40,16 @@ export const promptSpeechSources = (root, item, text, full = false) => {
   const wholeId = `${sourceId}:provider`
   const whole = captured.text === text ? captureSpeechSource(root, wholeId, text) : null
   if (whole?.mappings?.length) return [whole]
-  if (selected) return selected.map((section) => captureSpeechSource(root, `${sourceId}:section:${section.index}`, section.text))
+  if (selected) {
+    let offset = 0
+    const mappings = selected.flatMap(section => {
+      const source = captureSpeechSource(root, `${sourceId}:section:${section.index}`, section.text)
+      const shifted = source.mappings.map(mapping => ({ ...mapping, start: mapping.start + offset, end: mapping.end + offset }))
+      offset += section.text.length
+      return shifted
+    })
+    // Sections supply DOM mappings, not speech pages. References can span sections.
+    return [{ sourceId: `${sourceId}:${full ? 'prompt' : 'message'}`, text, mappings }]
+  }
   return [{ sourceId: `${sourceId}:${full ? 'prompt' : 'message'}`, text }]
 }
