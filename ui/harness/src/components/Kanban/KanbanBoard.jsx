@@ -419,14 +419,14 @@ const BoardWorkspace = ({ devId, user, onSwitchUser, allBoards, scopedBoardId = 
           </aside>
           </DevScope>
           <main className="kanban__main" inert={Boolean(editor || spawnTarget)} onDragOver={rejectFileDrop} onDrop={rejectFileDrop}>
-            <header className="kanban__board-header">
+            <DevScope id="u4npszy"><header className="kanban__board-header">
               <div className="kanban__eyebrow">{scopedBoardId ? board?.title || 'Workspace board' : `MY WORKSPACE / ${view === 'matrix' ? 'MATRIX' : 'BOARD'}`}</div>
               <DevScope id="86i9hrw"><FormInput type="search" className="kanban__search" field={{ value: search, onChange: (event) => setSearch(event.target.value) }} aria-label={view === 'matrix' ? 'Search cards across all projects' : 'Search cards on this board'} placeholder={view === 'matrix' ? 'Search all projects’ cards…' : 'Search this board’s cards…'} /></DevScope>
               <span role="status">{busy ? 'Saving…' : query ? `${matchingCount} of ${cardCount} cards` : `${cardCount} cards`}</span>
               {!routeError && <KanbanAssistant key={view === 'matrix' ? 'matrix' : activeId} board={view === 'matrix' ? null : board} boards={boards} workspaceId={scopedBoardId ? workspaceId : undefined} />}
-              {scopedBoardId && <Button variant="ghost" size="sm" disabled={busy} onClick={onSwitchUser}>Switch user</Button>}
-              {scopedBoardId && board && <a className="kanban__expand" href={fullPageUrl.href} aria-label={`Open ${board.title} full page`}>Full page <span aria-hidden="true">↗</span></a>}
-            </header>
+              {scopedBoardId && <Button devId="u0xllzl" variant="ghost" size="sm" disabled={busy} onClick={onSwitchUser}>Switch user</Button>}
+              {scopedBoardId && board && <DevScope id="2nhp82l"><a className="kanban__expand" href={fullPageUrl.href} aria-label={`Open ${board.title} full page`}>Full page <span aria-hidden="true">↗</span></a></DevScope>}
+            </header></DevScope>
             {error && !editor && <div className="kanban__error-banner" role="alert">{error}<Button variant="secondary" size="sm" disabled={busy} onClick={() => setError('')} devId="vva6h9m">Dismiss</Button></div>}
             {agentNotice && <p role="status">{agentNotice}</p>}
             {routeError && <div className="kanban__error-banner" role="alert">{routeError}</div>}
