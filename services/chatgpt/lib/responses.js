@@ -15,21 +15,19 @@ const addUsage = (total, value) => {
 }
 
 export const createResponses = (provider, files) => {
-  const run = async ({ token, model, input, signal, accountId, workspaceId, filesEnabled, contextMode = 'native', previousResponseId = null, instructions = null, tools = null, onDelta, onText, onState, onTool }) => {
+  const run = async ({ token, model, input, signal, accountId, workspaceId, filesEnabled, instructions = null, tools = null, onDelta, onText, onState, onTool }) => {
     const session = filesEnabled ? files.createSession(accountId, workspaceId) : null
     const activity = []
     const rounds = []
     const seenCalls = new Set()
     const contextOutput = []
-    const native = contextMode === 'native'
     const requestContext = {
-      mode: contextMode,
-      previous_response_id: previousResponseId,
+      mode: 'replay',
+      previous_response_id: null,
       instructions: instructions ?? (filesEnabled ? fileInstructions : null),
       tools: tools ?? fileTools,
       files_enabled: filesEnabled
     }
-    let previous = previousResponseId
     let usage = null
     let raw = null
     let status = 'interrupted'
@@ -44,8 +42,7 @@ export const createResponses = (provider, files) => {
         let roundText = ''
         if (Buffer.byteLength(JSON.stringify(input)) > INPUT_LIMIT) throw failure(502, 'The response context limit was reached.', 'tool_context_limit')
         const options = {
-          store: native,
-          ...(native && previous ? { previous_response_id: previous } : {}),
+          store: false,
           ...(requestContext.instructions !== null ? { instructions: requestContext.instructions } : {}),
           include: ['reasoning.encrypted_content'],
           ...(filesEnabled ? {
@@ -89,7 +86,6 @@ export const createResponses = (provider, files) => {
           return false
         })
         signal.throwIfAborted()
-        if (native && (terminal.store !== true || typeof terminal.id !== 'string' || !terminal.id)) throw failure(502, 'The provider did not confirm response storage. Native continuation is unavailable for this response. You can explicitly fork using replay compatibility.', 'native_storage_unconfirmed')
         contextOutput.push(...terminal.output)
         const calls = terminal.output.filter(item => item.type === 'function_call')
         if (!calls.length) {
@@ -102,11 +98,7 @@ export const createResponses = (provider, files) => {
           if (!call.call_id || typeof call.call_id !== 'string' || seenCalls.has(call.call_id) || typeof call.name !== 'string' || typeof call.arguments !== 'string' || (call.status && call.status !== 'completed')) throw failure(502, 'OpenAI returned an invalid or duplicate file call', 'invalid_tool_call')
           seenCalls.add(call.call_id)
         }
-        // Native chains already contain output items. Replay must send them again.
-        if (native) {
-          previous = terminal.id
-          input = []
-        } else input.push(...terminal.output)
+        input.push(...terminal.output)
         for (const call of calls) {
           signal.throwIfAborted()
           let args

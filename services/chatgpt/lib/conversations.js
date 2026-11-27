@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { failure, requireUuid } from './errors.js'
 
 export const conversationState = (row, history = []) => {
-  const state = { mode: 'replay', ...row.provider_state }
+  // ChatGPT requires stateless requests, including for chats previously saved in native mode.
+  const state = { ...row.provider_state, mode: 'replay', previous_response_id: null, head_message_id: null }
   const latest = history.findLast(message => message.role === 'assistant' && message.status === 'completed')?.provider_response
   if (state.instructions === undefined && latest) state.instructions = latest.request_context?.instructions ?? latest.instructions ?? null
   if (state.tools === undefined && latest) state.tools = latest.request_context?.tools ?? (latest.tools?.length ? latest.tools : null)
@@ -29,7 +30,7 @@ export const publicConversation = row => {
     created_at: row.created_at,
     updated_at: row.updated_at,
     context_mode: state.mode,
-    can_fork_native: state.mode === 'native' && Boolean(state.previous_response_id && state.head_message_id),
+    can_fork_native: false,
     previous_response_id: state.previous_response_id ?? null,
     forked_from_id: row.forked_from_id ?? null,
     forked_from_response_id: state.forked_from_response_id ?? null,
@@ -81,7 +82,7 @@ export const createConversations = (pool, workspaces) => {
   }
   const create = async (accountId, model, workspaceId = null) => {
     const scope = await workspaces.resolve(accountId, workspaceId)
-    const result = await pool.query('INSERT INTO chatgpt.conversations (id, account_id, workspace_id, model, provider_state) VALUES ($1, $2, $3, $4, $5) RETURNING *', [randomUUID(), accountId, scope, model, { mode: 'native' }])
+    const result = await pool.query('INSERT INTO chatgpt.conversations (id, account_id, workspace_id, model, provider_state) VALUES ($1, $2, $3, $4, $5) RETURNING *', [randomUUID(), accountId, scope, model, { mode: 'replay' }])
     return publicConversation(result.rows[0])
   }
   const rename = async (accountId, id, title) => {
@@ -91,9 +92,10 @@ export const createConversations = (pool, workspaces) => {
     if (!result.rows[0]) throw failure(404, 'Conversation not found')
     return publicConversation(result.rows[0])
   }
-  const fork = async (accountId, id, mode = 'native') => {
+  const fork = async (accountId, id, mode = 'replay') => {
     requireUuid(id)
     if (!['native', 'replay'].includes(mode)) throw failure(400, 'Fork mode must be native or replay')
+    if (mode === 'native') throw failure(409, 'ChatGPT does not store responses. Use mode: replay to copy the available context.', 'native_fork_unavailable')
     const connection = await pool.connect()
     try {
       await connection.query('BEGIN')
@@ -108,7 +110,6 @@ export const createConversations = (pool, workspaces) => {
       const history = await messages(id, connection)
       if (history.some(message => ['pending', 'streaming'].includes(message.status))) throw failure(409, 'Wait for the response to finish before forking', 'conversation_busy')
       const state = conversationState(source, history)
-      if (mode === 'native' && (state.mode !== 'native' || !state.previous_response_id || !history.some(message => message.id === state.head_message_id && message.status === 'completed'))) throw failure(409, 'This chat has no confirmed stored response. Use mode: replay explicitly to copy the available context.', 'native_fork_unavailable')
       const forkId = randomUUID()
       const copies = history.map(message => ({ source_id: message.id, id: randomUUID() }))
       const nextState = {
@@ -116,9 +117,9 @@ export const createConversations = (pool, workspaces) => {
         mode,
         fork_mode: mode,
         inherited_message_ids: copies.map(message => message.id),
-        forked_from_response_id: state.previous_response_id ?? null,
-        previous_response_id: mode === 'native' ? state.previous_response_id : null,
-        head_message_id: mode === 'native' ? copies.find(message => message.source_id === state.head_message_id).id : null
+        forked_from_response_id: source.provider_state?.previous_response_id ?? null,
+        previous_response_id: null,
+        head_message_id: null
       }
       const result = await connection.query('INSERT INTO chatgpt.conversations (id, account_id, workspace_id, forked_from_id, title, model, provider_state) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *', [forkId, accountId, source.workspace_id, id, `${source.title} (fork)`, source.model, nextState])
       // Keep original timestamps: copying a transcript does not generate cache activity.

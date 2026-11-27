@@ -62,8 +62,7 @@ export const createTurns = (pool, conversations, oauth, provider, files) => {
         ...providerState,
         ...(context ? { instructions: context.instructions, tools: context.tools, files_enabled: context.files_enabled } : {}),
         last_cache_activity_at: activity?.completed_at ?? providerState.last_cache_activity_at,
-        last_cache_hit_at: hit?.completed_at ?? providerState.last_cache_hit_at,
-        ...(status === 'completed' && providerState.mode === 'native' ? { previous_response_id: raw.id, head_message_id: assistant.id } : {})
+        last_cache_hit_at: hit?.completed_at ?? providerState.last_cache_hit_at
       }
       transactionOpen = true
       await connection.query('BEGIN')
@@ -89,10 +88,7 @@ export const createTurns = (pool, conversations, oauth, provider, files) => {
       const history = await conversations.messages(id, connection)
       providerState = conversationState(conversation, history)
       filesEnabled ??= providerState.files_enabled ?? true
-      const headIndex = providerState.previous_response_id ? history.findIndex(message => message.id === providerState.head_message_id) : -1
-      if (providerState.mode === 'native' && providerState.previous_response_id && headIndex < 0) throw failure(409, 'The saved native context is unavailable. Explicitly fork using replay compatibility to continue.', 'native_context_unavailable')
-      const contextHistory = providerState.mode === 'native' && providerState.previous_response_id ? history.slice(headIndex + 1) : history
-      const input = contextHistory.filter(message => message.status === 'completed' && ['user', 'assistant', 'developer'].includes(message.role)).flatMap(message => {
+      const input = history.filter(message => message.status === 'completed' && ['user', 'assistant', 'developer'].includes(message.role)).flatMap(message => {
         if (message.role === 'assistant' && Array.isArray(message.provider_response?.context_output)) return message.provider_response.context_output
         return [{ role: message.role, content: message.content }]
       })
@@ -129,8 +125,6 @@ export const createTurns = (pool, conversations, oauth, provider, files) => {
         accountId: account.id,
         workspaceId: conversation.workspace_id,
         filesEnabled,
-        contextMode: providerState.mode,
-        previousResponseId: providerState.previous_response_id,
         instructions: providerState.instructions,
         tools: providerState.tools,
         onDelta: async delta => {

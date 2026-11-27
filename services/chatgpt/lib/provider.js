@@ -93,13 +93,13 @@ export const createProvider = (oauth, config) => {
     return catalog
   }
   const open = async (token, model, input, signal, options = {}) => {
-    if (options.previous_response_id && options.store === false) throw failure(400, 'Native continuation requires stored responses', 'native_storage_required')
+    if (options.previous_response_id) throw failure(400, 'ChatGPT continuation requires replaying the saved context', 'native_storage_unavailable')
     let response
     try {
       response = await fetch(`${config.resource}/responses`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-        body: JSON.stringify({ model, input, store: true, stream: true, ...options }),
+        body: JSON.stringify({ model, input, stream: true, ...options, store: false }),
         signal,
         redirect: 'error'
       })
