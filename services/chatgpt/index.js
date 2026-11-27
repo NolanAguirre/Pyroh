@@ -54,7 +54,7 @@ const sessions = createSessions(pool, config)
 const oauth = createOAuth(pool, credentials, sessions, config)
 const provider = createProvider(oauth, config)
 const workspaceStore = createWorkspaces(pool)
-const settingsStore = createSettings(pool, workspaceStore)
+const settingsStore = createSettings(pool, workspaceStore, provider)
 const store = createConversations(pool, workspaceStore)
 const usage = createUsage(pool, {
   getInheritance: async (accountId, conversations) => new Map(conversations.map(conversation => [conversation.id, {

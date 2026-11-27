@@ -327,15 +327,20 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, workspaceBusy, onBusy }) =>
       const results = await Promise.allSettled([
         api.get(listPath(false, workspaceId), { signal }),
         planEnabled ? api.get('/models', { signal }) : Promise.resolve({ models: [] }),
+        api.get(`/settings?account_id=${encodeURIComponent(accountId)}`, { signal }),
       ])
       if (!active || signal.aborted) return
-      const [chats, catalog] = results
+      const [chats, catalog, preferences] = results
       if (chats.status === 'fulfilled') setConversations(chats.value.conversations)
       if (catalog.status === 'fulfilled') {
-        setModels(catalog.value.models)
-        setModel(catalog.value.models[0]?.id || '')
+        const catalogModels = catalog.value.models
+        setModels(catalogModels)
+        const preferredModel = preferences.status === 'fulfilled' ? preferences.value.settings?.default_model : null
+        setModel(catalogModels.some(item => item.id === preferredModel) ? preferredModel : (catalogModels[0]?.id || ''))
+        const preferredEffort = preferences.status === 'fulfilled' ? preferences.value.settings?.default_reasoning_effort : null
+        setReasoningEffort(REASONING_EFFORTS.some(item => item.id === preferredEffort) ? preferredEffort : 'medium')
       }
-      const failed = results.find(result => result.status === 'rejected')
+      const failed = [chats, catalog].find(result => result.status === 'rejected')
       if (failed) setError(failed.reason.message)
       setLoading(false)
       if (planEnabled) {
