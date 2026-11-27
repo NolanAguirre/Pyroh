@@ -14,6 +14,7 @@ const MAX_TRANSCRIPT_FONT_SIZE = 24
 
 const UiSettingsForm = ({ devId, workspaceId, transcriptFontSize, onTranscriptFontSize, maxSubagentDepth, onMaxSubagentDepth, ttsSpeed = 1, onTtsSpeed, ttsMode = 'cloud', onTtsMode, ttsVoice = '', ttsSpeakerId = '', onTtsSelection, ttsSelectionSaving, audioAutoSubmit = false, onAudioAutoSubmit, audioAutoSubmitSaving, error, hotkeySettings }) => {
   const [tab, setTab] = useState(0)
+  const [modelsTab, setModelsTab] = useState(0)
   const [spellcheck, setSpellcheck] = useState(null)
   const [voiceConfig, setVoiceConfig] = useState(null)
   // Whether the categorizer is configured, and the saved on/off choice.
@@ -146,12 +147,24 @@ const UiSettingsForm = ({ devId, workspaceId, transcriptFontSize, onTranscriptFo
             <Tab devId="nuw4hjy">General</Tab>
             <Tab devId="ajzjh8e">Hotkeys</Tab>
             <Tab devId="itk95lc">Remotes</Tab>
-            <Tab devId="sessiondefaults">Session defaults</Tab>
             <Tab devId="modelsettings">Models</Tab>
           </TabList>
         </TabsDisplay>
         <div className="ui-settings__body">
-        {tab === 4 ? <ModelSettings key={workspaceId || 'global'} workspaceId={workspaceId} /> : tab === 3 ? <SessionDefaultsSettings /> : tab === 2 ? <RemoteSettings /> : tab === 1 ? <HotkeySettings devId="wbt9ktk" {...hotkeySettings} /> : <div className="ui-settings__general">
+        {tab === 3 ? <div className="column">
+          <TabsDisplay index={modelsTab} select={setModelsTab}>
+            <TabList>
+              <Tab devId="modeltargets">Modes and nodes</Tab>
+              <Tab devId="sessiondefaults">New session defaults</Tab>
+            </TabList>
+          </TabsDisplay>
+          <div hidden={modelsTab !== 0}>
+            <ModelSettings key={workspaceId || 'global'} workspaceId={workspaceId} />
+          </div>
+          <div hidden={modelsTab !== 1}>
+            <SessionDefaultsSettings />
+          </div>
+        </div> : tab === 2 ? <RemoteSettings /> : tab === 1 ? <HotkeySettings devId="wbt9ktk" {...hotkeySettings} /> : <div className="ui-settings__general">
         <DevScope id="p4c8n2s" state={{ spellcheck }}>
           <p className="field ui-settings__card">
             <span className="field__label">Spellcheck</span>

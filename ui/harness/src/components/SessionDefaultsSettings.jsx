@@ -8,8 +8,8 @@ import ClaudeSettings from './ClaudeSettings'
 import { DEFAULT_CODEX_SETTINGS, DEFAULT_GROK_SETTINGS, DEFAULT_CLAUDE_SETTINGS, providerSessionDefaults } from '../newSessionDefaults'
 
 const CONTEXTS = [
-  { id: 'harness', label: 'Harness', description: 'New sessions opened in Harness, including keyboard shortcuts.' },
-  { id: 'external', label: 'External callers', description: 'New sessions from the dev inspector, CLI, and API callers.' },
+  { id: 'harness', label: 'New sessions in Harness', description: 'Starting settings for sessions opened in Harness, including keyboard shortcuts.' },
+  { id: 'external', label: 'New sessions from API', description: 'Starting settings for API sessions, including Dev Inspector and CLI. Saved separately from Harness sessions.' },
 ]
 
 const SessionDefaultsSettings = () => {

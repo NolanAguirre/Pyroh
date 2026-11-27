@@ -49,13 +49,14 @@ const normalizePreset = (value) => {
   return preset
 }
 
-const catalogPreset = (provider, catalog) => {
+const catalogPreset = (provider, catalog, context) => {
   if (!listProviders().includes(provider)) throw invalid(`unknown provider: ${provider}`)
   const models = catalog[provider] || []
   const model = models.find((entry) => entry.isDefault) || models[0]
+  const reasoningEffort = context === 'external' && provider === 'codex' ? 'high' : model?.defaultReasoningEffort
   const options = Object.hasOwn(NORMALIZERS, provider)
-    ? { [provider]: normalizeOptions(provider, model?.defaultReasoningEffort
-      ? { reasoningEffort: model.defaultReasoningEffort } : {}) }
+    ? { [provider]: normalizeOptions(provider, reasoningEffort
+      ? { reasoningEffort } : {}) }
     : {}
   return { provider, model: model?.id || null, ...options }
 }
@@ -72,12 +73,12 @@ const initialDefaults = (catalog) => ({
   },
 })
 
-const normalizeContext = (value, catalog, previous) => {
+const normalizeContext = (value, catalog, context, previous) => {
   requireObject(value, 'session defaults context')
   const { providers: entries, ...legacy } = value
   const preset = normalizePreset({ ...legacy, model: legacy.model === undefined && entries !== undefined ? null : legacy.model })
   const providers = Object.fromEntries(listProviders().map(provider => [
-    provider, previous?.providers?.[provider] || catalogPreset(provider, catalog),
+    provider, previous?.providers?.[provider] || catalogPreset(provider, catalog, context),
   ]))
   if (entries === undefined) {
     // Old clients can still save their preset without erasing other providers.
@@ -96,6 +97,9 @@ const normalizeContext = (value, catalog, previous) => {
       providers[provider] = normalizePreset({ ...entry, provider })
     }
   }
+  if (context === 'external' && !providers.codex.codex.reasoningEffort) {
+    providers.codex = { ...providers.codex, codex: { ...providers.codex.codex, reasoningEffort: 'high' } }
+  }
   // Keep the selected preset at the top level for existing readers.
   return { ...providers[preset.provider], providers }
 }
@@ -103,12 +107,12 @@ const normalizeContext = (value, catalog, previous) => {
 const getSessionDefaults = (writeDir) => {
   const catalog = readJson(MODELS_FILE, {})
   const defaults = Object.fromEntries(Object.entries(initialDefaults(catalog))
-    .map(([context, preset]) => [context, normalizeContext(preset, catalog)]))
+    .map(([context, preset]) => [context, normalizeContext(preset, catalog, context)]))
   const stored = readSection('sessionDefaults', storageOptions(writeDir))
   for (const context of CONTEXTS) {
     if (stored?.[context] === undefined) continue
     try {
-      defaults[context] = normalizeContext(stored[context], catalog)
+      defaults[context] = normalizeContext(stored[context], catalog, context)
     } catch (err) {
       if (err.status !== 400) throw err
     }
@@ -123,7 +127,7 @@ const saveSessionDefaults = (value, writeDir) => {
   }
   const catalog = readJson(MODELS_FILE, {})
   const previous = getSessionDefaults(writeDir)
-  const saved = Object.fromEntries(CONTEXTS.map((context) => [context, normalizeContext(value[context], catalog, previous[context])]))
+  const saved = Object.fromEntries(CONTEXTS.map((context) => [context, normalizeContext(value[context], catalog, context, previous[context])]))
   updateSection('sessionDefaults', () => saved, storageOptions(writeDir))
   return saved
 }
@@ -134,7 +138,7 @@ const resolveSessionDefaults = (request = {}, writeDir) => {
   const context = validateContext(request.defaultsContext === undefined ? 'external' : request.defaultsContext)
   const saved = getSessionDefaults(writeDir)[context]
   const provider = request.provider === undefined ? saved.provider : request.provider
-  const base = Object.hasOwn(saved.providers, provider) ? saved.providers[provider] : catalogPreset(provider, readJson(MODELS_FILE, {}))
+  const base = Object.hasOwn(saved.providers, provider) ? saved.providers[provider] : catalogPreset(provider, readJson(MODELS_FILE, {}), context)
   const model = request.model === undefined ? base.model : request.model
   const resolved = { provider, model }
   if (Object.hasOwn(NORMALIZERS, provider)) {
