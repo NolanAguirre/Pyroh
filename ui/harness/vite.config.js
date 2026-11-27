@@ -8,6 +8,7 @@ const PORT = Number(process.env.PORT || 6001)
 const KANBAN_API_URL = process.env.KANBAN_API_URL || 'http://127.0.0.1:6011'
 
 const libRoot = realpathSync(fileURLToPath(new URL('../../component-library', import.meta.url)))
+const speechLinks = fileURLToPath(new URL('../../services/voice/speechLinks.mjs', import.meta.url))
 const triggersRoot = realpathSync(fileURLToPath(new URL('../../packages/prompt-triggers', import.meta.url)))
 const kanbanProxy = {
   target: KANBAN_API_URL,
@@ -23,6 +24,8 @@ export default defineConfig({
   resolve: {
     alias: [
       { find: /^component-library$/, replacement: `${libRoot}/src/index.js` },
+      // Resolve from this project even when the library is symlinked outside it.
+      { find: '../../../services/voice/speechLinks.mjs', replacement: speechLinks },
       { find: /^prompt-triggers$/, replacement: `${triggersRoot}/index.js` },
     ],
     dedupe: ['react', 'react-dom', 'react-virtuoso'],
@@ -34,7 +37,7 @@ export default defineConfig({
     allowedHosts: true,
     proxy: { '/harness/kanban-api/': kanbanProxy },
     fs: {
-      allow: [searchForWorkspaceRoot(process.cwd()), libRoot, triggersRoot, fileURLToPath(new URL('../../services/voice/speechLinks.mjs', import.meta.url))],
+      allow: [searchForWorkspaceRoot(process.cwd()), libRoot, triggersRoot, speechLinks],
     },
     watch: {
       usePolling: true,
