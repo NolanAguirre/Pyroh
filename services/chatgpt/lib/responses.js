@@ -1,7 +1,7 @@
 import { failure, providerFailure } from './errors.js'
 import { fileTools, fileInstructions } from './files.js'
 
-const ROUND_LIMIT = 8
+const ROUND_LIMIT = 30
 const CALL_LIMIT = 32
 const INPUT_LIMIT = 8 * 1024 * 1024
 

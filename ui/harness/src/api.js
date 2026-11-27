@@ -296,7 +296,7 @@ const api = {
     const mode = getTtsMode(settings, config)
     return fetch(at(null, getTtsPath(mode, 'voices')), { signal, cache: 'no-store' }).then(json)
   },
-  synthesizeSpeech: async (text, { signal } = {}) => {
+  synthesizeSpeech: async (text, { signal, cursor } = {}) => {
     await uiSettingsSave
     const [{ settings }, config] = await Promise.all([
       fetch(at(null, '/api/ui'), { signal, cache: 'no-store' }).then(json),
@@ -308,7 +308,7 @@ const api = {
     return fetch(at(null, getTtsPath(mode, 'speech/aligned')), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, speed, ...getTtsSelection(settings, mode), ...getWavenetOptions(settings, mode) }),
+      body: JSON.stringify({ text, cursor, speed, ...getTtsSelection(settings, mode), ...getWavenetOptions(settings, mode) }),
       signal,
     }).then(json).then(result => decodeSpeech(result, text))
   },

@@ -5,6 +5,7 @@ const { parsePitch, parsePronunciationDictionary, dictionaryError, applyPronunci
 const config = require('./config')
 const sanitizeSpeechText = require('./sanitizeSpeechText')
 const alignedSpeech = require('./alignedSpeech')
+const speechPage = require('./speechPage')
 
 const maxActiveRequests = 1
 let activeRequests = 0
@@ -21,10 +22,24 @@ const createSpeechRoute = ({ tts, available = config.ttsAvailable, wavenet = fal
     if (!req.body || Array.isArray(req.body) || typeof req.body.text !== 'string' || !req.body.text.trim()) {
       return res.status(400).json({ error: 'text must be a nonempty string' })
     }
-    if (req.body.text.length > 4000 || Buffer.byteLength(req.body.text, 'utf8') > 16000) {
+    const paged = aligned && req.body.cursor !== undefined
+    if (paged && (req.body.text.length > 1000000 || Buffer.byteLength(req.body.text, 'utf8') > 4000000)) {
+      return res.status(413).json({ error: 'text exceeds the limit of 1000000 UTF-16 code units or 4000000 UTF-8 bytes' })
+    }
+    if (!paged && (req.body.text.length > 4000 || Buffer.byteLength(req.body.text, 'utf8') > 16000)) {
       return res.status(413).json({ error: 'text exceeds the limit of 4000 UTF-16 code units or 16000 UTF-8 bytes' })
     }
-    const source = await sanitizeSpeechText(req.body.text, aligned)
+    let source = await sanitizeSpeechText(req.body.text, aligned)
+    let nextCursor = null
+    if (paged) {
+      try {
+        const page = speechPage(source, req.body.cursor)
+        source = page.source
+        nextCursor = page.nextCursor
+      } catch (error) {
+        return res.status(error.status || 400).json({ error: error.message })
+      }
+    }
     const text = aligned ? source.text : source
     if (!text.trim()) {
       return res.status(400).json({ error: 'text must be a nonempty string' })
@@ -80,7 +95,7 @@ const createSpeechRoute = ({ tts, available = config.ttsAvailable, wavenet = fal
           options: wavenet ? { pitch, pronunciationDictionary } : undefined,
         })
         if (timedOut || req.aborted || res.destroyed) return
-        return res.status(200).json(result)
+        return res.status(200).json({ ...result, ...(paged ? { nextCursor } : {}) })
       }
       const audio = await tts.synthesize(text, controller.signal, speed, voice, speakerId, {
         cache: true,
@@ -108,12 +123,12 @@ const createSpeechRoute = ({ tts, available = config.ttsAvailable, wavenet = fal
   const bodyError = (err, req, res, next) => {
     if (req.aborted || res.destroyed) return
     if (res.headersSent) return next(err)
-    if (err.type === 'entity.too.large') return res.status(413).json({ error: 'JSON body exceeds the 32 KiB limit' })
+    if (err.type === 'entity.too.large') return res.status(413).json({ error: `JSON body exceeds the ${aligned ? '8 MiB' : '32 KiB'} limit` })
     if (err.status === 415) return res.status(415).json({ error: 'Send uncompressed UTF-8 application/json' })
     return res.status(400).json({ error: 'Send valid JSON with a nonempty text string' })
   }
 
-  return { handlers: [validateRequest, express.json({ limit: '32kb', inflate: false }), speechRoute, bodyError] }
+  return { handlers: [validateRequest, express.json({ limit: aligned ? '8mb' : '32kb', inflate: false }), speechRoute, bodyError] }
 }
 
 module.exports = createSpeechRoute

@@ -148,7 +148,7 @@ const createChatApi = () => {
     return uiSettingsSave
   }
 
-  const synthesizeSpeech = async (text, { signal } = {}) => {
+  const synthesizeSpeech = async (text, { signal, cursor } = {}) => {
     const [settings, config] = await Promise.all([
       getUiSettings({ signal }),
       fetch('/api/voice/config', { signal, cache: 'no-store', credentials: 'same-origin' }).then(async response => {
@@ -164,7 +164,7 @@ const createChatApi = () => {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, speed, ...getTtsSelection(settings, mode), ...getWavenetOptions(settings, mode) }),
+      body: JSON.stringify({ text, cursor, speed, ...getTtsSelection(settings, mode), ...getWavenetOptions(settings, mode) }),
       signal,
     })
     if (!response.ok) {

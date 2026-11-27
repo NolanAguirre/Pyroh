@@ -10,16 +10,16 @@ const createSpeechSource = source => {
     let cursor = 0
     for (const { start, end, replacement } of edits) {
       pieces.push(text.slice(cursor, start), replacement)
-      nextSpans.push(...spans.slice(cursor, start))
+      for (const span of spans.slice(cursor, start)) nextSpans.push(span)
       const span = {
         start: spans[start]?.start ?? source.length,
         end: spans[end - 1]?.end ?? spans[start]?.start ?? source.length,
       }
-      nextSpans.push(...Array.from({ length: replacement.length }, () => span))
+      replacement.split('').forEach(() => nextSpans.push(span))
       cursor = end
     }
     pieces.push(text.slice(cursor))
-    nextSpans.push(...spans.slice(cursor))
+    for (const span of spans.slice(cursor)) nextSpans.push(span)
     text = pieces.join('')
     spans = nextSpans
     return text
