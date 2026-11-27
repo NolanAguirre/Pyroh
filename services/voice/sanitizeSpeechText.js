@@ -6,8 +6,13 @@ const isFilePath = (text) => {
   return /\/[^/\r\n]+\.[a-z\d][a-z\d_-]*$/i.test(value) && !value.includes('\0')
 }
 
-const sanitizeSpeechText = (prompt) => {
-  const text = prompt.replace(/\*/g, '')
+const sanitizeSpeechText = async (prompt) => {
+  const { mapSpeechLinks } = await import('./speechLinks.mjs')
+  const labels = []
+  const text = mapSpeechLinks(prompt, label => {
+    const index = labels.push(label ? `link to ${label}` : 'link') - 1
+    return `\uE000${index}\uE001`
+  }).replace(/\*/g, '')
   // Match the editor's path formats, keeping quoted paths and link destinations together.
   const tokens = /\[([^\]\n]*)\]\(([^)\n]+)\)|`([^`\n]+)`|<([^<>\n]+)>|"([^"\n]+)"|'([^'\n]+)'|[^\s`<>"'()[\]{}]+/g
   let result = ''
@@ -34,6 +39,7 @@ const sanitizeSpeechText = (prompt) => {
     cursor = end
   }
   return (result + text.slice(cursor)).replace(/[^\S\r\n]+/g, ' ').replace(/ +([,.;!?])/g, '$1').trim()
+    .replace(/\uE000(\d+)\uE001/g, (token, index) => labels[Number(index)] ?? token)
 }
 
 module.exports = sanitizeSpeechText

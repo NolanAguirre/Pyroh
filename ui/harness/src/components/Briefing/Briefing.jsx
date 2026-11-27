@@ -2,6 +2,7 @@ import { useEffect, useId, useRef } from 'react'
 import { Button } from 'component-library'
 import MarkdownPreview from '../../common/MarkdownPreview'
 import useSpeech from '../../common/useSpeech'
+import renderedSpeechText from '../../common/renderedSpeechText'
 import { selectionFromUrl } from '../../appUrl'
 import './Briefing.css'
 
@@ -49,7 +50,7 @@ const Briefing = ({ briefing, onOpenSession }) => {
   const report = state?.report
   const pending = state?.pending
   const speech = useSpeech({ resetKey: report?.generatedAt, readingStatus: 'Reading the briefing…' })
-  const readReport = () => speech.toggle(reportText.current?.innerText || '')
+  const readReport = () => speech.toggle(renderedSpeechText(reportText.current))
 
   useEffect(() => {
     const trigger = document.activeElement

@@ -1,4 +1,4 @@
-import { getTtsMode, getTtsPath, getTtsSelection } from './common/ttsMode'
+import { getTtsMode, getTtsPath, getTtsSelection, getWavenetOptions } from './common/ttsMode'
 
 const fail = async (res) => {
   let body = null
@@ -306,7 +306,7 @@ const api = {
     return fetch(at(null, getTtsPath(mode, 'speech')), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, speed, ...getTtsSelection(settings, mode) }),
+      body: JSON.stringify({ text, speed, ...getTtsSelection(settings, mode), ...getWavenetOptions(settings, mode) }),
       signal,
     }).then((res) => res.ok ? res.blob() : fail(res))
   },

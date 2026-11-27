@@ -1,3 +1,4 @@
+const { parsePitch, parsePronunciationDictionary, dictionaryError } = require('../../../wavenet/pronunciation')
 const paths = require('./paths')
 const { readJson } = require('./jsonFile')
 const { readSection, updateSection } = require('./metadata')
@@ -91,6 +92,8 @@ const normalize = (stored) => {
     ttsSpeed: ttsSpeed == null ? DEFAULT_TTS_SPEED : ttsSpeed,
     chatgptTtsSpeed: chatgptTtsSpeed == null ? DEFAULT_TTS_SPEED : chatgptTtsSpeed,
     ttsMode: ttsMode ?? 'cloud',
+    ttsPitch: parsePitch(stored?.ttsPitch) ?? 0,
+    ttsPronunciationDictionary: parsePronunciationDictionary(stored?.ttsPronunciationDictionary) ?? [],
     // Legacy selections without a mode belong to the old local default.
     ttsVoice: ttsMode ? parseTtsVoice(stored && stored.ttsVoice) ?? '' : '',
     ttsSpeakerId: ttsMode ? parseTtsSpeakerId(stored && stored.ttsSpeakerId) ?? '' : '',
@@ -112,13 +115,15 @@ const updateUiSettings = (patch, writeDir) => normalize(updateSection('ui', (sto
     ['cleanSpeechToTextPrompts', parseBoolean],
     ['ttsSpeed', parseTtsSpeed, MIN_TTS_SPEED, MAX_TTS_SPEED],
     ['chatgptTtsSpeed', parseTtsSpeed, MIN_TTS_SPEED, MAX_TTS_SPEED],
+    ['ttsPitch', parsePitch, -20, 20],
+    ['ttsPronunciationDictionary', parsePronunciationDictionary],
     ['ttsMode', parseTtsMode],
     ['ttsVoice', parseTtsVoice],
     ['ttsSpeakerId', parseTtsSpeakerId],
     ['hotkeys', parseHotkeys],
   ]
   if (!fields.some(([key]) => Object.prototype.hasOwnProperty.call(patch || {}, key))) {
-    const err = new Error('transcriptFontSize, chatgptTranscriptFontSize, maxSubagentDepth, sessionNaming, briefingSystemPrompts, audioAutoSubmit, cleanSpeechToTextPrompts, ttsSpeed, chatgptTtsSpeed, ttsMode, ttsVoice, ttsSpeakerId, or hotkeys is required')
+    const err = new Error('transcriptFontSize, chatgptTranscriptFontSize, maxSubagentDepth, sessionNaming, briefingSystemPrompts, audioAutoSubmit, cleanSpeechToTextPrompts, ttsSpeed, chatgptTtsSpeed, ttsMode, ttsVoice, ttsSpeakerId, ttsPitch, ttsPronunciationDictionary, or hotkeys is required')
     err.status = 400
     throw err
   }
@@ -126,7 +131,9 @@ const updateUiSettings = (patch, writeDir) => normalize(updateSection('ui', (sto
     if (!Object.prototype.hasOwnProperty.call(patch, key)) continue
     const value = parse(patch[key])
     if (value == null) {
-      const message = key === 'ttsMode'
+      const message = key === 'ttsPronunciationDictionary'
+        ? dictionaryError.replace('pronunciationDictionary', 'ttsPronunciationDictionary')
+        : key === 'ttsMode'
         ? 'ttsMode must be local or cloud'
         : key === 'ttsVoice'
         ? 'ttsVoice must be an installed voice ID or an empty string'
@@ -134,7 +141,7 @@ const updateUiSettings = (patch, writeDir) => normalize(updateSection('ui', (sto
         ? 'ttsSpeakerId must be a nonnegative integer or an empty string'
         : key === 'hotkeys'
         ? `hotkeys must include a supported action (${HOTKEY_ACTIONS.join(', ')}), set to null or a key with boolean ctrl, alt, shift, and meta modifiers; newChat requires Ctrl, Alt, Meta, or F1–F12`
-        : min == null ? `${key} must be a boolean` : `${key} must be ${parse === parseTtsSpeed ? 'a number' : 'an integer'} from ${min} to ${max}`
+        : min == null ? `${key} must be a boolean` : `${key} must be ${parse === parseTtsSpeed || parse === parsePitch ? 'a number' : 'an integer'} from ${min} to ${max}`
       const err = new Error(message)
       err.status = 400
       throw err

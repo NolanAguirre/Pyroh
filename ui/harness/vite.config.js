@@ -34,7 +34,7 @@ export default defineConfig({
     allowedHosts: true,
     proxy: { '/harness/kanban-api/': kanbanProxy },
     fs: {
-      allow: [searchForWorkspaceRoot(process.cwd()), libRoot, triggersRoot],
+      allow: [searchForWorkspaceRoot(process.cwd()), libRoot, triggersRoot, fileURLToPath(new URL('../../services/voice/speechLinks.mjs', import.meta.url))],
     },
     watch: {
       usePolling: true,

@@ -9,3 +9,7 @@ export const getTtsSelection = (settings, mode) => {
   if (mode !== savedMode) return { voice: '', speakerId: '' }
   return { voice: settings?.ttsVoice || '', speakerId: settings?.ttsSpeakerId ?? '' }
 }
+
+export const getWavenetOptions = (settings, mode) => {
+  return mode === 'cloud' ? { pitch: settings?.ttsPitch ?? 0, pronunciationDictionary: settings?.ttsPronunciationDictionary ?? [] } : {}
+}

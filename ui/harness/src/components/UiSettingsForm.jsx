@@ -7,6 +7,7 @@ import HotkeySettings from './HotkeySettings'
 import RemoteSettings from './RemoteSettings'
 import SessionDefaultsSettings from './SessionDefaultsSettings'
 import ModelSettings from './ModelSettings'
+import WavenetSettings from './WavenetSettings'
 
 const MIN_TRANSCRIPT_FONT_SIZE = 12
 const MAX_TRANSCRIPT_FONT_SIZE = 24
@@ -224,6 +225,7 @@ const UiSettingsForm = ({ devId, workspaceId, transcriptFontSize, onTranscriptFo
             timeoutMs={effectiveTtsMode === 'cloud' ? null : 5000}
             voice={ttsSelection.voice} speakerId={ttsSelection.speakerId}
             onChange={patch => onTtsSelection({ ...patch, ttsMode: effectiveTtsMode })} disabled={ttsSelectionSaving} />}
+          {voiceConfig && effectiveTtsMode === 'cloud' && <WavenetSettings client={api} disabled={ttsSelectionSaving} />}
         </div>
         <DevScope id="d8w1j4r" state={{ transcriptFontSize }}>
           <label className="field ui-settings__card">

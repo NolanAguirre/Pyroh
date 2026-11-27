@@ -1,4 +1,5 @@
 const createRequest = require('../request')
+const { parsePitch, parsePronunciationDictionary, dictionaryError } = require('../pronunciation')
 
 const createSynthesize = engine => {
   const synthesize = async (req, res) => {
@@ -18,14 +19,21 @@ const createSynthesize = engine => {
     if (!Number.isFinite(speed) || speed < 0.5 || speed > 2) {
       return res.status(400).json({ error: 'speed must be a number from 0.5 to 2' })
     }
+    const pitch = body.pitch === undefined ? 0 : parsePitch(body.pitch)
+    const pronunciationDictionary = body.pronunciationDictionary === undefined ? [] : parsePronunciationDictionary(body.pronunciationDictionary)
+    if (pitch === null) return res.status(400).json({ error: 'pitch must be a number from -20 to 20' })
+    if (pronunciationDictionary === null) return res.status(400).json({ error: dictionaryError })
+    if (body.voice !== undefined && (typeof body.voice !== 'string' || !/^[a-zA-Z0-9_-]{0,128}$/.test(body.voice))) {
+      return res.status(400).json({ error: 'voice must be a voice ID or an empty string' })
+    }
     const request = createRequest(req, res)
     try {
-      const audio = await engine.synthesize({ text: body.text, voice: body.voice, speed }, request.signal)
+      const audio = await engine.synthesize({ text: body.text, voice: body.voice, speed, pitch, pronunciationDictionary }, request.signal)
       if (request.signal.aborted) return
       return res.type('audio/wav').send(audio)
     } catch (error) {
       if (request.signal.aborted) return
-      const status = [502, 503, 504].includes(error.status) ? error.status : 502
+      const status = [413, 502, 503, 504].includes(error.status) ? error.status : 502
       if (status === 503) res.set('Retry-After', '1')
       return res.status(status).json({ error: error.status ? error.message : 'WaveNet provider failed' })
     } finally {

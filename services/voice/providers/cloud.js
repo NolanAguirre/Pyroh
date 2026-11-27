@@ -26,8 +26,8 @@ const createCloudTts = () => {
   }
 
   const listVoices = signal => execute(signal, (provider, attemptSignal) => provider.listVoices(attemptSignal))
-  const synthesize = (text, signal, speed, voice, speakerId) => {
-    return execute(signal, (provider, attemptSignal) => provider.synthesize(text, attemptSignal, speed, voice, speakerId))
+  const synthesize = (text, signal, speed, voice, speakerId, options) => {
+    return execute(signal, (provider, attemptSignal) => provider.synthesize(text, attemptSignal, speed, voice, speakerId, options))
   }
 
   return { listVoices, synthesize }

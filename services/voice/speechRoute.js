@@ -1,11 +1,12 @@
 const express = require('express')
+const { parsePitch, parsePronunciationDictionary, dictionaryError } = require('../wavenet/pronunciation')
 const config = require('./config')
 const sanitizeSpeechText = require('./sanitizeSpeechText')
 
 const maxActiveRequests = 1
 let activeRequests = 0
 
-const createSpeechRoute = ({ tts, available = config.ttsAvailable }) => {
+const createSpeechRoute = ({ tts, available = config.ttsAvailable, wavenet = false }) => {
 
   const validateRequest = (req, res, next) => {
     res.set('Cache-Control', 'no-store')
@@ -20,7 +21,7 @@ const createSpeechRoute = ({ tts, available = config.ttsAvailable }) => {
     if (req.body.text.length > 4000 || Buffer.byteLength(req.body.text, 'utf8') > 16000) {
       return res.status(413).json({ error: 'text exceeds the limit of 4000 UTF-16 code units or 16000 UTF-8 bytes' })
     }
-    const text = sanitizeSpeechText(req.body.text)
+    const text = await sanitizeSpeechText(req.body.text)
     if (!text.trim()) {
       return res.status(400).json({ error: 'text must be a nonempty string' })
     }
@@ -36,6 +37,10 @@ const createSpeechRoute = ({ tts, available = config.ttsAvailable }) => {
     if (speakerId !== '' && (!Number.isSafeInteger(speakerId) || speakerId < 0)) {
       return res.status(400).json({ error: 'speakerId must be a nonnegative integer or an empty string' })
     }
+    const pitch = req.body.pitch === undefined ? 0 : parsePitch(req.body.pitch)
+    const pronunciationDictionary = req.body.pronunciationDictionary === undefined ? [] : parsePronunciationDictionary(req.body.pronunciationDictionary)
+    if (wavenet && pitch === null) return res.status(400).json({ error: 'pitch must be a number from -20 to 20' })
+    if (wavenet && pronunciationDictionary === null) return res.status(400).json({ error: dictionaryError })
     if (!available) return res.status(503).json({ error: 'Text to speech is disabled. Set TTS_ENABLED to true and start Kokoro or Piper' })
     if (req.aborted || res.destroyed) return
     if (activeRequests >= maxActiveRequests) {
@@ -59,7 +64,7 @@ const createSpeechRoute = ({ tts, available = config.ttsAvailable }) => {
     }, config.ttsTimeoutMs)
 
     try {
-      const audio = await tts.synthesize(text, controller.signal, speed, voice, speakerId)
+      const audio = await tts.synthesize(text, controller.signal, speed, voice, speakerId, wavenet ? { pitch, pronunciationDictionary } : undefined)
       if (timedOut || req.aborted || res.destroyed) return
       res.set('Content-Type', 'audio/wav')
       return res.status(200).send(audio)

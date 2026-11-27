@@ -63,7 +63,7 @@ const isWav = audio => {
   return offset === audio.length && blockAlign === 2 && dataBytes > 0
 }
 
-const createHttpTts = ({ url, name, defaultVoice = '', catalogTimeoutMs = 3000, exposeProviderErrors = false }) => {
+const createHttpTts = ({ url, name, defaultVoice = '', catalogTimeoutMs = 3000, exposeProviderErrors = false, wavenet = false }) => {
   const request = async (path, signal, options = {}) => {
     let response
     try {
@@ -135,14 +135,14 @@ const createHttpTts = ({ url, name, defaultVoice = '', catalogTimeoutMs = 3000, 
     }
   }
 
-  const synthesize = async (text, signal, speed = 1, voice = '') => {
+  const synthesize = async (text, signal, speed = 1, voice = '', speakerId = '', options = {}) => {
     const catalog = await listVoices(signal)
     // Saved voice IDs from another provider use this catalog default.
     const selectedVoice = catalog.voices.some(item => item.id === voice) ? voice : catalog.defaultVoice
     const response = await request('synthesize', signal, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, voice: selectedVoice, speed }),
+      body: JSON.stringify({ text, voice: selectedVoice, speed, ...(wavenet ? { pitch: options.pitch ?? 0, pronunciationDictionary: options.pronunciationDictionary ?? [] } : {}) }),
     })
     if (!response.body) throw providerError(502, `${name} engine returned no audio`)
     if (Number(response.headers.get('content-length')) > MAX_AUDIO_BYTES) {

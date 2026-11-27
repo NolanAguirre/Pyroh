@@ -1,0 +1,60 @@
+.wavenet-settings,
+.wavenet-settings__field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.wavenet-settings {
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+.wavenet-settings__title,
+.wavenet-settings__hint,
+.wavenet-settings__error {
+  margin: 0;
+}
+
+.wavenet-settings__title {
+  font-size: 1rem;
+}
+
+.wavenet-settings__hint {
+  opacity: 0.8;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.wavenet-settings__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+
+.wavenet-settings__row .wavenet-settings__field {
+  flex: 1 1 9rem;
+}
+
+.wavenet-settings input[type='text'] {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 0.5rem;
+  border: 0.0625rem solid currentColor;
+  border-radius: 0.25rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.wavenet-settings .button {
+  align-self: flex-start;
+}
+
+.wavenet-settings__error {
+  color: var(--color-danger, #b42318);
+  font-size: 0.875rem;
+}

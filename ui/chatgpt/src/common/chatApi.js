@@ -1,4 +1,4 @@
-import { getTtsMode, getTtsPath, getTtsSelection } from '../../../harness/src/common/ttsMode'
+import { getTtsMode, getTtsPath, getTtsSelection, getWavenetOptions } from '../../../harness/src/common/ttsMode'
 
 let uiSettingsSave = Promise.resolve()
 
@@ -107,16 +107,32 @@ const createChatApi = () => {
     return requestUiSettings(options)
   }
 
-  const saveChatgptTtsSpeed = (speed, options = {}) => {
+  const setUiSettings = (patch, options = {}) => {
     uiSettingsSave = uiSettingsSave.catch(() => {}).then(() => requestUiSettings({
       ...options,
       signal: undefined,
       keepalive: true,
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chatgptTtsSpeed: speed }),
+      body: JSON.stringify(patch),
     }))
     return uiSettingsSave
+  }
+
+  const saveChatgptTtsSpeed = (speed, options = {}) => setUiSettings({ chatgptTtsSpeed: speed }, options)
+
+  const getVoiceResource = async (path, { signal } = {}) => {
+    const response = await fetch(path, { signal, cache: 'no-store', credentials: 'same-origin' })
+    const result = await response.json().catch(() => ({}))
+    if (!response.ok) throw new Error(typeof result.error === 'string' ? result.error : 'Could not load speech configuration.')
+    return result
+  }
+
+  const getVoiceConfig = options => getVoiceResource('/api/voice/config', options)
+
+  const getTtsVoices = async (options = {}) => {
+    const [settings, config] = await Promise.all([getUiSettings(options), getVoiceConfig(options)])
+    return getVoiceResource(getTtsPath(getTtsMode(settings, config), 'voices'), options)
   }
 
   const saveChatgptTranscriptFontSize = (size, options = {}) => {
@@ -147,7 +163,7 @@ const createChatApi = () => {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, speed, ...getTtsSelection(settings, mode) }),
+      body: JSON.stringify({ text, speed, ...getTtsSelection(settings, mode), ...getWavenetOptions(settings, mode) }),
       signal,
     })
     if (!response.ok) {
@@ -157,7 +173,7 @@ const createChatApi = () => {
     return response.blob()
   }
 
-  return { get, post, sendMessage, exportUrl, transcribeAudio, synthesizeSpeech, getUiSettings, saveChatgptTtsSpeed, saveChatgptTranscriptFontSize }
+  return { get, post, sendMessage, exportUrl, transcribeAudio, synthesizeSpeech, getUiSettings, setUiSettings, getVoiceConfig, getTtsVoices, saveChatgptTtsSpeed, saveChatgptTranscriptFontSize }
 }
 
 export default createChatApi

@@ -1,5 +1,6 @@
 const { TextToSpeechClient } = require('@google-cloud/text-to-speech')
 const config = require('./config')
+const { applyPronunciation } = require('./pronunciation')
 const { splitText, readPcm, combinePcm } = require('./audio')
 
 const failure = (message, status) => Object.assign(new Error(message), { status })
@@ -106,18 +107,20 @@ const createEngine = () => {
     return { available: cloudAvailable === true, defaultVoice: config.defaultVoice, voices: entries }
   })
 
-  const synthesize = ({ text, voice, speed }, signal) => run(signal, async context => {
+  const synthesize = ({ text, voice, speed, pitch = 0, pronunciationDictionary = [] }, signal) => run(signal, async context => {
     const entries = await loadCatalog(context)
     const name = entries.some(entry => entry.id === voice) ? voice : config.defaultVoice
     const languageCode = name === config.defaultVoice && config.languageCode ? config.languageCode : name.split('-Wavenet-')[0]
     const parts = []
     let size = 44
-    for (const chunk of splitText(text)) {
+    const spokenText = applyPronunciation(text, pronunciationDictionary)
+    if (Buffer.byteLength(spokenText, 'utf8') > 64000) throw failure('Pronunciation replacements exceed the 64000-byte speech limit. Use shorter text or replacements', 413)
+    for (const chunk of splitText(spokenText)) {
       context.signal.throwIfAborted()
       const response = await invoke('synthesizeSpeech', {
         input: { text: chunk },
         voice: { name, languageCode },
-        audioConfig: { audioEncoding: 'LINEAR16', speakingRate: speed, sampleRateHertz: config.sampleRate }
+        audioConfig: { audioEncoding: 'LINEAR16', speakingRate: speed, pitch, sampleRateHertz: config.sampleRate }
       }, context)
       const pcm = readPcm(response.audioContent)
       size += pcm.length

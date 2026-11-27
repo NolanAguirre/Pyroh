@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Button } from 'component-library'
 import createChatApi from '../common/chatApi.js'
+import SpeechVoiceSettings from './SpeechVoiceSettings'
 
 const api = createChatApi()
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]
@@ -56,6 +57,10 @@ const SpeechSpeed = () => {
       </label>
       <span id={`${id}-status`} className="speech-speed__status" role="status">{status}</span>
       <span id={`${id}-error`} className="speech-speed__error" role="alert">{error}</span>
+      <details>
+        <summary>Voice and pronunciation settings</summary>
+        <SpeechVoiceSettings />
+      </details>
       {error && !loaded && <Button type="button" variant="ghost" size="sm" disabled={pending} onClick={() => update()}>Retry loading speed</Button>}
     </div>
   )
