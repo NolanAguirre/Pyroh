@@ -16,7 +16,7 @@ const speechSegments = ({ text, spans, protectedRanges = [] }) => {
     while (start < end && /\s/.test(text[start])) start += 1
     while (end > start && /\s/.test(text[end - 1])) end -= 1
     if (start === end || !/[\p{L}\p{N}\p{S}]/u.test(text.slice(start, end))) return
-    segments.push({ text: text.slice(start, end), start: spans[start].start, end: spans[end - 1].end })
+    segments.push({ text: text.slice(start, end), spans: spans.slice(start, end), start: spans[start].start, end: spans[end - 1].end })
     if (segments.length > MAX_SEGMENTS) {
       throw Object.assign(new Error('text exceeds the limit of 128 spoken segments. Send shorter text'), { status: 413 })
     }
