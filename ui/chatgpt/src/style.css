@@ -752,6 +752,10 @@ select:focus,
   color: var(--text-dim);
 }
 
+.chat-list__download:hover {
+  text-decoration: none;
+}
+
 .chat-list__archive:hover:not(:disabled) {
   color: var(--danger-text);
   background: var(--danger-bg);
@@ -1020,24 +1024,6 @@ select:focus,
   height: 0.95rem;
   margin: 0;
   accent-color: var(--accent-bright);
-}
-
-.chatgpt__export {
-  display: inline-flex;
-  align-items: center;
-  padding: 0.38rem 0.65rem;
-  border: 0.0625rem solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--bg-elev);
-  color: var(--text);
-  font-size: 0.8125rem;
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-.chatgpt__export:hover {
-  background: var(--bg-hover);
-  text-decoration: none;
 }
 
 /* Banners */
