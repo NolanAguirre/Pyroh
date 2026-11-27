@@ -15,7 +15,7 @@ const addUsage = (total, value) => {
 }
 
 export const createResponses = (provider, files) => {
-  const run = async ({ token, model, input, signal, accountId, workspaceId, filesEnabled, instructions = null, tools = null, onDelta, onText, onState, onTool }) => {
+  const run = async ({ token, model, input, signal, accountId, workspaceId, filesEnabled, instructions = null, tools = null, reasoningEffort = null, onDelta, onText, onState, onTool }) => {
     const session = filesEnabled ? files.createSession(accountId, workspaceId) : null
     const activity = []
     const rounds = []
@@ -51,6 +51,7 @@ export const createResponses = (provider, files) => {
             ...(round === ROUND_LIMIT || seenCalls.size >= CALL_LIMIT ? { tool_choice: 'none' } : {})
           } : { tools: [] })
         }
+        if (reasoningEffort) options.reasoning = { ...options.reasoning, effort: reasoningEffort }
         const body = await provider.open(token, model, input, signal, options)
         await provider.consume(body, async (type, event) => {
           signal.throwIfAborted()

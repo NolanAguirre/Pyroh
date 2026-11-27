@@ -136,9 +136,17 @@ const groupConversations = items => {
   return groups
 }
 
+const REASONING_EFFORTS = [
+  { id: 'low', name: 'Low' },
+  { id: 'medium', name: 'Medium' },
+  { id: 'high', name: 'High' },
+  { id: 'xhigh', name: 'XHigh' },
+]
+
 const ChatWorkspace = ({ auth, setAuth, workspaceId, workspaceBusy, onBusy }) => {
   const [models, setModels] = useState([])
   const [model, setModel] = useState('')
+  const [reasoningEffort, setReasoningEffort] = useState('medium')
   const [conversations, setConversations] = useState([])
   const [conversation, setConversation] = useState(null)
   const [messages, setMessages] = useState([])
@@ -179,6 +187,8 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, workspaceBusy, onBusy }) =>
   const planEnabled = Boolean(auth?.authenticated && auth.account?.plan_enabled)
   const activeModel = conversation?.model || model
   const activeModelName = models.find(item => item.id === activeModel)?.name || activeModel
+  const activeReasoningEffort = conversation?.reasoning_effort || reasoningEffort
+  const activeReasoningEffortName = REASONING_EFFORTS.find(item => item.id === activeReasoningEffort)?.name || activeReasoningEffort
   const speech = useSpeech({
     conversationId: conversation?.id,
     accountId,
@@ -302,6 +312,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, workspaceBusy, onBusy }) =>
     setConversations([])
     setModels([])
     setModel('')
+    setReasoningEffort('medium')
     setDraft('')
     setSearch('')
     setWelcome(false)
@@ -491,7 +502,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, workspaceBusy, onBusy }) =>
     let activeConversation = conversation
     try {
       if (!activeConversation) {
-        const result = await api.post('/conversations', { model, workspace_id: workspaceId || null }, { signal })
+        const result = await api.post('/conversations', { model, reasoning_effort: reasoningEffort, workspace_id: workspaceId || null }, { signal })
         if (signal.aborted) return
         activeConversation = result.conversation
         setConversation(activeConversation)
@@ -859,6 +870,15 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, workspaceBusy, onBusy }) =>
                         {!models.length && !conversation && <option value="">{accountId ? 'No models available' : 'Sign in to choose'}</option>}
                         {conversation && !models.some(item => item.id === conversation.model) && <option value={conversation.model}>{conversation.model}</option>}
                         {models.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
+                      </select>
+                    </label>
+                  </DevScope>
+                  <DevScope id="rffrt9k" state={{ reasoningEffort: activeReasoningEffort }}>
+                    <label className="row chatgpt__effort">
+                      <span className="chatgpt__control-label">Effort</span>
+                      <select value={activeReasoningEffort} onChange={event => setReasoningEffort(event.target.value)} disabled={Boolean(conversation) || sending || loading || !planEnabled}>
+                        {conversation && !REASONING_EFFORTS.some(item => item.id === conversation.reasoning_effort) && <option value={conversation.reasoning_effort}>{activeReasoningEffortName}</option>}
+                        {REASONING_EFFORTS.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
                       </select>
                     </label>
                   </DevScope>

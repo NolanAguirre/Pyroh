@@ -127,6 +127,7 @@ export const createTurns = (pool, conversations, oauth, provider, files) => {
         filesEnabled,
         instructions: providerState.instructions,
         tools: providerState.tools,
+        reasoningEffort: conversation.reasoning_effort || 'medium',
         onDelta: async delta => {
           partial += delta
           emit('delta', { id: assistant.id, delta })

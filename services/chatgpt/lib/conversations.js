@@ -18,6 +18,8 @@ export const conversationState = (row, history = []) => {
   return state
 }
 
+export const REASONING_EFFORTS = ['low', 'medium', 'high', 'xhigh']
+
 export const publicConversation = row => {
   const state = conversationState(row)
   return {
@@ -25,6 +27,7 @@ export const publicConversation = row => {
     workspace_id: row.workspace_id ?? null,
     title: row.title,
     model: row.model,
+    reasoning_effort: row.reasoning_effort || 'medium',
     archived: Boolean(row.archived),
     pinned: Boolean(row.pinned),
     created_at: row.created_at,
@@ -80,9 +83,10 @@ export const createConversations = (pool, workspaces) => {
     if (!result.rows[0]) throw failure(404, 'Conversation not found')
     return publicConversation(result.rows[0])
   }
-  const create = async (accountId, model, workspaceId = null) => {
+  const create = async (accountId, model, workspaceId = null, reasoningEffort = 'medium') => {
+    if (!REASONING_EFFORTS.includes(reasoningEffort)) throw failure(400, 'Choose a reasoning effort')
     const scope = await workspaces.resolve(accountId, workspaceId)
-    const result = await pool.query('INSERT INTO chatgpt.conversations (id, account_id, workspace_id, model, provider_state) VALUES ($1, $2, $3, $4, $5) RETURNING *', [randomUUID(), accountId, scope, model, { mode: 'replay' }])
+    const result = await pool.query('INSERT INTO chatgpt.conversations (id, account_id, workspace_id, model, reasoning_effort, provider_state) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *', [randomUUID(), accountId, scope, model, reasoningEffort, { mode: 'replay' }])
     return publicConversation(result.rows[0])
   }
   const rename = async (accountId, id, title) => {
@@ -121,7 +125,7 @@ export const createConversations = (pool, workspaces) => {
         previous_response_id: null,
         head_message_id: null
       }
-      const result = await connection.query('INSERT INTO chatgpt.conversations (id, account_id, workspace_id, forked_from_id, title, model, provider_state) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *', [forkId, accountId, source.workspace_id, id, `${source.title} (fork)`, source.model, nextState])
+      const result = await connection.query('INSERT INTO chatgpt.conversations (id, account_id, workspace_id, forked_from_id, title, model, reasoning_effort, provider_state) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *', [forkId, accountId, source.workspace_id, id, `${source.title} (fork)`, source.model, source.reasoning_effort, nextState])
       // Keep original timestamps: copying a transcript does not generate cache activity.
       await connection.query(`
         INSERT INTO chatgpt.messages (id, conversation_id, role, status, content, error, provider_response, usage, created_at, updated_at, test)

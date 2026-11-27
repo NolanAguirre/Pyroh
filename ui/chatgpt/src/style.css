@@ -981,7 +981,8 @@ select:focus,
   font-weight: 600;
 }
 
-.chatgpt__model {
+.chatgpt__model,
+.chatgpt__effort {
   min-width: 0;
   gap: 0.45rem;
   font-size: 0.8125rem;
@@ -991,7 +992,8 @@ select:focus,
   border-radius: var(--radius-sm);
 }
 
-.chatgpt__model select {
+.chatgpt__model select,
+.chatgpt__effort select {
   border: 0;
   background: transparent;
   padding: 0.25rem 0.4rem;

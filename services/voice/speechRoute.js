@@ -1,5 +1,5 @@
 // WAVs are cached after provider selection, hashing processed text and effective settings because they change the audio.
-// Aligned responses bypass this cache because they also carry sentence timing and source offsets.
+// Aligned responses reuse sentence WAVs and rebuild timing and source offsets for each request.
 const express = require('express')
 const { parsePitch, parsePronunciationDictionary, dictionaryError, applyPronunciation } = require('../wavenet/pronunciation')
 const config = require('./config')
@@ -89,18 +89,19 @@ const createSpeechRoute = ({ tts, available = config.ttsAvailable, wavenet = fal
     }, config.ttsTimeoutMs)
 
     try {
+      const options = {
+        cache: true,
+        ...(wavenet ? { pitch, pronunciationDictionary } : {}),
+      }
       if (aligned) {
         const result = await alignedSpeech({
           source, tts, signal: controller.signal, speed, voice, speakerId,
-          options: wavenet ? { pitch, pronunciationDictionary } : undefined,
+          options,
         })
         if (timedOut || req.aborted || res.destroyed) return
         return res.status(200).json({ ...result, ...(paged ? { nextCursor } : {}) })
       }
-      const audio = await tts.synthesize(text, controller.signal, speed, voice, speakerId, {
-        cache: true,
-        ...(wavenet ? { pitch, pronunciationDictionary } : {}),
-      })
+      const audio = await tts.synthesize(text, controller.signal, speed, voice, speakerId, options)
       clearTimeout(timer)
       if (timedOut || req.aborted || res.destroyed) return
       res.set('Content-Type', 'audio/wav')
