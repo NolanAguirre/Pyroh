@@ -5,7 +5,7 @@ import Composer from '../common/Composer.jsx'
 import useDictation from '../common/useDictation.js'
 import useSpeech from '../common/useSpeech.js'
 import Transcript from '../common/Transcript.jsx'
-import { PinIcon, RestoreIcon, TrashIcon } from '../common/ConversationIcons.jsx'
+import { DownloadIcon, PinIcon, RestoreIcon, TrashIcon } from '../common/ConversationIcons.jsx'
 import CacheTimer from './CacheTimer.jsx'
 import ChatMetrics from './ChatMetrics.jsx'
 import ContextSpend from './ContextSpend.jsx'
@@ -763,6 +763,18 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, workspaceBusy, onBusy }) =>
                                     <PinIcon filled={chat.pinned} />
                                   </button>
                                   <RenameConversation conversation={chat} disabled={sending || acting || loading} onRename={renameConversation} compact />
+                                  <DevScope id="s486mp5" state={{ conversationId: chat.id }}>
+                                    <a
+                                      className="chat-list__action chat-list__download"
+                                      href={api.exportUrl(chat.id)}
+                                      download
+                                      title="Export JSON"
+                                      aria-label={`Export ${chat.title || 'New chat'} as JSON`}
+                                      onClick={event => event.stopPropagation()}
+                                    >
+                                      <DownloadIcon />
+                                    </a>
+                                  </DevScope>
                                   <DevScope id="m7r2q9t">
                                     <button
                                       type="button"
@@ -858,7 +870,6 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, workspaceBusy, onBusy }) =>
                   </DevScope>
                   {conversation && <Button devId="qglxpk0" type="button" variant="ghost" size="sm" disabled={sending || loading} onClick={() => openConversation(conversation.id)}>Reload</Button>}
                   {conversation && <ForkConversation devId="3wxhlqz" conversation={conversation} disabled={sending || acting || loading} onFork={forkConversation} />}
-                  {conversation && <DevScope id="s486mp5" state={{ conversationId: conversation.id }}><a className="chatgpt__export" href={api.exportUrl(conversation.id)} download>Export JSON</a></DevScope>}
                 </div>
               </DevScope>
               </header>
