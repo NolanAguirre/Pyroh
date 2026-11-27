@@ -231,6 +231,12 @@ const createDriver = ({ tools = {}, codex = {}, writeDir = config.writeDir, requ
     }
     if (params.threadId && params.threadId !== threadId) return
     const eventTurnId = params.turnId || params.turn?.id
+    if (!eventTurnId && (method === 'warning' || method === 'configWarning')) {
+      const message = params.message || params.summary
+      diagnostics.push(message)
+      if (active && !active.done) emit({ type: 'status', status: message }, active)
+      return
+    }
     // Only the start response establishes ownership. Late events cannot bind a
     // pending turn, and events without a turn id cannot be safely attributed.
     if (!eventTurnId) return
@@ -426,12 +432,16 @@ const createDriver = ({ tools = {}, codex = {}, writeDir = config.writeDir, requ
     const controller = new AbortController()
     const turn = active
     const p = message.params || {}
+    // MCP elicitation can be scoped to the connection instead of a turn. It
+    // never establishes turn ownership, but its handler still belongs to the
+    // turn that received it and is cancelled with that turn.
+    const connectionRequest = message.method === 'mcpServer/elicitation/request' && !p.turnId
     // Unknown ids wait for the start response without granting ownership or
     // prompting the user. Each turn has its own queue so old handlers cannot
     // block a newer turn, even when they are slow to acknowledge cancellation.
     const matches = turn && !turn.done && !turn.cancelRequested && (!p.threadId || p.threadId === turn.threadId)
-      && typeof p.turnId === 'string' && p.turnId
-      && (turn.id ? p.turnId === turn.id : !turns.has(p.turnId))
+      && (connectionRequest || (typeof p.turnId === 'string' && p.turnId
+        && (turn.id ? p.turnId === turn.id : !turns.has(p.turnId))))
     if (!matches) return Promise.reject(new Error('No matching active Codex turn'))
     if (serverRequests.has(message.id)) return Promise.reject(new Error('Duplicate Codex server request id'))
     controller.turn = turn
@@ -439,7 +449,7 @@ const createDriver = ({ tools = {}, codex = {}, writeDir = config.writeDir, requ
     let startedAt = null
     let settled = false
     const report = (status, result) => {
-      if (p.turnId !== turn.id || settled) return
+      if ((!connectionRequest && p.turnId !== turn.id) || settled) return
       const ended = !['queued', 'started'].includes(status)
       if (ended) settled = true
       const observedAt = Date.now()
@@ -462,9 +472,9 @@ const createDriver = ({ tools = {}, codex = {}, writeDir = config.writeDir, requ
     serverRequests.set(message.id, controller)
     const task = turn.requestQueue.catch(() => {}).then(async () => {
       try {
-        await turn.ownership
+        if (!connectionRequest) await turn.ownership
         if (controller.signal.aborted) return undefined
-        if (active !== turn || turn.done || turn.cancelRequested || p.turnId !== turn.id) throw new Error('No matching active Codex turn')
+        if (active !== turn || turn.done || turn.cancelRequested || (!connectionRequest && p.turnId !== turn.id)) throw new Error('No matching active Codex turn')
         report('queued')
         startedAt = Date.now()
         report('started')
