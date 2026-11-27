@@ -23,7 +23,7 @@ const AccountWorkspace = ({ auth, setAuth }) => {
   return (
     <div className="chatgpt__shell column">
       <Tabs devId="wwev06a" tabs={TABS} active={tab} onSelect={setTab} />
-      {accountId && <WorkspacePicker workspaceId={workspaceId} onSelect={setWorkspaceId} disabled={chatBusy} onBusy={setWorkspaceBusy} />}
+      {accountId && <WorkspacePicker devId="5v41utr" workspaceId={workspaceId} onSelect={setWorkspaceId} disabled={chatBusy} onBusy={setWorkspaceBusy} />}
       <div className="chatgpt__pane" hidden={tab !== 'chat'}>
         <ChatPage key={workspaceId || '_default'} auth={auth} setAuth={setAuth} workspaceId={workspaceId} workspaceBusy={workspaceBusy} onBusy={setChatBusy} />
       </div>

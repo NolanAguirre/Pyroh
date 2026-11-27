@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { Button } from 'component-library'
+import { Button, DevScope } from 'component-library'
 import createChatApi from '../common/chatApi.js'
 
 const api = createChatApi()
 
-const WorkspacePicker = ({ workspaceId, onSelect, disabled, onBusy }) => {
+const WorkspacePicker = ({ devId, workspaceId, onSelect, disabled, onBusy }) => {
   const [workspaces, setWorkspaces] = useState([])
   const [name, setName] = useState('')
   const [loading, setLoading] = useState(true)
@@ -61,31 +61,39 @@ const WorkspacePicker = ({ workspaceId, onSelect, disabled, onBusy }) => {
   }
 
   return (
-    <section className="workspace-picker column" aria-label="Workspace">
-      <div className="workspace-picker__controls row">
-        <label className="workspace-picker__field row">
-          <span>Workspace</span>
-          <select value={workspaceId || ''} onChange={event => onSelect(event.target.value || null)} disabled={disabled || loading || creating}>
-            <option value="">Default (no workspace)</option>
-            {workspaces.map(workspace => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
-          </select>
-        </label>
-        <form className="workspace-picker__create row" onSubmit={create}>
-          <label className="workspace-picker__field row">
-            <span>New workspace</span>
-            <input className="workspace-picker__input" value={name} onChange={event => setName(event.target.value)} placeholder="Workspace name" disabled={disabled || loading || creating} required />
-          </label>
-          <Button type="submit" variant="secondary" size="sm" disabled={disabled || loading || creating || !name.trim()} loading={creating}>Create</Button>
-        </form>
-      </div>
-      <p className="workspace-picker__hint">{loading ? 'Loading workspaces…' : disabled ? 'Finish the current chat action before switching workspaces.' : 'Chat and Files share this workspace. Switching opens a fresh chat view.'}</p>
-      {error && (
-        <div className="workspace-picker__error row" role="alert">
-          <span>{error}</span>
-          <Button type="button" variant="ghost" size="sm" onClick={() => setReload(current => current + 1)} disabled={disabled || loading || creating}>Reload workspaces</Button>
+    <DevScope id={devId} state={{ workspaceId: workspaceId || '', loading, creating, disabled, error: Boolean(error) }}>
+      <section className="workspace-picker column" aria-label="Workspace">
+        <div className="workspace-picker__controls row">
+          <DevScope id="yn8wqbw" state={{ workspaceId: workspaceId || '' }}>
+            <label className="workspace-picker__field row">
+              <span>Workspace</span>
+              <select value={workspaceId || ''} onChange={event => onSelect(event.target.value || null)} disabled={disabled || loading || creating}>
+                <option value="">Default (no workspace)</option>
+                {workspaces.map(workspace => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
+              </select>
+            </label>
+          </DevScope>
+          <DevScope id="4hvzhna" state={{ creating }}>
+            <form className="workspace-picker__create row" onSubmit={create}>
+              <label className="workspace-picker__field row">
+                <span>New workspace</span>
+                <input className="workspace-picker__input" value={name} onChange={event => setName(event.target.value)} placeholder="Workspace name" disabled={disabled || loading || creating} required />
+              </label>
+              <Button type="submit" variant="secondary" size="sm" disabled={disabled || loading || creating || !name.trim()} loading={creating}>Create</Button>
+            </form>
+          </DevScope>
         </div>
-      )}
-    </section>
+        <p className="workspace-picker__hint">{loading ? 'Loading workspaces…' : disabled ? 'Finish the current chat action before switching workspaces.' : 'Chat and Files share this workspace. Switching opens a fresh chat view.'}</p>
+        {error && (
+          <DevScope id="obi80t7">
+            <div className="workspace-picker__error row" role="alert">
+              <span>{error}</span>
+              <Button type="button" variant="ghost" size="sm" onClick={() => setReload(current => current + 1)} disabled={disabled || loading || creating}>Reload workspaces</Button>
+            </div>
+          </DevScope>
+        )}
+      </section>
+    </DevScope>
   )
 }
 

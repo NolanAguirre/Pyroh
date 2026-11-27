@@ -1,4 +1,4 @@
-import { Badge, Button, FolderIcon } from 'component-library'
+import { Badge, Button, DevScope, FolderIcon } from 'component-library'
 import { Icon, ICONS } from './icons'
 
 const STATUS_VARIANT = {
@@ -14,9 +14,10 @@ const STATUS_VARIANT = {
   subagent: 'info',
 }
 
-const SessionHeader = ({ session, status, isBusy, disconnected, busy, sideOpen, onPause, onResume, onStop, onToggleSide }) => {
+const SessionHeader = ({ devId, session, status, isBusy, disconnected, busy, sideOpen, onPause, onResume, onStop, onToggleSide }) => {
   const queued = status === 'queued'
   return (
+  <DevScope id={devId} state={{ sessionId: session.id, status }}>
   <header className="session-view__header">
     <div className="session-view__title">
       <Badge size="small" variant={STATUS_VARIANT[status] || 'neutral'}>{status}</Badge>
@@ -96,6 +97,7 @@ const SessionHeader = ({ session, status, isBusy, disconnected, busy, sideOpen, 
       </Button>
     </div>
   </header>
+  </DevScope>
   )
 }
 

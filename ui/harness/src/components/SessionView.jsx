@@ -425,6 +425,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
         style={Number.isInteger(transcriptFontSize) ? { '--transcript-font-size': `${transcriptFontSize}px` } : undefined}
       >
         <SessionHeader
+          devId="w19oba6"
           session={session}
           status={status}
           isBusy={isBusy}
