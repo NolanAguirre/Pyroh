@@ -124,13 +124,13 @@ const splitMarkdownTables = (text) => {
   return parts
 }
 
-const TextWithTables = ({ text }) => {
+const TextWithTables = ({ text, sourceId }) => {
   const parts = splitMarkdownTables(text)
   if (!parts.some((part) => part.kind !== 'text')) {
-    return <span className="transcript__text"><TextWithLinks text={text} /></span>
+    return <span className="transcript__text" data-speech-source-id={sourceId}><TextWithLinks text={text} /></span>
   }
   return (
-    <div className="transcript__text">
+    <div className="transcript__text" data-speech-source-id={sourceId}>
       {parts.map((part, index) => {
         if (part.kind === 'table') {
           return (

@@ -11,14 +11,14 @@ const LogChunk = ({ event, workspaceId, onOpenFile }) => {
       return (
         <div className="transcript__question">
           <strong>Agent question</strong>
-          <div data-speech-source-id={speechItemId(event)}><TextWithTables text={event.text || ''} /></div>
+          <TextWithTables text={event.text || ''} sourceId={speechItemId(event)} />
         </div>
       )
     case 'text':
       return event.text ? (
         <div>
           {event.finalReply && onOpenFile && <MessageFiles text={event.text} workspaceId={workspaceId} onOpenFile={onOpenFile} />}
-          <div data-speech-source-id={speechItemId(event)}><TextWithTables text={event.text} /></div>
+          <TextWithTables text={event.text} sourceId={speechItemId(event)} />
         </div>
       ) : null
     case 'thinking':
@@ -71,14 +71,16 @@ const LogChunk = ({ event, workspaceId, onOpenFile }) => {
   }
 }
 
-const LogRun = ({ events, workspaceId, onOpenFile }) => (
-  <div className="transcript__log">
-    {events.map((event, index) => (
-      <Fragment key={index}>
-        <LogChunk event={event} workspaceId={workspaceId} onOpenFile={onOpenFile} />
-      </Fragment>
-    ))}
-  </div>
-)
+const LogRun = ({ events, workspaceId, onOpenFile }) => {
+  return (
+    <div className="transcript__log">
+      {events.map((event) => (
+        <Fragment key={speechItemId(event)}>
+          <LogChunk event={event} workspaceId={workspaceId} onOpenFile={onOpenFile} />
+        </Fragment>
+      ))}
+    </div>
+  )
+}
 
 export default LogRun

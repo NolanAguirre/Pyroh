@@ -8,6 +8,7 @@ import ToolCallBlock from './Transcript/ToolCallBlock'
 import UserMessage from './Transcript/UserMessage'
 import MessageFiles from './Transcript/MessageFiles'
 import { FileLinkProvider } from '../common/TextWithLinks'
+import { speechItemId } from './Transcript/speechSources'
 
 const markQueued = (items, queued, workspaceId, viewerSessionId) => {
   if (!queued) return items
@@ -26,17 +27,18 @@ const markQueued = (items, queued, workspaceId, viewerSessionId) => {
   return items.map((event, itemIndex) => (itemIndex === index ? { ...event, ...extra } : event))
 }
 
-const renderPart = (renderPlanActions, viewerSessionId, workspaceId, onOpenFile) => (part, index) => {
-  if (part.kind === 'log') return <LogRun key={index} events={part.events} workspaceId={workspaceId} onOpenFile={onOpenFile} />
+const renderPart = (renderPlanActions, viewerSessionId, workspaceId, onOpenFile) => (part) => {
+  if (part.kind === 'log') return <LogRun key={speechItemId(part.events[0])} events={part.events} workspaceId={workspaceId} onOpenFile={onOpenFile} />
   const { event } = part
-  if (event.type === 'user') return <UserMessage key={index} event={event} sessionId={viewerSessionId} />
+  const key = speechItemId(event)
+  if (event.type === 'user') return <UserMessage key={key} event={event} sessionId={viewerSessionId} />
   if (event.type === 'tool_call') return (
-    <div key={index}>
+    <div key={key}>
       {event.finalReply && onOpenFile && <MessageFiles text={event.text} workspaceId={workspaceId} onOpenFile={onOpenFile} />}
       <ToolCallBlock event={event} renderPlanActions={renderPlanActions} sessionId={viewerSessionId} workspaceId={workspaceId} />
     </div>
   )
-  return <StructuredBlock key={index} event={event} />
+  return <StructuredBlock key={key} event={event} />
 }
 
 const Transcript = ({ devId, events, runs = [], questions = [], renderPlanActions, fontSize, queued = null, workspaceId, viewerSessionId, onOpenFile, speechRef }) => {
