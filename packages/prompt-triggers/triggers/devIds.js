@@ -1,5 +1,6 @@
 // "dev id", "dev ids", "devid", "devids", "dev-id", "dev_id", "devId".
-const DEV_ID = String.raw`\bdev[\s_-]?ids?\b`
+// Also accepts "div id" for speech-to-text requests.
+const DEV_ID = String.raw`\b(?:dev|div)[\s_-]?ids?\b`
 
 const VERBS = String.raw`\b(?:add|adding|added|create|creating|make|making|generate|generating|insert|inserting|put|putting|allocate|allocating|assign|assigning|give|need|needs|want|get|use|more|new|missing|fresh)\b`
 
