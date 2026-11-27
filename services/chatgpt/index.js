@@ -28,6 +28,7 @@ import conversation from './routes/conversation.js'
 import conversationExport from './routes/conversationExport.js'
 import conversationArchive from './routes/conversationArchive.js'
 import conversationPin from './routes/conversationPin.js'
+import conversationRename from './routes/conversationRename.js'
 import conversationMetrics from './routes/conversationMetrics.js'
 import conversationFork from './routes/conversationFork.js'
 import messageCreate from './routes/messageCreate.js'
@@ -100,6 +101,7 @@ app.post('/conversations/:id/fork', conversationFork(sessions, store))
 app.get('/conversations/:id/export', conversationExport(sessions, store))
 app.post('/conversations/:id/archive', conversationArchive(sessions, store))
 app.post('/conversations/:id/pin', conversationPin(sessions, store))
+app.post('/conversations/:id/rename', conversationRename(sessions, store))
 app.post('/conversations/:id/messages', messageCreate(sessions, turns))
 app.post('/uploads', uploadCreate(sessions, uploads, workspaceStore, store))
 app.get('/files', listFiles(sessions, files, workspaceStore, store))

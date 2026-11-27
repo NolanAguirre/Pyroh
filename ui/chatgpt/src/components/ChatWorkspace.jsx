@@ -11,6 +11,7 @@ import ChatMetrics from './ChatMetrics.jsx'
 import ContextSpend from './ContextSpend.jsx'
 import ForkConversation from './ForkConversation.jsx'
 import Tabs from '../common/Tabs.jsx'
+import RenameConversation from '../common/RenameConversation.jsx'
 
 const api = createChatApi()
 
@@ -597,6 +598,28 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, workspaceBusy, onBusy }) =>
     }
   }
 
+  const renameConversation = async (chat, title) => {
+    if (busy.current || activity.current || acting || loading) return false
+    const signal = requests.current.signal
+    const version = selection.current
+    setActing(true)
+    setError('')
+    setNotice('')
+    try {
+      const result = await api.post(`/conversations/${encodeURIComponent(chat.id)}/rename`, { title }, { signal })
+      if (signal.aborted || version !== selection.current) return false
+      setConversations(current => current.map(item => item.id === chat.id ? { ...item, title: result.conversation.title } : item))
+      setConversation(current => current?.id === chat.id ? { ...current, title: result.conversation.title } : current)
+      setNotice('Chat renamed.')
+      return true
+    } catch (failure) {
+      if (!signal.aborted && version === selection.current) setError(failure.message)
+      return false
+    } finally {
+      if (!signal.aborted) setActing(false)
+    }
+  }
+
   const dismissWelcome = () => {
     try {
       localStorage.setItem(`chatgpt-plan-welcome:${accountId}`, '1')
@@ -741,6 +764,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, workspaceBusy, onBusy }) =>
                                     {chat.archived ? <RestoreIcon /> : <TrashIcon />}
                                   </button>
                                 </DevScope>
+                                <RenameConversation conversation={chat} disabled={sending || acting || loading} onRename={renameConversation} />
                               </div>
                             </DevScope>
                           )
@@ -781,6 +805,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, workspaceBusy, onBusy }) =>
               <div className="column chatgpt__heading">
                 <div className="row chatgpt__title-row">
                   <h2>{conversation?.title || 'New conversation'}</h2>
+                  {conversation && <RenameConversation key={conversation.id} conversation={conversation} disabled={sending || acting || loading} onRename={renameConversation} />}
                   {activeModelName && <Badge variant="neutral" size="small">{activeModelName}</Badge>}
                   {sending && <Badge variant="info" size="small">Streaming</Badge>}
                 </div>

@@ -84,6 +84,13 @@ export const createConversations = (pool, workspaces) => {
     const result = await pool.query('INSERT INTO chatgpt.conversations (id, account_id, workspace_id, model, provider_state) VALUES ($1, $2, $3, $4, $5) RETURNING *', [randomUUID(), accountId, scope, model, { mode: 'native' }])
     return publicConversation(result.rows[0])
   }
+  const rename = async (accountId, id, title) => {
+    requireUuid(id)
+    if (typeof title !== 'string' || !title.trim()) throw failure(400, 'Enter a chat title')
+    const result = await pool.query(`UPDATE chatgpt.conversations SET title = $3, provider_state = COALESCE(provider_state, '{}'::JSONB) || '{"custom_title": true}'::JSONB WHERE id = $1 AND account_id = $2 AND NOT deleted RETURNING *`, [id, accountId, title.trim()])
+    if (!result.rows[0]) throw failure(404, 'Conversation not found')
+    return publicConversation(result.rows[0])
+  }
   const fork = async (accountId, id, mode = 'native') => {
     requireUuid(id)
     if (!['native', 'replay'].includes(mode)) throw failure(400, 'Fork mode must be native or replay')
@@ -146,5 +153,5 @@ export const createConversations = (pool, workspaces) => {
       messages: rows.map(row => ({ ...publicMessage(row), updated_at: row.updated_at, provider_response: row.provider_response, usage: row.usage }))
     }
   }
-  return { get, messages, list, archive, pin, create, fork, detail, exported }
+  return { get, messages, list, archive, pin, rename, create, fork, detail, exported }
 }

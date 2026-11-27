@@ -859,6 +859,19 @@ select:focus,
   flex: 1 1 16rem;
 }
 
+.chat-rename {
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0.25rem;
+}
+
+.chat-rename__input {
+  flex: 1 1 10rem;
+  width: 10rem;
+}
+
 .chatgpt__title-row {
   justify-content: flex-start;
   flex-wrap: wrap;

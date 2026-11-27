@@ -68,7 +68,7 @@ export const createTurns = (pool, conversations, oauth, provider, files) => {
       transactionOpen = true
       await connection.query('BEGIN')
       const saved = await connection.query('UPDATE chatgpt.messages SET content = $2, status = $3, error = $4, provider_response = $5, usage = $6, updated_at = NOW() WHERE id = $1 RETURNING *', [assistant.id, partial, status, error || null, raw, usage])
-      const changed = await connection.query('UPDATE chatgpt.conversations SET provider_state = $2, updated_at = NOW() WHERE id = $1 RETURNING *', [id, state])
+      const changed = await connection.query("UPDATE chatgpt.conversations SET provider_state = COALESCE(provider_state, '{}'::JSONB) || $2::JSONB, updated_at = NOW() WHERE id = $1 RETURNING *", [id, state])
       await connection.query('COMMIT')
       transactionOpen = false
       assistant = saved.rows[0]
@@ -103,8 +103,8 @@ export const createTurns = (pool, conversations, oauth, provider, files) => {
       const user = await connection.query("INSERT INTO chatgpt.messages (id, conversation_id, role, status, content) VALUES ($1, $2, 'user', 'completed', $3) RETURNING *", [randomUUID(), id, content])
       const placeholder = await connection.query("INSERT INTO chatgpt.messages (id, conversation_id, role, status) VALUES ($1, $2, 'assistant', 'streaming') RETURNING *", [randomUUID(), id])
       assistant = placeholder.rows[0]
-      const title = history.length ? conversation.title : content.trim().replace(/\s+/g, ' ').slice(0, 80)
-      const changed = await connection.query('UPDATE chatgpt.conversations SET title = $2, updated_at = NOW() WHERE id = $1 RETURNING *', [id, title])
+      const title = content.trim().replace(/\s+/g, ' ').slice(0, 80)
+      const changed = await connection.query("UPDATE chatgpt.conversations SET title = CASE WHEN $3 AND NOT COALESCE((provider_state->>'custom_title')::BOOLEAN, FALSE) THEN $2 ELSE title END, updated_at = NOW() WHERE id = $1 RETURNING *", [id, title, history.length === 0])
       await connection.query('COMMIT')
       transactionOpen = false
       conversation = changed.rows[0]
