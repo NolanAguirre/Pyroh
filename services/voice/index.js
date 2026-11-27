@@ -13,8 +13,8 @@ const createVoiceService = () => {
   app.get('/api/voice/voices', voices)
   app.post('/api/voice/transcriptions', transcriptions)
   app.post('/api/voice/speech', speech)
+  app.post('/api/voice/wavenet/speech', wavenetSpeech)
   if (config.wavenetAvailable) {
-    app.post('/api/voice/wavenet/speech', wavenetSpeech)
     app.get('/api/voice/wavenet/voices', wavenetVoices)
   }
 

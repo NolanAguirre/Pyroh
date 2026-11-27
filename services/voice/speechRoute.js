@@ -1,7 +1,8 @@
 const express = require('express')
-const { parsePitch, parsePronunciationDictionary, dictionaryError } = require('../wavenet/pronunciation')
+const { parsePitch, parsePronunciationDictionary, dictionaryError, applyPronunciation } = require('../wavenet/pronunciation')
 const config = require('./config')
 const sanitizeSpeechText = require('./sanitizeSpeechText')
+const speechCache = require('./speechCache')
 
 const maxActiveRequests = 1
 let activeRequests = 0
@@ -41,6 +42,20 @@ const createSpeechRoute = ({ tts, available = config.ttsAvailable, wavenet = fal
     const pronunciationDictionary = req.body.pronunciationDictionary === undefined ? [] : parsePronunciationDictionary(req.body.pronunciationDictionary)
     if (wavenet && pitch === null) return res.status(400).json({ error: 'pitch must be a number from -20 to 20' })
     if (wavenet && pronunciationDictionary === null) return res.status(400).json({ error: dictionaryError })
+    // Match WaveNet's final text without sending replacements through its dictionary twice.
+    const spokenText = wavenet ? applyPronunciation(text, pronunciationDictionary) : text
+    if (wavenet && Buffer.byteLength(spokenText, 'utf8') > 64000) {
+      return res.status(413).json({ error: 'Pronunciation replacements exceed the 64000-byte speech limit. Use shorter text or replacements' })
+    }
+    if (req.aborted || res.destroyed) return
+    // Text alone identifies a recording across providers, fallbacks, and voice settings.
+    const cacheKey = speechCache.keyFor(spokenText)
+    const cachedAudio = await speechCache.read(cacheKey)
+    if (req.aborted || res.destroyed) return
+    if (cachedAudio) {
+      res.set('Content-Type', 'audio/wav')
+      return res.status(200).send(cachedAudio)
+    }
     if (!available) return res.status(503).json({ error: 'Text to speech is disabled. Set TTS_ENABLED to true and start Kokoro or Piper' })
     if (req.aborted || res.destroyed) return
     if (activeRequests >= maxActiveRequests) {
@@ -65,6 +80,8 @@ const createSpeechRoute = ({ tts, available = config.ttsAvailable, wavenet = fal
 
     try {
       const audio = await tts.synthesize(text, controller.signal, speed, voice, speakerId, wavenet ? { pitch, pronunciationDictionary } : undefined)
+      clearTimeout(timer)
+      await speechCache.write(cacheKey, audio)
       if (timedOut || req.aborted || res.destroyed) return
       res.set('Content-Type', 'audio/wav')
       return res.status(200).send(audio)
