@@ -10,7 +10,6 @@ import CacheTimer from './CacheTimer.jsx'
 import ChatMetrics from './ChatMetrics.jsx'
 import ContextSpend from './ContextSpend.jsx'
 import ForkConversation from './ForkConversation.jsx'
-import Tabs from '../common/Tabs.jsx'
 import RenameConversation from '../common/RenameConversation.jsx'
 
 const api = createChatApi()
@@ -816,19 +815,31 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, workspaceBusy, onBusy }) =>
             aria-label="Conversation"
             style={Number.isInteger(transcriptFontSize) ? { '--chatgpt-font-size': `${transcriptFontSize}px` } : undefined}
           >
-            <header className="chatgpt__topbar row">
+            <DevScope id="ami0shc" state={{ conversationId: conversation?.id || null, view, sending }}>
+              <header className="chatgpt__topbar row">
               <div className="column chatgpt__heading">
-                <div className="row chatgpt__title-row">
-                  <h2>{conversation?.title || 'New conversation'}</h2>
-                  {conversation && <RenameConversation key={conversation.id} conversation={conversation} disabled={sending || acting || loading} onRename={renameConversation} />}
-                  {activeModelName && <Badge variant="neutral" size="small">{activeModelName}</Badge>}
-                  {sending && <Badge variant="info" size="small">Streaming</Badge>}
-                </div>
+                <DevScope id="3yj7oam" state={{ conversationId: conversation?.id || null }}>
+                  <div className="row chatgpt__title-row">
+                    <h2>{conversation?.title || 'New conversation'}</h2>
+                    {conversation && <DevScope id="vejyyyp" state={{ conversationId: conversation.id }}><RenameConversation key={conversation.id} conversation={conversation} disabled={sending || acting || loading} onRename={renameConversation} /></DevScope>}
+                    {activeModelName && <Badge variant="neutral" size="small">{activeModelName}</Badge>}
+                    {sending && <Badge variant="info" size="small">Streaming</Badge>}
+                  </div>
+                </DevScope>
                 <p className="chatgpt__hint">Saved locally in your database. Existing ChatGPT web history is not imported.</p>
               </div>
               <DevScope id="p5q26vw" state={{ model: activeModel, filesEnabled }}>
                 <div className="row chatgpt__toolbar">
-                  <Tabs devId="chat-metrics-tabs" tabs={[{ id: 'chat', label: 'Chat' }, { id: 'metrics', label: 'Metrics' }]} active={view} onSelect={setView} />
+                  <DevScope id="qbu5tya" state={{ view }}>
+                    <nav className="row chatgpt__tabs" role="tablist">
+                      <DevScope id="be982y3" state={{ tabId: 'chat', active: view === 'chat' }}>
+                        <Button type="button" role="tab" aria-selected={view === 'chat'} variant={view === 'chat' ? 'secondary' : 'ghost'} size="sm" onClick={() => setView('chat')}>Chat</Button>
+                      </DevScope>
+                      <DevScope id="8kv3vza" state={{ tabId: 'metrics', active: view === 'metrics' }}>
+                        <Button type="button" role="tab" aria-selected={view === 'metrics'} variant={view === 'metrics' ? 'secondary' : 'ghost'} size="sm" onClick={() => setView('metrics')}>Metrics</Button>
+                      </DevScope>
+                    </nav>
+                  </DevScope>
                   <DevScope id="u8owjom" state={{ model: activeModel }}>
                     <label className="row chatgpt__model">
                       <span className="chatgpt__control-label">Model</span>
@@ -846,11 +857,12 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, workspaceBusy, onBusy }) =>
                     </label>
                   </DevScope>
                   {conversation && <Button devId="qglxpk0" type="button" variant="ghost" size="sm" disabled={sending || loading} onClick={() => openConversation(conversation.id)}>Reload</Button>}
-                  {conversation && <ForkConversation conversation={conversation} disabled={sending || acting || loading} onFork={forkConversation} />}
+                  {conversation && <ForkConversation devId="3wxhlqz" conversation={conversation} disabled={sending || acting || loading} onFork={forkConversation} />}
                   {conversation && <DevScope id="s486mp5" state={{ conversationId: conversation.id }}><a className="chatgpt__export" href={api.exportUrl(conversation.id)} download>Export JSON</a></DevScope>}
                 </div>
               </DevScope>
-            </header>
+              </header>
+            </DevScope>
             {(error || notice || welcome) && (
               <div className="chatgpt__banners column">
                 {error && (
