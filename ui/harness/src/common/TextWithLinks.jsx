@@ -41,7 +41,7 @@ export const MarkdownLink = ({ href, title, children }) => {
     return (
       <>
         <a href={href} title={title || `Open in Code Explorer: ${href}`} onClick={open} aria-busy={opening}>{children}</a>
-        {error && <span role="alert"> ({error})</span>}
+        {error && <span role="alert" title={error}> ({href})</span>}
       </>
     )
   }
