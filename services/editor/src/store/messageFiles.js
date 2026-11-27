@@ -8,14 +8,15 @@ const candidatesFromText = (text) => {
   // Keep quoted paths and Markdown destinations together, including spaces.
   const tokens = /`([^`\n]+)`|<([^<>\n]+)>|\]\(([^)\n]+)\)|"([^"\n]+)"|'([^'\n]+)'|[^\s`<>"'()[\]{}]+/g
   for (const match of text.matchAll(tokens)) {
+    const explicit = Boolean(match[1] || match[2] || match[3] || match[4] || match[5])
     let value = (match[1] || match[2] || match[3] || match[4] || match[5] || match[0]).trim()
     if (value.startsWith('<') && value.endsWith('>')) value = value.slice(1, -1)
     value = value.replace(/^(\*{1,2}|__)(.+)\1$/, '$2')
     if (/^[a-z][a-z\d+.-]*:\/\//i.test(value) || value.startsWith('//')) continue
     try { value = decodeURIComponent(value) } catch { /* Keep literal percent signs. */ }
     value = value.replace(/[.,;!?]+$/, '').replace(/(?::\d+(?::\d+)?(?:-\d+)?|#L\d+(?:C\d+)?(?:-L?\d+(?:C\d+)?)?)$/, '')
-    if (!value.includes('/') || !/\/[^/\r\n]+\.[a-z\d][a-z\d_-]*$/i.test(value)
-      || value.includes('\0') || value.length > 4096) continue
+    if (!value || value.includes('\0') || value.length > 4096) continue
+    if (!explicit && (!value.includes('/') || !/\/[^/\r\n]+\.[a-z\d][a-z\d_-]*$/i.test(value))) continue
     candidates.add(value)
     if (candidates.size >= 128) break
   }

@@ -7,6 +7,7 @@ import StructuredBlock from './Transcript/StructuredBlock'
 import ToolCallBlock from './Transcript/ToolCallBlock'
 import UserMessage from './Transcript/UserMessage'
 import MessageFiles from './Transcript/MessageFiles'
+import { FileLinkProvider } from '../common/TextWithLinks'
 
 const markQueued = (items, queued, workspaceId, viewerSessionId) => {
   if (!queued) return items
@@ -53,21 +54,23 @@ const Transcript = ({ devId, events, runs = [], questions = [], renderPlanAction
   }, [events, runs, questions, queued, workspaceId, viewerSessionId])
 
   return (
-    <DevScope id={devId}>
-      <div
-        className="transcript"
-        style={Number.isInteger(fontSize) ? { '--transcript-font-size': `${fontSize}px` } : undefined}
-      >
-        {visible.length === 0 && (
-          <div className="transcript__empty">
-            <div className="transcript__empty-icon">💬</div>
-            <h3>No activity in this session yet</h3>
-            <p className="hint">Choose a mode below and submit a prompt to begin working.</p>
-          </div>
-        )}
-        {visible.map(renderPart(renderPlanActions, viewerSessionId, workspaceId, onOpenFile))}
-      </div>
-    </DevScope>
+    <FileLinkProvider workspaceId={workspaceId} onOpenFile={onOpenFile}>
+      <DevScope id={devId}>
+        <div
+          className="transcript"
+          style={Number.isInteger(fontSize) ? { '--transcript-font-size': `${fontSize}px` } : undefined}
+        >
+          {visible.length === 0 && (
+            <div className="transcript__empty">
+              <div className="transcript__empty-icon">💬</div>
+              <h3>No activity in this session yet</h3>
+              <p className="hint">Choose a mode below and submit a prompt to begin working.</p>
+            </div>
+          )}
+          {visible.map(renderPart(renderPlanActions, viewerSessionId, workspaceId, onOpenFile))}
+        </div>
+      </DevScope>
+    </FileLinkProvider>
   )
 }
 
