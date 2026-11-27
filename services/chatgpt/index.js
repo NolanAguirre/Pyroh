@@ -8,6 +8,7 @@ import { createProvider } from './lib/provider.js'
 import { createConversations } from './lib/conversations.js'
 import { createWorkspaces } from './lib/workspaces.js'
 import { createTurns } from './lib/turns.js'
+import { createUsage } from './lib/usage.js'
 import { createFiles } from './lib/files.js'
 import { createUploads } from './lib/uploads.js'
 import { failure, logUnexpectedError, publicError } from './lib/errors.js'
@@ -24,6 +25,7 @@ import conversation from './routes/conversation.js'
 import conversationExport from './routes/conversationExport.js'
 import conversationArchive from './routes/conversationArchive.js'
 import conversationPin from './routes/conversationPin.js'
+import conversationMetrics from './routes/conversationMetrics.js'
 import messageCreate from './routes/messageCreate.js'
 import uploadCreate from './routes/uploadCreate.js'
 import upload from './routes/upload.js'
@@ -48,6 +50,7 @@ const oauth = createOAuth(pool, credentials, sessions, config)
 const provider = createProvider(oauth, config)
 const workspaceStore = createWorkspaces(pool)
 const store = createConversations(pool, workspaceStore)
+const usage = createUsage(pool)
 const files = createFiles(config.filesDir)
 const uploads = createUploads(files)
 const turns = createTurns(pool, store, oauth, provider, files)
@@ -76,9 +79,10 @@ app.post('/auth/logout', authLogout(oauth))
 app.get('/models', models(sessions, provider))
 app.get('/workspaces', workspaces(sessions, workspaceStore))
 app.post('/workspaces', workspaceCreate(sessions, workspaceStore))
-app.get('/conversations', conversations(sessions, store))
+app.get('/conversations', conversations(sessions, store, usage))
 app.post('/conversations', conversationCreate(sessions, store, provider))
 app.get('/conversations/:id', conversation(sessions, store))
+app.get('/conversations/:id/metrics', conversationMetrics(sessions, usage))
 app.get('/conversations/:id/export', conversationExport(sessions, store))
 app.post('/conversations/:id/archive', conversationArchive(sessions, store))
 app.post('/conversations/:id/pin', conversationPin(sessions, store))

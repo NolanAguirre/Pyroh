@@ -3,11 +3,12 @@ const { parsePitch, parsePronunciationDictionary, dictionaryError, applyPronunci
 const config = require('./config')
 const sanitizeSpeechText = require('./sanitizeSpeechText')
 const speechCache = require('./speechCache')
+const alignedSpeech = require('./alignedSpeech')
 
 const maxActiveRequests = 1
 let activeRequests = 0
 
-const createSpeechRoute = ({ tts, available = config.ttsAvailable, wavenet = false }) => {
+const createSpeechRoute = ({ tts, available = config.ttsAvailable, wavenet = false, aligned = false }) => {
 
   const validateRequest = (req, res, next) => {
     res.set('Cache-Control', 'no-store')
@@ -22,7 +23,8 @@ const createSpeechRoute = ({ tts, available = config.ttsAvailable, wavenet = fal
     if (req.body.text.length > 4000 || Buffer.byteLength(req.body.text, 'utf8') > 16000) {
       return res.status(413).json({ error: 'text exceeds the limit of 4000 UTF-16 code units or 16000 UTF-8 bytes' })
     }
-    const text = await sanitizeSpeechText(req.body.text)
+    const source = await sanitizeSpeechText(req.body.text, aligned)
+    const text = aligned ? source.text : source
     if (!text.trim()) {
       return res.status(400).json({ error: 'text must be a nonempty string' })
     }
@@ -49,8 +51,9 @@ const createSpeechRoute = ({ tts, available = config.ttsAvailable, wavenet = fal
     }
     if (req.aborted || res.destroyed) return
     // Text alone identifies a recording across providers, fallbacks, and voice settings.
-    const cacheKey = speechCache.keyFor(spokenText)
-    const cachedAudio = await speechCache.read(cacheKey)
+    // Aligned responses bypass the legacy text-only cache, including provider fallbacks.
+    const cacheKey = aligned ? null : speechCache.keyFor(spokenText)
+    const cachedAudio = aligned ? null : await speechCache.read(cacheKey)
     if (req.aborted || res.destroyed) return
     if (cachedAudio) {
       res.set('Content-Type', 'audio/wav')
@@ -79,6 +82,14 @@ const createSpeechRoute = ({ tts, available = config.ttsAvailable, wavenet = fal
     }, config.ttsTimeoutMs)
 
     try {
+      if (aligned) {
+        const result = await alignedSpeech({
+          source, tts, signal: controller.signal, speed, voice, speakerId,
+          options: wavenet ? { pitch, pronunciationDictionary } : undefined,
+        })
+        if (timedOut || req.aborted || res.destroyed) return
+        return res.status(200).json(result)
+      }
       const audio = await tts.synthesize(text, controller.signal, speed, voice, speakerId, wavenet ? { pitch, pronunciationDictionary } : undefined)
       clearTimeout(timer)
       await speechCache.write(cacheKey, audio)

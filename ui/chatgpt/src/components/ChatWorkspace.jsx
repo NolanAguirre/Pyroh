@@ -7,6 +7,9 @@ import useSpeech from '../common/useSpeech.js'
 import Transcript from '../common/Transcript.jsx'
 import { PinIcon, RestoreIcon, TrashIcon } from '../common/ConversationIcons.jsx'
 import CacheTimer from './CacheTimer.jsx'
+import ChatMetrics from './ChatMetrics.jsx'
+import ContextSpend from './ContextSpend.jsx'
+import Tabs from '../common/Tabs.jsx'
 
 const api = createChatApi()
 
@@ -138,6 +141,10 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, workspaceBusy, onBusy }) =>
   const [conversations, setConversations] = useState([])
   const [conversation, setConversation] = useState(null)
   const [messages, setMessages] = useState([])
+  const [view, setView] = useState('chat')
+  const [metrics, setMetrics] = useState(null)
+  const [metricsLoading, setMetricsLoading] = useState(false)
+  const [metricsError, setMetricsError] = useState('')
   const [draft, setDraftState] = useState('')
   const draftRef = useRef('')
   const setDraft = value => {
@@ -203,6 +210,30 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, workspaceBusy, onBusy }) =>
     onBusy(sending || actingState)
     return () => onBusy(false)
   }, [sending, actingState, onBusy])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    setMetricsError('')
+    if (!accountId || !conversation?.id || sending) {
+      setMetricsLoading(false)
+      if (!conversation?.id) setMetrics(null)
+      return () => controller.abort()
+    }
+    setMetricsLoading(true)
+    api.get(`/conversations/${encodeURIComponent(conversation.id)}/metrics`, { signal: controller.signal })
+      .then(result => {
+        if (controller.signal.aborted) return
+        setMetrics(result.metrics)
+        setConversations(current => current.map(chat => chat.id === conversation.id ? { ...chat, metrics: result.metrics } : chat))
+      })
+      .catch(failure => {
+        if (!controller.signal.aborted) setMetricsError(failure.message)
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setMetricsLoading(false)
+      })
+    return () => controller.abort()
+  }, [accountId, conversation, sending])
 
   const changeTranscriptFontSize = value => {
     const next = Number(value)
@@ -367,6 +398,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, workspaceBusy, onBusy }) =>
       if (signal.aborted || version !== selection.current) return
       setConversation(result.conversation)
       setMessages(result.messages)
+      setView('chat')
       setDraft('')
     } catch (failure) {
       if (!signal.aborted && version === selection.current) setError(failure.message)
@@ -381,6 +413,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, workspaceBusy, onBusy }) =>
     selection.current += 1
     setConversation(null)
     setMessages([])
+    setView('chat')
     setDraft('')
     setError('')
     setLoading(false)
@@ -514,7 +547,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, workspaceBusy, onBusy }) =>
     try {
       const result = await api.post(`/conversations/${encodeURIComponent(chat.id)}/pin`, { pinned: !chat.pinned }, { signal })
       if (signal.aborted) return
-      setConversations(current => current.map(item => item.id === chat.id ? result.conversation : item))
+      setConversations(current => current.map(item => item.id === chat.id ? { ...item, ...result.conversation } : item))
       setConversation(current => current?.id === chat.id ? { ...current, pinned: result.conversation.pinned } : current)
       setNotice(result.conversation.pinned ? 'Chat pinned.' : 'Chat unpinned.')
     } catch (failure) {
@@ -637,6 +670,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, workspaceBusy, onBusy }) =>
                                     <span className="chat-list__date">{formatChatDate(chat.updated_at || chat.created_at)}</span>
                                   </div>
                                   <CacheTimer lastActivityAt={chat.metrics?.cache?.lastActivityAt} active={isActive && sending} />
+                                  <ContextSpend metrics={chat.metrics} />
                                 </button>
                                 <button
                                   type="button"
@@ -714,6 +748,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, workspaceBusy, onBusy }) =>
               </div>
               <DevScope id="p5q26vw" state={{ model: activeModel, filesEnabled }}>
                 <div className="row chatgpt__toolbar">
+                  <Tabs devId="chat-metrics-tabs" tabs={[{ id: 'chat', label: 'Chat' }, { id: 'metrics', label: 'Metrics' }]} active={view} onSelect={setView} />
                   <DevScope id="u8owjom" state={{ model: activeModel }}>
                     <label className="row chatgpt__model">
                       <span className="chatgpt__control-label">Model</span>
@@ -766,7 +801,11 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, workspaceBusy, onBusy }) =>
                 )}
               </div>
             )}
-            <Transcript
+            {view === 'metrics' ? (
+              <div className="chatgpt__metrics-pane">
+                {conversation ? <ChatMetrics metrics={metrics?.conversationId === conversation.id ? metrics : null} loading={metricsLoading} error={metricsError} /> : <p className="chatgpt__hint">Select a chat to see its context and token usage.</p>}
+              </div>
+            ) : <Transcript
               devId="kt89bkl"
               key={conversation?.id || 'new'}
               messages={messages}
@@ -774,8 +813,8 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, workspaceBusy, onBusy }) =>
               modelName={activeModelName}
               filesEnabled={filesEnabled}
               onSuggestion={text => setDraft(text)}
-            />
-            <div className="chatgpt__composer-shell">
+            />}
+            {view === 'chat' && <div className="chatgpt__composer-shell">
               <Composer
                 devId="2twlua9"
                 draft={draft}
@@ -791,7 +830,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, workspaceBusy, onBusy }) =>
                 transcriptFontSize={transcriptFontSize}
                 onTranscriptFontSize={changeTranscriptFontSize}
               />
-            </div>
+            </div>}
           </section>
         </DevScope>
       </main>

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { failure, logUnexpectedError, publicError } from './errors.js'
-import { publicConversation, publicMessage } from './conversations.js'
+import { conversationState, publicConversation, publicMessage } from './conversations.js'
 import { createResponses } from './responses.js'
 
 export const createTurns = (pool, conversations, oauth, provider, files) => {
@@ -8,9 +8,9 @@ export const createTurns = (pool, conversations, oauth, provider, files) => {
   const responses = createResponses(provider, files)
   let stopping = false
 
-  const send = async (request, response, account, id, content, filesEnabled = true) => {
+  const send = async (request, response, account, id, content, filesEnabled) => {
     if (stopping) throw failure(503, 'The service is stopping')
-    if (typeof filesEnabled !== 'boolean') throw failure(400, 'files_enabled must be a boolean')
+    if (filesEnabled !== undefined && typeof filesEnabled !== 'boolean') throw failure(400, 'files_enabled must be a boolean')
     if (typeof content !== 'string' || !content.trim() || content.length > 200000) throw failure(400, 'Enter a message between 1 and 200000 characters')
     await conversations.get(account.id, id)
     if (active.has(id)) throw failure(409, 'This conversation already has a response in progress')
@@ -24,6 +24,7 @@ export const createTurns = (pool, conversations, oauth, provider, files) => {
     let locked = false
     let assistant
     let conversation
+    let providerState
     let partial = ''
     let raw = null
     let usage = null
@@ -53,10 +54,21 @@ export const createTurns = (pool, conversations, oauth, provider, files) => {
       lastLength = partial.length
     }
     const finalize = async (status, error) => {
+      const context = raw?.request_context
+      const rounds = raw?.tool_rounds || []
+      const activity = rounds.findLast(round => round.usage)
+      const hit = rounds.findLast(round => round.usage?.input_tokens_details?.cached_tokens > 0)
+      const state = {
+        ...providerState,
+        ...(context ? { instructions: context.instructions, tools: context.tools, files_enabled: context.files_enabled } : {}),
+        last_cache_activity_at: activity?.completed_at ?? providerState.last_cache_activity_at,
+        last_cache_hit_at: hit?.completed_at ?? providerState.last_cache_hit_at,
+        ...(status === 'completed' && providerState.mode === 'native' ? { previous_response_id: raw.id, head_message_id: assistant.id } : {})
+      }
       transactionOpen = true
       await connection.query('BEGIN')
       const saved = await connection.query('UPDATE chatgpt.messages SET content = $2, status = $3, error = $4, provider_response = $5, usage = $6, updated_at = NOW() WHERE id = $1 RETURNING *', [assistant.id, partial, status, error || null, raw, usage])
-      const changed = await connection.query('UPDATE chatgpt.conversations SET updated_at = NOW() WHERE id = $1 RETURNING *', [id])
+      const changed = await connection.query('UPDATE chatgpt.conversations SET provider_state = $2, updated_at = NOW() WHERE id = $1 RETURNING *', [id, state])
       await connection.query('COMMIT')
       transactionOpen = false
       assistant = saved.rows[0]
@@ -75,6 +87,16 @@ export const createTurns = (pool, conversations, oauth, provider, files) => {
       locked = true
       conversation = await conversations.get(account.id, id, connection)
       const history = await conversations.messages(id, connection)
+      providerState = conversationState(conversation, history)
+      filesEnabled ??= providerState.files_enabled ?? true
+      const headIndex = providerState.previous_response_id ? history.findIndex(message => message.id === providerState.head_message_id) : -1
+      if (providerState.mode === 'native' && providerState.previous_response_id && headIndex < 0) throw failure(409, 'The saved native context is unavailable. Explicitly fork using replay compatibility to continue.', 'native_context_unavailable')
+      const contextHistory = providerState.mode === 'native' && providerState.previous_response_id ? history.slice(headIndex + 1) : history
+      const input = contextHistory.filter(message => message.status === 'completed' && ['user', 'assistant', 'developer'].includes(message.role)).flatMap(message => {
+        if (message.role === 'assistant' && Array.isArray(message.provider_response?.context_output)) return message.provider_response.context_output
+        return [{ role: message.role, content: message.content }]
+      })
+      input.push({ role: 'user', content })
       if (controller.signal.aborted) throw failure(401, 'This account was signed out')
       transactionOpen = true
       await connection.query('BEGIN')
@@ -99,9 +121,6 @@ export const createTurns = (pool, conversations, oauth, provider, files) => {
       heartbeat.unref()
       timeout = setTimeout(() => controller.abort(), 15 * 60 * 1000)
       timeout.unref()
-      // Only completed replies become context. Partial and failed replies stay in the transcript.
-      const input = history.filter(message => message.status === 'completed' && ['user', 'assistant', 'developer'].includes(message.role)).map(message => ({ role: message.role, content: message.content }))
-      input.push({ role: 'user', content })
       await responses.run({
         token,
         model: conversation.model,
@@ -110,6 +129,10 @@ export const createTurns = (pool, conversations, oauth, provider, files) => {
         accountId: account.id,
         workspaceId: conversation.workspace_id,
         filesEnabled,
+        contextMode: providerState.mode,
+        previousResponseId: providerState.previous_response_id,
+        instructions: providerState.instructions,
+        tools: providerState.tools,
         onDelta: async delta => {
           partial += delta
           emit('delta', { id: assistant.id, delta })
@@ -136,7 +159,7 @@ export const createTurns = (pool, conversations, oauth, provider, files) => {
       }
       if (!streamStarted) throw error
       logUnexpectedError(error, { boundary: 'stream', action: 'send message', route: '/conversations/:id/messages' })
-      if (error.providerStatus !== undefined || error.providerResponse) raw = { body: error.providerResponse ?? raw, http_status: error.providerStatus ?? error.status, request_id: error.requestId, content_type: error.contentType, ...(raw?.tool_activity ? { tool_activity: raw.tool_activity, tool_rounds: raw.tool_rounds } : {}) }
+      if (error.providerStatus !== undefined || error.providerResponse) raw = { ...raw, body: error.providerResponse ?? null, http_status: error.providerStatus ?? error.status, request_id: error.requestId, content_type: error.contentType }
       const reason = controller.signal.aborted ? 'The response was interrupted.' : publicError(error)
       const toolGuidance = !controller.signal.aborted && error.code === 'server_is_overloaded' && raw?.tool_activity?.length ? ' Review tool activity and current files before retrying because file operations may already have completed.' : ''
       const message = `${reason}${partial.trim() ? ' The partial reply was saved.' : ''}${toolGuidance}`
