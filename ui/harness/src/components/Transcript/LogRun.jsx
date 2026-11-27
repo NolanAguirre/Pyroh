@@ -3,6 +3,7 @@ import { Badge, DevScope } from 'component-library'
 import { errorText } from './errorText'
 import TextWithTables from './TextWithTables'
 import MessageFiles from './MessageFiles'
+import { speechItemId } from './speechSources'
 
 const LogChunk = ({ event, workspaceId, onOpenFile }) => {
   switch (event.type) {
@@ -10,14 +11,14 @@ const LogChunk = ({ event, workspaceId, onOpenFile }) => {
       return (
         <div className="transcript__question">
           <strong>Agent question</strong>
-          <TextWithTables text={event.text || ''} />
+          <div data-speech-source-id={speechItemId(event)}><TextWithTables text={event.text || ''} /></div>
         </div>
       )
     case 'text':
       return event.text ? (
         <div>
           {event.finalReply && onOpenFile && <MessageFiles text={event.text} workspaceId={workspaceId} onOpenFile={onOpenFile} />}
-          <TextWithTables text={event.text} />
+          <div data-speech-source-id={speechItemId(event)}><TextWithTables text={event.text} /></div>
         </div>
       ) : null
     case 'thinking':

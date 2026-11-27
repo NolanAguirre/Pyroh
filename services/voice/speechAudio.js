@@ -23,6 +23,7 @@ const readPcm = audio => {
       format = audio.subarray(start, start + 16)
     }
     if (name === 'data') {
+      if (parts.length >= 1024) throw audioError('Speech engine returned too many PCM data chunks')
       parts.push(audio.subarray(start, end))
       length += size
     }
@@ -55,12 +56,13 @@ const createSpeechAudio = () => {
     if (length + pcm.length + 44 > MAX_AUDIO_BYTES) {
       throw Object.assign(new Error('Aligned audio exceeds the 32 MiB WAV limit. Send shorter text'), { status: 413 })
     }
-    format = pcm.format
+    format = Buffer.from(pcm.format)
     sampleRate = pcm.sampleRate
     const startTime = frames / sampleRate
     frames += pcm.length / pcm.blockAlign
     length += pcm.length
-    parts.push(...pcm.parts)
+    // Retain only PCM bytes, not potentially large ancillary WAV chunks.
+    for (const part of pcm.parts) parts.push(Buffer.from(part))
     return { startTime, endTime: frames / sampleRate }
   }
 

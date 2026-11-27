@@ -78,6 +78,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
   const promptLocked = useRef(Boolean(savedSubmission))
   const forkRetry = useRef({ sessionId, retry: loadForkRetry(sessionId) })
   const scrollRef = useRef(null)
+  const speechRef = useRef(null)
   const savedScroll = useRef(sessionScroll.get(sessionId) || null)
   const scrollRestored = useRef(!savedScroll.current)
   const [spawnMode, setSpawnMode] = useState('agent')
@@ -255,7 +256,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
   const shownQuestions = ModePanel && filter
     ? questions.filter((question) => shownRuns.some((run) => run.id === question.runId))
     : questions
-  const readAloud = useReadAloud({ sessionId, events: shownEvents, runs: shownRuns, questions: shownQuestions })
+  const readAloud = useReadAloud({ sessionId, events: shownEvents, runs: shownRuns, questions: shownQuestions, speechRef })
   const scrollReady = Boolean(session)
 
   useLayoutEffect(() => {
@@ -475,6 +476,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
               </DevScope>
             )}
             <Transcript
+              speechRef={speechRef}
               devId="hr6v0n8"
               events={shownEvents}
               runs={shownRuns}

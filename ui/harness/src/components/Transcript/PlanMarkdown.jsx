@@ -4,7 +4,7 @@ import remarkGfm from 'remark-gfm'
 import { Button } from 'component-library'
 import { MarkdownLink } from '../../common/TextWithLinks'
 
-const PlanMarkdown = ({ plan }) => {
+const PlanMarkdown = ({ plan, sourceId }) => {
   const [raw, setRaw] = useState(false)
   const [copied, setCopied] = useState(false)
 
@@ -35,9 +35,9 @@ const PlanMarkdown = ({ plan }) => {
         </Button>
       </div>
       {raw
-        ? <pre className="tx__pre tx__markdown-raw">{plan}</pre>
+        ? <pre className="tx__pre tx__markdown-raw" data-speech-source-id={sourceId}>{plan}</pre>
         : (
-          <div className="tx__markdown">
+          <div className="tx__markdown" data-speech-source-id={sourceId}>
             <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ a: MarkdownLink }}>{plan}</ReactMarkdown>
           </div>
         )}

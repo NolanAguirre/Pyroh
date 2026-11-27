@@ -14,7 +14,7 @@ const createSpeechSource = source => {
         start: spans[start]?.start ?? source.length,
         end: spans[end - 1]?.end ?? spans[start]?.start ?? source.length,
       }
-      for (const character of replacement.split('')) nextSpans.push(span)
+      nextSpans.push(...Array.from({ length: replacement.length }, () => span))
       cursor = end
     }
     pieces.push(text.slice(cursor))

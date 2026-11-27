@@ -4,6 +4,7 @@ import api from '../../api'
 import { urlWithSelection } from '../../appUrl'
 import ProviderPrompt from './ProviderPrompt'
 import SessionImagePreviews from '../Session/SessionImagePreviews'
+import { speechItemId } from './speechSources'
 
 const CopyIcon = () => (
   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -83,7 +84,7 @@ const UserMessage = ({ event, sessionId }) => {
             </DevScope>
           </span>
         </div>
-        {captured ? <ProviderPrompt prompt={captured} devId="md9l4wi" plain={whole} /> : <div className="tx__user-body">{text}</div>}
+        {captured ? <ProviderPrompt prompt={captured} sourceId={speechItemId(event)} devId="md9l4wi" plain={whole} /> : <div className="tx__user-body" data-speech-source-id={speechItemId(event)}>{text}</div>}
         <SessionImagePreviews images={event.images || captured?.images || dependency?.images} sessionId={sessionId || event.viewerSessionId} />
         {!captured && !dependency && (event.runPrompt || event.steer) && (
           <DevScope id="8yxr6ek" state={{ runPrompt: Boolean(event.runPrompt) }}>

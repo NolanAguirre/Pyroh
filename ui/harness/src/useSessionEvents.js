@@ -44,6 +44,7 @@ const useSessionEvents = (sessionId) => {
       if (offset && offset <= lastOffset) return
       const raw = JSON.parse(e.data)
       const event = raw.session ? { ...raw, session: api.adoptSession(sessionId, raw.session) } : raw
+      if (!event.eventId && !event.id && e.lastEventId) event.eventId = `${sessionId}:${e.lastEventId}`
       if (offset) lastOffset = offset
       queuedEvents.push(event)
       if (flushTimer === null) flushTimer = setTimeout(flushEvents, 32)

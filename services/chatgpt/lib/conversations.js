@@ -5,7 +5,8 @@ export const conversationState = (row, history = []) => {
   const state = { mode: 'replay', ...row.provider_state }
   const latest = history.findLast(message => message.role === 'assistant' && message.status === 'completed')?.provider_response
   if (state.instructions === undefined && latest) state.instructions = latest.request_context?.instructions ?? latest.instructions ?? null
-  if (state.tools === undefined && latest) state.tools = latest.request_context?.tools ?? latest.tools ?? null
+  if (state.tools === undefined && latest) state.tools = latest.request_context?.tools ?? (latest.tools?.length ? latest.tools : null)
+  if (state.files_enabled === undefined && latest?.request_context) state.files_enabled = latest.request_context.files_enabled
   const activity = history.findLast(message => message.usage)
   const hit = history.findLast(message => message.usage?.input_tokens_details?.cached_tokens > 0)
   state.last_cache_activity_at ??= activity?.updated_at ?? null
@@ -93,7 +94,10 @@ export const createConversations = (pool, workspaces) => {
       const lock = await connection.query('SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0)) AS acquired', [`chatgpt.turn.${id}`])
       if (!lock.rows[0].acquired) throw failure(409, 'Wait for the response to finish before forking', 'conversation_busy')
       const source = await get(accountId, id, connection)
-      await workspaces.resolve(accountId, source.workspace_id)
+      if (source.workspace_id) {
+        const workspace = await connection.query('SELECT id FROM chatgpt.workspaces WHERE id = $1 AND account_id = $2 AND NOT deleted', [source.workspace_id, accountId])
+        if (!workspace.rows[0]) throw failure(404, 'Workspace not found')
+      }
       const history = await messages(id, connection)
       if (history.some(message => ['pending', 'streaming'].includes(message.status))) throw failure(409, 'Wait for the response to finish before forking', 'conversation_busy')
       const state = conversationState(source, history)

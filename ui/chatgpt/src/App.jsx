@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { createHarnessPlugin, DevInspector } from 'component-library'
+import { createHarnessPlugin, DevInspector, DevScope } from 'component-library'
 import ChatPage from './pages/ChatPage.jsx'
 import FilesPage from './pages/FilesPage.jsx'
 import Tabs from './common/Tabs.jsx'
@@ -22,10 +22,12 @@ const AccountWorkspace = ({ auth, setAuth }) => {
 
   return (
     <div className="chatgpt__shell column">
-      <header className="chatgpt__header row">
-        <Tabs devId="wwev06a" tabs={TABS} active={tab} onSelect={setTab} />
-        {accountId && <WorkspacePicker devId="5v41utr" workspaceId={workspaceId} onSelect={setWorkspaceId} disabled={chatBusy} onBusy={setWorkspaceBusy} />}
-      </header>
+      <DevScope id="0ch1lkg" state={{ tab, workspaceId: workspaceId || '', chatBusy, workspaceBusy }}>
+        <header className="chatgpt__header row">
+          <Tabs devId="wwev06a" tabs={TABS} active={tab} onSelect={setTab} />
+          {accountId && <WorkspacePicker devId="5v41utr" workspaceId={workspaceId} onSelect={setWorkspaceId} disabled={chatBusy} onBusy={setWorkspaceBusy} />}
+        </header>
+      </DevScope>
       <div className="chatgpt__pane" hidden={tab !== 'chat'}>
         <ChatPage key={workspaceId || '_default'} auth={auth} setAuth={setAuth} workspaceId={workspaceId} workspaceBusy={workspaceBusy} onBusy={setChatBusy} />
       </div>

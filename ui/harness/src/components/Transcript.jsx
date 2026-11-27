@@ -39,7 +39,7 @@ const renderPart = (renderPlanActions, viewerSessionId, workspaceId, onOpenFile)
   return <StructuredBlock key={index} event={event} />
 }
 
-const Transcript = ({ devId, events, runs = [], questions = [], renderPlanActions, fontSize, queued = null, workspaceId, viewerSessionId, onOpenFile }) => {
+const Transcript = ({ devId, events, runs = [], questions = [], renderPlanActions, fontSize, queued = null, workspaceId, viewerSessionId, onOpenFile, speechRef }) => {
   const visible = useMemo(() => {
     const missing = runs.flatMap((run) => {
       const message = errorText(run.error || run.transcriptError)
@@ -57,6 +57,7 @@ const Transcript = ({ devId, events, runs = [], questions = [], renderPlanAction
     <FileLinkProvider workspaceId={workspaceId} onOpenFile={onOpenFile}>
       <DevScope id={devId}>
         <div
+          ref={speechRef}
           className="transcript"
           style={Number.isInteger(fontSize) ? { '--transcript-font-size': `${fontSize}px` } : undefined}
         >

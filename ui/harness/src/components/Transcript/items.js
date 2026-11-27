@@ -1,4 +1,5 @@
 import { isMarkdownPlan, isPlanTool } from './plan'
+import { speechItemId } from './speechSources'
 
 // Item IDs belong to a provider turn. Merge replayed deltas exactly as live ones,
 // and replace them with the authoritative completed item when it arrives.
@@ -13,13 +14,14 @@ export const transcriptItems = (events) => {
       if ((event.type === 'text' || event.type === 'thinking') && last && !last.itemId
         && last.type === event.type && last.runId === event.runId) {
         rows[rows.length - 1] = { ...last, text: (last.text || '') + (event.text || '') }
-      } else rows.push(event)
+      } else rows.push({ ...event, speechSourceId: speechItemId(event) })
       continue
     }
     const key = `${event.runId}:${event.type}:${event.itemId}`
     const index = byId.get(key)
     const previous = index === undefined ? {} : rows[index]
     const next = { ...previous, ...Object.fromEntries(Object.entries(event).filter(([, value]) => value !== undefined)) }
+    next.speechSourceId = previous.speechSourceId || speechItemId(event)
     if (event.delta) next.text = (previous.text || '') + (event.text || '')
     if (event.outputDelta !== undefined) next.output = (previous.output || '') + event.outputDelta
     if (index === undefined) {

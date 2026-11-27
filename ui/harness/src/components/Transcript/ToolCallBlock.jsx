@@ -4,6 +4,7 @@ import { isPlanTool, planMarkdown, planView } from './plan'
 import PlanMarkdown from './PlanMarkdown'
 import { terminalView } from './harnessView'
 import TerminalCard from '../Terminal/TerminalCard'
+import { speechItemId } from './speechSources'
 
 const ToolCallBlock = ({ event, renderPlanActions, sessionId, workspaceId }) => {
   const view = terminalView(event, sessionId, workspaceId)
@@ -27,7 +28,7 @@ const ToolCallBlock = ({ event, renderPlanActions, sessionId, workspaceId }) => 
             </FoldTrigger>
             <FoldContent>
               <DevScope id="hr8n4q1">
-                <PlanMarkdown plan={plan} />
+                <PlanMarkdown plan={plan} sourceId={event.automaticPlan ? speechItemId(event) : undefined} />
               </DevScope>
               {view.error && <pre className="tx__pre tx__pre--error">{errorText(view.error)}</pre>}
               {plan && renderPlanActions && <div className="tx__plan-actions">{renderPlanActions(plan)}</div>}

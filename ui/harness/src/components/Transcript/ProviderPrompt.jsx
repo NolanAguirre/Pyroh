@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { CodeDiff, DevScope, Fold, FoldContent, FoldDisplay, FoldTrigger } from 'component-library'
 import CopyButton from '../../common/CopyButton'
+import { providerSections } from './speechSources'
 
 const kinds = {
   system: 'Harness instructions',
@@ -9,13 +10,9 @@ const kinds = {
   context: 'Added context',
 }
 
-const ProviderPrompt = ({ prompt, devId, plain = false }) => {
+const ProviderPrompt = ({ prompt, devId, plain = false, sourceId }) => {
   const [compare, setCompare] = useState(false)
-  const sections = Array.isArray(prompt.sections)
-    && prompt.sections.every((section) => typeof section?.text === 'string')
-    && prompt.sections.map((section) => section.text).join('') === prompt.text
-    ? prompt.sections
-    : [{ kind: 'unknown', label: 'Captured prompt · sources unavailable', text: prompt.text }]
+  const sections = providerSections(prompt)
   const legend = [...new Map(sections.map((section) => {
     const kind = kinds[section.kind] ? section.kind : 'unknown'
     const label = section.label || kinds[kind] || 'Source unavailable'
@@ -29,7 +26,7 @@ const ProviderPrompt = ({ prompt, devId, plain = false }) => {
   return (
     <DevScope id={devId} state={{ provider: prompt.provider || '', sections: sections.length, rewrite: hasRewrite, compare, plain }}>
       <div className="tx__provider-prompt">
-        {plain ? <div className="tx__user-body tx__prompt-text">{prompt.text}</div> : (
+        {plain ? <div className="tx__user-body tx__prompt-text" data-speech-source-id={sourceId ? `${sourceId}:provider` : undefined}>{prompt.text}</div> : (
           <>
             <div className="tx__prompt-legend" aria-label="Prompt sources">
               {legend.map(({ kind, label }) => (
@@ -51,7 +48,7 @@ const ProviderPrompt = ({ prompt, devId, plain = false }) => {
                     <Fold defaultOpen={kind === 'rewritten' || (kind === 'user' && !hasRewrittenSection)}>
                       <FoldTrigger>{section.label || kinds[section.kind] || 'Source unavailable'}</FoldTrigger>
                       <FoldContent>
-                        <div className="tx__user-body tx__prompt-text">{section.text}</div>
+                        <div className="tx__user-body tx__prompt-text" data-speech-source-id={sourceId ? `${sourceId}:section:${index}` : undefined}>{section.text}</div>
                       </FoldContent>
                     </Fold>
                   </div>
