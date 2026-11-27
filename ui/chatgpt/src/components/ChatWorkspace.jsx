@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Badge, Button, DevScope, Popup, Skeleton } from 'component-library'
-import createChatApi from '../common/chatApi.js'
+import createChatApi, { CHATGPT_FONT_SIZE_EVENT } from '../common/chatApi.js'
 import Composer from '../common/Composer.jsx'
 import useDictation from '../common/useDictation.js'
 import useSpeech from '../common/useSpeech.js'
@@ -208,6 +208,17 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, workspaceBusy, onBusy }) =>
       })
       .catch(() => {})
     return () => controller.abort()
+  }, [])
+
+  useEffect(() => {
+    const onFontSize = event => {
+      const size = Number(event.detail)
+      if (!Number.isInteger(size) || size < 12 || size > 24) return
+      transcriptFontTouched.current = true
+      setTranscriptFontSize(size)
+    }
+    window.addEventListener(CHATGPT_FONT_SIZE_EVENT, onFontSize)
+    return () => window.removeEventListener(CHATGPT_FONT_SIZE_EVENT, onFontSize)
   }, [])
 
   useEffect(() => {
@@ -722,7 +733,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, workspaceBusy, onBusy }) =>
                           const modelLabel = models.find(item => item.id === chat.model)?.name || chat.model
                           return (
                             <DevScope id="rnpvzst" key={chat.id} state={{ chatId: chat.id, active: isActive, archived: Boolean(chat.archived), pinned: Boolean(chat.pinned) }}>
-                              <div className={`chat-list__entry${chat.archived ? ' chat-list__entry--archived' : ''}`}>
+                              <div className={`chat-list__entry${chat.archived ? ' chat-list__entry--archived' : ''}${isActive ? ' chat-list__entry--active' : ''}${chat.pinned ? ' chat-list__entry--pinned' : ''}`}>
                                 <button type="button" className={`chat-list__item column${isActive ? ' chat-list__item--active' : ''}${chat.pinned ? ' chat-list__item--pinned' : ''}`} aria-current={isActive ? 'page' : undefined} onClick={() => openConversation(chat.id)} disabled={sending || acting}>
                                   <div className="row chat-list__row">
                                     <span className="chat-list__title">{chat.title || 'New chat'}</span>
@@ -732,39 +743,43 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, workspaceBusy, onBusy }) =>
                                     {isActive && <Badge variant={sending ? 'info' : 'success'} size="small">{sending ? 'Streaming' : 'Active'}</Badge>}
                                     <span className="chat-list__date">{formatChatDate(chat.updated_at || chat.created_at)}</span>
                                   </div>
-                                  <CacheTimer lastActivityAt={chat.metrics?.cache?.lastActivityAt} active={isActive && sending} />
-                                  <ContextSpend metrics={chat.metrics} />
+                                  <div className="chat-list__stats column">
+                                    <CacheTimer lastActivityAt={chat.metrics?.cache?.lastActivityAt} active={isActive && sending} />
+                                    <ContextSpend metrics={chat.metrics} />
+                                  </div>
                                 </button>
-                                <button
-                                  type="button"
-                                  className={`chat-list__action chat-list__pin${chat.pinned ? ' chat-list__pin--on' : ''}`}
-                                  title={chat.pinned ? 'Unpin chat' : 'Pin chat'}
-                                  aria-label={`${chat.pinned ? 'Unpin' : 'Pin'} ${chat.title || 'New chat'}`}
-                                  aria-pressed={Boolean(chat.pinned)}
-                                  disabled={sending || acting || loading}
-                                  onClick={event => {
-                                    event.stopPropagation()
-                                    pinConversation(chat)
-                                  }}
-                                >
-                                  <PinIcon filled={chat.pinned} />
-                                </button>
-                                <DevScope id="m7r2q9t">
+                                <div className="row chat-list__actions">
                                   <button
                                     type="button"
-                                    className={`chat-list__action chat-list__archive${chat.archived ? ' chat-list__archive--restore' : ''}`}
-                                    title={chat.archived ? 'Restore chat' : 'Archive chat'}
-                                    aria-label={`${chat.archived ? 'Restore' : 'Archive'} ${chat.title || 'New chat'}`}
+                                    className={`chat-list__action chat-list__pin${chat.pinned ? ' chat-list__pin--on' : ''}`}
+                                    title={chat.pinned ? 'Unpin chat' : 'Pin chat'}
+                                    aria-label={`${chat.pinned ? 'Unpin' : 'Pin'} ${chat.title || 'New chat'}`}
+                                    aria-pressed={Boolean(chat.pinned)}
                                     disabled={sending || acting || loading}
                                     onClick={event => {
                                       event.stopPropagation()
-                                      archiveConversation(chat)
+                                      pinConversation(chat)
                                     }}
                                   >
-                                    {chat.archived ? <RestoreIcon /> : <TrashIcon />}
+                                    <PinIcon filled={chat.pinned} />
                                   </button>
-                                </DevScope>
-                                <RenameConversation conversation={chat} disabled={sending || acting || loading} onRename={renameConversation} />
+                                  <RenameConversation conversation={chat} disabled={sending || acting || loading} onRename={renameConversation} compact />
+                                  <DevScope id="m7r2q9t">
+                                    <button
+                                      type="button"
+                                      className={`chat-list__action chat-list__archive${chat.archived ? ' chat-list__archive--restore' : ''}`}
+                                      title={chat.archived ? 'Restore chat' : 'Archive chat'}
+                                      aria-label={`${chat.archived ? 'Restore' : 'Archive'} ${chat.title || 'New chat'}`}
+                                      disabled={sending || acting || loading}
+                                      onClick={event => {
+                                        event.stopPropagation()
+                                        archiveConversation(chat)
+                                      }}
+                                    >
+                                      {chat.archived ? <RestoreIcon /> : <TrashIcon />}
+                                    </button>
+                                  </DevScope>
+                                </div>
                               </div>
                             </DevScope>
                           )

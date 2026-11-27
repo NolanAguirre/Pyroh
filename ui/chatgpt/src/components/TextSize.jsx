@@ -4,7 +4,7 @@ import { FormRange } from 'component-library'
 const MIN = 12
 const MAX = 24
 
-const TextSize = ({ value, onChange }) => {
+const TextSize = ({ value, onChange, showValue = false }) => {
   const id = useId()
   const size = Number.isInteger(value) && value >= MIN && value <= MAX ? value : 15
 
@@ -15,7 +15,7 @@ const TextSize = ({ value, onChange }) => {
         min={MIN}
         max={MAX}
         step={1}
-        showValue={false}
+        showValue={showValue}
         aria-label="Text size"
         field={{
           name: id,

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button, Card, CardHeader, CardSection, DevScope, SelectDisplay } from 'component-library'
 import createChatApi from '../common/chatApi.js'
+import TextSize from '../components/TextSize.jsx'
 
 const api = createChatApi()
 
@@ -13,6 +14,8 @@ const SettingsPage = ({ accountId }) => {
   const [saved, setSaved] = useState(false)
   const [ready, setReady] = useState(false)
   const [reload, setReload] = useState(0)
+  const [fontSize, setFontSize] = useState(15)
+  const fontTouched = useRef(false)
   const requests = useRef(null)
 
   useEffect(() => {
@@ -44,6 +47,26 @@ const SettingsPage = ({ accountId }) => {
     return () => controller.abort()
   }, [accountId, reload])
 
+  useEffect(() => {
+    const controller = new AbortController()
+    api.getUiSettings({ signal: controller.signal })
+      .then(settings => {
+        if (controller.signal.aborted || fontTouched.current) return
+        const size = settings?.chatgptTranscriptFontSize
+        if (Number.isInteger(size) && size >= 12 && size <= 24) setFontSize(size)
+      })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [])
+
+  const changeFontSize = value => {
+    const next = Number(value)
+    if (!Number.isInteger(next) || next < 12 || next > 24) return
+    fontTouched.current = true
+    setFontSize(next)
+    api.saveChatgptTranscriptFontSize(next).catch(() => {})
+  }
+
   const save = async event => {
     event.preventDefault()
     if (!ready || loading || saving) return
@@ -69,8 +92,19 @@ const SettingsPage = ({ accountId }) => {
       <section className="chatgpt-settings column" aria-label="Settings">
         <header className="chatgpt-settings__header column">
           <h2>Settings</h2>
-          <p className="chatgpt-settings__hint">Preferences for the selected ChatGPT account.</p>
+          <p className="chatgpt-settings__hint">Chat and account preferences.</p>
         </header>
+        <DevScope id="b7k3nqp" state={{ fontSize }}>
+          <Card>
+            <CardHeader>Chat</CardHeader>
+            <CardSection>
+              <div className="chatgpt-settings__text-size column">
+                <TextSize value={fontSize} onChange={changeFontSize} showValue />
+                <p className="chatgpt-settings__hint">Sets how big the text is in the chat window. It applies right away.</p>
+              </div>
+            </CardSection>
+          </Card>
+        </DevScope>
         {!accountId ? <DevScope id="j2ygkzl"><p>Choose an account in Chat to manage settings.</p></DevScope> : (
           <DevScope id="r8p4ht6" state={{ workspaceId: workspaceId || '' }}>
             <Card>

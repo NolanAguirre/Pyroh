@@ -1,7 +1,11 @@
 import { getTtsMode, getTtsPath, getTtsSelection, getWavenetOptions } from '../../../harness/src/common/ttsMode'
 import { decodeSpeech } from 'component-library'
 
+const CHATGPT_FONT_SIZE_EVENT = 'chatgpt-transcript-font-size'
+
 let uiSettingsSave = Promise.resolve()
+
+export { CHATGPT_FONT_SIZE_EVENT }
 
 const createChatApi = () => {
   const base = '/chatgpt/api'
@@ -145,6 +149,7 @@ const createChatApi = () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ chatgptTranscriptFontSize: size }),
     }))
+    window.dispatchEvent(new CustomEvent(CHATGPT_FONT_SIZE_EVENT, { detail: size }))
     return uiSettingsSave
   }
 
