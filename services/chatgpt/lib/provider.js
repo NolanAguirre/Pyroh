@@ -86,12 +86,13 @@ export const createProvider = (oauth, config) => {
     return data.models.filter(model => model.visibility === 'list' && typeof model.slug === 'string').map(model => ({ id: model.slug, name: model.display_name || model.slug }))
   }
   const open = async (token, model, input, signal, options = {}) => {
+    if (options.previous_response_id && options.store === false) throw failure(400, 'Native continuation requires stored responses', 'native_storage_required')
     let response
     try {
       response = await fetch(`${config.resource}/responses`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-        body: JSON.stringify({ model, input, store: false, stream: true, ...options }),
+        body: JSON.stringify({ model, input, store: true, stream: true, ...options }),
         signal,
         redirect: 'error'
       })

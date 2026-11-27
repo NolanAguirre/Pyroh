@@ -15,15 +15,25 @@ const addUsage = (total, value) => {
 }
 
 export const createResponses = (provider, files) => {
-  const run = async ({ token, model, input, signal, accountId, workspaceId, filesEnabled, onDelta, onText, onState, onTool }) => {
+  const run = async ({ token, model, input, signal, accountId, workspaceId, filesEnabled, contextMode = 'native', previousResponseId = null, instructions = null, tools = null, onDelta, onText, onState, onTool }) => {
     const session = filesEnabled ? files.createSession(accountId, workspaceId) : null
     const activity = []
     const rounds = []
     const seenCalls = new Set()
+    const contextOutput = []
+    const native = contextMode === 'native'
+    const requestContext = {
+      mode: contextMode,
+      previous_response_id: previousResponseId,
+      instructions: instructions ?? (filesEnabled ? fileInstructions : null),
+      tools: tools ?? fileTools,
+      files_enabled: filesEnabled
+    }
+    let previous = previousResponseId
     let usage = null
     let raw = null
     let status = 'interrupted'
-    const snapshot = () => filesEnabled ? { ...raw, tool_activity: activity, tool_rounds: rounds } : raw
+    const snapshot = () => ({ ...raw, request_context: requestContext, context_output: contextOutput, tool_activity: activity, tool_rounds: rounds })
     const update = async () => onState({ raw: snapshot(), usage, status })
 
     try {
@@ -32,14 +42,18 @@ export const createResponses = (provider, files) => {
         status = 'interrupted'
         let terminal
         let roundText = ''
-        if (filesEnabled && Buffer.byteLength(JSON.stringify(input)) > INPUT_LIMIT) throw failure(502, 'The file tool context limit was reached. Send another message to continue.', 'tool_context_limit')
-        const options = filesEnabled ? {
-          tools: fileTools,
-          instructions: fileInstructions,
+        if (Buffer.byteLength(JSON.stringify(input)) > INPUT_LIMIT) throw failure(502, 'The response context limit was reached.', 'tool_context_limit')
+        const options = {
+          store: native,
+          ...(native && previous ? { previous_response_id: previous } : {}),
+          ...(requestContext.instructions !== null ? { instructions: requestContext.instructions } : {}),
           include: ['reasoning.encrypted_content'],
-          parallel_tool_calls: false,
-          ...(round === ROUND_LIMIT || seenCalls.size >= CALL_LIMIT ? { tool_choice: 'none' } : {})
-        } : {}
+          ...(filesEnabled ? {
+            tools: requestContext.tools,
+            parallel_tool_calls: false,
+            ...(round === ROUND_LIMIT || seenCalls.size >= CALL_LIMIT ? { tool_choice: 'none' } : {})
+          } : { tools: [] })
+        }
         const body = await provider.open(token, model, input, signal, options)
         await provider.consume(body, async (type, event) => {
           signal.throwIfAborted()
@@ -52,7 +66,7 @@ export const createResponses = (provider, files) => {
           if (['response.completed', 'response.incomplete', 'response.failed'].includes(type) && event.response) {
             const response = event.response
             usage = response.usage ? addUsage(usage, response.usage) : usage
-            rounds.push({ id: response.id, status: response.status, usage: response.usage || null })
+            rounds.push({ id: response.id, status: response.status, usage: response.usage || null, completed_at: new Date().toISOString() })
             const finalText = (response.output || []).flatMap(item => item.type === 'message' ? item.content || [] : []).map(item => item.type === 'output_text' ? item.text || '' : item.type === 'refusal' ? item.refusal || '' : '').join('')
             if (finalText.startsWith(roundText) && finalText.length > roundText.length) await onDelta(finalText.slice(roundText.length))
             else if (finalText && finalText !== roundText) await onText(finalText, roundText.length)
@@ -75,6 +89,8 @@ export const createResponses = (provider, files) => {
           return false
         })
         signal.throwIfAborted()
+        if (native && (terminal.store !== true || typeof terminal.id !== 'string' || !terminal.id)) throw failure(502, 'The provider did not confirm response storage. Native continuation is unavailable for this response. You can explicitly fork using replay compatibility.', 'native_storage_unconfirmed')
+        contextOutput.push(...terminal.output)
         const calls = terminal.output.filter(item => item.type === 'function_call')
         if (!calls.length) {
           status = 'completed'
@@ -86,8 +102,11 @@ export const createResponses = (provider, files) => {
           if (!call.call_id || typeof call.call_id !== 'string' || seenCalls.has(call.call_id) || typeof call.name !== 'string' || typeof call.arguments !== 'string' || (call.status && call.status !== 'completed')) throw failure(502, 'OpenAI returned an invalid or duplicate file call', 'invalid_tool_call')
           seenCalls.add(call.call_id)
         }
-        // store:false requires every output item, including encrypted reasoning, on continuation.
-        input.push(...terminal.output)
+        // Native chains already contain output items. Replay must send them again.
+        if (native) {
+          previous = terminal.id
+          input = []
+        } else input.push(...terminal.output)
         for (const call of calls) {
           signal.throwIfAborted()
           let args
@@ -113,7 +132,9 @@ export const createResponses = (provider, files) => {
           item.result = metadata
           await update()
           await onTool(item)
-          input.push({ type: 'function_call_output', call_id: call.call_id, output: JSON.stringify(result) })
+          const output = { type: 'function_call_output', call_id: call.call_id, output: JSON.stringify(result) }
+          input.push(output)
+          contextOutput.push(output)
         }
         if (roundText) await onDelta('\n\n')
       }

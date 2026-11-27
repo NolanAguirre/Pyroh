@@ -6,6 +6,7 @@ import useDictation from '../common/useDictation.js'
 import useSpeech from '../common/useSpeech.js'
 import Transcript from '../common/Transcript.jsx'
 import { PinIcon, RestoreIcon, TrashIcon } from '../common/ConversationIcons.jsx'
+import CacheTimer from './CacheTimer.jsx'
 
 const api = createChatApi()
 
@@ -635,6 +636,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, workspaceBusy, onBusy }) =>
                                     {isActive && <Badge variant={sending ? 'info' : 'success'} size="small">{sending ? 'Streaming' : 'Active'}</Badge>}
                                     <span className="chat-list__date">{formatChatDate(chat.updated_at || chat.created_at)}</span>
                                   </div>
+                                  <CacheTimer lastActivityAt={chat.metrics?.cache?.lastActivityAt} active={isActive && sending} />
                                 </button>
                                 <button
                                   type="button"
