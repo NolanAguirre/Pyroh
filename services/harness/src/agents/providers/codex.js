@@ -48,7 +48,6 @@ const createDriver = ({ tools = {}, codex = {}, writeDir = config.writeDir, requ
   let selectedModel = null
   let selectedEffort = null
   let active = null
-  let requestQueue = Promise.resolve()
   let cumulativeUsage = null
   let forking = false
   let forkAttempted = false
@@ -59,7 +58,7 @@ const createDriver = ({ tools = {}, codex = {}, writeDir = config.writeDir, requ
   let pendingRollout = []
   let evidenceTimer = null
 
-  const emit = (event, turn = active) => turn?.emit({ provider: 'codex', providerAgentId: threadId,
+  const emit = (event, turn = active) => turn?.emit({ provider: 'codex', providerAgentId: turn.threadId,
     runId: turn.id, providerRunId: turn.id, segmentId: turn.evidenceSegmentId, ...event })
   const emitEvidence = (event, turn = active) => {
     if (!turn || turn.evidence.has(event.evidenceId)) return
@@ -92,24 +91,28 @@ const createDriver = ({ tools = {}, codex = {}, writeDir = config.writeDir, requ
       durationMs: ['completed', 'cancelled', 'error'].includes(status) ? observedAt - turn.startedAt : null,
       provenance: source, timingSemantics: 'harness observed turn lifecycle; not model request latency' }, turn)
   }
-  const bindTurn = (id) => {
-    if (!active || !id || (active.id && active.id !== id)) return
-    active.id = id
-    turns.set(id, active)
-    telemetry?.bindTurn(active.evidenceSegmentId, id)
+  const bindTurn = (turn, id) => {
+    if (typeof id !== 'string' || !id) throw new Error('Codex did not return a turn id')
+    if (turn.id && turn.id !== id) throw new Error('Codex returned a different turn id')
+    const owner = turns.get(id)
+    if (owner && owner !== turn) throw new Error('Codex returned a turn id owned by another turn')
+    turn.id = id
+    turns.set(id, turn)
+    telemetry?.bindTurn(turn.evidenceSegmentId, id)
+    turn.releaseOwnership()
   }
-  const captureIssue = (source, issue) => {
-    if (!active) return
+  const captureIssue = (source, issue, turn = active) => {
+    if (!turn) return
     emitEvidence({ type: 'model_request_evidence', version: 2, kind: 'capture_issue',
-      evidenceId: `${active.evidenceSegmentId}:${source}:${issue}`, observedAt: Date.now(),
-      provenance: source, limitation: issue })
+      evidenceId: `${turn.evidenceSegmentId}:${source}:${issue}`, observedAt: Date.now(),
+      provenance: source, limitation: issue }, turn)
   }
-  const drainEvidence = () => {
+  const drainEvidence = (owner = active) => {
     if (rollout) {
       const batch = rollout.read()
-      if (batch.issue) captureIssue('codex rollout', batch.issue)
-      if (batch.remaining) captureIssue('codex rollout', 'Unread bytes remain after bounded drain')
-      if (batch.skipped) captureIssue('codex rollout', 'Malformed or oversized records skipped')
+      if (batch.issue) captureIssue('codex rollout', batch.issue, owner)
+      if (batch.remaining) captureIssue('codex rollout', 'Unread bytes remain after bounded drain', owner)
+      if (batch.skipped) captureIssue('codex rollout', 'Malformed or oversized records skipped', owner)
       const records = [...pendingRollout, ...batch.records]
       pendingRollout = []
       for (const record of records) {
@@ -143,12 +146,12 @@ const createDriver = ({ tools = {}, codex = {}, writeDir = config.writeDir, requ
         const turn = bySegment.get(segmentId)
         if (turn) for (const record of records) emitEvidence(record, turn)
       }
-      for (const issue of evidence.issues) captureIssue('codex OTLP', issue)
+      for (const issue of evidence.issues) captureIssue('codex OTLP', issue, owner)
     }
   }
-  const drainSafely = () => {
-    try { drainEvidence() }
-    catch (err) { captureIssue('codex capture', err.code || 'Evidence unavailable') }
+  const drainSafely = (turn = active) => {
+    try { drainEvidence(turn) }
+    catch (err) { captureIssue('codex capture', err.code || 'Evidence unavailable', turn) }
   }
   const toolEvent = (item, completed, source = 'codex app-server:item', turn = active) => {
     const key = item.id
@@ -175,37 +178,40 @@ const createDriver = ({ tools = {}, codex = {}, writeDir = config.writeDir, requ
         .filter(value => typeof value === 'string') : null,
       provenance: source, timingSemantics: 'provider duration when supplied; observed duration uses item notifications' }, turn)
   }
-  const clearRequests = () => {
-    for (const controller of serverRequests.values()) {
+  const clearRequests = (turn) => {
+    for (const [id, controller] of serverRequests) {
+      if (turn && controller.turn !== turn) continue
+      serverRequests.delete(id)
       controller.closeTelemetry?.('cancelled')
       controller.abort()
     }
-    serverRequests.clear()
   }
-  const finish = (status, error = null, source = 'harness turn result') => {
-    if (!active || active.done) return
-    active.done = true
-    drainSafely()
-    telemetry?.endSegment(active.evidenceSegmentId, status)
-    clearTimeout(active.cancelTimer)
-    clearRequests()
-    for (const [id, execution] of active.executions) {
+  const finish = (turn, status, error = null, source = 'harness turn result') => {
+    if (!turn || turn.done) return
+    turn.done = true
+    turn.notifications = []
+    turn.releaseOwnership()
+    drainSafely(turn)
+    telemetry?.endSegment(turn.evidenceSegmentId, status)
+    clearTimeout(turn.cancelTimer)
+    clearRequests(turn)
+    for (const [id, execution] of turn.executions) {
       if (!execution.completed) toolEvent({ id, type: execution.name,
-        status: status === 'completed' ? 'unknown' : status }, true, 'harness turn ended without item completion')
+        status: status === 'completed' ? 'unknown' : status }, true, 'harness turn ended without item completion', turn)
     }
-    turnEvent(status, source)
-    const messages = [...active.messages.values()]
+    turnEvent(status, source, turn)
+    const messages = [...turn.messages.values()]
     const finals = messages.filter((item) => item.phase === 'final_answer')
     const result = {
       status,
-      result: active.plan || (finals.length ? finals : messages).map((item) => item.text).join('\n\n'),
-      usage: active.usage,
-      providerUsage: cumulativeUsage,
-      durationMs: Date.now() - active.startedAt,
+      result: turn.plan || (finals.length ? finals : messages).map((item) => item.text).join('\n\n'),
+      usage: turn.usage,
+      providerUsage: turn.providerUsage,
+      durationMs: Date.now() - turn.startedAt,
       error,
     }
-    emit({ type: 'result', ...result })
-    active.resolve(result)
+    emit({ type: 'result', ...result }, turn)
+    turn.resolve(result)
   }
 
   const onNotification = (method, params) => {
@@ -223,37 +229,50 @@ const createDriver = ({ tools = {}, codex = {}, writeDir = config.writeDir, requ
     if (method === 'thread/tokenUsage/updated' && (!threadId || params.threadId === threadId)) {
       if (!active && !forking) cumulativeUsage = params.tokenUsage?.total || cumulativeUsage
     }
-    if (!active || active.done || (params.threadId && params.threadId !== threadId)) return
+    if (params.threadId && params.threadId !== threadId) return
     const eventTurnId = params.turnId || params.turn?.id
-    if (eventTurnId && active.id && eventTurnId !== active.id) return
-    if (eventTurnId) bindTurn(eventTurnId)
+    // Only the start response establishes ownership. Late events cannot bind a
+    // pending turn, and events without a turn id cannot be safely attributed.
+    if (!eventTurnId) return
+    const owner = turns.get(eventTurnId)
+    if (owner) {
+      if (owner === active && !owner.done) handleNotification(method, params, owner)
+      return
+    }
+    if (active && !active.done && !active.id) active.notifications.push({ method, params })
+  }
+
+  const handleNotification = (method, params, turn) => {
+    if (turn !== active || turn.done || (params.turnId || params.turn?.id) !== turn.id) return
+    const sendEvent = event => emit(event, turn)
+    const evidence = event => emitEvidence(event, turn)
     if (method === 'turn/started') {
-      turnEvent('started', 'codex app-server:turn/started')
-      emit({ type: 'status', status: 'running' })
+      turnEvent('started', 'codex app-server:turn/started', turn)
+      sendEvent({ type: 'status', status: 'running' })
     }
     else if (method === 'rawResponse/completed') {
       // This optional notification exists in the installed app-server schema.
       // Require explicit ownership; never count a native child or an unbound
       // response. Its delivery contract does not establish full loop coverage.
-      if (params.threadId !== threadId || !params.turnId || params.turnId !== active.id
+      if (params.threadId !== threadId || !params.turnId || params.turnId !== turn.id
         || typeof params.responseId !== 'string' || !params.responseId) return
-      recordResponse(params.responseId, params.usage, 'codex app-server:rawResponse/completed')
+      recordResponse(params.responseId, params.usage, 'codex app-server:rawResponse/completed', Date.now(), turn)
     }
     else if (method === 'turn/completed') {
       const status = params.turn.status
-      finish(status === 'completed' ? 'completed' : status === 'interrupted' ? 'cancelled' : 'error',
+      finish(turn, status === 'completed' ? 'completed' : status === 'interrupted' ? 'cancelled' : 'error',
         status === 'failed' ? params.turn.error?.message || 'Codex turn failed' : null, 'codex app-server:turn/completed')
     } else if (method === 'error') {
-      emit({ type: 'error', message: params.error?.message || 'Codex error' })
+      sendEvent({ type: 'error', message: params.error?.message || 'Codex error' })
     } else if (method === 'warning' || method === 'configWarning') {
-      emit({ type: 'status', status: params.message || params.summary })
+      sendEvent({ type: 'status', status: params.message || params.summary })
     } else if (method === 'thread/tokenUsage/updated') {
       // `last` measures active context; `total` accumulates billable usage.
       const snapshot = params.tokenUsage
       if (snapshot) {
         const fingerprint = crypto.createHash('sha256').update(JSON.stringify(snapshot)).digest('hex')
-        emitEvidence({ type: 'model_request_evidence', version: 2, provider: 'codex',
-          kind: 'token_usage_snapshot', evidenceId: `${threadId}:${active.id}:${fingerprint}`,
+        evidence({ type: 'model_request_evidence', version: 2, provider: 'codex',
+          kind: 'token_usage_snapshot', evidenceId: `${threadId}:${turn.id}:${fingerprint}`,
           providerAgentId: threadId, observedAt: Date.now(), snapshot: {
             total: requestUsage(snapshot.total), last: requestUsage(snapshot.last),
             modelContextWindow: Number.isFinite(snapshot.modelContextWindow) ? snapshot.modelContextWindow : null,
@@ -262,7 +281,7 @@ const createDriver = ({ tools = {}, codex = {}, writeDir = config.writeDir, requ
           timingSemantics: 'snapshot_observed; not a unique request boundary' })
       }
       if (Number.isFinite(snapshot?.last?.totalTokens)) {
-        emit({ type: 'context', context: {
+        sendEvent({ type: 'context', context: {
           usedTokens: snapshot.last.totalTokens,
           maxTokens: snapshot.modelContextWindow,
         } })
@@ -273,62 +292,63 @@ const createDriver = ({ tools = {}, codex = {}, writeDir = config.writeDir, requ
       const total = params.tokenUsage?.total
       if (total) {
         cumulativeUsage = total
-        if (!active.baseline) {
+        turn.providerUsage = total
+        if (!turn.baseline) {
           // Preserve the existing baseline estimate when no pre-turn total is
           // available. `last` is not evidence of a unique request boundary.
-          active.baseline = {}
+          turn.baseline = {}
           for (const key of Object.keys(total)) {
-            active.baseline[key] = Math.max(0, total[key] - (params.tokenUsage.last?.[key] || 0))
+            turn.baseline[key] = Math.max(0, total[key] - (params.tokenUsage.last?.[key] || 0))
           }
         }
         const delta = {}
         for (const key of ['inputTokens', 'outputTokens', 'cachedInputTokens', 'cacheWriteInputTokens', 'reasoningOutputTokens', 'totalTokens']) {
-          delta[key] = Math.max(0, (total[key] || 0) - (active.baseline?.[key] || 0))
+          delta[key] = Math.max(0, (total[key] || 0) - (turn.baseline?.[key] || 0))
         }
-        active.usage = normalizeUsage(delta)
-        emit({ type: 'usage', usage: active.usage })
+        turn.usage = normalizeUsage(delta)
+        sendEvent({ type: 'usage', usage: turn.usage })
       }
     } else if (method === 'item/agentMessage/delta' || method === 'item/plan/delta') {
       const key = params.itemId
-      const item = active.messages.get(key) || { text: '', phase: null }
+      const item = turn.messages.get(key) || { text: '', phase: null }
       item.text += params.delta || ''
-      active.messages.set(key, item)
-      emit({ type: 'text', itemId: key, delta: true, text: params.delta || '' })
+      turn.messages.set(key, item)
+      sendEvent({ type: 'text', itemId: key, delta: true, text: params.delta || '' })
     } else if (method === 'item/reasoning/summaryTextDelta') {
-      emit({ type: 'thinking', itemId: `${params.itemId}:${params.summaryIndex || 0}`, delta: true, text: params.delta || '' })
+      sendEvent({ type: 'thinking', itemId: `${params.itemId}:${params.summaryIndex || 0}`, delta: true, text: params.delta || '' })
     } else if (method === 'item/commandExecution/outputDelta') {
-      emit({ type: 'tool_call', itemId: params.itemId, outputDelta: params.delta || '' })
+      sendEvent({ type: 'tool_call', itemId: params.itemId, outputDelta: params.delta || '' })
     } else if (method === 'turn/plan/updated') {
-      emit({ type: 'plan', itemId: 'turn-plan', plan: params.plan, explanation: params.explanation })
+      sendEvent({ type: 'plan', itemId: 'turn-plan', plan: params.plan, explanation: params.explanation })
     } else if (method === 'turn/diff/updated') {
-      emit({ type: 'diff', itemId: 'turn-diff', diff: params.diff })
+      sendEvent({ type: 'diff', itemId: 'turn-diff', diff: params.diff })
     } else if (method === 'model/rerouted') {
-      emit({ type: 'agent_turn', status: 'model_changed', observedAt: Date.now(),
-        model: params.toModel || null, previousModel: params.fromModel || active.model,
+      sendEvent({ type: 'agent_turn', status: 'model_changed', observedAt: Date.now(),
+        model: params.toModel || null, previousModel: params.fromModel || turn.model,
         provenance: 'codex app-server:model/rerouted' })
-      active.model = params.toModel || active.model
-      emit({ type: 'status', status: `Model changed: ${params.fromModel} → ${params.toModel} (${params.reason})` })
+      turn.model = params.toModel || turn.model
+      sendEvent({ type: 'status', status: `Model changed: ${params.fromModel} → ${params.toModel} (${params.reason})` })
     } else if (method === 'item/started' || method === 'item/completed') {
       const item = params.item
       if (!item) return
-      active.items.set(item.id, item)
+      turn.items.set(item.id, item)
       const completed = method === 'item/completed'
       if (!['agentMessage', 'plan', 'reasoning', 'userMessage', 'contextCompaction'].includes(item.type)) {
-        toolEvent(item, completed)
+        toolEvent(item, completed, 'codex app-server:item', turn)
       }
       if (item.type === 'agentMessage' || item.type === 'plan') {
         if (!completed) return
-        active.messages.set(item.id, { text: item.text || '', phase: item.phase })
-        if (item.type === 'plan') active.plan = item.text
-        emit({ type: 'text', itemId: item.id, replace: true, text: item.text || '' })
+        turn.messages.set(item.id, { text: item.text || '', phase: item.phase })
+        if (item.type === 'plan') turn.plan = item.text
+        sendEvent({ type: 'text', itemId: item.id, replace: true, text: item.text || '' })
       } else if (item.type === 'reasoning' || item.type === 'userMessage') {
         return
       } else if (item.type === 'contextCompaction') {
-        emit({ type: 'context', context: { usedTokens: null,
+        sendEvent({ type: 'context', context: { usedTokens: null,
           status: completed ? 'awaiting_update' : 'compacting' } })
-        emit({ type: 'status', status: completed ? 'Context compacted' : 'Compacting context' })
+        sendEvent({ type: 'status', status: completed ? 'Context compacted' : 'Compacting context' })
       } else {
-        emit({ type: 'tool_call', itemId: item.id, name: item.tool || item.type,
+        sendEvent({ type: 'tool_call', itemId: item.id, name: item.tool || item.type,
           input: item.arguments || item.command || item.changes || item.query || item,
           status: item.status || (completed ? 'completed' : 'started'),
           output: item.aggregatedOutput ?? item.result ?? item.contentItems,
@@ -343,7 +363,7 @@ const createDriver = ({ tools = {}, codex = {}, writeDir = config.writeDir, requ
     return tools.askUser({ id: `q_${crypto.randomBytes(12).toString('hex')}`, ...question }, { signal })
   }
 
-  const handleRequest = async ({ method, params }, signal) => {
+  const handleRequest = async ({ method, params }, signal, turn) => {
     if (method === 'item/tool/requestUserInput') {
       const answers = {}
       for (const q of params.questions || []) {
@@ -359,7 +379,7 @@ const createDriver = ({ tools = {}, codex = {}, writeDir = config.writeDir, requ
       const value = await ask(input, signal)
       return { success: true, contentItems: [{ type: 'inputText', text: typeof value === 'string' ? value : JSON.stringify(value) }] }
     }
-    const policy = providerMode('codex', active?.mode)
+    const policy = providerMode('codex', turn.mode)
     const readOnly = tools.restrictedChild || policy.tools.permissions === 'deny'
     if (method === 'item/commandExecution/requestApproval' || method === 'item/fileChange/requestApproval') {
       if (tools.restrictedChild) return { decision: 'decline' }
@@ -372,7 +392,7 @@ const createDriver = ({ tools = {}, codex = {}, writeDir = config.writeDir, requ
       const choices = (params.availableDecisions || ['accept', 'decline', 'cancel'])
         .filter((value) => typeof value === 'string' && ['accept', 'acceptForSession', 'decline', 'cancel'].includes(value))
       const labels = { accept: 'Allow once', acceptForSession: 'Allow for session', decline: 'Decline', cancel: 'Cancel turn' }
-      const item = active?.items.get(params.itemId)
+      const item = turn.items.get(params.itemId)
       const details = { command: params.command || item?.command, cwd: params.cwd,
         changes: item?.changes, grantRoot: params.grantRoot,
         network: params.networkApprovalContext, additionalPermissions: params.additionalPermissions }
@@ -406,14 +426,20 @@ const createDriver = ({ tools = {}, codex = {}, writeDir = config.writeDir, requ
     const controller = new AbortController()
     const turn = active
     const p = message.params || {}
-    const matches = turn && !turn.done && (!p.threadId || p.threadId === threadId)
-      && (!p.turnId || !turn.id || p.turnId === turn.id)
-    if (matches && p.threadId === threadId && p.turnId) bindTurn(p.turnId)
+    // Unknown ids wait for the start response without granting ownership or
+    // prompting the user. Each turn has its own queue so old handlers cannot
+    // block a newer turn, even when they are slow to acknowledge cancellation.
+    const matches = turn && !turn.done && !turn.cancelRequested && (!p.threadId || p.threadId === turn.threadId)
+      && typeof p.turnId === 'string' && p.turnId
+      && (turn.id ? p.turnId === turn.id : !turns.has(p.turnId))
+    if (!matches) return Promise.reject(new Error('No matching active Codex turn'))
+    if (serverRequests.has(message.id)) return Promise.reject(new Error('Duplicate Codex server request id'))
+    controller.turn = turn
     const receivedAt = Date.now()
     let startedAt = null
     let settled = false
     const report = (status, result) => {
-      if (!matches || settled) return
+      if (p.turnId !== turn.id || settled) return
       const ended = !['queued', 'started'].includes(status)
       if (ended) settled = true
       const observedAt = Date.now()
@@ -422,7 +448,7 @@ const createDriver = ({ tools = {}, codex = {}, writeDir = config.writeDir, requ
         itemId: `server-request:${message.id}`, relatedItemId: p.itemId || null,
         requestId: message.id, method: message.method, name: p.tool || message.method,
         providerAgentId: p.threadId || null, providerRunId: p.turnId || null,
-        attribution: p.threadId === threadId && p.turnId === turn.id ? 'thread_and_turn' : 'unattributed',
+        attribution: p.threadId === turn.threadId && p.turnId === turn.id ? 'thread_and_turn' : 'unattributed',
         status, receivedAt, startedAt, observedAt, endedAt: ended ? observedAt : null,
         queueDurationMs: startedAt === null ? null : startedAt - receivedAt,
         durationMs: null, observedDurationMs: ended && startedAt !== null ? observedAt - startedAt : null,
@@ -433,15 +459,17 @@ const createDriver = ({ tools = {}, codex = {}, writeDir = config.writeDir, requ
         timingSemantics: 'harness observed request queue and handler execution' }, turn)
     }
     controller.closeTelemetry = status => report(status)
-    report('queued')
     serverRequests.set(message.id, controller)
-    const task = requestQueue.catch(() => {}).then(async () => {
+    const task = turn.requestQueue.catch(() => {}).then(async () => {
       try {
+        await turn.ownership
         if (controller.signal.aborted) return undefined
-        if (!matches || active !== turn || turn.done) throw new Error('No matching active Codex turn')
+        if (active !== turn || turn.done || turn.cancelRequested || p.turnId !== turn.id) throw new Error('No matching active Codex turn')
+        report('queued')
         startedAt = Date.now()
         report('started')
-        const result = await handleRequest(message, controller.signal)
+        const result = await handleRequest(message, controller.signal, turn)
+        if (active !== turn || turn.done || turn.cancelRequested) controller.abort()
         report(controller.signal.aborted ? 'cancelled' : 'completed', result)
         return controller.signal.aborted ? undefined : result
       } catch (err) {
@@ -449,10 +477,10 @@ const createDriver = ({ tools = {}, codex = {}, writeDir = config.writeDir, requ
         if (controller.signal.aborted) return undefined
         throw err
       } finally {
-        serverRequests.delete(message.id)
+        if (serverRequests.get(message.id) === controller) serverRequests.delete(message.id)
       }
     })
-    requestQueue = task
+    turn.requestQueue = task
     return task
   }
 
@@ -476,7 +504,7 @@ const createDriver = ({ tools = {}, codex = {}, writeDir = config.writeDir, requ
         diagnostics.push(message)
         if (active && !active.done) emit({ type: 'status', status: `Codex diagnostic: ${message}` })
       },
-      onFailure: (err) => finish('error', err.message) })
+      onFailure: (err) => finish(active, 'error', err.message) })
     await transport.start()
     if (config.codexApiKey) await transport.request('account/login/start', { type: 'apiKey', apiKey: config.codexApiKey })
     const account = await transport.request('account/read', { refreshToken: false })
@@ -589,24 +617,27 @@ const createDriver = ({ tools = {}, codex = {}, writeDir = config.writeDir, requ
   const send = async (prompt, { mode = 'agent', logicalMode = mode, onEvent, outputSchema, instructions, promptProvenance, promptContext = { cwd: threadOptions.cwd }, images = [], evidenceSegmentId = crypto.randomUUID() } = {}) => {
     if (!threadId) throw new Error('Codex thread not created')
     if (active && !active.done) throw new Error('Codex turn already running')
-    const wait = new Promise((resolve) => {
-      active = { id: null, emit: onEvent || (() => {}), resolve, mode, evidenceSegmentId, startedAt: Date.now(), done: false,
-        messages: new Map(), items: new Map(), executions: new Map(), responses: new Map(),
-        evidence: new Set(), lifecycle: new Set(), model: selectedModel, effort: selectedEffort,
-        plan: '', usage: null, baseline: cumulativeUsage }
-    })
-    telemetry?.startSegment({ segmentId: evidenceSegmentId, threadId, startedAt: active.startedAt })
+    const turn = { id: null, threadId, emit: onEvent || (() => {}), mode, evidenceSegmentId, startedAt: Date.now(), done: false,
+      messages: new Map(), items: new Map(), executions: new Map(), responses: new Map(),
+      evidence: new Set(), lifecycle: new Set(), model: selectedModel, effort: selectedEffort,
+      plan: '', usage: null, baseline: cumulativeUsage, providerUsage: cumulativeUsage,
+      notifications: [], requestQueue: Promise.resolve(), cancelRequested: false }
+    const wait = new Promise(resolve => { turn.resolve = resolve })
+    turn.ownership = new Promise(resolve => { turn.releaseOwnership = resolve })
+    const connection = transport
+    active = turn
+    telemetry?.startSegment({ segmentId: evidenceSegmentId, threadId: turn.threadId, startedAt: turn.startedAt })
     emit({ type: 'model_request_evidence', version: 2, provider: 'codex', kind: 'telemetry_capture',
       evidenceId: `${evidenceSegmentId}:telemetry`, captureId: telemetry?.id || null,
       providerAgentId: threadId, observedAt: Date.now(),
       captureStatus: telemetry ? 'configured' : 'disabled',
       provenance: 'codex OTLP JSON logs; existing harness API receiver',
-      limitation: 'Exporter configuration is not proof of delivery or complete request coverage.' })
+      limitation: 'Exporter configuration is not proof of delivery or complete request coverage.' }, turn)
     emitEvidence({ type: 'model_request_evidence', version: 2, kind: 'rollout_capture',
       evidenceId: `${evidenceSegmentId}:rollout`, observedAt: Date.now(),
       captureStatus: rollout ? 'configured' : 'unavailable', provenance: 'codex thread.path',
-      limitation: 'Only the provider-supplied local rollout is read, with bounded incremental reads. Missing or late records leave partial coverage.' })
-    turnEvent('requested', 'harness turn/start')
+      limitation: 'Only the provider-supplied local rollout is read, with bounded incremental reads. Missing or late records leave partial coverage.' }, turn)
+    turnEvent('requested', 'harness turn/start', turn)
     if (!evidenceTimer) {
       evidenceTimer = setInterval(drainSafely, 500)
       evidenceTimer.unref()
@@ -616,11 +647,11 @@ const createDriver = ({ tools = {}, codex = {}, writeDir = config.writeDir, requ
     // Ask keeps shell reads available and injects the provider's no-change prompt.
     const composed = composePromptWithProvenance(prompt, { mode, logicalMode, model: selectedModel, instructions, provider: 'codex', promptProvenance, promptContext })
     const text = composed.text
-    for (const message of diagnostics) emit({ type: 'status', status: `Codex diagnostic: ${message}` })
+    for (const message of diagnostics) emit({ type: 'status', status: `Codex diagnostic: ${message}` }, turn)
     try {
-      emit(capture(composed, { provider: 'codex', providerAgentId: threadId, images: imageMetadata(images) }))
-      const response = await transport.request('turn/start', {
-        threadId, input: [
+      emit(capture(composed, { provider: 'codex', providerAgentId: turn.threadId, images: imageMetadata(images) }), turn)
+      const response = await connection.request('turn/start', {
+        threadId: turn.threadId, input: [
           { type: 'text', text, text_elements: [] },
           ...images.map(({ path }) => ({ type: 'localImage', path })),
         ],
@@ -635,26 +666,32 @@ const createDriver = ({ tools = {}, codex = {}, writeDir = config.writeDir, requ
         } },
         ...(outputSchema ? { outputSchema } : {}),
       })
-      if (active.id && active.id !== response.turn.id) throw new Error('Codex returned a different turn id')
-      bindTurn(response.turn.id)
-      if (!active.done) turnEvent('started', 'codex app-server:turn/start response')
-    } catch (err) { finish('error', err.message) }
+      bindTurn(turn, response?.turn?.id)
+      const notifications = turn.notifications
+      turn.notifications = []
+      for (const { method, params } of notifications) {
+        if ((params.turnId || params.turn?.id) === turn.id) onNotification(method, params)
+      }
+      if (!turn.done && active === turn) turnEvent('started', 'codex app-server:turn/start response', turn)
+    } catch (err) { finish(turn, 'error', err.message) }
     const cancel = async () => {
-      if (active.done) return
-      turnEvent('cancel_requested', 'harness turn/interrupt')
-      clearRequests()
-      active.cancelTimer = setTimeout(() => {
-        finish('cancelled')
-        transport.close().catch(() => {})
+      if (turn.done || active !== turn || turn.cancelRequested) return
+      turn.cancelRequested = true
+      turnEvent('cancel_requested', 'harness turn/interrupt', turn)
+      clearRequests(turn)
+      turn.cancelTimer = setTimeout(() => {
+        if (turn.done || active !== turn) return
+        connection.close().catch(() => {})
+        finish(turn, 'cancelled')
       }, 5000)
-      try { await transport.request('turn/interrupt', { threadId, turnId: active.id }) }
-      catch (err) { finish('error', err.message) }
+      try { await connection.request('turn/interrupt', { threadId: turn.threadId, turnId: turn.id }) }
+      catch (err) { finish(turn, 'error', err.message) }
     }
-    return { cancel, wait: () => wait, runId: active.id, providerRunId: active.id }
+    return { cancel, wait: () => wait, runId: turn.id, providerRunId: turn.id }
   }
 
   const close = async () => {
-    finish('cancelled')
+    finish(active, 'cancelled')
     clearRequests()
     try { await transport?.close() }
     finally {
