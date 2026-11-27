@@ -142,7 +142,7 @@ const createHttpTts = ({ url, name, provider, defaultVoice = '', catalogTimeoutM
     const requestBody = { text, voice: selected.id, speed, ...(wavenet ? { pitch: options.pitch ?? 0, pronunciationDictionary: options.pronunciationDictionary ?? [] } : {}) }
     const synthesis = synthesisForVoice(selected)
     // Older engines without effective settings remain usable but cannot safely share cached WAVs.
-    const cacheKey = options.cache && synthesis ? speechCache.keyFor({
+    const cacheKey = synthesis ? speechCache.keyFor({
       provider, engine: url, synthesis, format: 'wav-pcm16-mono',
       text: wavenet ? applyPronunciation(text, requestBody.pronunciationDictionary).trim() : text,
       voice: requestBody.voice, speed: requestBody.speed,

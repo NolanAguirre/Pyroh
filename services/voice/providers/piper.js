@@ -97,15 +97,15 @@ const createPiper = ({ url, defaultVoice = '' }) => {
     }
   }
 
-  const synthesize = async (text, signal, speed = 1, voice = '', speakerId = '', options = {}) => {
+  const synthesize = async (text, signal, speed = 1, voice = '', speakerId = '') => {
     const chosen = await selection(voice, speakerId, signal)
     // Send the same resolved speaker and inference settings that identify the cached recording.
     const requestBody = { text: text.trim(), length_scale: 1 / speed, ...chosen.request }
-    const cacheKey = options.cache ? speechCache.keyFor({
+    const cacheKey = speechCache.keyFor({
       provider: 'piper', engine: url, model: chosen.model, request: requestBody,
       format: 'wav-pcm16-mono', sentenceSilence: 0,
-    }) : null
-    const cachedAudio = cacheKey ? await speechCache.read(cacheKey) : null
+    })
+    const cachedAudio = await speechCache.read(cacheKey)
     signal.throwIfAborted()
     if (cachedAudio) return cachedAudio
     let response
@@ -157,7 +157,7 @@ const createPiper = ({ url, defaultVoice = '' }) => {
     // Piper 1.8.0 can label valid WAV as text/html. Inspect the body instead.
     if (!isWav(audio)) throw providerError(502, 'Local Piper engine returned invalid WAV audio')
     signal.throwIfAborted()
-    if (cacheKey) await speechCache.write(cacheKey, audio)
+    await speechCache.write(cacheKey, audio)
     return audio
   }
 

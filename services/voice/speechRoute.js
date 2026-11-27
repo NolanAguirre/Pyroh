@@ -89,10 +89,7 @@ const createSpeechRoute = ({ tts, available = config.ttsAvailable, wavenet = fal
     }, config.ttsTimeoutMs)
 
     try {
-      const options = {
-        cache: true,
-        ...(wavenet ? { pitch, pronunciationDictionary } : {}),
-      }
+      const options = wavenet ? { pitch, pronunciationDictionary } : undefined
       if (aligned) {
         const result = await alignedSpeech({
           source, tts, signal: controller.signal, speed, voice, speakerId,
