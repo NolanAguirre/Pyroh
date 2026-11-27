@@ -109,3 +109,81 @@
   outline: 0.125rem solid currentColor;
   outline-offset: 0.125rem;
 }
+
+.briefing__topic {
+  min-width: 0;
+  gap: 0.75rem;
+  padding: 1rem;
+  border: 0.0625rem solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--bg-elev-2);
+}
+
+.briefing__topic-header,
+.briefing__brief-header {
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.briefing__brief {
+  min-width: 0;
+  gap: 0.75rem;
+  padding: 1rem;
+  border: 0.125rem solid transparent;
+  border-radius: 0.5rem;
+  background: var(--bg);
+}
+
+.briefing__brief--active {
+  border-color: var(--accent, currentColor);
+  box-shadow: inset 0.25rem 0 0 var(--accent, currentColor);
+}
+
+.briefing__source {
+  min-width: 0;
+  font-size: 0.875rem;
+}
+
+.briefing__playing {
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.briefing__acknowledgements,
+.briefing__save-error {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.briefing__checkbox {
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
+.briefing__checkbox:has(input:disabled) {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.briefing__checkbox input {
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.briefing__checkbox input:focus-visible {
+  outline: 0.125rem solid currentColor;
+  outline-offset: 0.1875rem;
+}
+
+.briefing__empty.card-section {
+  padding: 1rem;
+  border: 0.0625rem solid var(--border);
+  border-radius: 0.5rem;
+}

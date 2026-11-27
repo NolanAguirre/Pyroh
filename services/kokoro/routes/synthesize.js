@@ -1,3 +1,5 @@
+// The public voice route caches WAVs by processed text and effective model, voice, speed and format.
+// These values change the audio, and aligned requests bypass that cache to generate timing and source offsets.
 const config = require('../config')
 const voices = require('../voices.json')
 

@@ -1,3 +1,5 @@
+const speechCache = require('../speechCache')
+
 const MAX_AUDIO_BYTES = 32 * 1024 * 1024
 
 const providerError = (status, message) => {
@@ -40,7 +42,7 @@ const voiceLabel = (id, metadata = {}) => {
 }
 
 const createPiper = ({ url, defaultVoice = '' }) => {
-  const listVoices = async parentSignal => {
+  const listVoices = async (parentSignal, includeSynthesis = false) => {
     const signal = AbortSignal.any([parentSignal, AbortSignal.timeout(3000)])
     const read = async path => {
       try {
@@ -68,7 +70,7 @@ const createPiper = ({ url, defaultVoice = '' }) => {
           id: speakerId,
           label: names.has(speakerId) ? names.get(speakerId).replace(/_/g, ' ') : `Narrator ${speakerId + 1}`,
         }))
-        return { id, label: voiceLabel(id, value), speakers }
+        return { id, label: voiceLabel(id, value), speakers, ...(includeSynthesis ? { synthesis: value } : {}) }
       })
       .sort((a, b) => a.label.localeCompare(b.label))
     if (!voices.length) throw providerError(503, 'Local Piper has no installed voices')
@@ -77,25 +79,41 @@ const createPiper = ({ url, defaultVoice = '' }) => {
   }
 
   const selection = async (voice, speakerId, signal) => {
-    const available = await listVoices(signal)
+    const available = await listVoices(signal, true)
     const savedVoice = available.voices.find(item => item.id === voice)
     const selected = savedVoice || available.voices.find(item => item.id === available.defaultVoice)
     // A speaker ID belongs to its voice. Discard it when replacing a saved Kokoro or missing voice.
     const keepSpeaker = (!voice || savedVoice) && selected.speakers.some(speaker => speaker.id === speakerId)
+    const model = selected.synthesis
+    const defaultSpeaker = selected.speakers.find(speaker => speaker.id === (model.default_speaker_id ?? 0))?.id ?? 0
     return {
-      voice: selected.id,
-      ...(keepSpeaker ? { speaker_id: speakerId } : {}),
+      model,
+      request: {
+        voice: selected.id,
+        speaker_id: keepSpeaker ? speakerId : defaultSpeaker,
+        noise_scale: model.inference?.noise_scale ?? 0.667,
+        noise_w_scale: model.inference?.noise_w ?? 0.8,
+      },
     }
   }
 
-  const synthesize = async (text, signal, speed = 1, voice = '', speakerId = '') => {
+  const synthesize = async (text, signal, speed = 1, voice = '', speakerId = '', options = {}) => {
     const chosen = await selection(voice, speakerId, signal)
+    // Send the same resolved speaker and inference settings that identify the cached recording.
+    const requestBody = { text: text.trim(), length_scale: 1 / speed, ...chosen.request }
+    const cacheKey = options.cache ? speechCache.keyFor({
+      provider: 'piper', engine: url, model: chosen.model, request: requestBody,
+      format: 'wav-pcm16-mono', sentenceSilence: 0,
+    }) : null
+    const cachedAudio = cacheKey ? await speechCache.read(cacheKey) : null
+    signal.throwIfAborted()
+    if (cachedAudio) return cachedAudio
     let response
     try {
       response = await fetch(new URL('/synthesize', url), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, length_scale: 1 / speed, ...chosen }),
+        body: JSON.stringify(requestBody),
         redirect: 'error',
         signal,
       })
@@ -138,6 +156,8 @@ const createPiper = ({ url, defaultVoice = '' }) => {
     const audio = Buffer.concat(chunks, size)
     // Piper 1.8.0 can label valid WAV as text/html. Inspect the body instead.
     if (!isWav(audio)) throw providerError(502, 'Local Piper engine returned invalid WAV audio')
+    signal.throwIfAborted()
+    if (cacheKey) await speechCache.write(cacheKey, audio)
     return audio
   }
 

@@ -47,7 +47,7 @@ const writeSession = (next, writeDir) => {
   return next
 }
 
-const createSession = ({ workspaceId, provider, model, codex, grok, claude, summarySource, briefing = false, kanbanTarget }, writeDir) => {
+const createSession = ({ workspaceId, provider, model, codex, grok, claude, summarySource, briefing = false, briefingSource, kanbanTarget }, writeDir) => {
   if (!listProviders().includes(provider)) throw new Error(`unknown provider: ${provider}`)
   const providerOptions = provider === 'codex' ? { codex: normalizeCodexOptions(codex) }
     : provider === 'grok' ? { grok: normalizeGrokOptions(grok) }
@@ -59,12 +59,16 @@ const createSession = ({ workspaceId, provider, model, codex, grok, claude, summ
   if (briefing && (workspaceId !== workspaceStore.SYSTEM_WORKSPACE_ID || summarySource)) {
     throw new Error('Briefing requires its internal session')
   }
+  if (briefingSource && (!briefing || !['jobId', 'sessionId', 'workspaceId']
+    .every(key => typeof briefingSource[key] === 'string' && briefingSource[key].trim()))) {
+    throw new Error('Source briefing requires its job, session, and workspace identity')
+  }
   if (kanbanTarget && (workspaceId !== workspaceStore.KANBAN_WORKSPACE_ID || summarySource || briefing || !kanbanTarget.boardId)) {
     throw new Error('Kanban requests require their internal session and target board')
   }
   const id = summarySource
     ? `s_${crypto.createHash('sha256').update(`summary:${summarySource.sessionId}`).digest('hex').slice(0, 32)}`
-    : briefing ? `s_${crypto.createHash('sha256').update('harness-briefing').digest('hex').slice(0, 32)}` : genId('s')
+    : briefing ? `s_${crypto.createHash('sha256').update(briefingSource ? `briefing:${briefingSource.jobId}` : 'harness-briefing').digest('hex').slice(0, 32)}` : genId('s')
   const now = Date.now()
   paths.rememberSession(id, workspaceId, writeDir)
   const session = {
@@ -78,6 +82,7 @@ const createSession = ({ workspaceId, provider, model, codex, grok, claude, summ
     model: model || null,
     ...(summarySource ? { internalRole: 'session-summarizer', summarySource } : {}),
     ...(briefing ? { internalRole: 'harness-briefing' } : {}),
+    ...(briefingSource ? { briefingSource } : {}),
     ...(kanbanTarget ? { internalRole: 'kanban-assistant', kanbanTarget } : {}),
     ...providerOptions,
     cwd: workspace.cwd,

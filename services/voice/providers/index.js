@@ -19,8 +19,9 @@ const createTts = () => {
   }
 
   const listVoices = signal => execute(signal, provider => provider.listVoices(signal))
-  const synthesize = (text, signal, speed, voice, speakerId) => {
-    return execute(signal, provider => provider.synthesize(text, signal, speed, voice, speakerId))
+  const synthesize = (text, signal, speed, voice, speakerId, options) => {
+    // Each attempt resolves and caches its own identity, including a Piper retry after Kokoro fails.
+    return execute(signal, provider => provider.synthesize(text, signal, speed, voice, speakerId, options))
   }
 
   return { listVoices, synthesize }

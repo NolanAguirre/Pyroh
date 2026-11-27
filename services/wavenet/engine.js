@@ -5,6 +5,12 @@ const { splitText, readPcm, combinePcm } = require('./audio')
 
 const failure = (message, status) => Object.assign(new Error(message), { status })
 
+const synthesisSettings = name => ({
+  model: name,
+  languageCode: name === config.defaultVoice && config.languageCode ? config.languageCode : name.split('-Wavenet-')[0],
+  audioConfig: { audioEncoding: 'LINEAR16', sampleRateHertz: config.sampleRate }
+})
+
 const errorDetail = error => String(error?.message || 'Unknown provider error')
   .replace(/-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----/g, '[redacted]')
   .replace(/\bBearer\s+\S+/gi, 'Bearer [redacted]')
@@ -61,7 +67,8 @@ const createEngine = () => {
     const unique = new Map(voices.map(voice => [voice.name, {
       id: voice.name,
       label: voice.name,
-      speakers: []
+      speakers: [],
+      synthesis: synthesisSettings(voice.name)
     }]))
     if (!unique.has(config.defaultVoice)) throw failure('Configured WaveNet voice is unavailable', 503)
     catalog = [...unique.values()].sort((a, b) => a.id.localeCompare(b.id))
@@ -110,7 +117,7 @@ const createEngine = () => {
   const synthesize = ({ text, voice, speed, pitch = 0, pronunciationDictionary = [] }, signal) => run(signal, async context => {
     const entries = await loadCatalog(context)
     const name = entries.some(entry => entry.id === voice) ? voice : config.defaultVoice
-    const languageCode = name === config.defaultVoice && config.languageCode ? config.languageCode : name.split('-Wavenet-')[0]
+    const settings = synthesisSettings(name)
     const parts = []
     let size = 44
     const spokenText = applyPronunciation(text, pronunciationDictionary)
@@ -119,8 +126,8 @@ const createEngine = () => {
       context.signal.throwIfAborted()
       const response = await invoke('synthesizeSpeech', {
         input: { text: chunk },
-        voice: { name, languageCode },
-        audioConfig: { audioEncoding: 'LINEAR16', speakingRate: speed, pitch, sampleRateHertz: config.sampleRate }
+        voice: { name: settings.model, languageCode: settings.languageCode },
+        audioConfig: { ...settings.audioConfig, speakingRate: speed, pitch }
       }, context)
       const pcm = readPcm(response.audioContent)
       size += pcm.length

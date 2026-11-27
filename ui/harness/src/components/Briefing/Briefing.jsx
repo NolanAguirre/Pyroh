@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef } from 'react'
-import { Button, createSpeechSource } from 'component-library'
+import { Button } from 'component-library'
 import MarkdownPreview from '../../common/MarkdownPreview'
-import useSpeech from '../../common/useSpeech'
+import renderedSpeechText from '../../common/renderedSpeechText'
+import useBriefingPlayback from './useBriefingPlayback'
 import { selectionFromUrl } from '../../appUrl'
 import './Briefing.css'
 
@@ -29,7 +30,7 @@ const Coverage = ({ title, coverage }) => {
       <p className="briefing__summary">{pending.length ? `${pending.length} session ${pending.length === 1 ? 'summary' : 'summaries'} pending.` : 'No session summaries pending.'}</p>
       {pending.length > 0 && (
         <ul className="briefing__sessions">
-          {pending.map((session) => (
+          {pending.map(session => (
             <li key={session.sessionId}>
               <a href={session.url}>{session.title || session.sessionId}</a>
               {session.workspaceName && <span className="briefing__workspace"> — {session.workspaceName}</span>}
@@ -41,19 +42,41 @@ const Coverage = ({ title, coverage }) => {
   )
 }
 
+const Acknowledgements = ({ ids, label, disabled, onAcknowledge }) => {
+  return (
+    <div className="briefing__acknowledgements row">
+      <label className="briefing__checkbox row">
+        <input type="checkbox" checked={false} disabled={disabled} aria-label={`Mark ${label} seen`} onChange={() => onAcknowledge(ids, 'seen')} />
+        <span>Mark seen</span>
+      </label>
+      <Button type="button" variant="secondary" size="sm" disabled={disabled} aria-label={`Mark ${label} listened`} onClick={() => onAcknowledge(ids, 'listened')}>
+        Mark listened
+      </Button>
+    </div>
+  )
+}
+
 const Briefing = ({ briefing, onOpenSession }) => {
   const titleId = useId()
   const container = useRef(null)
-  const reportText = useRef(null)
-  const { state, requesting, error, refresh, close } = briefing
+  const briefText = useRef(new Map())
+  const { state, isOpen, requesting, error, saves, completedIds, acknowledge, complete, retrySave, refresh, close } = briefing
   const report = state?.report
   const pending = state?.pending
-  const sourceId = JSON.stringify(['briefing', report?.generatedAt, report?.snapshotAt])
-  const speech = useSpeech({ resetKey: sourceId, readingStatus: 'Reading the briefing…' })
-  const readReport = () => {
-    if (speech.active) return speech.paused ? speech.resume() : speech.pause()
-    const source = reportText.current ? createSpeechSource(reportText.current, sourceId) : { sourceId, text: report?.text || '' }
-    return speech.toggle({ sources: [source] })
+  const topics = state?.topics || []
+  const briefs = topics.flatMap(topic => topic.briefs)
+  const savingIds = new Set(saves.flatMap(save => save.briefIds))
+  const blockedIds = new Set([...savingIds, ...completedIds])
+  const speech = useBriefingPlayback({
+    briefs,
+    blockedIds,
+    complete,
+    isOpen,
+    getText: id => renderedSpeechText(briefText.current.get(id)),
+  })
+  const mark = (ids, kind) => {
+    speech.stopFor(ids)
+    acknowledge(ids, kind)
   }
 
   useEffect(() => {
@@ -64,9 +87,9 @@ const Briefing = ({ briefing, onOpenSession }) => {
     }
   }, [])
 
-  const trapFocus = (event) => {
+  const trapFocus = event => {
     if (event.key !== 'Tab') return
-    const elements = [...container.current.querySelectorAll('a[href], button:not(:disabled), [tabindex="0"]')]
+    const elements = [...container.current.querySelectorAll('a[href], button:not(:disabled), input:not(:disabled), [tabindex="0"]')]
     const first = elements[0]
     const last = elements[elements.length - 1]
     if (event.shiftKey && (document.activeElement === first || document.activeElement === container.current)) {
@@ -78,7 +101,7 @@ const Briefing = ({ briefing, onOpenSession }) => {
     }
   }
 
-  const followSession = (event) => {
+  const followSession = event => {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
     const link = event.target.closest('a[href]')
     if (!link || link.target === '_blank' || link.hasAttribute('download')) return
@@ -95,21 +118,21 @@ const Briefing = ({ briefing, onOpenSession }) => {
       <header className="briefing__header row">
         <div>
           <h2 id={titleId} className="briefing__title">Briefing</h2>
-          <p className="briefing__summary">Across Harness workspaces</p>
+          <p className="briefing__summary">Across Harness workspaces{state?.topics && ` · ${briefs.length} unread ${briefs.length === 1 ? 'brief' : 'briefs'}`}</p>
         </div>
         <div className="briefing__actions row">
           <Button
             variant="secondary"
             size="sm"
-            onClick={speech.active ? speech.paused ? speech.resume : speech.pause : readReport}
-            disabled={!speech.active && !report?.text}
-            aria-label={speech.active ? speech.paused ? 'Resume reading the briefing' : 'Pause reading the briefing' : 'Read briefing aloud'}
-            title={speech.active ? speech.paused ? 'Resume reading the briefing' : 'Pause reading the briefing' : 'Read briefing aloud'}
+            onClick={speech.active ? speech.paused ? speech.resume : speech.pause : speech.start}
+            disabled={!speech.active && !briefs.some(brief => !blockedIds.has(brief.id))}
+            aria-label={speech.active ? speech.paused ? 'Resume reading the briefing' : 'Pause reading the briefing' : 'Read unread briefs aloud'}
+            title={speech.active ? speech.paused ? 'Resume reading the briefing' : 'Pause reading the briefing' : 'Read unread briefs aloud'}
           >
             {speech.active ? speech.paused ? 'Resume reading' : 'Pause reading' : <SpeakIcon />}
           </Button>
           {speech.active && (
-            <Button type="button" variant="danger" size="sm" onClick={speech.stop} aria-label="Stop reading the briefing and discard playback">
+            <Button type="button" variant="danger" size="sm" onClick={speech.stop} aria-label="Stop reading the briefing">
               Stop reading
             </Button>
           )}
@@ -118,22 +141,59 @@ const Briefing = ({ briefing, onOpenSession }) => {
         </div>
       </header>
       <div className="briefing__status" role="status" aria-live="polite">
-        {requesting ? <p>Requesting briefing…</p> : pending ? <p>Generating briefing… {report ? 'Showing the previous report.' : 'Your report will appear here.'}</p> : !state && !error ? <p>Loading briefing…</p> : null}
+        {requesting ? <p>Requesting briefing…</p> : pending ? <p>Generating briefing… Existing unread briefs remain below.</p> : !state && !error ? <p>Loading briefing…</p> : null}
         {pending && <p>Requested: <Timestamp value={pending.createdAt} /> · Snapshot: <Timestamp value={pending.snapshotAt} /></p>}
-        {state?.stale && <p>The report is out of date.{!pending && ' Refresh briefing to request an update.'}</p>}
+        {state?.stale && <p>The briefing is out of date.{!pending && ' Refresh briefing to request an update.'}</p>}
         {speech.status && <p>{speech.status}</p>}
+        {saves.some(save => save.pending) && <p>Saving briefing progress…</p>}
       </div>
       {speech.error && <p className="briefing__error hint hint--error" role="alert">Read aloud error: {speech.error}</p>}
       {error && <p className="briefing__error hint hint--error" role="alert">{error}</p>}
       {state?.lastError && <p className="briefing__error hint hint--error" role="alert">Last generation failed: {state.lastError}</p>}
-      {report ? (
-        <article className="briefing__report card-section">
-          <h3 className="briefing__subtitle">Report</h3>
-          <p className="briefing__times">Generated: <Timestamp value={report.generatedAt} /> · Snapshot: <Timestamp value={report.snapshotAt} /></p>
-          {report.text ? <div ref={reportText}><MarkdownPreview text={report.text} /></div> : <p>The report has no text.</p>}
-          <Coverage title="Pending summaries at report snapshot" coverage={report.coverage} />
-        </article>
-      ) : !requesting && !pending && <p className="briefing__empty">No briefing yet. Use Refresh briefing to request one.</p>}
+      {saves.filter(save => !save.pending).map(save => (
+        <div className="briefing__save-error row" key={`${save.kind}:${save.briefIds.join(',')}`}>
+          <p className="briefing__error hint hint--error" role="alert">Progress not saved for {save.briefIds.length} {save.briefIds.length === 1 ? 'brief' : 'briefs'} ({save.kind}): {save.error}</p>
+          <Button type="button" variant="secondary" size="sm" onClick={() => retrySave(save)}>Retry saving</Button>
+        </div>
+      ))}
+      {report && <p className="briefing__times">Generated: <Timestamp value={report.generatedAt} /> · Snapshot: <Timestamp value={report.snapshotAt} /></p>}
+      {topics.map(topic => {
+        const ids = topic.briefs.map(brief => brief.id)
+        return (
+          <section className="briefing__topic card-section column" key={topic.id} aria-label={topic.name}>
+            <header className="briefing__topic-header row">
+              <div>
+                <h3 className="briefing__subtitle">{topic.name}</h3>
+                <p className="briefing__summary">{topic.workspaceName && `${topic.workspaceName} · `}{ids.length} unread {ids.length === 1 ? 'brief' : 'briefs'}</p>
+              </div>
+              <Acknowledgements ids={ids} label={`all displayed briefs in ${topic.name}`} disabled={ids.some(id => savingIds.has(id))} onAcknowledge={mark} />
+            </header>
+            {topic.briefs.map(brief => (
+              <article className={`briefing__brief column${speech.activeId === brief.id ? ' briefing__brief--active' : ''}`} key={brief.id} aria-current={speech.activeId === brief.id ? 'true' : undefined}>
+                <div className="briefing__brief-header row">
+                  <div className="briefing__source">
+                    {brief.url ? <a href={brief.url}>{brief.title || brief.sessionId || 'Open source session'}</a> : (
+                      <Button type="button" variant="secondary" size="sm" onClick={() => onOpenSession(brief.workspaceId || topic.workspaceId, brief.sessionId)}>{brief.title || 'Open source session'}</Button>
+                    )}
+                    {(brief.workspaceName || topic.workspaceName) && <span className="briefing__workspace"> — {brief.workspaceName || topic.workspaceName}</span>}
+                  </div>
+                  {speech.activeId === brief.id && <span className="briefing__playing">{speech.paused ? 'Paused here' : 'Current brief'}</span>}
+                </div>
+                <div ref={element => {
+                  if (element) briefText.current.set(brief.id, element)
+                  else briefText.current.delete(brief.id)
+                }}><MarkdownPreview text={brief.brief} /></div>
+                <Acknowledgements ids={[brief.id]} label={`brief from ${brief.title || brief.sessionId}`} disabled={savingIds.has(brief.id)} onAcknowledge={mark} />
+              </article>
+            ))}
+          </section>
+        )
+      })}
+      {state?.topics && !briefs.length && <p className="briefing__empty card-section">No unread briefs. Your saved progress is up to date.{!pending && !requesting && ' Refresh briefing to look for updates.'}</p>}
+      {state && !state.topics && (report?.text ? (
+        <article className="briefing__report card-section"><MarkdownPreview text={report.text} /></article>
+      ) : !requesting && !pending && <p className="briefing__empty">No briefing yet. Use Refresh briefing to request one.</p>)}
+      {report && <Coverage title="Pending summaries at report snapshot" coverage={report.coverage} />}
       {state && <Coverage title="Current pending summaries" coverage={state.coverage} />}
     </section>
   )

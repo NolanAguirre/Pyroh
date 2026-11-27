@@ -37,7 +37,10 @@ const readState = () => {
   return { ...initialState(), legacy: stored,
     report: stored.report ? { ...stored.report, text: '' } : null }
 }
-const save = state => writeJson(STATE_FILE, state)
+const save = state => {
+  if (state.report) state.report.text = render(unreadTopics(state))
+  return writeJson(STATE_FILE, state)
+}
 const digest = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex')
 const summaryFile = sessionId => path.join(paths.workspaceDir(workspaceStore.SYSTEM_WORKSPACE_ID, config.writeDir), 'summaries', `${sessionId}.json`)
 const input = source => source?.summary ? {
@@ -296,9 +299,11 @@ const publish = (state, job, session, run, result) => {
   state.lastError = null
   state.report = { id: state.pending.id, generatedAt: createdAt, snapshotAt: state.pending.snapshot.snapshotAt,
     coverage: state.pending.snapshot.coverage, sessionId: session.id, runId: run.id, text: render(unreadTopics(state)) }
+  finish(state)
+  save(state)
 }
 const finish = state => {
-  if (!state.pending.jobs.every(job => job.status)) return
+  if (!state.pending || !state.pending.jobs.every(job => job.status)) return
   state.baseline = state.pending.snapshot
   state.generations.push(...state.pending.jobs)
   state.pending = null

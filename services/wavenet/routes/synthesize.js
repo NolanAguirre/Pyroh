@@ -1,3 +1,5 @@
+// Public voice routes cache WAVs using processed text and effective synthesis settings.
+// Aligned calls bypass that cache.
 const createRequest = require('../request')
 const { parsePitch, parsePronunciationDictionary, dictionaryError } = require('../pronunciation')
 

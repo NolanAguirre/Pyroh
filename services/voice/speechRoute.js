@@ -1,8 +1,9 @@
+// WAVs are cached after provider selection, hashing processed text and effective settings because they change the audio.
+// Aligned responses bypass this cache because they also carry sentence timing and source offsets.
 const express = require('express')
 const { parsePitch, parsePronunciationDictionary, dictionaryError, applyPronunciation } = require('../wavenet/pronunciation')
 const config = require('./config')
 const sanitizeSpeechText = require('./sanitizeSpeechText')
-const speechCache = require('./speechCache')
 const alignedSpeech = require('./alignedSpeech')
 
 const maxActiveRequests = 1
@@ -50,15 +51,6 @@ const createSpeechRoute = ({ tts, available = config.ttsAvailable, wavenet = fal
       return res.status(413).json({ error: 'Pronunciation replacements exceed the 64000-byte speech limit. Use shorter text or replacements' })
     }
     if (req.aborted || res.destroyed) return
-    // Text alone identifies a recording across providers, fallbacks, and voice settings.
-    // Aligned responses bypass the legacy text-only cache, including provider fallbacks.
-    const cacheKey = aligned ? null : speechCache.keyFor(spokenText)
-    const cachedAudio = aligned ? null : await speechCache.read(cacheKey)
-    if (req.aborted || res.destroyed) return
-    if (cachedAudio) {
-      res.set('Content-Type', 'audio/wav')
-      return res.status(200).send(cachedAudio)
-    }
     if (!available) return res.status(503).json({ error: 'Text to speech is disabled. Set TTS_ENABLED to true and start Kokoro or Piper' })
     if (req.aborted || res.destroyed) return
     if (activeRequests >= maxActiveRequests) {
@@ -90,9 +82,11 @@ const createSpeechRoute = ({ tts, available = config.ttsAvailable, wavenet = fal
         if (timedOut || req.aborted || res.destroyed) return
         return res.status(200).json(result)
       }
-      const audio = await tts.synthesize(text, controller.signal, speed, voice, speakerId, wavenet ? { pitch, pronunciationDictionary } : undefined)
+      const audio = await tts.synthesize(text, controller.signal, speed, voice, speakerId, {
+        cache: true,
+        ...(wavenet ? { pitch, pronunciationDictionary } : {}),
+      })
       clearTimeout(timer)
-      await speechCache.write(cacheKey, audio)
       if (timedOut || req.aborted || res.destroyed) return
       res.set('Content-Type', 'audio/wav')
       return res.status(200).send(audio)

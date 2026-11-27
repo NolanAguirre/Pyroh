@@ -63,7 +63,7 @@ const isWav = audio => {
   return offset === audio.length && blockAlign === 2 && dataBytes > 0
 }
 
-const createHttpTts = ({ url, name, defaultVoice = '', catalogTimeoutMs = 3000, exposeProviderErrors = false, wavenet = false }) => {
+const createHttpTts = ({ url, name, provider, defaultVoice = '', catalogTimeoutMs = 3000, exposeProviderErrors = false, wavenet = false, synthesisForVoice = voice => voice.synthesis }) => {
   const request = async (path, signal, options = {}) => {
     let response
     try {
@@ -119,7 +119,7 @@ const createHttpTts = ({ url, name, defaultVoice = '', catalogTimeoutMs = 3000, 
     return {
       available: true,
       defaultVoice: catalog.voices.some(voice => voice.id === defaultVoice) ? defaultVoice : catalog.defaultVoice,
-      voices: catalog.voices.map(({ id, label }) => ({ id, label, speakers: [] })),
+      voices: catalog.voices.map(({ id, label, synthesis }) => ({ id, label, speakers: [], synthesis })),
     }
   }
 
@@ -138,11 +138,23 @@ const createHttpTts = ({ url, name, defaultVoice = '', catalogTimeoutMs = 3000, 
   const synthesize = async (text, signal, speed = 1, voice = '', speakerId = '', options = {}) => {
     const catalog = await listVoices(signal)
     // Saved voice IDs from another provider use this catalog default.
-    const selectedVoice = catalog.voices.some(item => item.id === voice) ? voice : catalog.defaultVoice
+    const selected = catalog.voices.find(item => item.id === voice) || catalog.voices.find(item => item.id === catalog.defaultVoice)
+    const requestBody = { text, voice: selected.id, speed, ...(wavenet ? { pitch: options.pitch ?? 0, pronunciationDictionary: options.pronunciationDictionary ?? [] } : {}) }
+    const synthesis = synthesisForVoice(selected)
+    // Older engines without effective settings remain usable but cannot safely share cached WAVs.
+    const cacheKey = options.cache && synthesis ? speechCache.keyFor({
+      provider, engine: url, synthesis, format: 'wav-pcm16-mono',
+      text: wavenet ? applyPronunciation(text, requestBody.pronunciationDictionary).trim() : text,
+      voice: requestBody.voice, speed: requestBody.speed,
+      ...(wavenet ? { pitch: requestBody.pitch } : {}),
+    }) : null
+    const cachedAudio = cacheKey ? await speechCache.read(cacheKey) : null
+    signal.throwIfAborted()
+    if (cachedAudio) return cachedAudio
     const response = await request('synthesize', signal, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, voice: selectedVoice, speed, ...(wavenet ? { pitch: options.pitch ?? 0, pronunciationDictionary: options.pronunciationDictionary ?? [] } : {}) }),
+      body: JSON.stringify(requestBody),
     })
     if (!response.body) throw providerError(502, `${name} engine returned no audio`)
     if (Number(response.headers.get('content-length')) > MAX_AUDIO_BYTES) {
@@ -170,6 +182,8 @@ const createHttpTts = ({ url, name, defaultVoice = '', catalogTimeoutMs = 3000, 
 
     const audio = Buffer.concat(chunks, size)
     if (!isWav(audio)) throw providerError(502, `${name} engine returned invalid 16-bit PCM mono WAV audio`)
+    signal.throwIfAborted()
+    if (cacheKey) await speechCache.write(cacheKey, audio)
     return audio
   }
 
@@ -177,3 +191,5 @@ const createHttpTts = ({ url, name, defaultVoice = '', catalogTimeoutMs = 3000, 
 }
 
 module.exports = createHttpTts
+const speechCache = require('../speechCache')
+const { applyPronunciation } = require('../../wavenet/pronunciation')
