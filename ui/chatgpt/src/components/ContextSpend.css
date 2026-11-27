@@ -1,0 +1,19 @@
+.context-spend {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+  color: var(--text-muted, #98a6bd);
+  font-size: 0.75rem;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.context-spend__total {
+  color: var(--text, #eef2f8);
+}
+
+.context-spend__note {
+  font-size: 0.6875rem;
+}

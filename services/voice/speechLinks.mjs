@@ -37,12 +37,16 @@ const closingBracket = (text, start, open, close) => {
 }
 
 // Resolve references before client chunking so their definitions can be far from the link.
-export const mapSpeechLinks = (source, render) => {
+export const mapSpeechLinks = (source, render, onEdits = () => {}) => {
   const references = new Set()
-  const text = source.replace(/^ {0,3}\[((?:\\.|[^\]\\\n])+)\]:[ \t]*(?:<[^>\n]*>|\S+)[^\n]*(?:\n[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^\n]*\))[ \t]*)?/gm, (definition, key) => {
+  const definitions = []
+  const text = source.replace(/^ {0,3}\[((?:\\.|[^\]\\\n])+)\]:[ \t]*(?:<[^>\n]*>|\S+)[^\n]*(?:\n[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^\n]*\))[ \t]*)?/gm, (definition, key, start) => {
     references.add(referenceKey(key))
+    definitions.push({ start, end: start + definition.length, replacement: '' })
     return ''
   })
+  onEdits(definitions)
+  const links = []
   let result = ''
   let index = 0
   while (index < text.length) {
@@ -80,13 +84,16 @@ export const mapSpeechLinks = (source, render) => {
       }
     } else if (references.has(referenceKey(label))) linked = true
     if (linked) {
-      result += image ? speechLinkLabel(label) : render(speechLinkLabel(label))
+      const replacement = image ? speechLinkLabel(label) : render(speechLinkLabel(label))
+      result += replacement
+      links.push({ start: index, end, replacement })
       index = end
     } else {
       result += text[index]
       index += 1
     }
   }
+  onEdits(links)
   return result
 }
 

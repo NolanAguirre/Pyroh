@@ -1,7 +1,43 @@
 import { randomUUID } from 'node:crypto'
 import { failure, requireUuid } from './errors.js'
 
-export const publicConversation = row => ({ id: row.id, workspace_id: row.workspace_id ?? null, title: row.title, model: row.model, archived: Boolean(row.archived), pinned: Boolean(row.pinned), created_at: row.created_at, updated_at: row.updated_at })
+export const conversationState = (row, history = []) => {
+  const state = { mode: 'replay', ...row.provider_state }
+  const latest = history.findLast(message => message.role === 'assistant' && message.status === 'completed')?.provider_response
+  if (state.instructions === undefined && latest) state.instructions = latest.request_context?.instructions ?? latest.instructions ?? null
+  if (state.tools === undefined && latest) state.tools = latest.request_context?.tools ?? latest.tools ?? null
+  const activity = history.findLast(message => message.usage)
+  const hit = history.findLast(message => message.usage?.input_tokens_details?.cached_tokens > 0)
+  state.last_cache_activity_at ??= activity?.updated_at ?? null
+  state.last_cache_hit_at ??= hit?.updated_at ?? null
+  state.replay_limitations ??= history.some(message => message.role === 'assistant' && message.status === 'completed' && !Array.isArray(message.provider_response?.context_output))
+    ? ['Older turns retain transcript text and file references, but may lack tool results and reasoning context.']
+    : []
+  return state
+}
+
+export const publicConversation = row => {
+  const state = conversationState(row)
+  return {
+    id: row.id,
+    workspace_id: row.workspace_id ?? null,
+    title: row.title,
+    model: row.model,
+    archived: Boolean(row.archived),
+    pinned: Boolean(row.pinned),
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+    context_mode: state.mode,
+    can_fork_native: state.mode === 'native' && Boolean(state.previous_response_id && state.head_message_id),
+    previous_response_id: state.previous_response_id ?? null,
+    forked_from_id: row.forked_from_id ?? null,
+    forked_from_response_id: state.forked_from_response_id ?? null,
+    fork_mode: state.fork_mode ?? null,
+    last_cache_activity_at: state.last_cache_activity_at,
+    last_cache_hit_at: state.last_cache_hit_at,
+    replay_limitations: state.replay_limitations
+  }
+}
 export const publicMessage = row => ({
   id: row.id,
   role: row.role,
@@ -44,12 +80,57 @@ export const createConversations = (pool, workspaces) => {
   }
   const create = async (accountId, model, workspaceId = null) => {
     const scope = await workspaces.resolve(accountId, workspaceId)
-    const result = await pool.query('INSERT INTO chatgpt.conversations (id, account_id, workspace_id, model) VALUES ($1, $2, $3, $4) RETURNING *', [randomUUID(), accountId, scope, model])
+    const result = await pool.query('INSERT INTO chatgpt.conversations (id, account_id, workspace_id, model, provider_state) VALUES ($1, $2, $3, $4, $5) RETURNING *', [randomUUID(), accountId, scope, model, { mode: 'native' }])
     return publicConversation(result.rows[0])
+  }
+  const fork = async (accountId, id, mode = 'native') => {
+    requireUuid(id)
+    if (!['native', 'replay'].includes(mode)) throw failure(400, 'Fork mode must be native or replay')
+    const connection = await pool.connect()
+    try {
+      await connection.query('BEGIN')
+      await get(accountId, id, connection)
+      const lock = await connection.query('SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0)) AS acquired', [`chatgpt.turn.${id}`])
+      if (!lock.rows[0].acquired) throw failure(409, 'Wait for the response to finish before forking', 'conversation_busy')
+      const source = await get(accountId, id, connection)
+      await workspaces.resolve(accountId, source.workspace_id)
+      const history = await messages(id, connection)
+      if (history.some(message => ['pending', 'streaming'].includes(message.status))) throw failure(409, 'Wait for the response to finish before forking', 'conversation_busy')
+      const state = conversationState(source, history)
+      if (mode === 'native' && (state.mode !== 'native' || !state.previous_response_id || !history.some(message => message.id === state.head_message_id && message.status === 'completed'))) throw failure(409, 'This chat has no confirmed stored response. Use mode: replay explicitly to copy the available context.', 'native_fork_unavailable')
+      const forkId = randomUUID()
+      const copies = history.map(message => ({ source_id: message.id, id: randomUUID() }))
+      const nextState = {
+        ...state,
+        mode,
+        fork_mode: mode,
+        forked_from_response_id: state.previous_response_id ?? null,
+        previous_response_id: mode === 'native' ? state.previous_response_id : null,
+        head_message_id: mode === 'native' ? copies.find(message => message.source_id === state.head_message_id).id : null
+      }
+      const result = await connection.query('INSERT INTO chatgpt.conversations (id, account_id, workspace_id, forked_from_id, title, model, provider_state) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *', [forkId, accountId, source.workspace_id, id, `${source.title} (fork)`, source.model, nextState])
+      // Keep original timestamps: copying a transcript does not generate cache activity.
+      await connection.query(`
+        INSERT INTO chatgpt.messages (id, conversation_id, role, status, content, error, provider_response, usage, created_at, updated_at, test)
+        SELECT copy.id, $1, message.role, message.status, message.content, message.error, message.provider_response, message.usage, message.created_at, message.updated_at, message.test
+        FROM JSONB_TO_RECORDSET($2::JSONB) AS copy(source_id UUID, id UUID)
+        JOIN chatgpt.messages AS message ON message.id = copy.source_id
+        WHERE message.conversation_id = $3 AND NOT message.deleted
+        ORDER BY message.sequence
+      `, [forkId, JSON.stringify(copies), id])
+      await connection.query('COMMIT')
+      return publicConversation(result.rows[0])
+    } catch (error) {
+      await connection.query('ROLLBACK').catch(() => {})
+      throw error
+    } finally {
+      connection.release()
+    }
   }
   const detail = async (accountId, id) => {
     const conversation = await get(accountId, id)
-    return { conversation: publicConversation(conversation), messages: (await messages(id)).map(publicMessage) }
+    const history = await messages(id)
+    return { conversation: publicConversation({ ...conversation, provider_state: conversationState(conversation, history) }), messages: history.map(publicMessage) }
   }
   const exported = async (accountId, id) => {
     const conversation = await get(accountId, id)
@@ -60,5 +141,5 @@ export const createConversations = (pool, workspaces) => {
       messages: rows.map(row => ({ ...publicMessage(row), updated_at: row.updated_at, provider_response: row.provider_response, usage: row.usage }))
     }
   }
-  return { get, messages, list, archive, pin, create, detail, exported }
+  return { get, messages, list, archive, pin, create, fork, detail, exported }
 }

@@ -1,3 +1,5 @@
+const createSpeechSource = require('./speechSource')
+
 const isFilePath = (text) => {
   let value = text.trim().replace(/^<(.+)>$/, '$1').replace(/^(\*{1,2}|__)(.+)\1$/, '$2')
   if (/^[a-z][a-z\d+.-]*:\/\//i.test(value) || value.startsWith('//')) return false
@@ -6,17 +8,19 @@ const isFilePath = (text) => {
   return /\/[^/\r\n]+\.[a-z\d][a-z\d_-]*$/i.test(value) && !value.includes('\0')
 }
 
-const sanitizeSpeechText = async (prompt) => {
+const sanitizeSpeechText = async (prompt, withSource = false) => {
   const { mapSpeechLinks } = await import('./speechLinks.mjs')
   const { prepareSpeechMarkdown } = await import('./speechMarkdown.mjs')
   const labels = []
-  const text = mapSpeechLinks(prepareSpeechMarkdown(prompt), label => {
+  const source = createSpeechSource(prompt)
+  mapSpeechLinks(prepareSpeechMarkdown(prompt, source.edit), label => {
     const index = labels.push(label ? `link to ${label}` : 'link') - 1
     return `\uE000${index}\uE001`
-  }).replace(/\*/g, '')
+  }, source.edit)
+  const text = source.replace(/\*/g, '')
   // Match the editor's path formats, keeping quoted paths and link destinations together.
   const tokens = /\[([^\]\n]*)\]\(([^)\n]+)\)|`([^`\n]+)`|<([^<>\n]+)>|"([^"\n]+)"|'([^'\n]+)'|[^\s`<>"'()[\]{}]+/g
-  let result = ''
+  const edits = []
   let cursor = 0
   for (const match of text.matchAll(tokens)) {
     const value = match[2] || match[3] || match[4] || match[5] || match[6] || match[0]
@@ -36,11 +40,15 @@ const sanitizeSpeechText = async (prompt) => {
         end = right + 1
       }
     }
-    result += text.slice(cursor, start) + replacement
+    edits.push({ start, end, replacement })
     cursor = end
   }
-  return (result + text.slice(cursor)).replace(/[^\S\r\n]+/g, ' ').replace(/ +([,.;!?])/g, '$1').trim()
-    .replace(/\uE000(\d+)\uE001/g, (token, index) => labels[Number(index)] ?? token)
+  source.edit(edits)
+  source.replace(/[^\S\r\n]+/g, ' ')
+  source.replace(/ +(?=[,.;!?])/g, '')
+  source.replace(/^\s+|\s+$/g, '')
+  source.replace(/\uE000(\d+)\uE001/g, (token, index) => labels[Number(index)] ?? token)
+  return withSource ? source.snapshot() : source.snapshot().text
 }
 
 module.exports = sanitizeSpeechText
