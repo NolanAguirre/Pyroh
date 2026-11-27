@@ -39,6 +39,7 @@ const readState = () => {
 }
 const save = state => {
   if (state.report) state.report.text = render(unreadTopics(state))
+  if (state.pending) state.lastError = state.pending.jobs.find(job => !job.status && job.lastError)?.lastError || null
   return writeJson(STATE_FILE, state)
 }
 const digest = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex')
@@ -307,6 +308,7 @@ const finish = state => {
   state.baseline = state.pending.snapshot
   state.generations.push(...state.pending.jobs)
   state.pending = null
+  state.lastError = null
 }
 
 const pump = () => {
@@ -323,7 +325,7 @@ const pump = () => {
     const state = readState()
     if (!state.pending) return
     const job = state.pending.jobs.find(job => !job.status && !job.stopped &&
-      (job.runId || Date.now() >= (job.retryAt || 0)))
+      (job.runId && !job.lastError || Date.now() >= (job.retryAt || 0)))
     if (!job) return
     try {
       let session = getSession(job)
@@ -363,6 +365,7 @@ const pump = () => {
           workspaceStore.loadWorkspace(session.workspaceId, config.writeDir)))
         const prompt = preparePrompt(state, job)
         job.referenceOnly = job.accepted
+        job.lastError = null
         job.attempts += 1
         job.retryAt = Date.now() + Math.min(3600000, 60000 * 2 ** Math.min(job.attempts, 6))
         try { job.eventOffset = fs.statSync(paths.eventsFile(session.id, config.writeDir)).size }
