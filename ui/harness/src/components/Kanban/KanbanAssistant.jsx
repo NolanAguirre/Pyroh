@@ -120,6 +120,7 @@ const RequestForm = ({ board, workspaceId }) => {
     {!submission && <div className="kanban-assistant__actions row">
       <Button type="button" size="sm" variant={dictation.recording ? 'danger' : 'secondary'}
         onClick={dictation.toggle} disabled={sending || dictation.pending || !dictation.supported}
+        onPointerEnter={dictation.prepareMicrophone} onFocus={dictation.prepareMicrophone} onPointerDown={dictation.prepareMicrophone}
         aria-pressed={dictation.recording} aria-busy={dictation.pending} devId="kbvoice">
         <Icon d={ICONS.mic} />{dictation.recording ? 'Stop and transcribe' : 'Dictate request'}
       </Button>

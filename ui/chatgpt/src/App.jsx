@@ -29,6 +29,7 @@ const AccountWorkspace = ({ auth, setAuth }) => {
   const [tab, setTab] = useState(() => tabFromPath(window.location.pathname))
   const [workspaceId, setWorkspaceId] = useState(null)
   const [chatBusy, setChatBusy] = useState(false)
+  const [defaultsVersion, setDefaultsVersion] = useState(0)
   const [ready, setReady] = useState(!accountId)
   const [error, setError] = useState('')
   const [reload, setReload] = useState(0)
@@ -97,13 +98,13 @@ const AccountWorkspace = ({ auth, setAuth }) => {
       )}
       {ready && <>
         <div className="chatgpt__pane" hidden={tab !== 'chat'}>
-          <ChatPage key={workspaceId || '_default'} auth={auth} setAuth={setAuth} workspaceId={workspaceId} onBusy={setChatBusy} />
+          <ChatPage key={workspaceId || '_default'} auth={auth} setAuth={setAuth} workspaceId={workspaceId} defaultsVersion={defaultsVersion} onBusy={setChatBusy} />
         </div>
         <div className="chatgpt__pane" hidden={tab !== 'files'}>
           <FilesPage active={tab === 'files'} accountId={accountId} workspaceId={workspaceId} />
         </div>
       </>}
-      {tab === 'settings' && <div className="chatgpt__pane chatgpt__pane--settings"><SettingsPage accountId={accountId} /></div>}
+      {tab === 'settings' && <div className="chatgpt__pane chatgpt__pane--settings"><SettingsPage accountId={accountId} workspaceId={workspaceId} onDefaultsSaved={() => setDefaultsVersion(current => current + 1)} /></div>}
     </div>
   )
 }

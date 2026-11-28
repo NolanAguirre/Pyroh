@@ -311,6 +311,10 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
   promptLocked.current = Boolean(submission.pending)
   const composerBusy = busy || Boolean(submission.pending) || submission.requestBusy
 
+  useEffect(() => {
+    if (composerBusy) dictation.discard()
+  }, [composerBusy, dictation.discard])
+
   const submitMessage = (delivery, prompt = promptRef.current, transcribed = false) => {
     if (composerBusy || promptLocked.current) return
     if (!transcribed && dictation.finishForSubmit(delivery)) return
@@ -692,6 +696,9 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
                     variant={dictation.recording ? 'danger' : 'secondary'}
                     size="sm"
                     onClick={dictation.toggle}
+                    onPointerEnter={dictation.prepareMicrophone}
+                    onFocus={dictation.prepareMicrophone}
+                    onPointerDown={dictation.prepareMicrophone}
                     disabled={composerBusy || dictation.pending || !dictation.supported}
                     aria-pressed={dictation.recording}
                     devId="hr5v2m8"

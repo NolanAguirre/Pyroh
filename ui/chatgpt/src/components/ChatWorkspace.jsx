@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Badge, Button, DevScope, Popup, Skeleton } from 'component-library'
 import createChatApi, { CHATGPT_FONT_SIZE_EVENT, CHATGPT_AUDIO_AUTO_SUBMIT_EVENT } from '../common/chatApi.js'
+import { REASONING_EFFORTS, settingsPath } from '../common/chatDefaults.js'
 import Composer from '../common/Composer.jsx'
 import useDictation from '../common/useDictation.js'
 import useSpeech from '../common/useSpeech.js'
@@ -136,17 +137,13 @@ const groupConversations = items => {
   return groups
 }
 
-const REASONING_EFFORTS = [
-  { id: 'low', name: 'Low' },
-  { id: 'medium', name: 'Medium' },
-  { id: 'high', name: 'High' },
-  { id: 'xhigh', name: 'XHigh' },
-]
-
-const ChatWorkspace = ({ auth, setAuth, workspaceId, onBusy }) => {
+const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy }) => {
   const [models, setModels] = useState([])
   const [model, setModel] = useState('')
   const [reasoningEffort, setReasoningEffort] = useState('medium')
+  const [defaultsState, setDefaultsState] = useState(null)
+  const [defaultsError, setDefaultsError] = useState('')
+  const [defaultsReload, setDefaultsReload] = useState(0)
   const [conversations, setConversations] = useState([])
   const [conversation, setConversation] = useState(null)
   const [messages, setMessages] = useState([])
@@ -187,6 +184,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, onBusy }) => {
   const authentication = useRef(0)
   const accountId = auth?.authenticated ? auth.account?.id : null
   const planEnabled = Boolean(auth?.authenticated && auth.account?.plan_enabled)
+  const defaultsReady = defaultsState?.version === defaultsVersion && defaultsState?.models === models && defaultsState?.accountId === accountId && defaultsState?.workspaceId === workspaceId
   const activeModel = conversation?.model || model
   const activeModelName = models.find(item => item.id === activeModel)?.name || activeModel
   const activeReasoningEffort = conversation?.reasoning_effort || reasoningEffort
@@ -341,18 +339,13 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, onBusy }) => {
       const results = await Promise.allSettled([
         api.get(listPath(false, workspaceId), { signal }),
         planEnabled ? api.get('/models', { signal }) : Promise.resolve({ models: [] }),
-        api.get(`/settings?account_id=${encodeURIComponent(accountId)}`, { signal }),
       ])
       if (!active || signal.aborted) return
-      const [chats, catalog, preferences] = results
+      const [chats, catalog] = results
       if (chats.status === 'fulfilled') setConversations(chats.value.conversations)
       if (catalog.status === 'fulfilled') {
         const catalogModels = catalog.value.models
         setModels(catalogModels)
-        const preferredModel = preferences.status === 'fulfilled' ? preferences.value.settings?.default_model : null
-        setModel(catalogModels.some(item => item.id === preferredModel) ? preferredModel : (catalogModels[0]?.id || ''))
-        const preferredEffort = preferences.status === 'fulfilled' ? preferences.value.settings?.default_reasoning_effort : null
-        setReasoningEffort(REASONING_EFFORTS.some(item => item.id === preferredEffort) ? preferredEffort : 'medium')
       }
       const failed = [chats, catalog].find(result => result.status === 'rejected')
       if (failed) setError(failed.reason.message)
@@ -368,6 +361,29 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, onBusy }) => {
     load()
     return () => { active = false }
   }, [accountId, planEnabled, workspaceId])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    setDefaultsState(null)
+    setDefaultsError('')
+    if (!accountId || !planEnabled || !models.length) return () => controller.abort()
+    const load = async () => {
+      try {
+        const result = await api.get(settingsPath(accountId, workspaceId), { signal: controller.signal })
+        if (controller.signal.aborted) return
+        if (result.account_id !== accountId || result.workspace_id !== (workspaceId || null)) throw new Error('The selected account or workspace changed. Reload the page.')
+        const preferredModel = result.effective_settings.default_model
+        const preferredEffort = result.effective_settings.default_reasoning_effort
+        setModel(models.some(item => item.id === preferredModel) ? preferredModel : models[0].id)
+        setReasoningEffort(REASONING_EFFORTS.some(item => item.id === preferredEffort) ? preferredEffort : 'medium')
+        setDefaultsState({ version: defaultsVersion, models, accountId, workspaceId })
+      } catch (failure) {
+        if (!controller.signal.aborted) setDefaultsError(failure.message)
+      }
+    }
+    load()
+    return () => controller.abort()
+  }, [accountId, workspaceId, planEnabled, models, defaultsVersion, defaultsReload])
 
   const startSignIn = async savedId => {
     if (busy.current || acting) return
@@ -508,7 +524,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, onBusy }) => {
 
   const send = async (event, transcribedDraft) => {
     event?.preventDefault()
-    if (busy.current || loading || acting || !planEnabled || !activeModel) return
+    if (busy.current || loading || acting || !planEnabled || !activeModel || (!conversation && !defaultsReady)) return
     if (transcribedDraft === undefined && dictation.finishForSubmit('send')) return
     const content = (transcribedDraft ?? draftRef.current).trim()
     if (!content) return
@@ -885,7 +901,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, onBusy }) => {
                   <DevScope id="u8owjom" state={{ model: activeModel }}>
                     <label className="row chatgpt__model">
                       <span className="chatgpt__control-label">Model</span>
-                      <select value={activeModel} onChange={event => setModel(event.target.value)} disabled={Boolean(conversation) || sending || loading || !models.length}>
+                      <select value={activeModel} onChange={event => setModel(event.target.value)} disabled={Boolean(conversation) || sending || loading || !models.length || !defaultsReady}>
                         {!models.length && !conversation && <option value="">{accountId ? 'No models available' : 'Sign in to choose'}</option>}
                         {conversation && !models.some(item => item.id === conversation.model) && <option value={conversation.model}>{conversation.model}</option>}
                         {models.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
@@ -895,7 +911,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, onBusy }) => {
                   <DevScope id="rffrt9k" state={{ reasoningEffort: activeReasoningEffort }}>
                     <label className="row chatgpt__effort">
                       <span className="chatgpt__control-label">Effort</span>
-                      <select value={activeReasoningEffort} onChange={event => setReasoningEffort(event.target.value)} disabled={Boolean(conversation) || sending || loading || !planEnabled}>
+                      <select value={activeReasoningEffort} onChange={event => setReasoningEffort(event.target.value)} disabled={Boolean(conversation) || sending || loading || !planEnabled || !defaultsReady}>
                         {conversation && !REASONING_EFFORTS.some(item => item.id === conversation.reasoning_effort) && <option value={conversation.reasoning_effort}>{activeReasoningEffortName}</option>}
                         {REASONING_EFFORTS.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
                       </select>
@@ -913,8 +929,14 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, onBusy }) => {
               </DevScope>
               </header>
             </DevScope>
-            {(error || notice || welcome) && (
+            {(error || defaultsError || notice || welcome) && (
               <div className="chatgpt__banners column">
+                {defaultsError && (
+                  <div className="chatgpt__alert chatgpt__alert--error row" role="alert">
+                    <span>Could not load new-chat defaults: {defaultsError}</span>
+                    <Button type="button" variant="ghost" size="sm" onClick={() => setDefaultsReload(current => current + 1)}>Retry</Button>
+                  </div>
+                )}
                 {error && (
                   <DevScope id="bjla4cf">
                     <div className="chatgpt__alert chatgpt__alert--error row" role="alert">
@@ -967,7 +989,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, onBusy }) => {
                 onSend={send}
                 dictation={dictation}
                 speech={speech}
-                disabled={!planEnabled || loading || acting || !activeModel}
+                disabled={!planEnabled || loading || acting || !activeModel || (!conversation && !defaultsReady)}
                 sending={sending}
                 planEnabled={planEnabled}
                 modelName={activeModelName}

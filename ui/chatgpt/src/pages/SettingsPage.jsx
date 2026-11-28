@@ -3,20 +3,16 @@ import { Button, Card, CardHeader, CardSection, DevScope, SelectDisplay } from '
 import createChatApi from '../common/chatApi.js'
 import TextSize from '../components/TextSize.jsx'
 import AudioAutoSend from '../components/AudioAutoSend.jsx'
+import WorkspaceDefaults from '../components/WorkspaceDefaults.jsx'
+import { REASONING_EFFORTS } from '../common/chatDefaults.js'
 
 const api = createChatApi()
 
-const REASONING_EFFORTS = [
-  { id: 'low', name: 'Low' },
-  { id: 'medium', name: 'Medium' },
-  { id: 'high', name: 'High' },
-  { id: 'xhigh', name: 'XHigh' },
-]
-
-const SettingsPage = ({ accountId }) => {
+const SettingsPage = ({ accountId, workspaceId: selectedWorkspaceId, onDefaultsSaved }) => {
   const [workspaceId, setWorkspaceId] = useState(null)
   const [workspaces, setWorkspaces] = useState([])
   const [models, setModels] = useState([])
+  const [globalSettings, setGlobalSettings] = useState(null)
   const [defaultModel, setDefaultModel] = useState('')
   const [defaultReasoningEffort, setDefaultReasoningEffort] = useState('medium')
   const [loading, setLoading] = useState(true)
@@ -38,6 +34,7 @@ const SettingsPage = ({ accountId }) => {
     requests.current = controller
     const load = async () => {
       setLoading(true)
+      setSaving(false)
       setReady(false)
       setError('')
       setCreateError('')
@@ -51,6 +48,7 @@ const SettingsPage = ({ accountId }) => {
         ])
         if (controller.signal.aborted) return
         if (preferences.account_id !== accountId) throw new Error('The selected account changed. Reload settings.')
+        setGlobalSettings(preferences.settings)
         setWorkspaces(available.workspaces)
         setWorkspaceId(available.workspaces.some(workspace => workspace.id === preferences.settings.default_workspace_id) ? preferences.settings.default_workspace_id : null)
         setModels(catalog.models)
@@ -128,10 +126,12 @@ const SettingsPage = ({ accountId }) => {
       }, { signal })
       if (signal.aborted) return
       if (result.account_id !== accountId) throw new Error('The selected account changed. Reload settings.')
+      setGlobalSettings(result.settings)
       setWorkspaceId(result.settings.default_workspace_id)
       setDefaultModel(models.some(item => item.id === result.settings.default_model) ? result.settings.default_model : '')
       setDefaultReasoningEffort(REASONING_EFFORTS.some(item => item.id === result.settings.default_reasoning_effort) ? result.settings.default_reasoning_effort : 'medium')
       setSaved(true)
+      onDefaultsSaved()
     } catch (failure) {
       if (!signal.aborted) setError(failure.message)
     } finally {
@@ -182,7 +182,7 @@ const SettingsPage = ({ accountId }) => {
           </DevScope>
           <DevScope id="r8p4ht6" state={{ workspaceId: workspaceId || '', defaultModel, defaultReasoningEffort }}>
             <Card>
-              <CardHeader>Defaults</CardHeader>
+              <CardHeader>Global defaults</CardHeader>
               <CardSection>
                 <DevScope id="zor5g48" state={{ ready, saving }}>
                   <form className="chatgpt-settings__form column" onSubmit={save}>
@@ -217,7 +217,7 @@ const SettingsPage = ({ accountId }) => {
                     <p className="chatgpt-settings__hint">Model and reasoning effort apply only to newly created chats. Existing conversations keep their stored values.</p>
                     <DevScope id="fl8zf4s" state={{ ready, loading, saving }}>
                       <div className="chatgpt-settings__actions row">
-                        <Button devId="zkt4yfc" type="submit" variant="primary" size="sm" disabled={!ready || loading || saving} loading={saving}>Save defaults</Button>
+                        <Button devId="zkt4yfc" type="submit" variant="primary" size="sm" disabled={!ready || loading || saving} loading={saving}>Save global defaults</Button>
                         <Button devId="3y4uu5o" type="button" variant="ghost" size="sm" disabled={loading || saving} onClick={() => setReload(current => current + 1)}>Reload</Button>
                       </div>
                     </DevScope>
@@ -230,6 +230,17 @@ const SettingsPage = ({ accountId }) => {
               </CardSection>
             </Card>
           </DevScope>
+          <WorkspaceDefaults
+            key={`${accountId}:${selectedWorkspaceId || '_default'}`}
+            accountId={accountId}
+            workspaceId={selectedWorkspaceId}
+            workspaceName={workspaces.find(workspace => workspace.id === selectedWorkspaceId)?.name}
+            models={models}
+            globalSettings={globalSettings}
+            globalReady={ready && !loading && !saving}
+            globalReload={reload}
+            onSaved={onDefaultsSaved}
+          />
           </>
         )}
       </section>

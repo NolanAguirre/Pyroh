@@ -54,6 +54,7 @@ const Editor = ({ devId, user, editor, boards, hierarchy, busy, error, onSave, o
           <div className="kanban__description-actions row">
             <Button type="button" size="sm" variant={dictation.recording ? 'danger' : 'secondary'}
               onClick={dictation.toggle} disabled={dictation.pending || !dictation.supported}
+              onPointerEnter={dictation.prepareMicrophone} onFocus={dictation.prepareMicrophone} onPointerDown={dictation.prepareMicrophone}
               aria-pressed={dictation.recording} aria-busy={dictation.pending} devId="kbdescriptionvoice">
               <Icon d={ICONS.mic} />{dictation.recording ? 'Stop and transcribe' : 'Dictate description'}
             </Button>
