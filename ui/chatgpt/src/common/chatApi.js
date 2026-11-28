@@ -132,19 +132,19 @@ const createChatApi = () => {
     ])
     const mode = getTtsMode(settings, config)
     const savedSpeed = settings?.chatgptTtsSpeed
-    const speed = Number.isFinite(savedSpeed) && savedSpeed >= 0.5 && savedSpeed <= 2 ? savedSpeed : 1
+    const playbackRate = Number.isFinite(savedSpeed) && savedSpeed >= 0.5 && savedSpeed <= 2 ? savedSpeed : 1
     const response = await fetch(getTtsPath(mode, 'speech/aligned'), {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, cursor, speed, ...getTtsSelection(settings, mode), ...getWavenetOptions(settings, mode) }),
+      body: JSON.stringify({ text, cursor, speed: 1, ...getTtsSelection(settings, mode), ...getWavenetOptions(settings, mode) }),
       signal,
     })
     if (!response.ok) {
       const result = await response.json().catch(() => ({}))
       throw new Error(typeof result.error === 'string' ? result.error : 'Could not prepare speech.')
     }
-    return decodeSpeech(await response.json(), text)
+    return { ...decodeSpeech(await response.json(), text), playbackRate }
   }
 
   return { get, post, sendMessage, exportUrl, transcribeAudio, synthesizeSpeech, getUiSettings, setUiSettings, getVoiceConfig, getTtsVoices, saveChatgptTtsSpeed, saveChatgptTranscriptFontSize, saveChatgptAudioAutoSubmit }
