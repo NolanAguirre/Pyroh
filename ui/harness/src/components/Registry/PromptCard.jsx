@@ -37,13 +37,15 @@ const highlightText = (text, query) => {
   return nodes
 }
 
-const Template = ({ template, query = '' }) => (
+const Template = ({ template, query = '' }) => {
+  return (
   <pre className="registry__prompt">
     {template === '' ? '(Empty template)' : template.split(/(\{\{\w+\}\})/g).map((part, index) => (
       index % 2 ? <mark key={index} className="registry__var">{highlightText(part, query)}</mark> : highlightText(part, query)
     ))}
   </pre>
-)
+  )
+}
 
 const versionStatus = (version) => {
   if (version.pluginOverride) return 'Plugin overlay'
@@ -53,7 +55,7 @@ const versionStatus = (version) => {
   return version.customized ? 'Built-in variant' : 'Inherits shared default'
 }
 
-const PromptCard = ({ prompt, scope, scopeName, disabled, onSaved, onBusyChange, query = '' }) => {
+const PromptCard = ({ devId, prompt, triggerOptions = [], scope, scopeName, disabled, onSaved, onBusyChange, query = '' }) => {
   const { provider, model, mode } = scope
   const mounted = useRef(false)
   const [open, setOpen] = useState(false)
@@ -65,10 +67,14 @@ const PromptCard = ({ prompt, scope, scopeName, disabled, onSaved, onBusyChange,
   const applicableProviders = prompt.applicableProviders || []
   const activation = prompt.activation
   const messageTypes = selected.messageTypes ?? selected.defaultMessageTypes ?? []
+  const triggerConditions = selected.triggerConditions ?? { onlyWhen: [], excludeWhen: [] }
+  const triggerNames = (ids) => ids.map(id => triggerOptions.find(trigger => trigger.id === id)?.label || id).join(', ')
   const dirty = draft != null && (
     draft.template !== selected.template ||
     draft.includeOnce !== Boolean(selected.includeOnce) ||
-    ['user', 'agent'].some((type) => draft.messageTypes.includes(type) !== messageTypes.includes(type))
+    ['user', 'agent'].some((type) => draft.messageTypes.includes(type) !== messageTypes.includes(type)) ||
+    ['onlyWhen', 'excludeWhen'].some(key => draft.triggerConditions[key].length !== triggerConditions[key].length
+      || draft.triggerConditions[key].some(id => !triggerConditions[key].includes(id)))
   )
 
   useEffect(() => {
@@ -85,7 +91,8 @@ const PromptCard = ({ prompt, scope, scopeName, disabled, onSaved, onBusyChange,
 
   const edit = () => {
     onBusyChange(prompt.id, true)
-    setDraft({ template: selected.template, messageTypes: [...messageTypes], includeOnce: Boolean(selected.includeOnce) })
+    setDraft({ template: selected.template, messageTypes: [...messageTypes], includeOnce: Boolean(selected.includeOnce),
+      triggerConditions: { onlyWhen: [...triggerConditions.onlyWhen], excludeWhen: [...triggerConditions.excludeWhen] } })
   }
   const cancel = () => {
     setDraft(null)
@@ -93,13 +100,27 @@ const PromptCard = ({ prompt, scope, scopeName, disabled, onSaved, onBusyChange,
     onBusyChange(prompt.id, false)
   }
 
-  const save = (template, targets, includeOnce) => {
+  const toggleTrigger = (key, id) => {
+    const other = key === 'onlyWhen' ? 'excludeWhen' : 'onlyWhen'
+    setDraft(current => ({
+      ...current,
+      triggerConditions: {
+        ...current.triggerConditions,
+        [key]: current.triggerConditions[key].includes(id)
+          ? current.triggerConditions[key].filter(value => value !== id)
+          : [...current.triggerConditions[key], id],
+        [other]: current.triggerConditions[other].filter(value => value !== id),
+      },
+    }))
+  }
+
+  const save = (template, targets, includeOnce, conditions) => {
     if (saving || disabled || selected.pluginOverride) return
     onBusyChange(prompt.id, true)
     setSaving(true)
     setError(null)
     api
-      .updatePrompt(prompt.id, template, { provider, model, mode }, targets, includeOnce)
+      .updatePrompt(prompt.id, template, { provider, model, mode }, targets, includeOnce, conditions)
       .then((data) => {
         if (!mounted.current) return
         onSaved(data.prompt)
@@ -115,7 +136,7 @@ const PromptCard = ({ prompt, scope, scopeName, disabled, onSaved, onBusyChange,
   }
 
   return (
-    <DevScope id="n3wtq8l" state={{ id: prompt.id, provider, model, mode, editing: draft != null, saving, excluded }}>
+    <DevScope id={devId} state={{ id: prompt.id, provider, model, mode, editing: draft != null, saving, excluded }}>
       <div className={excluded ? 'registry__prompt-card registry__prompt-card--excluded' : 'registry__prompt-card'}>
       <Card>
         <CardHeader>
@@ -155,6 +176,8 @@ const PromptCard = ({ prompt, scope, scopeName, disabled, onSaved, onBusyChange,
                 {exclusion.patterns.map(pattern => <code key={pattern}>{pattern}</code>)}
               </div>
             ))}
+            {triggerConditions.onlyWhen.length > 0 && <p>Only include when detected: {triggerNames(triggerConditions.onlyWhen)}.</p>}
+            {triggerConditions.excludeWhen.length > 0 && <p>Exclude when detected: {triggerNames(triggerConditions.excludeWhen)}.</p>}
           </div>
 
           <div className="registry__prompt-editor">
@@ -176,7 +199,7 @@ const PromptCard = ({ prompt, scope, scopeName, disabled, onSaved, onBusyChange,
                           : `This version inherits the shared default. Saving text or targets creates a ${provider} override.`}
                     {provider && !applicableProviders.includes(provider) && ' This provider does not currently use this prompt.'}
                   </p>
-                  {!selected.pluginOverride && <p className="hint">Reset restores text, targets, and inclusion settings for this scope.</p>}
+                  {!selected.pluginOverride && <p className="hint">Reset restores text, targets, detection conditions, and inclusion settings for this scope.</p>}
                   {prompt.vars?.length > 0 && <ul className="registry__list registry__vars">
                     {prompt.vars.map((item) => <li key={item.name}><code>{`{{${item.name}}}`}</code> {item.description}</li>)}
                   </ul>}
@@ -185,8 +208,8 @@ const PromptCard = ({ prompt, scope, scopeName, disabled, onSaved, onBusyChange,
                       <div className="registry__prompt-applicability" role="group" aria-label={`${prompt.name}: ${scopeName} incoming message targets`}>
                         <strong>Incoming message targets</strong>
                         {['user', 'agent'].map((type) => (
+                          <DevScope key={type} id="k9si8it" state={{ type }}>
                           <CheckboxDisplay
-                            key={type}
                             label={type === 'user' ? 'User' : 'Agent'}
                             checked={draft.messageTypes.includes(type)}
                             toggle={() => setDraft((current) => ({
@@ -197,18 +220,40 @@ const PromptCard = ({ prompt, scope, scopeName, disabled, onSaved, onBusyChange,
                             }))}
                             disabled={saving || disabled}
                           />
+                          </DevScope>
                         ))}
                         {draft.messageTypes.length === 0 && <span className="hint">Neither: disabled for both sources.</span>}
                       </div>
                       {prompt.supportsIncludeOnce && <div className="registry__prompt-applicability">
+                        <DevScope id="txvivle" state={{ checked: draft.includeOnce }}>
                         <CheckboxDisplay
                           label="Include once per conversation"
                           checked={draft.includeOnce}
                           toggle={() => setDraft(current => ({ ...current, includeOnce: !current.includeOnce }))}
                           disabled={saving || disabled}
                         />
+                        </DevScope>
                         <span className="hint">Applies on the first matching message, even after earlier messages.</span>
                       </div>}
+                      {prompt.supportsTriggerConditions && <div className="registry__prompt-trigger-conditions column">
+                        <strong>Detection conditions</strong>
+                        <p className="hint">Select “Only include” to require any selected detection in the incoming message. Select “Exclude” to skip this prompt when any selected detection matches. Exclusions win. Existing activation, message targets, and include-once settings still apply. Leave both columns clear for normal behavior.</p>
+                        <p className="hint">For example, exclude PostgreSQL rules when dev-ID references or an add-dev-IDs request is detected. Conditions use the message before references are rewritten.</p>
+                        {triggerOptions.map(trigger => (
+                          <DevScope key={trigger.id} id="5vr2fh0" state={{ id: trigger.id }}>
+                            <div className="registry__prompt-trigger-row row">
+                              <span>{trigger.label}</span>
+                              <DevScope id="sro2dge" state={{ id: trigger.id, checked: draft.triggerConditions.onlyWhen.includes(trigger.id) }}>
+                                <CheckboxDisplay label={`Only include: ${trigger.label}`} checked={draft.triggerConditions.onlyWhen.includes(trigger.id)} toggle={() => toggleTrigger('onlyWhen', trigger.id)} disabled={saving || disabled} />
+                              </DevScope>
+                              <DevScope id="ofb6qqt" state={{ id: trigger.id, checked: draft.triggerConditions.excludeWhen.includes(trigger.id) }}>
+                                <CheckboxDisplay label={`Exclude: ${trigger.label}`} checked={draft.triggerConditions.excludeWhen.includes(trigger.id)} toggle={() => toggleTrigger('excludeWhen', trigger.id)} disabled={saving || disabled} />
+                              </DevScope>
+                            </div>
+                          </DevScope>
+                        ))}
+                      </div>}
+                      <DevScope id="bsrxh83">
                       <FormTextarea
                         className="form__textarea registry__prompt-edit"
                         rows={Math.min(24, Math.max(4, draft.template.split('\n').length + 1))}
@@ -222,6 +267,7 @@ const PromptCard = ({ prompt, scope, scopeName, disabled, onSaved, onBusyChange,
                         }}
                         disabled={saving || disabled}
                       />
+                      </DevScope>
                     </>}
                   </DevScope>
                   {error && <p className="registry__error" role="alert">{error}</p>}
@@ -234,7 +280,7 @@ const PromptCard = ({ prompt, scope, scopeName, disabled, onSaved, onBusyChange,
                         {saving ? 'Resetting…' : model ? 'Reset to inherited text and targets' : provider ? selected.builtIn ? 'Reset to built-in variant' : 'Reset to shared default' : 'Reset to built-in default'}
                       </Button>}
                     </> : <>
-                      <Button devId="r5c1v8y" size="sm" onClick={() => save(draft.template, draft.messageTypes, draft.includeOnce)} disabled={saving || disabled || (selected.edited && !dirty)}>
+                      <Button devId="r5c1v8y" size="sm" onClick={() => save(draft.template, draft.messageTypes, draft.includeOnce, prompt.supportsTriggerConditions ? draft.triggerConditions : undefined)} disabled={saving || disabled || (selected.edited && !dirty)}>
                         {saving ? 'Saving…' : model ? 'Save model replacement' : provider ? 'Save provider version' : 'Save shared default'}
                       </Button>
                       <Button devId="r2n9b4x" variant="secondary" size="sm" onClick={cancel} disabled={saving}>Cancel</Button>

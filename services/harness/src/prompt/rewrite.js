@@ -63,7 +63,7 @@ const rewritePrompt = async (text, context = {}) => {
 // Use the same full-string matches and replacements as rewritePrompt. Section
 // boundaries describe sources; they must never change regex matching behavior.
 const evaluatePrompt = async (prompt, context = {}) => {
-  context = { messageType: prompt.messageType, ...context }
+  context = { messageType: prompt.messageType, triggerText: prompt.triggerText ?? prompt.originalText ?? prompt.text, ...context }
   const stripped = prompt.promptAutomationsParsed ? { prompt, matches: [] } : require('./automations').stripPrompt(prompt, context)
   let out = stripped.prompt
   if (!out.text.trim()) return { prompt: out, triggered: [], highlights: [] }

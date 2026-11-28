@@ -313,6 +313,7 @@ const preparePluginTurn = async (source, plugin, harness, options = {}) => {
   return {
     session, prompt: text, images: options.images,
     promptProvenance: { ...(typeof built === 'string' ? options.promptProvenance : built),
+      ...(typeof options.promptProvenance?.triggerText === 'string' ? { triggerText: options.promptProvenance.triggerText } : {}),
       ...(options.promptProvenance?.promptAutomationsParsed ? { promptAutomationsParsed: true } : {}),
       ...(options.promptProvenance?.promptAutomationId ? { promptAutomationId: options.promptProvenance.promptAutomationId } : {}) },
     plugin: { ...registry.turnDescriptor(plugin, instructions), sourceSessionId: source.id, options },

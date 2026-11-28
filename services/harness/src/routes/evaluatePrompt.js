@@ -65,13 +65,14 @@ const evaluatePromptRoute = async (req, res) => {
       workspaceId: session.workspaceId,
       cwd: workspaceStore.resolveSessionCwd(session, config.writeDir),
       messageType: 'user',
+      triggerText: body.prompt,
     }
     // Evaluate rewrites without starting agents, allocating ids, or attaching tools.
     const result = await evaluatePrompt(stripped.prompt, context)
     const fired = actionsFromConditions(result.triggered)
     const preview = await prependNotesWithProvenance(fired, { ...session, ...context }, result.prompt, { preview: true, context })
     // Feedback shows changes from the default; prompt assembly still uses every applied condition.
-    const triggered = result.triggered.filter(entry => (entry.effect === 'applied') !== entry.defaultOn)
+    const triggered = result.triggered.filter(entry => entry.effect === 'excluded' || (entry.effect === 'applied') !== entry.defaultOn)
       .map(entry => ({ ...entry, matches: entry.matches.map(match => ({
         start: originalOffset(match.start), end: originalOffset(match.end, true),
       })) }))

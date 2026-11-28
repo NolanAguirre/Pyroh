@@ -216,10 +216,12 @@ const removeMatches = (text, matches) => {
   return parts.join('')
 }
 // Call before rewrites. Commands and captures are returned separately and are
-// never attached to a prompt document. Rewritten/generated sections cannot fire.
+// never attached to a prompt document. Original trigger input stays internal
+// and is omitted from provider captures. Rewritten/generated sections cannot fire.
 const stripPrompt = (promptDocument, context = {}) => {
   if (!promptDocument || typeof promptDocument.text !== 'string') throw fail('A prompt document with text is required')
   const prompt = provenance.supplied(promptDocument.text, promptDocument)
+  prompt.triggerText = prompt.triggerText ?? prompt.originalText ?? prompt.text
   if ((context.messageType ?? prompt.messageType) !== 'user') return { prompt, matches: [], removals: [] }
   if (prompt.text.length > MAX_PROMPT) throw fail(`Prompt text exceeds ${MAX_PROMPT} characters`)
   const rules = listRules(context.writeDir ?? config.writeDir).sort((left, right) => right.phrase.length - left.phrase.length)

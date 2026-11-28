@@ -122,7 +122,10 @@ const conditionsForPrompt = (text, context, conditions, overlay) => evaluate(res
 const forTurn = (session, text, context, requests = []) => {
   const workspace = require('./harnessApi').sessionWorkspace(session)
   const resolved = resolve(workspace)
-  const conditions = require('../prompt/conditions').evaluateConditions(text, { ...context, skipMcp: true })
+  const { evaluateConditions } = require('../prompt/conditions')
+  const conditions = context.promptInputs
+    ? context.promptInputs.flatMap(input => evaluateConditions(input.text, { ...context, ...input.context, skipMcp: true }))
+    : evaluateConditions(text, { ...context, skipMcp: true })
   const overlay = require('../prompts/overlays').resolve(context)
   const selectionContext = { ...context, sourceSessionId: session.sourceSessionId, selectedMcpIds: session.mcpSelection?.ids || [] }
   const evaluation = evaluate(resolved, text, selectionContext, conditions, overlay)

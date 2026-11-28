@@ -38,7 +38,7 @@ const startRun = async (sessionId, requested, { prompt, images, provider, model,
   try {
     const corrected = await correctText(prompt)
     const run = await Harness.run(sessionId, {
-      prompt: corrected, images, promptProvenance: typeof prompt === 'string' ? { ...userPrompt(corrected, prompt), promptAutomationId: promptProvenance?.promptAutomationId, promptAutomationsParsed: true } : undefined, mode, provider, model, codex, grok, claude, targetMode, runAfterSessionId, forkRetryKey,
+      prompt: corrected, images, promptProvenance: typeof prompt === 'string' ? { ...userPrompt(corrected, prompt), triggerText: promptProvenance?.triggerText ?? prompt, promptAutomationId: promptProvenance?.promptAutomationId, promptAutomationsParsed: true } : undefined, mode, provider, model, codex, grok, claude, targetMode, runAfterSessionId, forkRetryKey,
     })
     if (run && run.queued) return { status: 202, body: { session: run.session } }
     if (entry.pipeline) return { status: 202, body: run }
@@ -84,18 +84,18 @@ const execute = async (sessionId, action, body = {}) => {
   if (action === 'resume') {
     const corrected = await correctText(prompt)
     const result = Harness.resume(sessionId, { prompt: corrected, mode, images,
-      promptProvenance: typeof prompt === 'string' ? { ...userPrompt(corrected, prompt), promptAutomationId: promptProvenance?.promptAutomationId, promptAutomationsParsed: true } : undefined })
+      promptProvenance: typeof prompt === 'string' ? { ...userPrompt(corrected, prompt), triggerText: promptProvenance?.triggerText ?? prompt, promptAutomationId: promptProvenance?.promptAutomationId, promptAutomationsParsed: true } : undefined })
     return { status: 202, body: result && Object.hasOwn(result, 'resume') ? result : { run: result } }
   }
   if (!prompt?.trim() && !images.length) throw fail('prompt is required')
   if (action === 'steer') {
     const corrected = await correctText(prompt || '', { first: false })
-    return { status: 202, body: { steer: await Harness.steer(sessionId, corrected, { images, promptProvenance: { ...userPrompt(corrected, prompt || ''), promptAutomationId: promptProvenance?.promptAutomationId, promptAutomationsParsed: true } }) } }
+    return { status: 202, body: { steer: await Harness.steer(sessionId, corrected, { images, promptProvenance: { ...userPrompt(corrected, prompt || ''), triggerText: promptProvenance?.triggerText ?? prompt, promptAutomationId: promptProvenance?.promptAutomationId, promptAutomationsParsed: true } }) } }
   }
   if (action === 'queue') {
     if (mode != null && typeof mode !== 'string') throw fail('mode must be a string')
     const corrected = await correctText(prompt || '')
-    const message = await Harness.queue(sessionId, { prompt: corrected, images, promptProvenance: { ...userPrompt(corrected, prompt || ''), promptAutomationId: promptProvenance?.promptAutomationId, promptAutomationsParsed: true }, mode })
+    const message = await Harness.queue(sessionId, { prompt: corrected, images, promptProvenance: { ...userPrompt(corrected, prompt || ''), triggerText: promptProvenance?.triggerText ?? prompt, promptAutomationId: promptProvenance?.promptAutomationId, promptAutomationsParsed: true }, mode })
     return { status: 202, body: { message } }
   }
   throw fail('unknown submission action')

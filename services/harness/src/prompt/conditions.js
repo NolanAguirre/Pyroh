@@ -11,9 +11,35 @@ const matchesFor = (text, patterns = []) => patterns.flatMap(pattern => {
     .map(match => ({ start: match.index, end: match.index + match[0].length }))
 })
 
+// Detectors read incoming text independently of prompt enablement, conditions,
+// message targeting and include-once state. Plugin patterns still apply.
+const detectTriggers = (text, context = {}) => {
+  const overlay = overlays.resolve(context)
+  const incoming = typeof context.triggerText === 'string' ? context.triggerText : text
+  if (typeof incoming !== 'string' || !incoming) return new Set()
+  return new Set(TRIGGERS.filter(builtin => {
+    const trigger = { ...builtin, ...overlay.triggers.get(builtin.id) }
+    if (!inScope(trigger, context) || !matchesFor(incoming, trigger.patterns).length) return false
+    return trigger.excludePatterns === undefined
+      ? !hasNegativeTrigger(incoming, trigger.id, context)
+      : !matchesFor(incoming, trigger.excludePatterns).length
+  }).map(trigger => trigger.id))
+}
+
+const triggerConditionExclusion = (id, text, context = {}, detected = detectTriggers(text, context)) => {
+  const { onlyWhen, excludeWhen } = prompts.triggerConditions(id, context.provider, context)
+  const labels = ids => ids.map(id => TRIGGERS.find(trigger => trigger.id === id)?.label || id).join(', ')
+  const excluded = excludeWhen.filter(id => detected.has(id))
+  if (excluded.length) return `Excluded by trigger conditions: ${labels(excluded)} detected`
+  if (onlyWhen.length && !onlyWhen.some(id => detected.has(id))) {
+    return `Excluded by trigger conditions: requires any of ${labels(onlyWhen)}`
+  }
+  return null
+}
+
 const condition = ({ id, label, description, target, defaultOn, eligible, patterns }) => ({
   id,
-  evaluate: (text, context) => {
+  evaluate: (text, context, detected) => {
     if (context.tokenOnly && target !== 'rewrite') return null
     const matchContext = prompts.includeOnce(id, context.provider, context) ? { ...context, first: true } : context
     if (!eligible(matchContext)) return null
@@ -30,6 +56,10 @@ const condition = ({ id, label, description, target, defaultOn, eligible, patter
     if (id === 'bootstrapServices'
       ? !prompts.appliesTo(id, context.provider, context)
       : !prompts.text(id, context.provider, context)) return null
+    const conditionExclusion = triggerConditionExclusion(id, text, context, detected)
+    if (conditionExclusion) return {
+      id, label, target, defaultOn, effect: 'excluded', description: conditionExclusion, matches,
+    }
     const exclusions = NEGATIVE_TRIGGERS.filter(trigger => trigger.id === id && inScope(trigger, matchContext))
     const excluded = trigger?.excludePatterns === undefined ? hasNegativeTrigger(text, id, matchContext)
       : matchesFor(text, trigger.excludePatterns).length > 0
@@ -78,7 +108,8 @@ const evaluateConditions = (text, context = {}) => {
     id, label: overlay.entries.get(id).name, description: 'Plugin prompt trigger', target: 'prepend', defaultOn: false,
     patterns: trigger.patterns, eligible: context => inScope(trigger, context),
   }))
-  const evaluated = [...buildConditions(entries, triggers), ...extra].map(condition => condition.evaluate(text, context)).filter(Boolean)
+  const detected = detectTriggers(text, context)
+  const evaluated = [...buildConditions(entries, triggers), ...extra].map(condition => condition.evaluate(text, context, detected)).filter(Boolean)
   return context.skipMcp ? evaluated : [...evaluated, ...require('../registry/mcp').conditionsForPrompt(text, context, evaluated, overlay)]
 }
 
@@ -93,4 +124,4 @@ const highlightsFor = triggered => {
   return highlights
 }
 
-module.exports = { conditions, evaluateConditions, highlightsFor }
+module.exports = { conditions, evaluateConditions, highlightsFor, detectTriggers, triggerConditionExclusion }

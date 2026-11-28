@@ -25,7 +25,7 @@ const PromptsView = ({ providers = [] }) => {
   const [mode, setMode] = useState(null)
   const [query, setQuery] = useState('')
   const [busyCards, setBusyCards] = useState(() => new Set())
-  const { prompts, models, modes, error, loading, replace, refresh, scopeKey } = usePrompts({ provider, model, mode })
+  const { prompts, models, modes, triggerOptions, error, loading, replace, refresh, scopeKey } = usePrompts({ provider, model, mode })
   const onBusyChange = useCallback((id, busy) => {
     setBusyCards((prev) => {
       const next = new Set(prev)
@@ -51,7 +51,7 @@ const PromptsView = ({ providers = [] }) => {
       <div className="registry__prompts-intro">
         <div>
           <strong>Prompt templates</strong>
-          <p className="hint">Edit template text, message targets, and include-once settings for a shared, provider, model, or model + mode scope. Targets describe the source of the incoming message: user or agent, not the model role or mode. Select both, either, or neither. Neither disables the prompt for both sources. Changes apply across workspaces.</p>
+          <p className="hint">Edit template text, message targets, detection conditions, and include-once settings for a shared, provider, model, or model + mode scope. Targets describe the source of the incoming message: user or agent, not the model role or mode. Select both, either, or neither. Neither disables the prompt for both sources. Changes apply across workspaces.</p>
         </div>
         <div className="registry__prompts-actions">
           <DevScope id="narvrk7" state={{ search: needle.length }}>
@@ -117,7 +117,7 @@ const PromptsView = ({ providers = [] }) => {
             <h3 className="registry__group-title">{group}</h3>
             <div className="registry__prompt-families">
               {visible.filter((prompt) => prompt.group === group).map((prompt) => (
-                <PromptCard key={`${scopeKey}:${prompt.id}`} prompt={prompt} query={matchedIds.has(prompt.id) ? query : ''} scope={{ provider, model, mode }} scopeName={scopeName} disabled={loading || Boolean(error)} onSaved={replace} onBusyChange={onBusyChange} />
+                <PromptCard devId="01qs9tf" key={`${scopeKey}:${prompt.id}`} prompt={prompt} triggerOptions={triggerOptions} query={matchedIds.has(prompt.id) ? query : ''} scope={{ provider, model, mode }} scopeName={scopeName} disabled={loading || Boolean(error)} onSaved={replace} onBusyChange={onBusyChange} />
               ))}
             </div>
           </section>

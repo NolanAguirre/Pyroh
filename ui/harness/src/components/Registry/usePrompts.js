@@ -3,7 +3,7 @@ import api from '../../api'
 
 const usePrompts = ({ provider, model, mode }) => {
   const scopeKey = JSON.stringify([provider, model, mode])
-  const [state, setState] = useState({ scopeKey: null, prompts: null, models: [], modes: [], error: null, loading: true })
+  const [state, setState] = useState({ scopeKey: null, prompts: null, models: [], modes: [], triggerOptions: [], error: null, loading: true })
   const [revision, setRevision] = useState(0)
 
   useEffect(() => {
@@ -18,7 +18,7 @@ const usePrompts = ({ provider, model, mode }) => {
     api.listPrompts({ signal: controller.signal, provider, model, mode })
       .then((data) => {
         if (controller.signal.aborted) return
-        setState({ scopeKey, prompts: data.prompts || [], models: data.models || [], modes: data.modes || [], error: null, loading: false })
+        setState({ scopeKey, prompts: data.prompts || [], models: data.models || [], modes: data.modes || [], triggerOptions: data.triggerOptions || [], error: null, loading: false })
       })
       .catch((err) => {
         if (controller.signal.aborted) return

@@ -13,6 +13,7 @@ const prompts = require('../prompts')
 const { promptIds, appliedPromptIds } = require('../prompt/inclusions')
 const { sessionModel } = require('../prompt/context')
 const { actionsForPrompt, prependNotesWithProvenance } = require('../prompt/actions')
+const { detectTriggers, triggerConditionExclusion } = require('../prompt/conditions')
 const { publishPrompt } = require('./promptPublisher')
 const mcpRegistry = require('../registry/mcp')
 const mcpSelection = require('./mcpSelection')
@@ -149,6 +150,10 @@ const runOneTurn = async ({
   const textOnly = !kanbanAssistant && Array.isArray(tools) && tools.length === 0
   // Each trigger declares whether it applies only to the first prompt or every message.
   const includedPromptIds = new Set(appliedPromptIds(session, writeDir, { fresh }))
+  const triggerText = promptProvenance?.triggerText ?? promptProvenance?.originalText ?? prompt
+  const triggerContext = { first, provider: session.provider, model: settings.model, mode: logicalMode,
+    cwd: settings.cwd, workspaceId: session.workspaceId, messageType, triggerText }
+  const detectedTriggers = promptFree ? new Set() : detectTriggers(triggerText, triggerContext)
   // Retries may carry an already assembled prompt. Keep unsent instructions,
   // but remove once-only inserts that the conversation already received.
   const automation = require('../store/promptAutomations').prepare(session.id,
@@ -158,13 +163,15 @@ const runOneTurn = async ({
   if ((automation.stripped || sourcePrompt.promptAutomationId) && !sourcePrompt.text.trim() && !images?.length) {
     return { result: { status: 'completed', result: '', durationMs: 0 }, providerAgentId: session.providerAgentId }
   }
-  promptProvenance = provenance.assemble(sourcePrompt.sections.filter(part => !(part.promptId
-    && includedPromptIds.has(part.promptId) && prompts.includeOnce(part.promptId, session.provider,
-      { model: settings.model, mode: logicalMode }))), sourcePrompt)
+  promptProvenance = provenance.assemble(sourcePrompt.sections.filter(part => !part.promptId || (
+    !(includedPromptIds.has(part.promptId) && prompts.includeOnce(part.promptId, session.provider,
+      { model: settings.model, mode: logicalMode }))
+    && (promptFree || !triggerConditionExclusion(part.promptId, triggerText, triggerContext, detectedTriggers))
+  )), { ...sourcePrompt, triggerText })
   prompt = promptProvenance.text
   const initialPromptIds = [...new Set([...includedPromptIds, ...promptIds(promptProvenance)])]
   const fired = promptFree ? [] : actionsForPrompt(prompt, { first, textOnly, provider: session.provider, appliedPromptIds: initialPromptIds,
-    cwd: settings.cwd, workspaceId: session.workspaceId, model: settings.model, mode: logicalMode, messageType })
+    cwd: settings.cwd, workspaceId: session.workspaceId, model: settings.model, mode: logicalMode, messageType, triggerText })
   const previousTools = session.providerConfiguration?.tools
   const allowedTools = inheritedConfiguration?.tools.list && Array.isArray(harnessTools)
     ? inheritedConfiguration.tools.list.filter(id => harnessTools.includes(id)) : harnessTools
@@ -182,7 +189,7 @@ const runOneTurn = async ({
     mcpSelection.retain(session, selection.ids, writeDir)
     return selection
   }
-  let selectedMcp = selectMcp(prompt, { first, appliedPromptIds: initialPromptIds })
+  let selectedMcp = selectMcp(prompt, { first, terse, triggerText, appliedPromptIds: initialPromptIds })
   // Saved names track removals. Legacy recovery maps them to canonical IDs once,
   // but saved URLs are never used to activate a service.
   const managedMcpNames = new Set([...(previousTools?.mcpServers || []), ...(inheritedConfiguration?.tools.mcpServers || [])]
@@ -389,7 +396,7 @@ const runOneTurn = async ({
     }
 
     let assembled = promptFree ? sourcePrompt : await rewritePromptWithProvenance(provenance.supplied(prompt, { ...promptProvenance, messageType }),
-      { cwd: settings.cwd, first, terse, firstMessageInstructions, provider: session.provider,
+      { cwd: settings.cwd, first, terse, triggerText, firstMessageInstructions, provider: session.provider,
         workspaceId: session.workspaceId, textOnly, ...promptContext(), appliedPromptIds: initialPromptIds })
     if (runId) assembled.userItemId = `user:${runId}`
     assembled = promptFree ? assembled : await prependNotesWithProvenance(fired, { ...session, ...promptContext() }, assembled,
@@ -515,8 +522,9 @@ const runOneTurn = async ({
         const source = automation.prompt
         require('../store/promptAutomations').replayStart(source.promptAutomationId, session.id, runId, writeDir)
         if (!source.text.trim() && !steer.images?.length) continue
-        mcpSources.push(source.text)
-        const context = { ...promptContext(), terse, messageType: source.messageType, appliedPromptIds: [...pendingPromptIds] }
+        const context = { ...promptContext(), terse, cwd: settings.cwd, messageType: source.messageType,
+          triggerText: source.triggerText ?? source.originalText ?? source.text, appliedPromptIds: [...pendingPromptIds] }
+        mcpSources.push({ text: source.text, context })
         const rewritten = await rewritePromptWithProvenance(source,
           { cwd: settings.cwd, first: false, provider: session.provider, workspaceId: session.workspaceId, textOnly, ...context })
         const actions = actionsForPrompt(source.text, { ...context, first: false, textOnly,
@@ -528,11 +536,12 @@ const runOneTurn = async ({
       }
       if (!sources.length) break
       messageType = sources.some(source => source.messageType === 'user') ? 'user' : 'agent'
-      await refreshMcp(mcpSources.join('\n\n'), { ...promptContext(), first: false })
+      await refreshMcp(mcpSources.map(source => source.text).join('\n\n'), { ...promptContext(), first: false, promptInputs: mcpSources })
       const sections = sources.flatMap((source, index) => source.sections.map((part, partIndex) => ({
         ...part, text: part.text + (index < sources.length - 1 && partIndex === source.sections.length - 1 ? '\n\n' : ''),
       })))
-      const metadata = { userItemId: `steer:${steers[0].id}`, messageType }
+      const metadata = { userItemId: `steer:${steers[0].id}`, messageType,
+        triggerText: mcpSources.map(source => source.context.triggerText).join('\n\n') }
       if (sources.every(source => typeof source.originalText === 'string')) {
         metadata.originalText = sources.map(source => source.originalText).join('\n\n')
       }

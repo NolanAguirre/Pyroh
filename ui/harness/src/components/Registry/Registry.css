@@ -285,6 +285,33 @@
   font-size: 12px;
 }
 
+.registry__prompt-trigger-conditions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.registry__prompt-trigger-conditions p {
+  margin: 0;
+}
+
+.registry__prompt-trigger-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  padding: 0.5rem;
+  border: 0.0625rem solid var(--border);
+  border-radius: 0.25rem;
+  font-size: 0.75rem;
+}
+
+.registry__prompt-trigger-row > span {
+  flex: 1 1 12rem;
+  overflow-wrap: anywhere;
+}
+
 .registry__prompt-activation {
   padding: 10px;
   border-left: 3px solid var(--accent, #3b82f6);
