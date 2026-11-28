@@ -24,15 +24,10 @@ const UiSettingsForm = ({ devId, workspaceId, transcriptFontSize, onTranscriptFo
   const [namingSaving, setNamingSaving] = useState(false)
   const namingBusy = useRef(false)
   const briefingBusy = useRef(false)
-  const cleanupBusy = useRef(false)
   const [briefingSystemPrompts, setBriefingSystemPrompts] = useState(true)
   const [briefingSettingsLoading, setBriefingSettingsLoading] = useState(true)
   const [briefingSettingsSaving, setBriefingSettingsSaving] = useState(false)
   const [briefingSettingsError, setBriefingSettingsError] = useState('')
-  const [cleanSpeechToTextPrompts, setCleanSpeechToTextPrompts] = useState(true)
-  const [cleanupSettingsLoading, setCleanupSettingsLoading] = useState(true)
-  const [cleanupSettingsSaving, setCleanupSettingsSaving] = useState(false)
-  const [cleanupSettingsError, setCleanupSettingsError] = useState('')
 
   useEffect(() => {
     let cancelled = false
@@ -61,19 +56,16 @@ const UiSettingsForm = ({ devId, workspaceId, transcriptFontSize, onTranscriptFo
       .then(({ settings }) => {
         if (cancelled) return
         setBriefingSystemPrompts(settings?.briefingSystemPrompts ?? true)
-        setCleanSpeechToTextPrompts(settings?.cleanSpeechToTextPrompts ?? true)
         if (!cancelled && settings && typeof settings.sessionNaming === 'boolean') setSessionNaming(settings.sessionNaming)
       })
       .catch((err) => {
         if (!cancelled) {
           setBriefingSettingsError(err.message || String(err))
-          setCleanupSettingsError(err.message || String(err))
         }
       })
       .finally(() => {
         if (!cancelled) {
           setBriefingSettingsLoading(false)
-          setCleanupSettingsLoading(false)
         }
       })
     return () => {
@@ -119,24 +111,8 @@ const UiSettingsForm = ({ devId, workspaceId, transcriptFontSize, onTranscriptFo
     }
   }
 
-  const changeCleanSpeechToTextPrompts = async (next) => {
-    if (cleanupSettingsLoading || cleanupBusy.current) return
-    cleanupBusy.current = true
-    setCleanupSettingsSaving(true)
-    setCleanupSettingsError('')
-    try {
-      const { settings } = await api.setUiSettings({ cleanSpeechToTextPrompts: next })
-      setCleanSpeechToTextPrompts(settings.cleanSpeechToTextPrompts)
-    } catch (err) {
-      setCleanupSettingsError(err.message || String(err))
-    } finally {
-      cleanupBusy.current = false
-      setCleanupSettingsSaving(false)
-    }
-  }
-
   return (
-    <DevScope id={devId} state={{ tab, transcriptFontSize, maxSubagentDepth, ttsSpeed, ttsMode, ttsVoice, ttsSpeakerId, audioAutoSubmit, cleanSpeechToTextPrompts, spellcheck, namingAvailable, sessionNaming, briefingSystemPrompts }}>
+    <DevScope id={devId} state={{ tab, transcriptFontSize, maxSubagentDepth, ttsSpeed, ttsMode, ttsVoice, ttsSpeakerId, audioAutoSubmit, spellcheck, namingAvailable, sessionNaming, briefingSystemPrompts }}>
       <form className="ui-settings" onSubmit={(event) => event.preventDefault()}>
         <div className="ui-settings__header">
           <h2>Settings</h2>
@@ -191,16 +167,6 @@ const UiSettingsForm = ({ devId, workspaceId, transcriptFontSize, onTranscriptFo
           />
           <span className="hint">Include detailed briefing instructions for format, comparisons, and coverage. Applies to the next requested briefing. Earlier instructions remain in its conversation history.</span>
           {briefingSettingsError ? <span className="hint hint--error" role="alert">{briefingSettingsError}</span> : null}
-        </label>
-        <label className="field ui-settings__card">
-          <span className="field__label">Clean up speech-to-text prompts</span>
-          <FormToggle
-            aria-label="Clean up speech-to-text prompts"
-            disabled={cleanupSettingsLoading || cleanupSettingsSaving}
-            field={{ value: cleanSpeechToTextPrompts, onChange: (event) => changeCleanSpeechToTextPrompts(event.target.checked) }}
-          />
-          <span className="hint">Remove filler words and false starts after transcription. Turn off to keep the original transcript.</span>
-          {cleanupSettingsError ? <span className="hint hint--error" role="alert">{cleanupSettingsError}</span> : null}
         </label>
         <label className="field ui-settings__card">
           <span className="field__label">Audio auto-submit</span>

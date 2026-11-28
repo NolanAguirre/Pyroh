@@ -45,8 +45,8 @@ if (!Number.isSafeInteger(piperPort) || piperPort < 1 || piperPort > 65535) {
   throw new Error('PIPER_PORT must be an integer between 1 and 65535')
 }
 
-const cleanupUrl = (VOICE_CLEANUP_URL || '').trim() ? new URL(VOICE_CLEANUP_URL.trim()) : null
-if (cleanupUrl && (!['http:', 'https:'].includes(cleanupUrl.protocol) || cleanupUrl.username || cleanupUrl.password || cleanupUrl.search || cleanupUrl.hash)) {
+const cleanupUrl = new URL((VOICE_CLEANUP_URL || '').trim() || 'http://127.0.0.1:6060/spellcheck')
+if (!['http:', 'https:'].includes(cleanupUrl.protocol) || cleanupUrl.username || cleanupUrl.password || cleanupUrl.search || cleanupUrl.hash) {
   throw new Error('VOICE_CLEANUP_URL must be an HTTP or HTTPS base URL without credentials, query, or fragment')
 }
 
@@ -62,7 +62,7 @@ module.exports = {
   speechAvailable: VOICE_ENABLED === 'true' && Boolean((OPENAI_API_KEY || '').trim()),
   openaiApiKey: (OPENAI_API_KEY || '').trim(),
   transcriptionModel: (VOICE_TRANSCRIPTION_MODEL || '').trim() || 'gpt-transcribe',
-  cleanupUrl: cleanupUrl?.href.replace(/\/+$/, '') || null,
+  cleanupUrl: cleanupUrl.href.replace(/\/+$/, ''),
   cleanupTimeoutMs,
   ttsAvailable: TTS_ENABLED === 'true',
   wavenetAvailable: TTS_ENABLED === 'true' && WAVENET_ENABLED === 'true',

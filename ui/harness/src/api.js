@@ -314,15 +314,7 @@ const api = {
     }).then(json).then(result => decodeSpeech(result, text))
   },
   transcribeAudio: async (audio, { signal } = {}) => {
-    await uiSettingsSave.catch(() => {})
-    const { settings } = await fetch(at(null, '/api/ui'), { signal, cache: 'no-store' })
-      .then(json)
-      .catch((error) => {
-        if (signal?.aborted) throw error
-        return { settings: { cleanSpeechToTextPrompts: false } }
-      })
-    const cleanup = settings?.cleanSpeechToTextPrompts !== false
-    return fetch(at(null, `/api/voice/transcriptions?cleanup=${cleanup}`), {
+    return fetch(at(null, '/api/voice/transcriptions'), {
       method: 'POST',
       headers: { 'Content-Type': audio.type },
       body: audio,

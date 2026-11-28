@@ -89,7 +89,6 @@ const normalize = (stored) => {
     briefingSystemPrompts: parseBoolean(stored && stored.briefingSystemPrompts) ?? true,
     audioAutoSubmit: audioAutoSubmit == null ? false : audioAutoSubmit,
     chatgptAudioAutoSubmit: parseBoolean(stored && stored.chatgptAudioAutoSubmit) ?? false,
-    cleanSpeechToTextPrompts: parseBoolean(stored && stored.cleanSpeechToTextPrompts) ?? true,
     ttsSpeed: ttsSpeed == null ? DEFAULT_TTS_SPEED : ttsSpeed,
     chatgptTtsSpeed: chatgptTtsSpeed == null ? DEFAULT_TTS_SPEED : chatgptTtsSpeed,
     ttsMode: ttsMode ?? 'cloud',
@@ -114,7 +113,6 @@ const updateUiSettings = (patch, writeDir) => normalize(updateSection('ui', (sto
     ['briefingSystemPrompts', parseBoolean],
     ['audioAutoSubmit', parseBoolean],
     ['chatgptAudioAutoSubmit', parseBoolean],
-    ['cleanSpeechToTextPrompts', parseBoolean],
     ['ttsSpeed', parseTtsSpeed, MIN_TTS_SPEED, MAX_TTS_SPEED],
     ['chatgptTtsSpeed', parseTtsSpeed, MIN_TTS_SPEED, MAX_TTS_SPEED],
     ['ttsPitch', parsePitch, -20, 20],
@@ -125,7 +123,7 @@ const updateUiSettings = (patch, writeDir) => normalize(updateSection('ui', (sto
     ['hotkeys', parseHotkeys],
   ]
   if (!fields.some(([key]) => Object.prototype.hasOwnProperty.call(patch || {}, key))) {
-    const err = new Error('transcriptFontSize, chatgptTranscriptFontSize, maxSubagentDepth, sessionNaming, briefingSystemPrompts, audioAutoSubmit, chatgptAudioAutoSubmit, cleanSpeechToTextPrompts, ttsSpeed, chatgptTtsSpeed, ttsMode, ttsVoice, ttsSpeakerId, ttsPitch, ttsPronunciationDictionary, or hotkeys is required')
+    const err = new Error('transcriptFontSize, chatgptTranscriptFontSize, maxSubagentDepth, sessionNaming, briefingSystemPrompts, audioAutoSubmit, chatgptAudioAutoSubmit, ttsSpeed, chatgptTtsSpeed, ttsMode, ttsVoice, ttsSpeakerId, ttsPitch, ttsPronunciationDictionary, or hotkeys is required')
     err.status = 400
     throw err
   }
