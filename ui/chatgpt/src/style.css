@@ -88,7 +88,8 @@ p {
 }
 
 select,
-.chatgpt__search-input {
+.chatgpt__search-input,
+.chatgpt-settings__input {
   min-width: 0;
   max-width: 100%;
   padding: 0.45rem 0.65rem;
@@ -101,7 +102,8 @@ select,
 }
 
 select:focus,
-.chatgpt__search-input:focus {
+.chatgpt__search-input:focus,
+.chatgpt-settings__input:focus {
   outline: none;
   border-color: var(--accent-bright);
   box-shadow: 0 0 0 0.125rem rgba(52, 211, 153, 0.2);
@@ -191,7 +193,6 @@ select:focus,
 }
 
 .workspace-picker__controls,
-.workspace-picker__create,
 .workspace-picker__field {
   flex-wrap: wrap;
   justify-content: flex-start;
@@ -210,22 +211,6 @@ select:focus,
 
 .workspace-picker__field select {
   max-width: 20rem;
-}
-
-.workspace-picker__input {
-  width: 12rem;
-  min-width: 0;
-  max-width: 100%;
-  padding: 0.45rem 0.65rem;
-  border: 0.0625rem solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--bg-elev-2);
-  color: var(--text);
-  font-size: 0.8125rem;
-}
-
-.workspace-picker__input:focus {
-  outline: 0.125rem solid var(--accent-bright);
 }
 
 .workspace-picker__hint {
@@ -1568,6 +1553,11 @@ select:focus,
 .chatgpt-settings__field {
   gap: 0.5rem;
   font-size: 0.875rem;
+}
+
+.chatgpt-settings__input {
+  width: 100%;
+  max-width: 20rem;
 }
 
 .chatgpt-settings__text-size {

@@ -104,6 +104,7 @@
 .kanban__empty-state p { color: #c5ccd6; }
 .kanban__error-banner { padding: 1rem 2rem; display: flex; align-items: center; justify-content: space-between; gap: 1.25rem; background: #4a1f1f; color: #ffb4b4; white-space: pre-wrap; }
 .kanban__editor { width: 35rem; min-width: 0; max-width: calc(100vw - 2rem); background: #2c313c; color: #f2f4f7; border: 0.0625rem solid #5a6374; box-shadow: 0 1.5rem 5rem #00000080; }
+.popup__panel.kanban__editor { width: 70rem; max-width: calc(100vw - 2rem); }
 .kanban__editor h2 { padding-right: 1.75rem; font-size: 1.35rem; }
 .kanban__editor-title { padding-right: 1.75rem; }
 .kanban__editor-epic input { width: auto; }

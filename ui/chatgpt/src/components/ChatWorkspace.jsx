@@ -143,7 +143,7 @@ const REASONING_EFFORTS = [
   { id: 'xhigh', name: 'XHigh' },
 ]
 
-const ChatWorkspace = ({ auth, setAuth, workspaceId, workspaceBusy, onBusy }) => {
+const ChatWorkspace = ({ auth, setAuth, workspaceId, onBusy }) => {
   const [models, setModels] = useState([])
   const [model, setModel] = useState('')
   const [reasoningEffort, setReasoningEffort] = useState('medium')
@@ -168,7 +168,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, workspaceBusy, onBusy }) =>
   const [loading, setLoading] = useState(false)
   const [actingState, setActingState] = useState(false)
   const activity = useRef(false)
-  const acting = actingState || workspaceBusy
+  const acting = actingState
   const setActing = value => {
     activity.current = value
     setActingState(value)

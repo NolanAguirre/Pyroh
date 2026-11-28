@@ -21,6 +21,9 @@ const SettingsPage = ({ accountId }) => {
   const [defaultReasoningEffort, setDefaultReasoningEffort] = useState('medium')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [name, setName] = useState('')
+  const [creating, setCreating] = useState(false)
+  const [createError, setCreateError] = useState('')
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
   const [ready, setReady] = useState(false)
@@ -37,6 +40,8 @@ const SettingsPage = ({ accountId }) => {
       setLoading(true)
       setReady(false)
       setError('')
+      setCreateError('')
+      setCreating(false)
       setSaved(false)
       try {
         const [preferences, available, catalog] = await Promise.all([
@@ -82,6 +87,29 @@ const SettingsPage = ({ accountId }) => {
     fontTouched.current = true
     setFontSize(next)
     api.saveChatgptTranscriptFontSize(next).catch(() => {})
+  }
+
+  const createWorkspace = async event => {
+    event.preventDefault()
+    const trimmed = name.trim()
+    if (!ready || loading || creating || !trimmed) return
+    if (trimmed.toLowerCase() === '_default') {
+      setCreateError('The name _default is reserved. Choose another name.')
+      return
+    }
+    const signal = requests.current.signal
+    setCreating(true)
+    setCreateError('')
+    try {
+      const result = await api.post('/workspaces', { name: trimmed, account_id: accountId }, { signal })
+      if (signal.aborted) return
+      setWorkspaces(current => [...current, result.workspace])
+      setName('')
+    } catch (failure) {
+      if (!signal.aborted) setCreateError(failure.message)
+    } finally {
+      if (!signal.aborted) setCreating(false)
+    }
   }
 
   const save = async event => {
@@ -133,6 +161,25 @@ const SettingsPage = ({ accountId }) => {
           </Card>
         </DevScope>
         {!accountId ? <DevScope id="j2ygkzl"><p>Choose an account in Chat to manage settings.</p></DevScope> : (
+          <>
+          <DevScope id="4hvzhna" state={{ creating, ready }}>
+            <Card>
+              <CardHeader>Workspaces</CardHeader>
+              <CardSection>
+                <form className="chatgpt-settings__form column" onSubmit={createWorkspace}>
+                  <label className="chatgpt-settings__field column">
+                    <span>New workspace</span>
+                    <input className="chatgpt-settings__input" value={name} onChange={event => setName(event.target.value)} placeholder="Workspace name" disabled={!ready || loading || creating} required />
+                  </label>
+                  <p className="chatgpt-settings__hint">Adds the workspace to the default list. It does not change the workspace you are using now.</p>
+                  <div className="chatgpt-settings__actions row">
+                    <Button type="submit" variant="secondary" size="sm" disabled={!ready || loading || creating || !name.trim()} loading={creating}>Create</Button>
+                  </div>
+                  {createError && <p className="chatgpt-settings__error" role="alert">{createError}</p>}
+                </form>
+              </CardSection>
+            </Card>
+          </DevScope>
           <DevScope id="r8p4ht6" state={{ workspaceId: workspaceId || '', defaultModel, defaultReasoningEffort }}>
             <Card>
               <CardHeader>Defaults</CardHeader>
@@ -183,6 +230,7 @@ const SettingsPage = ({ accountId }) => {
               </CardSection>
             </Card>
           </DevScope>
+          </>
         )}
       </section>
     </DevScope>

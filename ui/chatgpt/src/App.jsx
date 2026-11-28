@@ -29,7 +29,6 @@ const AccountWorkspace = ({ auth, setAuth }) => {
   const [tab, setTab] = useState(() => tabFromPath(window.location.pathname))
   const [workspaceId, setWorkspaceId] = useState(null)
   const [chatBusy, setChatBusy] = useState(false)
-  const [workspaceBusy, setWorkspaceBusy] = useState(false)
   const [ready, setReady] = useState(!accountId)
   const [error, setError] = useState('')
   const [reload, setReload] = useState(0)
@@ -71,7 +70,7 @@ const AccountWorkspace = ({ auth, setAuth }) => {
 
   return (
     <div className="chatgpt__shell column">
-      <DevScope id="0ch1lkg" state={{ tab, workspaceId: workspaceId || '', chatBusy, workspaceBusy }}>
+      <DevScope id="0ch1lkg" state={{ tab, workspaceId: workspaceId || '', chatBusy }}>
         <header className="chatgpt__header row">
           <TabsDisplay index={TABS.indexOf(tab)} select={selectTab}>
             <TabList>
@@ -85,7 +84,7 @@ const AccountWorkspace = ({ auth, setAuth }) => {
               </Tab>
             </TabList>
           </TabsDisplay>
-          {accountId && ready && <WorkspacePicker devId="5v41utr" accountId={accountId} workspaceId={workspaceId} onSelect={setWorkspaceId} disabled={chatBusy} onBusy={setWorkspaceBusy} />}
+          {accountId && ready && <WorkspacePicker devId="5v41utr" accountId={accountId} workspaceId={workspaceId} onSelect={setWorkspaceId} disabled={chatBusy} />}
         </header>
       </DevScope>
       {!ready && tab !== 'settings' && (
@@ -98,7 +97,7 @@ const AccountWorkspace = ({ auth, setAuth }) => {
       )}
       {ready && <>
         <div className="chatgpt__pane" hidden={tab !== 'chat'}>
-          <ChatPage key={workspaceId || '_default'} auth={auth} setAuth={setAuth} workspaceId={workspaceId} workspaceBusy={workspaceBusy} onBusy={setChatBusy} />
+          <ChatPage key={workspaceId || '_default'} auth={auth} setAuth={setAuth} workspaceId={workspaceId} onBusy={setChatBusy} />
         </div>
         <div className="chatgpt__pane" hidden={tab !== 'files'}>
           <FilesPage active={tab === 'files'} accountId={accountId} workspaceId={workspaceId} />
