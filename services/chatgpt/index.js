@@ -9,6 +9,7 @@ import { createConversations } from './lib/conversations.js'
 import { createSettings } from './lib/settings.js'
 import settings from './routes/settings.js'
 import settingsUpdate from './routes/settingsUpdate.js'
+import workspaceSettingsUpdate from './routes/workspaceSettingsUpdate.js'
 import { createWorkspaces } from './lib/workspaces.js'
 import { createTurns } from './lib/turns.js'
 import { createUsage } from './lib/usage.js'
@@ -91,6 +92,7 @@ app.post('/auth/logout', authLogout(oauth))
 app.get('/models', models(sessions, provider))
 app.get('/settings', settings(sessions, settingsStore))
 app.post('/settings', settingsUpdate(sessions, settingsStore))
+app.post('/settings/workspace', workspaceSettingsUpdate(sessions, settingsStore))
 app.get('/workspaces', workspaces(sessions, workspaceStore))
 app.post('/workspaces', workspaceCreate(sessions, workspaceStore))
 app.get('/conversations', conversations(sessions, store, usage))

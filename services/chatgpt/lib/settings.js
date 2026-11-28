@@ -51,5 +51,53 @@ export const createSettings = (pool, workspaces, provider) => {
     return read(account.id)
   }
 
-  return { read, update }
+  const readWorkspace = async (accountId, workspaceId) => {
+    const resolved = await workspaces.resolve(accountId, workspaceId)
+    const settings = await read(accountId)
+    const result = resolved ? await pool.query(`
+      SELECT default_model, default_reasoning_effort
+      FROM chatgpt.workspace_settings
+      WHERE account_id = $1 AND workspace_id = $2 AND NOT deleted
+    `, [accountId, resolved]) : { rows: [] }
+    const overrides = {
+      default_model: result.rows[0]?.default_model ?? null,
+      default_reasoning_effort: result.rows[0]?.default_reasoning_effort ?? null
+    }
+    return {
+      workspace_id: resolved,
+      settings,
+      workspace_settings: overrides,
+      effective_settings: {
+        ...settings,
+        default_model: overrides.default_model ?? settings.default_model,
+        default_reasoning_effort: overrides.default_reasoning_effort ?? settings.default_reasoning_effort
+      }
+    }
+  }
+
+  const updateWorkspace = async (account, payload) => {
+    const workspaceId = payload?.workspace_id
+    if (typeof workspaceId !== 'string' || !workspaceId) throw failure(400, 'Choose a workspace. Default (no workspace) uses global defaults.')
+    const resolved = await workspaces.resolve(account.id, workspaceId)
+    const defaultModel = payload.default_model === '' ? null : payload.default_model ?? null
+    if (defaultModel !== null) {
+      if (typeof defaultModel !== 'string' || defaultModel.length > 200) throw failure(400, 'Choose a model from the ChatGPT model catalog')
+      const models = await provider.models(account)
+      if (!models.some(value => value.id === defaultModel)) throw failure(400, 'This model is not available for the selected ChatGPT account')
+    }
+    const defaultReasoningEffort = payload.default_reasoning_effort === '' ? null : payload.default_reasoning_effort ?? null
+    if (defaultReasoningEffort !== null && (typeof defaultReasoningEffort !== 'string' || !REASONING_EFFORTS.includes(defaultReasoningEffort))) throw failure(400, 'Choose a reasoning effort or inherit global')
+    await pool.query(`
+      INSERT INTO chatgpt.workspace_settings AS settings (account_id, workspace_id, default_model, default_reasoning_effort)
+      VALUES ($1, $2, $3, $4)
+      ON CONFLICT (account_id, workspace_id) DO UPDATE
+      SET default_model = CASE WHEN $5 OR settings.deleted THEN EXCLUDED.default_model ELSE settings.default_model END,
+          default_reasoning_effort = CASE WHEN $6 OR settings.deleted THEN EXCLUDED.default_reasoning_effort ELSE settings.default_reasoning_effort END,
+          updated_at = NOW(),
+          deleted = FALSE
+    `, [account.id, resolved, defaultModel, defaultReasoningEffort, payload.default_model !== undefined, payload.default_reasoning_effort !== undefined])
+    return readWorkspace(account.id, resolved)
+  }
+
+  return { read, update, readWorkspace, updateWorkspace }
 }
