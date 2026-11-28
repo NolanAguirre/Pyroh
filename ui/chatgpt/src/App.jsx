@@ -98,7 +98,7 @@ const AccountWorkspace = ({ auth, setAuth }) => {
       )}
       {ready && <>
         <div className="chatgpt__pane" hidden={tab !== 'chat'}>
-          <ChatPage key={workspaceId || '_default'} auth={auth} setAuth={setAuth} workspaceId={workspaceId} defaultsVersion={defaultsVersion} onBusy={setChatBusy} />
+          <ChatPage auth={auth} setAuth={setAuth} workspaceId={workspaceId} defaultsVersion={defaultsVersion} onBusy={setChatBusy} />
         </div>
         <div className="chatgpt__pane" hidden={tab !== 'files'}>
           <FilesPage active={tab === 'files'} accountId={accountId} workspaceId={workspaceId} />

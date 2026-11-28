@@ -1,7 +1,17 @@
 import { useEffect } from 'react'
 import { Button, DevScope, TextArea } from 'component-library'
-import SpeechSpeed from '../components/SpeechSpeed.jsx'
-import TextSize from '../components/TextSize.jsx'
+
+const PlayIcon = () => {
+  return <svg className="composer__action-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 2.5v11l10-5.5z" /></svg>
+}
+
+const PauseIcon = () => {
+  return <svg className="composer__action-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z" /></svg>
+}
+
+const StopIcon = () => {
+  return <svg className="composer__action-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M3.5 3.5h9v9h-9z" /></svg>
+}
 
 const Composer = ({
   devId,
@@ -15,15 +25,15 @@ const Composer = ({
   planEnabled,
   modelName,
   filesEnabled,
-  transcriptFontSize,
-  onTranscriptFontSize,
 }) => {
   useEffect(() => {
     if (disabled || sending) dictation.discard()
   }, [disabled, sending, dictation.discard])
 
+  const speechLabel = speech.active ? speech.paused ? 'Resume reading' : 'Pause reading' : 'Read last message'
+
   return (
-    <DevScope id={devId} state={{ disabled, sending, planEnabled, transcriptFontSize }}>
+    <DevScope id={devId} state={{ disabled, sending, planEnabled }}>
       <form className="composer column card-section" onSubmit={onSend}>
         <div className="row composer__top">
           <label htmlFor="chat-message" className="composer__label">Message</label>
@@ -40,44 +50,63 @@ const Composer = ({
             <DevScope id="g0kk4su"><a href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer">Manage usage</a></DevScope>
           </div>
           <div className="row composer__actions">
-            <TextSize value={transcriptFontSize} onChange={onTranscriptFontSize} />
-            <SpeechSpeed />
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={speech.active ? speech.paused ? speech.resume : speech.pause : speech.toggle}
-              disabled={speech.disabled}
-              aria-label={speech.active ? speech.paused ? 'Resume reading' : 'Pause reading' : 'Read last message'}
-              aria-describedby="chat-speech-status chat-speech-error"
-            >
-              {speech.active ? speech.paused ? 'Resume' : 'Pause' : 'Read'}
-            </Button>
-            {speech.active && (
-              <Button type="button" variant="danger" size="sm" onClick={speech.stop} aria-label="Stop reading and discard playback">
-                Stop reading
+            {speech.active ? (
+              <span className="composer__icon-btn">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={speech.paused ? speech.resume : speech.pause}
+                  disabled={speech.disabled}
+                  aria-label={speechLabel}
+                  title={speechLabel}
+                  aria-describedby="chat-speech-status chat-speech-error"
+                >
+                  {speech.paused ? <PlayIcon /> : <PauseIcon />}
+                </Button>
+              </span>
+            ) : (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={speech.toggle}
+                disabled={speech.disabled}
+                aria-label={speechLabel}
+                title={speechLabel}
+                aria-describedby="chat-speech-status chat-speech-error"
+              >
+                Read
               </Button>
             )}
-            <Button
-              type="button"
-              variant={dictation.recording ? 'danger' : 'secondary'}
-              size="sm"
-              onClick={dictation.toggle}
-              onPointerEnter={dictation.prepareMicrophone}
-              onFocus={dictation.prepareMicrophone}
-              onPointerDown={dictation.prepareMicrophone}
-              disabled={disabled || sending || dictation.pending || !dictation.supported}
-              aria-label={dictation.pending ? dictation.status : dictation.recording ? 'Stop and transcribe' : 'Start dictation'}
-              aria-pressed={dictation.recording}
-              aria-busy={dictation.pending}
-              aria-describedby="chat-dictation-status"
-              title={dictation.error || dictation.status || 'Start dictation'}
-            >
-              <svg className={`composer__mic${dictation.recording ? ' composer__mic--recording' : ''}`} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M6 2.5h4v6.5h-4zM3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2M5.5 14h5" />
-              </svg>
-              {dictation.pending ? dictation.status : dictation.recording ? 'Stop recording' : 'Dictate'}
-            </Button>
+            {speech.active && (
+              <span className="composer__icon-btn">
+                <Button type="button" variant="danger" size="sm" onClick={speech.stop} aria-label="Stop reading and discard playback" title="Stop reading">
+                  <StopIcon />
+                </Button>
+              </span>
+            )}
+            <span className="composer__icon-btn">
+              <Button
+                type="button"
+                variant={dictation.recording ? 'danger' : 'secondary'}
+                size="sm"
+                onClick={dictation.toggle}
+                onPointerEnter={dictation.prepareMicrophone}
+                onFocus={dictation.prepareMicrophone}
+                onPointerDown={dictation.prepareMicrophone}
+                disabled={disabled || sending || dictation.pending || !dictation.supported}
+                aria-label={dictation.pending ? dictation.status : dictation.recording ? 'Stop and transcribe' : 'Start dictation'}
+                aria-pressed={dictation.recording}
+                aria-busy={dictation.pending}
+                aria-describedby="chat-dictation-status"
+                title={dictation.error || dictation.status || 'Start dictation'}
+              >
+                <svg className={`composer__mic${dictation.recording ? ' composer__mic--recording' : ''}`} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M6 2.5h4v6.5h-4zM3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2M5.5 14h5" />
+                </svg>
+              </Button>
+            </span>
             {(dictation.recording || dictation.pending) && <Button type="button" variant="ghost" size="sm" onClick={dictation.discard}>Cancel dictation</Button>}
             <Button devId="6rexqjb" type="submit" variant="primary" size="sm" disabled={disabled || sending || (!draft.trim() && !dictation.recording && !dictation.pending)} loading={sending}>Send message</Button>
           </div>

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Button, Card, CardHeader, CardSection, DevScope, SelectDisplay } from 'component-library'
 import createChatApi from '../common/chatApi.js'
 import TextSize from '../components/TextSize.jsx'
+import SpeechSpeed from '../components/SpeechSpeed.jsx'
 import AudioAutoSend from '../components/AudioAutoSend.jsx'
 import WorkspaceDefaults from '../components/WorkspaceDefaults.jsx'
 import { REASONING_EFFORTS } from '../common/chatDefaults.js'
@@ -153,6 +154,11 @@ const SettingsPage = ({ accountId, workspaceId: selectedWorkspaceId, onDefaultsS
               <div className="chatgpt-settings__text-size column">
                 <TextSize value={fontSize} onChange={changeFontSize} showValue />
                 <p className="chatgpt-settings__hint">Sets how big the text is in the chat window. It applies right away.</p>
+              </div>
+            </CardSection>
+            <CardSection>
+              <div className="chatgpt-settings__speech column">
+                <SpeechSpeed />
               </div>
             </CardSection>
             <CardSection>

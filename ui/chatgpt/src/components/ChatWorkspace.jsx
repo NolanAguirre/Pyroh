@@ -191,15 +191,6 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
     draftRef.current = value
     setDraftState(value)
   }
-  const moveComposerDraft = conversationId => {
-    const id = conversationId || null
-    const previous = draftScopeRef.current
-    if (previous.workspaceId === workspaceId && previous.conversationId === id) return
-    const value = draftRef.current
-    writeComposerDraft(previous.workspaceId, previous.conversationId, '')
-    draftScopeRef.current = { workspaceId, conversationId: id }
-    writeComposerDraft(workspaceId, id, value)
-  }
   const setDraft = value => {
     draftRef.current = value
     setDraftState(value)
@@ -221,7 +212,31 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
     activity.current = value
     setActingState(value)
   }
-  const [sending, setSending] = useState(false)
+  const [submissions, setSubmissions] = useState([])
+  const submissionsRef = useRef([])
+  const newDraft = useRef({})
+  const updateSubmissions = update => {
+    submissionsRef.current = update(submissionsRef.current)
+    setSubmissions(submissionsRef.current)
+  }
+  const isSending = () => {
+    const scope = draftScopeRef.current
+    return submissionsRef.current.some(turn => turn.workspaceId === scope.workspaceId && (
+      scope.conversationId ? turn.conversationId === scope.conversationId : turn.draft === newDraft.current
+    ))
+  }
+  const sending = submissions.some(turn => turn.workspaceId === workspaceId && (
+    conversation ? turn.conversationId === conversation.id : turn.draft === newDraft.current
+  ))
+  const saveSubmittedDraft = (id, value, expected) => {
+    if (readComposerDraft(workspaceId, id) !== expected) return
+    writeComposerDraft(workspaceId, id, value)
+    const scope = draftScopeRef.current
+    if (scope.workspaceId === workspaceId && scope.conversationId === id && draftRef.current === expected) {
+      draftRef.current = value
+      setDraftState(value)
+    }
+  }
   const [filesEnabled, setFilesEnabled] = useState(true)
   const [welcome, setWelcome] = useState(false)
   const [showArchived, setShowArchived] = useState(false)
@@ -230,7 +245,6 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
   const [audioAutoSubmit, setAudioAutoSubmit] = useState(false)
   const audioAutoSubmitTouched = useRef(false)
   const selection = useRef(0)
-  const busy = useRef(false)
   const requests = useRef(null)
   const authentication = useRef(0)
   const accountId = auth?.authenticated ? auth.account?.id : null
@@ -247,7 +261,9 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
   const applySavedConversation = useCallback(result => {
     setConversation(current => JSON.stringify(current) === JSON.stringify(result.conversation) ? current : result.conversation)
     setMessages(current => JSON.stringify(current) === JSON.stringify(result.messages) ? current : result.messages)
-    setUnconfirmedTurns(current => current.includes(result.conversation.id) ? current.filter(id => id !== result.conversation.id) : current)
+    if (!submissionsRef.current.some(turn => turn.conversationId === result.conversation.id)) {
+      setUnconfirmedTurns(current => current.includes(result.conversation.id) ? current.filter(id => id !== result.conversation.id) : current)
+    }
     setConversations(current => current.map(chat => chat.id === result.conversation.id ? { ...chat, ...result.conversation } : chat))
     setPollError('')
   }, [])
@@ -262,10 +278,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
   useEffect(() => {
     const controller = new AbortController()
     requests.current = controller
-    busy.current = false
-    setSending(false)
     setActing(false)
-    setUnconfirmedTurns([])
     return () => {
       controller.abort()
       selection.current += 1
@@ -309,9 +322,9 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
   }, [])
 
   useEffect(() => {
-    onBusy(sending || actingState)
+    onBusy(actingState)
     return () => onBusy(false)
-  }, [sending, actingState, onBusy])
+  }, [actingState, onBusy])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -343,7 +356,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
     if (!accountId || !conversation?.id || sending || loading || acting) return () => controller.abort()
     const id = conversation.id
     const version = selection.current
-    const current = () => !controller.signal.aborted && version === selection.current && !busy.current && !activity.current
+    const current = () => !controller.signal.aborted && version === selection.current && !isSending() && !activity.current
     let timer
     const poll = async () => {
       if (!current()) return
@@ -371,7 +384,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
     let timer
     const poll = async () => {
       const version = selection.current
-      const current = () => !controller.signal.aborted && version === selection.current && !busy.current && !activity.current
+      const current = () => !controller.signal.aborted && version === selection.current && !isSending() && !activity.current
       try {
         const result = await api.get(listPath(showArchived, workspaceId), { signal: controller.signal })
         if (!current()) return
@@ -390,14 +403,6 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
     }
   }, [accountId, workspaceId, showArchived, sending, loading, acting])
 
-  const changeTranscriptFontSize = value => {
-    const next = Number(value)
-    if (!Number.isInteger(next) || next < 12 || next > 24) return
-    transcriptFontTouched.current = true
-    setTranscriptFontSize(next)
-    api.saveChatgptTranscriptFontSize(next).catch(() => {})
-  }
-
   const dictation = useDictation({
     sessionId: conversation?.id || 'new',
     mode: `${accountId}:${workspaceId || '_default'}:${planEnabled}`,
@@ -411,7 +416,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
   })
 
   const refreshAuth = useCallback(async (force = false) => {
-    if (busy.current || (activity.current && force !== true)) return
+    if (submissionsRef.current.length || (activity.current && force !== true)) return
     const signal = requests.current.signal
     const version = ++authentication.current
     try {
@@ -428,7 +433,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
   useEffect(() => {
     refreshAuth()
     const onFocus = () => {
-      if (!busy.current) refreshAuth()
+      if (!submissionsRef.current.length) refreshAuth()
     }
     window.addEventListener('focus', onFocus)
     return () => window.removeEventListener('focus', onFocus)
@@ -438,6 +443,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
     let active = true
     const signal = requests.current.signal
     selection.current += 1
+    newDraft.current = {}
     setConversation(null)
     setMessages([])
     setConversations([])
@@ -505,7 +511,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
   }, [accountId, workspaceId, planEnabled, models, defaultsVersion, defaultsReload])
 
   const startSignIn = async savedId => {
-    if (busy.current || acting) return
+    if (submissionsRef.current.length || acting) return
     const signal = requests.current.signal
     authentication.current += 1
     dictation.discard()
@@ -529,7 +535,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
   }
 
   const selectAccount = async id => {
-    if (!id || busy.current || acting) return
+    if (!id || submissionsRef.current.length || acting) return
     const signal = requests.current.signal
     const version = ++authentication.current
     dictation.discard()
@@ -547,7 +553,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
   }
 
   const signOut = async () => {
-    if (busy.current || acting) return
+    if (submissionsRef.current.length || acting) return
     const signal = requests.current.signal
     authentication.current += 1
     dictation.discard()
@@ -566,7 +572,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
   }
 
   const openConversation = async id => {
-    if (busy.current || acting) return
+    if (acting) return
     const signal = requests.current.signal
     dictation.discard()
     const version = ++selection.current
@@ -586,9 +592,10 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
   }
 
   const newConversation = () => {
-    if (busy.current || acting) return
+    if (acting) return
     dictation.discard()
     selection.current += 1
+    newDraft.current = {}
     setConversation(null)
     setMessages([])
     setView('chat')
@@ -598,7 +605,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
   }
 
   const forkConversation = async requestedMode => {
-    if (!conversation || busy.current || turnBusy || turnUnconfirmed || acting || loading || activity.current) return
+    if (!conversation || isSending() || turnBusy || turnUnconfirmed || acting || loading || activity.current) return
     const signal = requests.current.signal
     const mode = requestedMode || (conversation.can_fork_native ? 'native' : 'replay')
     dictation.discard()
@@ -637,30 +644,40 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
 
   const send = async (event, transcribedDraft) => {
     event?.preventDefault()
-    if (busy.current || turnBusy || turnUnconfirmed || loading || acting || !planEnabled || !activeModel || (!conversation && !defaultsReady)) return
+    if (isSending() || turnBusy || turnUnconfirmed || loading || acting || !planEnabled || !activeModel || (!conversation && !defaultsReady)) return
     if (transcribedDraft === undefined && dictation.finishForSubmit('send')) return
-    const content = (transcribedDraft ?? draftRef.current).trim()
+    const submittedDraft = transcribedDraft ?? draftRef.current
+    const content = submittedDraft.trim()
     if (!content) return
     const signal = requests.current.signal
     if (signal.aborted) return
     const version = ++selection.current
     const current = () => !signal.aborted && version === selection.current
-    busy.current = true
-    setSending(true)
+    const turn = { workspaceId, conversationId: conversation?.id || null, draft: newDraft.current }
+    updateSubmissions(turns => [...turns, turn])
     setError('')
     setNotice('')
     let activeConversation = conversation
+    // Reserve the new-chat draft so another new chat can be composed during creation.
+    if (!activeConversation) setDraft('')
     try {
       if (!activeConversation) {
-        const result = await api.post('/conversations', { model, reasoning_effort: reasoningEffort, workspace_id: workspaceId || null }, { signal })
-        if (!current()) return
+        const result = await api.post('/conversations', { account_id: accountId, model, reasoning_effort: reasoningEffort, workspace_id: workspaceId || null })
         activeConversation = result.conversation
-        setConversation(activeConversation)
-        setConversations(chats => [activeConversation, ...chats])
-        moveComposerDraft(activeConversation.id)
+        turn.conversationId = activeConversation.id
+        updateSubmissions(turns => [...turns])
+        writeComposerDraft(workspaceId, activeConversation.id, submittedDraft)
+        if (current()) {
+          setConversation(activeConversation)
+          setConversations(chats => [activeConversation, ...chats])
+          loadDraft(activeConversation.id)
+        }
       }
-      setUnconfirmedTurns(ids => [...ids, activeConversation.id])
-      const result = await api.sendMessage(activeConversation.id, content, filesEnabled, { signal })
+      setUnconfirmedTurns(ids => [...ids.filter(id => id !== activeConversation.id), activeConversation.id])
+      // Enqueue belongs to this conversation and must survive selection changes.
+      const result = await api.sendMessage(activeConversation.id, content, filesEnabled)
+      saveSubmittedDraft(activeConversation.id, '', submittedDraft)
+      setUnconfirmedTurns(ids => ids.filter(id => id !== activeConversation.id))
       if (!current()) return
       setConversation(result.conversation)
       setMessages(saved => [
@@ -668,30 +685,26 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
         ...result.messages,
       ])
       setConversations(chats => chats.map(chat => chat.id === result.conversation.id ? { ...chat, ...result.conversation } : chat))
-      setUnconfirmedTurns(ids => ids.filter(id => id !== activeConversation.id))
-      setDraft('')
     } catch (failure) {
-      if (!current()) return
-      setError(failure.message)
+      if (current()) setError(failure.message)
       if (activeConversation) {
         try {
-          const saved = await api.get(`/conversations/${encodeURIComponent(activeConversation.id)}`, { signal })
-          if (!current()) return
-          applySavedConversation(saved)
+          const saved = await api.get(`/conversations/${encodeURIComponent(activeConversation.id)}`)
+          setUnconfirmedTurns(ids => ids.filter(id => id !== activeConversation.id))
+          if (current()) applySavedConversation(saved)
         } catch {
           if (current()) setNotice('The saved transcript could not be loaded. Use Reload to try again.')
         }
+      } else {
+        saveSubmittedDraft(null, submittedDraft, '')
       }
     } finally {
-      if (current()) {
-        busy.current = false
-        setSending(false)
-      }
+      updateSubmissions(turns => turns.filter(item => item !== turn))
     }
   }
 
   const toggleArchived = async () => {
-    if (busy.current || acting || loading) return
+    if (acting || loading) return
     const signal = requests.current.signal
     const next = !showArchived
     setActing(true)
@@ -710,7 +723,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
   }
 
   const archiveConversation = async chat => {
-    if (busy.current || acting || loading) return
+    if (isSending() || acting || loading) return
     const signal = requests.current.signal
     const archived = !chat.archived
     setActing(true)
@@ -729,7 +742,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
   }
 
   const pinConversation = async chat => {
-    if (busy.current || acting || loading) return
+    if (isSending() || acting || loading) return
     const signal = requests.current.signal
     setActing(true)
     setError('')
@@ -747,7 +760,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
   }
 
   const renameConversation = async (chat, title) => {
-    if (busy.current || activity.current || acting || loading) return false
+    if (isSending() || activity.current || acting || loading) return false
     const signal = requests.current.signal
     const version = selection.current
     setActing(true)
@@ -812,7 +825,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
                   <span className="chatgpt__eyebrow">Personal workspace</span>
                   <h1>ChatGPT</h1>
                 </div>
-                <Button devId="p5afy22" type="button" variant="primary" size="sm" onClick={newConversation} disabled={!accountId || sending || acting}>New chat</Button>
+                <Button devId="p5afy22" type="button" variant="primary" size="sm" onClick={newConversation} disabled={!accountId || acting}>New chat</Button>
               </header>
               <DevScope id="13vxs3u" state={{ accountId, authenticated: Boolean(auth?.authenticated), planEnabled, acting }}>
                 <section className="account" aria-label="ChatGPT account">
@@ -825,7 +838,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
                       connectionTone={connectionTone}
                       connectionLabel={connectionLabel}
                       acting={acting}
-                      sending={sending}
+                      sending={submissions.length > 0}
                       loading={loading}
                       loginUrl={loginUrl}
                       onSelectAccount={selectAccount}
@@ -846,7 +859,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
               <div className="row chatgpt__history-header">
                 <h2 className="chatgpt__section-title">{showArchived ? 'Archived chats' : 'Saved chats'}</h2>
                 <span className="chatgpt__count">{query ? `${visibleConversations.length} / ${conversations.length}` : conversations.length}</span>
-                {accountId && <Button devId="k3w8z5d" type="button" variant="ghost" size="sm" onClick={toggleArchived} disabled={sending || acting || loading}>{showArchived ? 'Back' : 'Archived'}</Button>}
+                {accountId && <Button devId="k3w8z5d" type="button" variant="ghost" size="sm" onClick={toggleArchived} disabled={acting || loading}>{showArchived ? 'Back' : 'Archived'}</Button>}
               </div>
               {conversations.length > 0 && (
                 <DevScope id="fcxnq67">
@@ -871,7 +884,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
                           return (
                             <DevScope id="rnpvzst" key={chat.id} state={{ chatId: chat.id, active: isActive, archived: Boolean(chat.archived), pinned: Boolean(chat.pinned) }}>
                               <div className={`chat-list__entry${chat.archived ? ' chat-list__entry--archived' : ''}${isActive ? ' chat-list__entry--active' : ''}${chat.pinned ? ' chat-list__entry--pinned' : ''}`}>
-                                <button type="button" className={`chat-list__item column${isActive ? ' chat-list__item--active' : ''}${chat.pinned ? ' chat-list__item--pinned' : ''}`} aria-current={isActive ? 'page' : undefined} onClick={() => openConversation(chat.id)} disabled={sending || acting}>
+                                <button type="button" className={`chat-list__item column${isActive ? ' chat-list__item--active' : ''}${chat.pinned ? ' chat-list__item--pinned' : ''}`} aria-current={isActive ? 'page' : undefined} onClick={() => openConversation(chat.id)} disabled={acting}>
                                   <div className="row chat-list__row">
                                     <span className="chat-list__title">{chat.title || 'New chat'}</span>
                                   </div>
@@ -1096,8 +1109,6 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
                 planEnabled={planEnabled}
                 modelName={activeModelName}
                 filesEnabled={filesEnabled}
-                transcriptFontSize={transcriptFontSize}
-                onTranscriptFontSize={changeTranscriptFontSize}
               />
             </div>}
           </section>
