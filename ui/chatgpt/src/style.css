@@ -1293,7 +1293,7 @@ select:focus,
 }
 
 .composer {
-  max-width: 50rem;
+  max-width: 72rem;
   width: 100%;
   margin: 0 auto;
   padding: 0.85rem 1rem;

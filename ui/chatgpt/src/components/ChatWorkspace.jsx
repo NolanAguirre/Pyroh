@@ -214,6 +214,17 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
   }
   const [submissions, setSubmissions] = useState([])
   const submissionsRef = useRef([])
+  const turnVersions = useRef(new Map())
+  const readConversation = useCallback(async (id, options = {}) => {
+    // Retry a read that raced with enqueue, so an older snapshot cannot unlock a chat.
+    let version
+    let result
+    do {
+      version = turnVersions.current.get(id)
+      result = await api.get(`/conversations/${encodeURIComponent(id)}`, options)
+    } while (!options.signal?.aborted && version !== turnVersions.current.get(id))
+    return result
+  }, [])
   const newDraft = useRef({})
   const updateSubmissions = update => {
     submissionsRef.current = update(submissionsRef.current)
@@ -361,7 +372,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
     const poll = async () => {
       if (!current()) return
       try {
-        const result = await api.get(`/conversations/${encodeURIComponent(id)}`, { signal: controller.signal })
+        const result = await readConversation(id, { signal: controller.signal })
         if (!current()) return
         applySavedConversation(result)
       } catch (failure) {
@@ -375,7 +386,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
       controller.abort()
       clearTimeout(timer)
     }
-  }, [accountId, workspaceId, conversation?.id, sending, loading, acting, applySavedConversation])
+  }, [accountId, workspaceId, conversation?.id, sending, loading, acting, applySavedConversation, readConversation])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -451,6 +462,9 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
     setModel('')
     setReasoningEffort('medium')
     setSearch('')
+    setView('chat')
+    setNotice('')
+    setMetrics(null)
     setWelcome(false)
     setShowArchived(false)
     loadDraft(null)
@@ -579,7 +593,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
     setLoading(true)
     setError('')
     try {
-      const result = await api.get(`/conversations/${encodeURIComponent(id)}`, { signal })
+      const result = await readConversation(id, { signal })
       if (signal.aborted || version !== selection.current) return
       applySavedConversation(result)
       setView('chat')
@@ -655,6 +669,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
     const current = () => !signal.aborted && version === selection.current
     const turn = { workspaceId, conversationId: conversation?.id || null, draft: newDraft.current }
     updateSubmissions(turns => [...turns, turn])
+    if (turn.conversationId) turnVersions.current.set(turn.conversationId, turn)
     setError('')
     setNotice('')
     let activeConversation = conversation
@@ -665,6 +680,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
         const result = await api.post('/conversations', { account_id: accountId, model, reasoning_effort: reasoningEffort, workspace_id: workspaceId || null })
         activeConversation = result.conversation
         turn.conversationId = activeConversation.id
+        turnVersions.current.set(activeConversation.id, turn)
         updateSubmissions(turns => [...turns])
         writeComposerDraft(workspaceId, activeConversation.id, submittedDraft)
         if (current()) {
@@ -677,8 +693,8 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
       // Enqueue belongs to this conversation and must survive selection changes.
       const result = await api.sendMessage(activeConversation.id, content, filesEnabled)
       saveSubmittedDraft(activeConversation.id, '', submittedDraft)
-      setUnconfirmedTurns(ids => ids.filter(id => id !== activeConversation.id))
       if (!current()) return
+      setUnconfirmedTurns(ids => ids.filter(id => id !== activeConversation.id))
       setConversation(result.conversation)
       setMessages(saved => [
         ...saved.filter(message => !result.messages.some(received => received.id === message.id)),
@@ -699,6 +715,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
         saveSubmittedDraft(null, submittedDraft, '')
       }
     } finally {
+      if (turn.conversationId) turnVersions.current.set(turn.conversationId, {})
       updateSubmissions(turns => turns.filter(item => item !== turn))
     }
   }
