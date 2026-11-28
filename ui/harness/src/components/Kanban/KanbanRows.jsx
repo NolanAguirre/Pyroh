@@ -1,9 +1,26 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Button, DevScope, Fold, FoldContent, FoldTrigger, OrderDisplay } from 'component-library'
 import CardRelationships from './CardRelationships'
 import { SpawnAgentButton } from './CardAgentForm'
 import useCardDrag from './useCardDrag'
 import AttachmentDropCard, { rejectFileDrop } from './AttachmentDropCard'
+
+const COLLAPSED_EPICS_KEY = 'harness.kanban.collapsed-epics'
+
+const readCollapsedEpics = () => {
+  try {
+    const value = JSON.parse(localStorage.getItem(COLLAPSED_EPICS_KEY) || '[]')
+    return Array.isArray(value) ? value.filter((id) => typeof id === 'string' && id) : []
+  } catch {
+    return []
+  }
+}
+
+const writeCollapsedEpics = (ids) => {
+  try {
+    localStorage.setItem(COLLAPSED_EPICS_KEY, JSON.stringify(ids))
+  } catch { /* Storage is optional. */ }
+}
 
 const activeCards = (column) => column.cardsByColumnId.nodes.filter((card) => !card.archivedAt)
 const isEpicRow = (card) => card.epic && !card.parentId
@@ -26,8 +43,9 @@ const TaskCard = ({ card, hierarchy, busy, dragging, dropBefore, order, totalCou
 
 const KanbanRows = ({ board, hierarchy, busy, searching, matchesCard, onOpenCard, onSpawn, onNewCard, onEditColumn, onNewColumn, onMoveColumn, onArchive, onMoveCard, onMoveTask, onMoveEpic }) => {
   const [collapsedIds, setCollapsedIds] = useState([])
-  const [collapsedEpicIds, setCollapsedEpicIds] = useState([])
+  const [collapsedEpicIds, setCollapsedEpicIds] = useState(readCollapsedEpics)
   const [dropTarget, setDropTarget] = useState(null)
+  useEffect(() => { writeCollapsedEpics(collapsedEpicIds) }, [collapsedEpicIds])
   const { dragged, dragRef, clearDrag, getDragProps } = useCardDrag(busy, () => setDropTarget(null))
   const columns = board.boardColumnsByBoardId.nodes
   const cards = columns.flatMap(activeCards)
