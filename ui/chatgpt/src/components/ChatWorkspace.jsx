@@ -179,6 +179,9 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
   }
   const [search, setSearch] = useState('')
   const [error, setError] = useState('')
+  const [pollError, setPollError] = useState('')
+  const [listPollError, setListPollError] = useState('')
+  const [unconfirmedTurns, setUnconfirmedTurns] = useState([])
   const [notice, setNotice] = useState('')
   const [loginUrl, setLoginUrl] = useState('')
   const [loading, setLoading] = useState(false)
@@ -208,6 +211,17 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
   const activeModelName = models.find(item => item.id === activeModel)?.name || activeModel
   const activeReasoningEffort = conversation?.reasoning_effort || reasoningEffort
   const activeReasoningEffortName = REASONING_EFFORTS.find(item => item.id === activeReasoningEffort)?.name || activeReasoningEffort
+  const turnStatus = messages.find(message => message.role === 'assistant' && ['pending', 'streaming'].includes(message.status))?.status
+  const turnBusy = Boolean(turnStatus)
+  const turnUnconfirmed = unconfirmedTurns.includes(conversation?.id)
+  const turnLabel = sending ? 'Submitting' : turnStatus === 'pending' ? 'Queued' : turnStatus === 'streaming' ? 'Running' : ''
+  const applySavedConversation = useCallback(result => {
+    setConversation(current => JSON.stringify(current) === JSON.stringify(result.conversation) ? current : result.conversation)
+    setMessages(current => JSON.stringify(current) === JSON.stringify(result.messages) ? current : result.messages)
+    setUnconfirmedTurns(current => current.includes(result.conversation.id) ? current.filter(id => id !== result.conversation.id) : current)
+    setConversations(current => current.map(chat => chat.id === result.conversation.id ? { ...chat, ...result.conversation } : chat))
+    setPollError('')
+  }, [])
   const speech = useSpeech({
     conversationId: conversation?.id,
     accountId,
@@ -269,7 +283,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
   useEffect(() => {
     const controller = new AbortController()
     setMetricsError('')
-    if (!accountId || !conversation?.id || sending) {
+    if (!accountId || !conversation?.id || sending || turnBusy) {
       setMetricsLoading(false)
       if (!conversation?.id) setMetrics(null)
       return () => controller.abort()
@@ -288,7 +302,60 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
         if (!controller.signal.aborted) setMetricsLoading(false)
       })
     return () => controller.abort()
-  }, [accountId, conversation, sending])
+  }, [accountId, conversation?.id, conversation?.updated_at, sending, turnBusy])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    setPollError('')
+    if (!accountId || !conversation?.id || sending || loading || acting) return () => controller.abort()
+    const id = conversation.id
+    const version = selection.current
+    const current = () => !controller.signal.aborted && version === selection.current && !busy.current && !activity.current
+    let timer
+    const poll = async () => {
+      if (!current()) return
+      try {
+        const result = await api.get(`/conversations/${encodeURIComponent(id)}`, { signal: controller.signal })
+        if (!current()) return
+        applySavedConversation(result)
+      } catch (failure) {
+        if (current()) setPollError(`Could not refresh this chat: ${failure.message} Retrying…`)
+      } finally {
+        if (current()) timer = setTimeout(poll, 1500)
+      }
+    }
+    timer = setTimeout(poll, 1500)
+    return () => {
+      controller.abort()
+      clearTimeout(timer)
+    }
+  }, [accountId, workspaceId, conversation?.id, sending, loading, acting, applySavedConversation])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    setListPollError('')
+    if (!accountId || sending || loading || acting) return () => controller.abort()
+    let timer
+    const poll = async () => {
+      const version = selection.current
+      const current = () => !controller.signal.aborted && version === selection.current && !busy.current && !activity.current
+      try {
+        const result = await api.get(listPath(showArchived, workspaceId), { signal: controller.signal })
+        if (!current()) return
+        setConversations(result.conversations)
+        setListPollError('')
+      } catch (failure) {
+        if (current()) setListPollError(`Could not refresh the chat list: ${failure.message} Retrying…`)
+      } finally {
+        if (!controller.signal.aborted) timer = setTimeout(poll, 5000)
+      }
+    }
+    timer = setTimeout(poll, 1500)
+    return () => {
+      controller.abort()
+      clearTimeout(timer)
+    }
+  }, [accountId, workspaceId, showArchived, sending, loading, acting])
 
   const changeTranscriptFontSize = value => {
     const next = Number(value)
@@ -474,8 +541,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
     try {
       const result = await api.get(`/conversations/${encodeURIComponent(id)}`, { signal })
       if (signal.aborted || version !== selection.current) return
-      setConversation(result.conversation)
-      setMessages(result.messages)
+      applySavedConversation(result)
       setView('chat')
       setDraft('')
     } catch (failure) {
@@ -498,7 +564,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
   }
 
   const forkConversation = async requestedMode => {
-    if (!conversation || busy.current || acting || loading || activity.current) return
+    if (!conversation || busy.current || turnBusy || turnUnconfirmed || acting || loading || activity.current) return
     const signal = requests.current.signal
     const mode = requestedMode || (conversation.can_fork_native ? 'native' : 'replay')
     dictation.discard()
@@ -534,20 +600,16 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
     }
   }
 
-  const upsertMessage = message => {
-    setMessages(current => current.some(item => item.id === message.id)
-      ? current.map(item => item.id === message.id ? message : item)
-      : [...current, message])
-  }
-
   const send = async (event, transcribedDraft) => {
     event?.preventDefault()
-    if (busy.current || loading || acting || !planEnabled || !activeModel || (!conversation && !defaultsReady)) return
+    if (busy.current || turnBusy || turnUnconfirmed || loading || acting || !planEnabled || !activeModel || (!conversation && !defaultsReady)) return
     if (transcribedDraft === undefined && dictation.finishForSubmit('send')) return
     const content = (transcribedDraft ?? draftRef.current).trim()
     if (!content) return
     const signal = requests.current.signal
     if (signal.aborted) return
+    const version = ++selection.current
+    const current = () => !signal.aborted && version === selection.current
     busy.current = true
     setSending(true)
     setError('')
@@ -556,62 +618,38 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
     try {
       if (!activeConversation) {
         const result = await api.post('/conversations', { model, reasoning_effort: reasoningEffort, workspace_id: workspaceId || null }, { signal })
-        if (signal.aborted) return
+        if (!current()) return
         activeConversation = result.conversation
         setConversation(activeConversation)
-        setConversations(current => [activeConversation, ...current])
+        setConversations(chats => [activeConversation, ...chats])
       }
-      await api.sendMessage(activeConversation.id, content, (type, data) => {
-        if (signal.aborted) return
-        if (type === 'message') {
-          upsertMessage(data)
-          if (data.role === 'user') setDraft('')
-        }
-        if (type === 'delta') {
-          setMessages(current => current.map(item => item.id === data.id ? { ...item, content: item.content + data.delta } : item))
-        }
-        if (type === 'tool') {
-          setMessages(current => current.map(item => {
-            if (item.id !== data.id) return item
-            const activity = item.tool_activity || []
-            return {
-              ...item,
-              tool_activity: activity.some(tool => tool.call_id === data.activity.call_id)
-                ? activity.map(tool => tool.call_id === data.activity.call_id ? data.activity : tool)
-                : [...activity, data.activity]
-            }
-          }))
-        }
-        if (type === 'done') {
-          upsertMessage(data.message)
-          setConversation(data.conversation)
-        }
-      }, filesEnabled, { signal })
+      setUnconfirmedTurns(ids => [...ids, activeConversation.id])
+      const result = await api.sendMessage(activeConversation.id, content, filesEnabled, { signal })
+      if (!current()) return
+      setConversation(result.conversation)
+      setMessages(saved => [
+        ...saved.filter(message => !result.messages.some(received => received.id === message.id)),
+        ...result.messages,
+      ])
+      setConversations(chats => chats.map(chat => chat.id === result.conversation.id ? { ...chat, ...result.conversation } : chat))
+      setUnconfirmedTurns(ids => ids.filter(id => id !== activeConversation.id))
+      setDraft('')
     } catch (failure) {
-      if (signal.aborted) return
+      if (!current()) return
       setError(failure.message)
       if (activeConversation) {
         try {
           const saved = await api.get(`/conversations/${encodeURIComponent(activeConversation.id)}`, { signal })
-          if (signal.aborted) return
-          setConversation(saved.conversation)
-          setMessages(saved.messages)
+          if (!current()) return
+          applySavedConversation(saved)
         } catch {
-          if (!signal.aborted) setNotice('The saved transcript could not be loaded. Use Reload chat to try again.')
+          if (current()) setNotice('The saved transcript could not be loaded. Sending is paused in this chat until it refreshes. Use Reload to try again.')
         }
       }
     } finally {
-      if (!signal.aborted) {
-        try {
-          const result = await api.get(listPath(showArchived, workspaceId), { signal })
-          if (!signal.aborted) setConversations(result.conversations)
-        } catch {
-          if (!signal.aborted) setNotice('Chat list could not be refreshed. Reopen the page to reconnect.')
-        }
-        if (!signal.aborted) {
-          busy.current = false
-          setSending(false)
-        }
+      if (current()) {
+        busy.current = false
+        setSending(false)
       }
     }
   }
@@ -803,11 +841,11 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
                                   </div>
                                   <div className="row chat-list__footer">
                                     {modelLabel && <span className="chat-list__meta">{modelLabel}</span>}
-                                    {isActive && <Badge variant={sending ? 'info' : 'success'} size="small">{sending ? 'Streaming' : 'Active'}</Badge>}
+                                    {isActive && <Badge variant={turnLabel ? 'info' : 'success'} size="small">{turnLabel || 'Active'}</Badge>}
                                     <span className="chat-list__date">{formatChatDate(chat.updated_at || chat.created_at)}</span>
                                   </div>
                                   <div className="chat-list__stats column">
-                                    <CacheTimer lastActivityAt={chat.metrics?.cache?.lastActivityAt} active={isActive && sending} />
+                                    <CacheTimer lastActivityAt={chat.metrics?.cache?.lastActivityAt} active={isActive && turnStatus === 'streaming'} />
                                     <ContextSpend metrics={chat.metrics} />
                                   </div>
                                 </button>
@@ -899,7 +937,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
                     <h2>{conversation?.title || 'New conversation'}</h2>
                     {conversation && <DevScope id="vejyyyp" state={{ conversationId: conversation.id }}><RenameConversation key={conversation.id} conversation={conversation} disabled={sending || acting || loading} onRename={renameConversation} /></DevScope>}
                     {activeModelName && <Badge variant="neutral" size="small">{activeModelName}</Badge>}
-                    {sending && <Badge variant="info" size="small">Streaming</Badge>}
+                    {turnLabel && <Badge variant="info" size="small">{turnLabel}</Badge>}
                   </div>
                 </DevScope>
                 <p className="chatgpt__hint">Saved locally in your database. Existing ChatGPT web history is not imported.</p>
@@ -942,12 +980,12 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
                     </label>
                   </DevScope>
                   {conversation && <Button devId="qglxpk0" type="button" variant="ghost" size="sm" disabled={sending || loading} onClick={() => openConversation(conversation.id)}>Reload</Button>}
-                  {conversation && <ForkConversation devId="3wxhlqz" conversation={conversation} disabled={sending || acting || loading} onFork={forkConversation} />}
+                  {conversation && <ForkConversation devId="3wxhlqz" conversation={conversation} disabled={sending || turnBusy || turnUnconfirmed || acting || loading} onFork={forkConversation} />}
                 </div>
               </DevScope>
               </header>
             </DevScope>
-            {(error || defaultsError || notice || welcome) && (
+            {(error || pollError || listPollError || defaultsError || notice || welcome) && (
               <div className="chatgpt__banners column">
                 {defaultsError && (
                   <div className="chatgpt__alert chatgpt__alert--error row" role="alert">
@@ -962,6 +1000,11 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
                       <Button devId="6v3mkqh" type="button" variant="ghost" size="sm" onClick={() => setError('')}>Dismiss</Button>
                     </div>
                   </DevScope>
+                )}
+                {(pollError || listPollError) && (
+                  <div className="chatgpt__alert chatgpt__alert--error row" role="status">
+                    <span>{pollError || listPollError}</span>
+                  </div>
                 )}
                 {notice && (
                   <DevScope id="siuiq9w">
@@ -994,7 +1037,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
               devId="kt89bkl"
               key={conversation?.id || 'new'}
               messages={messages}
-              busy={sending}
+              busy={sending || turnBusy}
               modelName={activeModelName}
               filesEnabled={filesEnabled}
               onSuggestion={text => setDraft(text)}
@@ -1007,7 +1050,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
                 onSend={send}
                 dictation={dictation}
                 speech={speech}
-                disabled={!planEnabled || loading || acting || !activeModel || (!conversation && !defaultsReady)}
+                disabled={!planEnabled || turnBusy || turnUnconfirmed || loading || acting || !activeModel || (!conversation && !defaultsReady)}
                 sending={sending}
                 planEnabled={planEnabled}
                 modelName={activeModelName}

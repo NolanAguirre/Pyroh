@@ -26,7 +26,7 @@ const SUGGESTIONS = [
 
 const statusLabels = {
   pending: 'Queued…',
-  streaming: 'Writing…',
+  streaming: 'Running…',
   failed: 'Failed',
   interrupted: 'Interrupted',
 }
@@ -99,7 +99,7 @@ const Transcript = ({ devId, messages, busy, modelName, filesEnabled, onSuggesti
                   </header>
                   <ToolActivity devId="9leqilq" activity={message.tool_activity} />
                   <div className="message__content" data-speech-source-id={message.content ? messageSpeechId(conversationId, message.id) : undefined}>
-                    {message.content || (busy ? 'Waiting for a reply…' : message.tool_activity?.length ? 'File activity is shown above.' : 'No text was returned.')}
+                    {message.content || (message.status === 'pending' ? 'Queued. Waiting to start…' : message.status === 'streaming' ? 'Working on your reply…' : message.tool_activity?.length ? 'File activity is shown above.' : 'No text was returned.')}
                   </div>
                   {message.error && <p className="message__error">{message.error}</p>}
                 </article>

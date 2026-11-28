@@ -33,47 +33,8 @@ const createChatApi = () => {
     return (await request(path, { ...options, method: 'POST', body: JSON.stringify(body) })).json()
   }
 
-  const sendMessage = async (id, content, onEvent, filesEnabled = true, options = {}) => {
-    const response = await request(`/conversations/${encodeURIComponent(id)}/messages`, {
-      ...options,
-      method: 'POST',
-      body: JSON.stringify({ content, files_enabled: filesEnabled }),
-    })
-    if (!response.body || !response.headers.get('content-type')?.includes('text/event-stream')) {
-      throw new Error('The reply stream is unavailable. Reload the saved chat.')
-    }
-    const reader = response.body.getReader()
-    const decoder = new TextDecoder()
-    let buffer = ''
-    let complete = false
-    const dispatch = block => {
-      const lines = block.split(/\r?\n/)
-      const event = lines.find(line => line.startsWith('event:'))?.slice(6).trim() || 'message'
-      const data = lines.filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart()).join('\n')
-      if (!data) return
-      const value = JSON.parse(data)
-      onEvent(event, value)
-      if (event === 'done') complete = true
-      if (event === 'error') throw new Error(value.message || 'The reply could not finish.')
-    }
-    try {
-      while (true) {
-        const { value, done } = await reader.read()
-        buffer += decoder.decode(value, { stream: !done })
-        let boundary = buffer.match(/\r?\n\r?\n/)
-        while (boundary) {
-          dispatch(buffer.slice(0, boundary.index))
-          buffer = buffer.slice(boundary.index + boundary[0].length)
-          boundary = buffer.match(/\r?\n\r?\n/)
-        }
-        if (done) break
-      }
-      if (buffer.trim()) dispatch(buffer)
-      if (!complete) throw new Error('The connection ended before the reply finished. Reload the saved chat.')
-    } finally {
-      await reader.cancel().catch(() => {})
-      reader.releaseLock()
-    }
+  const sendMessage = async (id, content, filesEnabled = true, options = {}) => {
+    return post(`/conversations/${encodeURIComponent(id)}/messages`, { content, files_enabled: filesEnabled }, options)
   }
 
   const exportUrl = id => `${base}/conversations/${encodeURIComponent(id)}/export`
