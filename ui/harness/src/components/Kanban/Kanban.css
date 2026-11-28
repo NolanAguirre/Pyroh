@@ -213,6 +213,10 @@
 .kanban__epic-table .kanban__drop-before { border-top: .25rem solid #8ec0ff; }
 .kanban__epic-card { font-weight: 400; }
 .kanban__epic-card .kanban__card-footer { flex-wrap: wrap; }
+.kanban__cards--titles { gap: 0.25rem; }
+.kanban__task-title { width: 100%; text-align: left; background: #3a4150; border: 0.0625rem solid #5a6374; border-radius: 0.25rem; padding: 0.25rem 0.5rem; color: #f2f4f7; font: inherit; font-size: 0.8125rem; line-height: 1.3; cursor: pointer; overflow-wrap: anywhere; }
+.kanban__task-title:hover:not(:disabled) { border-color: #8ec0ff; }
+.kanban__task-title:disabled { opacity: 0.45; cursor: default; }
 .kanban__epic-status { display: grid; gap: .375rem; padding: 0 .875rem .75rem; font-size: .8125rem; color: #c5ccd6; }
 .kanban__epic-status select { width: 100%; padding: .375rem; border: .0625rem solid #5a6374; border-radius: .25rem; background: #252830; color: inherit; font: inherit; }
 .kanban__cell-count { display: block; text-align: center; font-size: .8125rem; color: #c5ccd6; padding-top: .5rem; }
