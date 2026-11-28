@@ -2,10 +2,11 @@ import { getTtsMode, getTtsPath, getTtsSelection, getWavenetOptions } from '../.
 import { decodeSpeech } from 'component-library'
 
 const CHATGPT_FONT_SIZE_EVENT = 'chatgpt-transcript-font-size'
+const CHATGPT_AUDIO_AUTO_SUBMIT_EVENT = 'chatgpt-audio-auto-submit'
 
 let uiSettingsSave = Promise.resolve()
 
-export { CHATGPT_FONT_SIZE_EVENT }
+export { CHATGPT_FONT_SIZE_EVENT, CHATGPT_AUDIO_AUTO_SUBMIT_EVENT }
 
 const createChatApi = () => {
   const base = '/chatgpt/api'
@@ -126,6 +127,12 @@ const createChatApi = () => {
 
   const saveChatgptTtsSpeed = (speed, options = {}) => setUiSettings({ chatgptTtsSpeed: speed }, options)
 
+  const saveChatgptAudioAutoSubmit = async (enabled, options = {}) => {
+    const settings = await setUiSettings({ chatgptAudioAutoSubmit: enabled }, options)
+    window.dispatchEvent(new CustomEvent(CHATGPT_AUDIO_AUTO_SUBMIT_EVENT, { detail: settings.chatgptAudioAutoSubmit === true }))
+    return settings
+  }
+
   const getVoiceResource = async (path, { signal } = {}) => {
     const response = await fetch(path, { signal, cache: 'no-store', credentials: 'same-origin' })
     const result = await response.json().catch(() => ({}))
@@ -179,7 +186,7 @@ const createChatApi = () => {
     return decodeSpeech(await response.json(), text)
   }
 
-  return { get, post, sendMessage, exportUrl, transcribeAudio, synthesizeSpeech, getUiSettings, setUiSettings, getVoiceConfig, getTtsVoices, saveChatgptTtsSpeed, saveChatgptTranscriptFontSize }
+  return { get, post, sendMessage, exportUrl, transcribeAudio, synthesizeSpeech, getUiSettings, setUiSettings, getVoiceConfig, getTtsVoices, saveChatgptTtsSpeed, saveChatgptTranscriptFontSize, saveChatgptAudioAutoSubmit }
 }
 
 export default createChatApi

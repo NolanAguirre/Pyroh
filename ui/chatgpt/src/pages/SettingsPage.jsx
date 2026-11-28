@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Button, Card, CardHeader, CardSection, DevScope, SelectDisplay } from 'component-library'
 import createChatApi from '../common/chatApi.js'
 import TextSize from '../components/TextSize.jsx'
+import AudioAutoSend from '../components/AudioAutoSend.jsx'
 
 const api = createChatApi()
 
@@ -125,6 +126,9 @@ const SettingsPage = ({ accountId }) => {
                 <TextSize value={fontSize} onChange={changeFontSize} showValue />
                 <p className="chatgpt-settings__hint">Sets how big the text is in the chat window. It applies right away.</p>
               </div>
+            </CardSection>
+            <CardSection>
+              <AudioAutoSend />
             </CardSection>
           </Card>
         </DevScope>

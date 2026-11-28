@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Badge, Button, DevScope, Popup, Skeleton } from 'component-library'
-import createChatApi, { CHATGPT_FONT_SIZE_EVENT } from '../common/chatApi.js'
+import createChatApi, { CHATGPT_FONT_SIZE_EVENT, CHATGPT_AUDIO_AUTO_SUBMIT_EVENT } from '../common/chatApi.js'
 import Composer from '../common/Composer.jsx'
 import useDictation from '../common/useDictation.js'
 import useSpeech from '../common/useSpeech.js'
@@ -179,6 +179,8 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, workspaceBusy, onBusy }) =>
   const [showArchived, setShowArchived] = useState(false)
   const [transcriptFontSize, setTranscriptFontSize] = useState(15)
   const transcriptFontTouched = useRef(false)
+  const [audioAutoSubmit, setAudioAutoSubmit] = useState(false)
+  const audioAutoSubmitTouched = useRef(false)
   const selection = useRef(0)
   const busy = useRef(false)
   const requests = useRef(null)
@@ -211,7 +213,9 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, workspaceBusy, onBusy }) =>
     const controller = new AbortController()
     api.getUiSettings({ signal: controller.signal })
       .then(settings => {
-        if (controller.signal.aborted || transcriptFontTouched.current) return
+        if (controller.signal.aborted) return
+        if (!audioAutoSubmitTouched.current) setAudioAutoSubmit(settings?.chatgptAudioAutoSubmit === true)
+        if (transcriptFontTouched.current) return
         const size = settings?.chatgptTranscriptFontSize
         if (Number.isInteger(size) && size >= 12 && size <= 24) setTranscriptFontSize(size)
       })
@@ -228,6 +232,16 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, workspaceBusy, onBusy }) =>
     }
     window.addEventListener(CHATGPT_FONT_SIZE_EVENT, onFontSize)
     return () => window.removeEventListener(CHATGPT_FONT_SIZE_EVENT, onFontSize)
+  }, [])
+
+  useEffect(() => {
+    const onAudioAutoSubmit = event => {
+      if (typeof event.detail !== 'boolean') return
+      audioAutoSubmitTouched.current = true
+      setAudioAutoSubmit(event.detail)
+    }
+    window.addEventListener(CHATGPT_AUDIO_AUTO_SUBMIT_EVENT, onAudioAutoSubmit)
+    return () => window.removeEventListener(CHATGPT_AUDIO_AUTO_SUBMIT_EVENT, onAudioAutoSubmit)
   }, [])
 
   useEffect(() => {
@@ -275,7 +289,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, workspaceBusy, onBusy }) =>
       const current = draftRef.current
       const combined = current && !/\s$/.test(current) ? `${current} ${text}` : `${current}${text}`
       setDraft(combined)
-      if (delivery) void send(null, combined)
+      if (delivery || (audioAutoSubmit && text.trim())) void send(null, combined)
     },
   })
 
