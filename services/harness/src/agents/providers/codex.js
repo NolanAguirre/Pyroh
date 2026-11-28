@@ -564,7 +564,11 @@ const createDriver = ({ tools = {}, codex = {}, writeDir = config.writeDir, requ
         ...(options.reasoningEffort || settings.reasoningEffort ? { model_reasoning_effort: options.reasoningEffort || settings.reasoningEffort } : {}),
         ...(tools.disableNativeSpawning ? { 'features.multi_agent': false } : {}),
         // Set only Harness-owned keys so native MCP registrations remain intact.
-        ...Object.fromEntries((tools.removedMcpServers || []).map(name => [`mcp_servers.${name}.enabled`, false])),
+        // Codex requires a valid transport even for disabled MCP servers.
+        ...Object.fromEntries((tools.removedMcpServers || []).flatMap(name => [
+          [`mcp_servers.${name}.url`, 'http://127.0.0.1:1/mcp'],
+          [`mcp_servers.${name}.enabled`, false],
+        ])),
         ...Object.fromEntries(harnessMcp.flatMap(server => [
           [`mcp_servers.${server.name}.url`, server.url],
           [`mcp_servers.${server.name}.enabled`, true],
