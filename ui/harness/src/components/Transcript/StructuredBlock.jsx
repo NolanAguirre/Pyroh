@@ -1,9 +1,5 @@
 import { Badge, DevScope, Fold, FoldTrigger, FoldContent } from 'component-library'
-
-const displayText = (value) => {
-  if (value == null) return ''
-  return typeof value === 'string' ? value : JSON.stringify(value, null, 2)
-}
+import displayText from './displayText'
 
 const StructuredBlock = ({ event }) => {
   const plan = event.plan ?? []
@@ -24,7 +20,7 @@ const StructuredBlock = ({ event }) => {
         </FoldTrigger>
         <FoldContent>
           {event.type === 'diff' ? (
-            <pre className="tx__pre tx__pre--diff">{event.diff}</pre>
+            <pre className="tx__pre tx__pre--diff">{displayText(event.diff)}</pre>
           ) : (
             <div className="tx__plan-content">
               {explanation && <p className="tx__plan-expl">{explanation}</p>}

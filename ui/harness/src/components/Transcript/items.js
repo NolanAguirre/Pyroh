@@ -1,12 +1,17 @@
 import { isMarkdownPlan, isPlanTool } from './plan'
 import { speechItemId } from './speechSources'
+import displayText from './displayText'
 
 // Item IDs belong to a provider turn. Merge replayed deltas exactly as live ones,
 // and replace them with the authoritative completed item when it arrives.
 export const transcriptItems = (events) => {
   const rows = []
   const byId = new Map()
-  for (const event of events) {
+  for (const source of events) {
+    // Provider payloads are persisted as received. Normalize before merging so
+    // structured text remains readable and never reaches string-only rendering.
+    const event = source.text == null || typeof source.text === 'string'
+      ? source : { ...source, text: displayText(source.text), speechSourceId: speechItemId(source) }
     if (event.type === 'usage' || event.type === 'context' || event.type === 'question'
       || event.type === 'model_request' || event.type === 'model_request_metrics') continue
     if (!event.itemId) {
