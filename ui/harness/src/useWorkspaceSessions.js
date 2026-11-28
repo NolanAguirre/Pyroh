@@ -70,9 +70,8 @@ const useWorkspaceSessions = (activeWorkspaceId, activeId, leaveSession, searchi
         setSessionsReadyFor(workspaceId)
       })
       .catch(() => {
-        if (request !== sessionsRequest.current) return
-        setSessions([])
-        setSessionsReadyFor(null)
+        // Keep the last successful list during a temporary refresh failure.
+        // sessionsReadyFor prevents showing it in a different workspace.
       })
       .finally(() => {
         if (inFlight.current?.request === request) inFlight.current = null

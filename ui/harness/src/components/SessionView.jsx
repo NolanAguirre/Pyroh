@@ -11,6 +11,7 @@ import { Icon, ICONS } from './Session/icons'
 import { readDrafts, replyMode, loadComposer, saveComposer } from './Session/composerDrafts'
 import usePromptSubmission, { loadPromptSubmission } from './Session/usePromptSubmission'
 import useSessionImages from './Session/useSessionImages'
+import useSessionHandoff from './Session/useSessionHandoff'
 import useDictation from './Session/useDictation'
 import useReadAloud from './Session/useReadAloud'
 import SessionImagePreviews from './Session/SessionImagePreviews'
@@ -86,7 +87,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
   const [actionError, setActionError] = useState('')
   const [commandNotice, setCommandNotice] = useState('')
   const [sideOpen, setSideOpen] = useState(false)
-  const [handoffRunId, setHandoffRunId] = useState(null)
+  const followHandoff = useSessionHandoff({ sessionId, events, runs, onCreated })
   const [spawnProvider, setSpawnProvider] = useState(session?.provider || '')
   const [spawnModel, setSpawnModel] = useState(session?.model || '')
   const [filter, setFilter] = useState(null)
@@ -241,14 +242,6 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
     if (runAfterSessionId && !eligible.some((item) => item.id === runAfterSessionId)) setRunAfterSessionId('')
   }, [eligible, runAfterSessionId])
 
-  useEffect(() => {
-    if (!handoffRunId) return
-    const handoff = events.find((event) => event.type === 'handoff' && event.runId === handoffRunId)
-    if (!handoff) return
-    setHandoffRunId(null)
-    onCreated?.(handoff.session)
-  }, [events, handoffRunId, onCreated])
-
   const ModePanel = MODE_PANELS[session?.mode] || null
   const inFilter = (item) => (item.phase || 0) === filter.phase && item.step === filter.step
   const shownEvents = ModePanel && filter ? events.filter(inFilter) : events
@@ -310,7 +303,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
         saveForkRetry(sessionId, null)
         setMode(sentDefault)
       }
-      if (sentNewChat && result.run?.id) setHandoffRunId(result.run.id)
+      if (sentNewChat && result.run?.id) followHandoff(result.session?.id || sessionId, result.run.id)
       if (result.session && (!sentFork || result.session.id === result.run?.sessionId)) onCreated?.(result.session)
       refresh()
     },
