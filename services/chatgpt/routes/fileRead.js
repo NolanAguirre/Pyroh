@@ -12,7 +12,7 @@ const fileRead = (sessions, files, workspaces, conversations) => route(async (re
   }
   const result = await files.createSession(account.id, workspaceId).execute('read_file', { path: request.query.path }, AbortSignal.timeout(30000))
   if (!result.ok) throw failure(400, result.error, 'file_error')
-  response.set('Cache-Control', 'no-store').json({ workspace_id: workspaceId, path: result.path, content: result.content, bytes: result.bytes })
+  response.set('Cache-Control', 'no-store').json({ workspace_id: workspaceId, path: result.path, content: result.content, bytes: result.bytes, revision: result.revision })
 })
 
 export default fileRead

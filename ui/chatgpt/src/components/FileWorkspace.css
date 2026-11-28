@@ -1,0 +1,83 @@
+.file-workspace {
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+}
+
+.file-workspace--open {
+  display: grid;
+  grid-template-columns: minmax(18rem, 2fr) minmax(0, 3fr);
+}
+
+.file-workspace .file-explorer {
+  width: 100%;
+  min-width: 0;
+}
+
+.file-workspace--open .file-explorer__time {
+  display: none;
+}
+
+.file-explorer__name--file {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.file-explorer__name--file:hover,
+.file-explorer__name--file[aria-current] {
+  color: var(--accent-bright);
+  text-decoration: underline;
+}
+
+.file-explorer__status,
+.file-editor__status {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+
+.file-editor {
+  min-width: 0;
+  min-height: 20rem;
+  height: 100%;
+  padding: 1rem;
+  overflow: hidden;
+  border-left: 0.0625rem solid var(--border);
+}
+
+.file-editor__toolbar,
+.file-editor__actions {
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.file-editor__heading {
+  min-width: 0;
+  gap: 0.25rem;
+}
+
+.file-editor__path {
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.file-editor__code {
+  flex: 1;
+  --code-font-size: 0.8125rem;
+}
+
+@media (max-width: 60rem) {
+  .file-workspace--open {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(12rem, 35%) minmax(24rem, 1fr);
+  }
+
+  .file-editor {
+    border-left: 0;
+    border-top: 0.0625rem solid var(--border);
+  }
+}

@@ -37,6 +37,7 @@ import uploadCreate from './routes/uploadCreate.js'
 import upload from './routes/upload.js'
 import listFiles from './routes/files.js'
 import fileRead from './routes/fileRead.js'
+import fileSave from './routes/fileSave.js'
 import workspaces from './routes/workspaces.js'
 import workspaceCreate from './routes/workspaceCreate.js'
 
@@ -110,6 +111,7 @@ app.post('/conversations/:id/messages', messageCreate(sessions, turns))
 app.post('/uploads', uploadCreate(sessions, uploads, workspaceStore, store))
 app.get('/files', listFiles(sessions, files, workspaceStore, store))
 app.get('/files/read', fileRead(sessions, files, workspaceStore, store))
+app.put('/files/save', fileSave(sessions, files, workspaceStore, store))
 app.put('/uploads/*key', upload(sessions, uploads))
 app.use((request, response) => response.status(404).json({ error: 'Route not found' }))
 app.use((error, request, response, next) => {

@@ -13,6 +13,7 @@ const directoryFlags = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_
 const fileFlags = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
 const digest = value => createHash('sha256').update(value).digest('hex')
 const invalid = message => failure(400, message, 'file_error')
+const conflict = () => failure(409, 'The file changed or no longer exists. Reload it before saving again.', 'file_conflict')
 
 const properties = {
   path: { type: 'string', description: 'Workspace-relative path using / separators. No absolute paths, . or .. segments, or symlinks.' },
@@ -155,6 +156,24 @@ export const createFiles = root => {
     }
   }
 
+  const atomicWrite = async (directory, path, bytes, signal, { create = false, beforeCommit } = {}) => {
+    const temporary = `${directory}/${TEMP_PREFIX}${randomUUID()}`
+    let handle
+    try {
+      signal.throwIfAborted()
+      handle = await open(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600)
+      await handle.writeFile(bytes, { signal })
+      await handle.sync()
+      if (beforeCommit) await beforeCommit()
+      signal.throwIfAborted()
+      if (create) await link(temporary, path)
+      else await rename(temporary, path)
+    } finally {
+      await handle?.close().catch(() => {})
+      await unlink(temporary).catch(() => {})
+    }
+  }
+
   const createSession = (accountId, workspaceId = null) => {
     const reads = new Map()
     const execute = async (name, args, signal) => serial.run(accountId, async () => {
@@ -261,7 +280,7 @@ export const createFiles = root => {
           if (name === 'read_file') {
             const value = await read(path, signal)
             reads.set(args.path, digest(value.bytes))
-            return { ok: true, path: args.path, content: value.content, bytes: value.bytes.length }
+            return { ok: true, path: args.path, content: value.content, bytes: value.bytes.length, revision: digest(value.bytes) }
           }
           if (!['create', 'replace', 'append'].includes(args.mode)) throw invalid('Choose create, replace, or append')
           let bytes = textBuffer(args.content)
@@ -278,24 +297,13 @@ export const createFiles = root => {
             if (args.mode === 'append') bytes = Buffer.concat([original.bytes, bytes])
           }
           if (bytes.length > FILE_LIMIT) throw invalid('Files are limited to 256 KiB including appended content')
-          const temporary = `${directory}/${TEMP_PREFIX}${randomUUID()}`
-          let handle
-          let committed = false
-          try {
-            signal.throwIfAborted()
-            handle = await open(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600)
-            await handle.writeFile(bytes, { signal })
-            await handle.sync()
-            if (original && digest((await read(path, signal)).bytes) !== digest(original.bytes)) throw invalid('The file changed during this write. Read it again before retrying.')
-            signal.throwIfAborted()
-            if (args.mode === 'create') await link(temporary, path)
-            else await rename(temporary, path)
-            committed = true
-          } finally {
-            await handle?.close().catch(() => {})
-            await unlink(temporary).catch(() => {})
-          }
-          if (committed) reads.delete(args.path)
+          await atomicWrite(directory, path, bytes, signal, {
+            create: args.mode === 'create',
+            beforeCommit: async () => {
+              if (original && digest((await read(path, signal)).bytes) !== digest(original.bytes)) throw invalid('The file changed during this write. Read it again before retrying.')
+            }
+          })
+          reads.delete(args.path)
           return { ok: true, path: args.path, mode: args.mode, bytes: bytes.length }
         })
       } catch (error) {
@@ -306,6 +314,35 @@ export const createFiles = root => {
     return { execute }
   }
 
+  // HTTP revisions never seed the model session's read-before-replace state.
+  const save = async (accountId, workspaceId, path, content, revision, signal) => serial.run(accountId, async () => {
+    try {
+      signal.throwIfAborted()
+      if (typeof revision !== 'string' || revision.length !== 64 || !/^[0-9a-f]{64}$/.test(revision)) throw invalid('A valid file revision is required')
+      const parts = pathParts(path)
+      const bytes = textBuffer(content)
+      const basename = parts.pop()
+      return await within(accountId, workspaceId, parts, false, signal, async directory => {
+        const target = `${directory}/${basename}`
+        const checkRevision = async () => {
+          const original = await read(target, signal).catch(error => {
+            if (signal.aborted) throw error
+            if (error.safe || ['ENOENT', 'ELOOP', 'ENOTDIR'].includes(error.code)) throw conflict()
+            throw error
+          })
+          if (digest(original.bytes) !== revision) throw conflict()
+        }
+        await checkRevision()
+        await atomicWrite(directory, target, bytes, signal, { beforeCommit: checkRevision })
+        return { path, bytes: bytes.length, revision: digest(bytes) }
+      }, false)
+    } catch (error) {
+      if (signal.aborted || error.safe) throw error
+      if (error.code === 'ENOENT') throw conflict()
+      throw failure(400, fileError(error), 'file_error')
+    }
+  })
+
   // Uploads create or overwrite a file, so they skip the read-before-replace rule the model follows.
   const upload = async (accountId, workspaceId, path, buffer, signal) => serial.run(accountId, async () => {
     try {
@@ -313,18 +350,7 @@ export const createFiles = root => {
       const bytes = textBuffer(decode(buffer))
       const basename = parts.pop()
       return await within(accountId, workspaceId, parts, true, signal, async directory => {
-        const temporary = `${directory}/${TEMP_PREFIX}${randomUUID()}`
-        let handle
-        try {
-          handle = await open(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600)
-          await handle.writeFile(bytes, { signal })
-          await handle.sync()
-          signal.throwIfAborted()
-          await rename(temporary, `${directory}/${basename}`)
-        } finally {
-          await handle?.close().catch(() => {})
-          await unlink(temporary).catch(() => {})
-        }
+        await atomicWrite(directory, `${directory}/${basename}`, bytes, signal)
         return { path, bytes: bytes.length }
       })
     } catch (error) {
@@ -333,5 +359,5 @@ export const createFiles = root => {
     }
   })
 
-  return { createSession, upload, FILE_LIMIT }
+  return { createSession, save, upload, FILE_LIMIT }
 }

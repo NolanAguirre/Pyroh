@@ -34,14 +34,14 @@ const Breadcrumbs = ({ path, onOpen }) => {
   )
 }
 
-const FileRow = ({ entry, onOpen }) => {
+const FileRow = ({ entry, onOpen, onOpenFile, selectedPath }) => {
   const isDir = entry.type === 'dir'
   return (
     <DevScope id="1b9tac5" state={{ path: entry.path, type: entry.type }}>
       <li className={`row file-explorer__entry${isDir ? ' file-explorer__entry--dir' : ''}`}>
         {isDir
           ? <button type="button" className="file-explorer__name file-explorer__name--dir" onClick={() => onOpen(entry.path)}>{entry.name}/</button>
-          : <span className="file-explorer__name">{entry.name}</span>}
+          : <button type="button" className="file-explorer__name file-explorer__name--file" aria-current={selectedPath === entry.path ? 'true' : undefined} onClick={() => onOpenFile?.(entry.path)}>{entry.name}</button>}
         <span className="file-explorer__size">{isDir ? '' : formatSize(entry.size)}</span>
         <span className="file-explorer__time">{formatTime(entry.mtime)}</span>
       </li>
@@ -49,7 +49,7 @@ const FileRow = ({ entry, onOpen }) => {
   )
 }
 
-const ScopedFileExplorer = ({ active, accountId, workspaceId, conversationId, devId }) => {
+const ScopedFileExplorer = ({ active, accountId, workspaceId, conversationId, devId, onOpenFile, selectedPath, refreshVersion }) => {
   const api = useMemo(() => createFilesApi(accountId, workspaceId, conversationId), [accountId, workspaceId, conversationId])
   const [path, setPath] = useState('')
   const [entries, setEntries] = useState([])
@@ -94,7 +94,7 @@ const ScopedFileExplorer = ({ active, accountId, workspaceId, conversationId, de
 
   useEffect(() => {
     if (active) load(path)
-  }, [active, load])
+  }, [active, load, refreshVersion])
 
   const open = target => {
     setNotice('')
@@ -160,6 +160,7 @@ const ScopedFileExplorer = ({ active, accountId, workspaceId, conversationId, de
         {error && <DevScope id="y4n1pvk"><div className="file-explorer__alert file-explorer__alert--error" role="alert">{error}</div></DevScope>}
         {notice && <DevScope id="za7bl9f"><div className="file-explorer__alert">{notice}</div></DevScope>}
         {truncated && <div className="file-explorer__alert">This folder listing is limited. Chat uses the same listing limit.</div>}
+        {loading && <p className="file-explorer__status" role="status">Loading files…</p>}
         <div
           className={`column file-explorer__list${dragging ? ' file-explorer__list--dragging' : ''}`}
           onDragOver={dragOver}
@@ -169,7 +170,7 @@ const ScopedFileExplorer = ({ active, accountId, workspaceId, conversationId, de
           {!loading && !error && !entries.length && <p className="file-explorer__empty">This folder is empty. Drop text files here to upload (up to 256 KiB each).</p>}
           {entries.length > 0 && (
             <ul className="column file-explorer__entries">
-              {entries.map(entry => <FileRow entry={entry} onOpen={open} key={entry.path} />)}
+              {entries.map(entry => <FileRow entry={entry} onOpen={open} onOpenFile={onOpenFile} selectedPath={selectedPath} key={entry.path} />)}
             </ul>
           )}
         </div>
@@ -178,8 +179,8 @@ const ScopedFileExplorer = ({ active, accountId, workspaceId, conversationId, de
   )
 }
 
-const FileExplorer = ({ active, accountId, workspaceId = null, conversationId = null, devId }) => {
-  return <ScopedFileExplorer key={`${accountId}:${workspaceId || '_default'}:${conversationId || ''}`} active={active} accountId={accountId} workspaceId={workspaceId} conversationId={conversationId} devId={devId} />
+const FileExplorer = ({ active, accountId, workspaceId = null, conversationId = null, devId, onOpenFile, selectedPath, refreshVersion }) => {
+  return <ScopedFileExplorer key={`${accountId}:${workspaceId || '_default'}:${conversationId || ''}`} active={active} accountId={accountId} workspaceId={workspaceId} conversationId={conversationId} devId={devId} onOpenFile={onOpenFile} selectedPath={selectedPath} refreshVersion={refreshVersion} />
 }
 
 export default FileExplorer

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button, createHarnessPlugin, DevInspector, DevScope, TabsDisplay, TabList, Tab } from 'component-library'
 import ChatPage from './pages/ChatPage.jsx'
 import FilesPage from './pages/FilesPage.jsx'
@@ -33,6 +33,13 @@ const AccountWorkspace = ({ auth, setAuth }) => {
   const [ready, setReady] = useState(!accountId)
   const [error, setError] = useState('')
   const [reload, setReload] = useState(0)
+  const fileNavigationGuard = useRef(null)
+  const beforeAccountChange = useCallback(() => fileNavigationGuard.current?.() ?? true, [])
+
+  const selectWorkspace = next => {
+    if (next === workspaceId || !beforeAccountChange()) return
+    setWorkspaceId(next)
+  }
 
   useEffect(() => {
     if (!accountId) return
@@ -85,7 +92,7 @@ const AccountWorkspace = ({ auth, setAuth }) => {
               </Tab>
             </TabList>
           </TabsDisplay>
-          {accountId && ready && <WorkspacePicker devId="5v41utr" accountId={accountId} workspaceId={workspaceId} onSelect={setWorkspaceId} disabled={chatBusy} />}
+          {accountId && ready && <WorkspacePicker devId="5v41utr" accountId={accountId} workspaceId={workspaceId} onSelect={selectWorkspace} disabled={chatBusy} />}
         </header>
       </DevScope>
       {!ready && tab !== 'settings' && (
@@ -98,10 +105,10 @@ const AccountWorkspace = ({ auth, setAuth }) => {
       )}
       {ready && <>
         <div className="chatgpt__pane" hidden={tab !== 'chat'}>
-          <ChatPage auth={auth} setAuth={setAuth} workspaceId={workspaceId} defaultsVersion={defaultsVersion} onBusy={setChatBusy} />
+          <ChatPage auth={auth} setAuth={setAuth} workspaceId={workspaceId} defaultsVersion={defaultsVersion} onBusy={setChatBusy} beforeAccountChange={beforeAccountChange} />
         </div>
         <div className="chatgpt__pane" hidden={tab !== 'files'}>
-          <FilesPage active={tab === 'files'} accountId={accountId} workspaceId={workspaceId} />
+          <FilesPage active={tab === 'files'} accountId={accountId} workspaceId={workspaceId} navigationGuard={fileNavigationGuard} />
         </div>
       </>}
       {tab === 'settings' && <div className="chatgpt__pane chatgpt__pane--settings"><SettingsPage accountId={accountId} workspaceId={workspaceId} onDefaultsSaved={() => setDefaultsVersion(current => current + 1)} /></div>}

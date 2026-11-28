@@ -1,8 +1,8 @@
-import FileExplorer from '../components/FileExplorer.jsx'
+import FileWorkspace from '../components/FileWorkspace.jsx'
 
-const FilesPage = ({ active, accountId, workspaceId }) => {
+const FilesPage = ({ active, accountId, workspaceId, navigationGuard }) => {
   if (!accountId) return <p className="file-explorer__empty">Choose an account in Chat to view its files.</p>
-  return <FileExplorer accountId={accountId} workspaceId={workspaceId} active={active} devId="6fhk8tz" />
+  return <FileWorkspace key={`${accountId}:${workspaceId || '_default'}`} accountId={accountId} workspaceId={workspaceId} active={active} navigationGuard={navigationGuard} />
 }
 
 export default FilesPage

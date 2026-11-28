@@ -166,7 +166,7 @@ const groupConversations = items => {
   return groups
 }
 
-const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy }) => {
+const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy, beforeAccountChange }) => {
   const [models, setModels] = useState([])
   const [model, setModel] = useState('')
   const [reasoningEffort, setReasoningEffort] = useState('medium')
@@ -433,13 +433,15 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
     try {
       const result = await api.get('/auth', { signal })
       if (signal.aborted || version !== authentication.current) return
+      const nextAccountId = result.authenticated ? result.account?.id : null
+      if (nextAccountId !== accountId && force !== true && beforeAccountChange?.() === false) return
       setAuth(result)
       if (result.error) setError(result.error)
       if (!result.pending) setLoginUrl('')
     } catch (failure) {
       if (!signal.aborted && version === authentication.current) setError(failure.message)
     }
-  }, [setAuth])
+  }, [setAuth, accountId, beforeAccountChange])
 
   useEffect(() => {
     refreshAuth()
@@ -550,6 +552,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
 
   const selectAccount = async id => {
     if (!id || submissionsRef.current.length || acting) return
+    if (id !== accountId && beforeAccountChange?.() === false) return
     const signal = requests.current.signal
     const version = ++authentication.current
     dictation.discard()
@@ -568,6 +571,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
 
   const signOut = async () => {
     if (submissionsRef.current.length || acting) return
+    if (beforeAccountChange?.() === false) return
     const signal = requests.current.signal
     authentication.current += 1
     dictation.discard()

@@ -8,7 +8,12 @@ const createFilesApi = (accountId, workspaceId = null, conversationId = null) =>
       ...options
     })
     const result = await response.json().catch(() => ({}))
-    if (!response.ok) throw new Error(typeof result.error === 'string' ? result.error : 'The file request could not be completed.')
+    if (!response.ok) {
+      const error = new Error(typeof result.error === 'string' ? result.error : 'The file request could not be completed.')
+      error.code = result.code
+      error.status = response.status
+      throw error
+    }
     return result
   }
 
@@ -51,7 +56,21 @@ const createFilesApi = (accountId, workspaceId = null, conversationId = null) =>
     return { files: uploaded }
   }
 
-  return { list, read, upload }
+  const save = (path, content, revision, signal) => request('/files/save', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      account_id: accountId,
+      path,
+      content,
+      revision,
+      ...(workspaceId ? { workspace_id: workspaceId } : {}),
+      ...(conversationId ? { conversation_id: conversationId } : {})
+    }),
+    signal
+  })
+
+  return { list, read, save, upload }
 }
 
 // Strip citation line suffixes before decoding so encoded filename characters survive.
