@@ -12,6 +12,8 @@ help:
 	@echo "  help      Show this help message"
 	@echo "Requires Node.js 22+, installed dependencies, PostgreSQL 14, and deployed db/chatgpt Sqitch changes."
 	@echo "DATABASE_URL is required. HOST/PORT default to localhost:6014."
+	@echo "HARNESS_SPELLCHECK_URL defaults to http://localhost:6010 in env-dir/default; run the spellcheck service and consumer."
+	@echo "HARNESS_SPELLCHECK_TIMEOUT_MS defaults to 20000; correction runs after receipt and falls back to the original text on failure."
 	@echo "CHATGPT_CALLBACK_PORT defaults to 6018, bound only to 127.0.0.1."
 	@echo "OAuth callback: http://127.0.0.1:6018/auth/callback (use the configured callback port)."
 	@echo "CHATGPT_STATE_DIR defaults to ~/.local/state/harness/chatgpt; keep it private and persistent."

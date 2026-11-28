@@ -9,6 +9,10 @@ const CHATGPT_STATE_DIR = process.env.CHATGPT_STATE_DIR || join(homedir(), '.loc
 const CHATGPT_FILES_DIR = process.env.CHATGPT_FILES_DIR || join(CHATGPT_STATE_DIR, 'files')
 const CHATGPT_ALLOWED_ORIGINS = process.env.CHATGPT_ALLOWED_ORIGINS
 const CHATGPT_COOKIE_SECURE = process.env.CHATGPT_COOKIE_SECURE === 'true'
+const HARNESS_SPELLCHECK_URL = (process.env.HARNESS_SPELLCHECK_URL || '').trim().replace(/\/+$/, '') || null
+const HARNESS_SPELLCHECK_TIMEOUT_MS = Number(process.env.HARNESS_SPELLCHECK_TIMEOUT_MS || 20000)
+
+if (!Number.isSafeInteger(HARNESS_SPELLCHECK_TIMEOUT_MS) || HARNESS_SPELLCHECK_TIMEOUT_MS <= 0) throw new Error('HARNESS_SPELLCHECK_TIMEOUT_MS must be a positive integer')
 
 const localHosts = new Set(['localhost', 'www.localhost', '127.0.0.1', '[::1]', 'app.home'])
 for (const { address } of Object.values(networkInterfaces()).flat().filter(Boolean)) {
@@ -27,6 +31,8 @@ export const config = {
   filesDir: CHATGPT_FILES_DIR,
   allowedOrigins: new Set(allowedOrigins.map(value => new URL(value.trim()).origin)),
   cookieSecure: CHATGPT_COOKIE_SECURE,
+  spellcheckUrl: HARNESS_SPELLCHECK_URL,
+  spellcheckTimeoutMs: HARNESS_SPELLCHECK_TIMEOUT_MS,
   agentName: 'Harness ChatGPT',
   resource: 'https://api.openai.com/v1',
   issuer: 'https://auth.openai.com',

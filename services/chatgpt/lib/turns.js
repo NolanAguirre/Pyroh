@@ -3,11 +3,24 @@ import { failure, logUnexpectedError, publicError } from './errors.js'
 import { conversationState, publicConversation, publicMessage } from './conversations.js'
 import { createResponses } from './responses.js'
 import { createTurnQueue } from './turnQueue.js'
+import spellcheck from '../../spellcheck/lib/client.js'
+import { config } from './config.js'
 
 export const createTurns = (pool, conversations, oauth, provider, files, sessions, stateDir) => {
   const queue = createTurnQueue(stateDir)
   const jobs = new Map()
   const responses = createResponses(provider, files)
+  const { correctText } = spellcheck.createSpellcheck({
+    url: config.spellcheckUrl,
+    timeoutMs: config.spellcheckTimeoutMs,
+    ignoreWords: async ({ accountId }) => {
+      const result = await pool.query('SELECT name FROM chatgpt.workspaces WHERE account_id = $1 AND NOT deleted', [accountId])
+      return result.rows.flatMap(({ name }) => {
+        const word = name.toLowerCase().trim()
+        return [word, ...word.split(/[\s_-]+/)].filter(Boolean)
+      })
+    },
+  })
   let serial = Promise.resolve()
   let worker
   let active
@@ -93,6 +106,26 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
       assistant = history.find(message => message.id === job.assistantId && message.role === 'assistant' && message.status === 'pending')
       const user = history.find(message => message.id === job.userId && message.role === 'user' && message.status === 'completed')
       if (!assistant || !user) throw failure(409, 'The queued turn is no longer available')
+      // Admission is already durable. Keep the turn pending and locked while
+      // correction runs, outside the admission transaction and serial queue.
+      const first = !history.slice(0, history.indexOf(user)).some(message => message.role === 'user')
+      const corrected = await correctText(user.content, { first, accountId: account.id, signal: controller.signal, maxLength: 200000 })
+      controller.signal.throwIfAborted()
+      if (corrected !== user.content) {
+        const title = corrected.trim().replace(/\s+/g, ' ').slice(0, 80)
+        await connection.query(`
+          WITH corrected AS (
+            UPDATE chatgpt.messages SET content = $3, updated_at = NOW()
+            WHERE id = $1 AND conversation_id = $2
+            RETURNING id
+          )
+          UPDATE chatgpt.conversations
+          SET title = CASE WHEN $5 AND NOT COALESCE((provider_state->>'custom_title')::BOOLEAN, FALSE) THEN $4 ELSE title END,
+              updated_at = NOW()
+          WHERE id = $2 AND EXISTS (SELECT 1 FROM corrected)
+        `, [user.id, id, corrected, title, history.indexOf(user) === 0])
+        user.content = corrected
+      }
       const input = history.slice(0, history.indexOf(user) + 1).filter(message => message.status === 'completed' && ['user', 'assistant', 'developer'].includes(message.role)).flatMap(message => {
         if (message.role === 'assistant' && Array.isArray(message.provider_response?.context_output)) return message.provider_response.context_output
         return [{ role: message.role, content: message.content }]
