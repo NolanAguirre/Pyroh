@@ -2,51 +2,57 @@ import { randomUUID } from 'node:crypto'
 import { failure, logUnexpectedError, publicError } from './errors.js'
 import { conversationState, publicConversation, publicMessage } from './conversations.js'
 import { createResponses } from './responses.js'
+import { createTurnQueue } from './turnQueue.js'
 
-export const createTurns = (pool, conversations, oauth, provider, files) => {
-  const active = new Map()
+export const createTurns = (pool, conversations, oauth, provider, files, sessions, stateDir) => {
+  const queue = createTurnQueue(stateDir)
+  const jobs = new Map()
   const responses = createResponses(provider, files)
+  let serial = Promise.resolve()
+  let worker
+  let active
+  let timer
   let stopping = false
+  let sequence = 0n
 
-  const send = async (request, response, account, id, content, filesEnabled) => {
-    if (stopping) throw failure(503, 'The service is stopping')
-    if (filesEnabled !== undefined && typeof filesEnabled !== 'boolean') throw failure(400, 'files_enabled must be a boolean')
-    if (typeof content !== 'string' || !content.trim() || content.length > 200000) throw failure(400, 'Enter a message between 1 and 200000 characters')
-    await conversations.get(account.id, id)
-    if (active.has(id)) throw failure(409, 'This conversation already has a response in progress')
-    if (active.size >= 8) throw failure(429, 'Too many responses are in progress. Try again shortly.')
+  const serialize = operation => {
+    const result = serial.then(operation)
+    serial = result.catch(() => {})
+    return result
+  }
+  const report = error => logUnexpectedError(error, { boundary: 'queue', action: 'process message' })
+  const interruptMessage = 'The response was interrupted. Review saved tool activity and current files before retrying because file operations may already have completed.'
+  const markInterrupted = async job => {
+    await pool.query("WITH repaired AS (UPDATE chatgpt.messages SET status = 'interrupted', error = $3, updated_at = NOW() WHERE id = $1 AND conversation_id = $2 AND role = 'assistant' AND status IN ('pending', 'streaming') RETURNING conversation_id) UPDATE chatgpt.conversations SET updated_at = NOW() WHERE id IN (SELECT conversation_id FROM repaired)", [job.assistantId, job.conversationId, job.error || interruptMessage])
+  }
+  const discard = async job => {
+    await queue.remove(job.name)
+    jobs.delete(job.name)
+  }
+  const reconcile = async job => {
+    const result = await pool.query('SELECT id, status, role, conversation_id FROM chatgpt.messages WHERE id = $1 AND NOT deleted', [job.assistantId])
+    const message = result.rows[0]
+    if (message && message.conversation_id === job.conversationId && message.role === 'assistant' && ['pending', 'streaming'].includes(message.status)) await markInterrupted(job)
+    await discard(job)
+  }
+
+  const run = async job => {
+    const id = job.conversationId
     const controller = new AbortController()
-    let finish
-    const settled = new Promise(resolve => { finish = resolve })
-    active.set(id, { controller, settled })
+    active = { job, controller }
     let untrack
     let connection
     let locked = false
     let assistant
-    let conversation
-    let providerState
     let partial = ''
     let raw = null
     let usage = null
     let lastPersisted = 0
     let lastLength = 0
     let terminalStatus = 'interrupted'
-    let browserConnected = !response.destroyed
-    let streamStarted = false
-    let heartbeat
     let timeout
     let transactionOpen = false
-
-    const emit = (event, data) => {
-      if (!browserConnected || response.destroyed || response.writableEnded) return
-      // Slow or closed browsers can reconnect to the database transcript.
-      if (response.writableLength > 1024 * 1024) {
-        browserConnected = false
-        response.destroy()
-        return
-      }
-      response.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
-    }
+    const providerState = job.settings.providerState
     const persistPartial = async force => {
       if (!assistant || (!force && Date.now() - lastPersisted < 750 && partial.length - lastLength < 4096)) return
       await connection.query("UPDATE chatgpt.messages SET content = $2, provider_response = $3, usage = $4, updated_at = NOW() WHERE id = $1 AND status = 'streaming'", [assistant.id, partial, raw, usage])
@@ -59,83 +65,58 @@ export const createTurns = (pool, conversations, oauth, provider, files) => {
       const activity = rounds.findLast(round => round.usage)
       const hit = rounds.findLast(round => round.usage?.input_tokens_details?.cached_tokens > 0)
       const state = {
-        ...providerState,
         ...(context ? { instructions: context.instructions, tools: context.tools, files_enabled: context.files_enabled } : {}),
         last_cache_activity_at: activity?.completed_at ?? providerState.last_cache_activity_at,
         last_cache_hit_at: hit?.completed_at ?? providerState.last_cache_hit_at
       }
       transactionOpen = true
       await connection.query('BEGIN')
-      const saved = await connection.query('UPDATE chatgpt.messages SET content = $2, status = $3, error = $4, provider_response = $5, usage = $6, updated_at = NOW() WHERE id = $1 RETURNING *', [assistant.id, partial, status, error || null, raw, usage])
-      const changed = await connection.query("UPDATE chatgpt.conversations SET provider_state = COALESCE(provider_state, '{}'::JSONB) || $2::JSONB, updated_at = NOW() WHERE id = $1 RETURNING *", [id, state])
+      await connection.query('UPDATE chatgpt.messages SET content = $2, status = $3, error = $4, provider_response = $5, usage = $6, updated_at = NOW() WHERE id = $1', [assistant.id, partial, status, error || null, raw, usage])
+      await connection.query("UPDATE chatgpt.conversations SET provider_state = COALESCE(provider_state, '{}'::JSONB) || $2::JSONB, updated_at = NOW() WHERE id = $1", [id, state])
       await connection.query('COMMIT')
       transactionOpen = false
-      assistant = saved.rows[0]
-      conversation = changed.rows[0]
     }
-    const disconnected = () => { browserConnected = false }
-    response.on('close', disconnected)
-    response.on('error', disconnected)
-
     try {
-      untrack = oauth.track(account.id, controller)
+      if (job.cancelled) throw failure(401, 'This account was signed out')
+      untrack = oauth.track(job.accountId, controller)
+      timeout = setTimeout(() => controller.abort(), 15 * 60 * 1000)
+      timeout.unref()
+      const account = await sessions.account(job.sessionId, job.accountId)
       const token = await oauth.accessToken(account)
+      controller.signal.throwIfAborted()
       connection = await pool.connect()
       const lock = await connection.query('SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS acquired', [`chatgpt.turn.${id}`])
-      if (!lock.rows[0].acquired) throw failure(409, 'This conversation already has a response in progress')
+      if (!lock.rows[0].acquired) throw failure(409, 'This conversation is busy')
       locked = true
-      conversation = await conversations.get(account.id, id, connection)
+      await conversations.get(account.id, id, connection)
       const history = await conversations.messages(id, connection)
-      providerState = conversationState(conversation, history)
-      filesEnabled ??= providerState.files_enabled ?? true
-      const input = history.filter(message => message.status === 'completed' && ['user', 'assistant', 'developer'].includes(message.role)).flatMap(message => {
+      assistant = history.find(message => message.id === job.assistantId && message.role === 'assistant' && message.status === 'pending')
+      const user = history.find(message => message.id === job.userId && message.role === 'user' && message.status === 'completed')
+      if (!assistant || !user) throw failure(409, 'The queued turn is no longer available')
+      const input = history.slice(0, history.indexOf(user) + 1).filter(message => message.status === 'completed' && ['user', 'assistant', 'developer'].includes(message.role)).flatMap(message => {
         if (message.role === 'assistant' && Array.isArray(message.provider_response?.context_output)) return message.provider_response.context_output
         return [{ role: message.role, content: message.content }]
       })
-      input.push({ role: 'user', content })
-      if (controller.signal.aborted) throw failure(401, 'This account was signed out')
-      transactionOpen = true
-      await connection.query('BEGIN')
-      const user = await connection.query("INSERT INTO chatgpt.messages (id, conversation_id, role, status, content) VALUES ($1, $2, 'user', 'completed', $3) RETURNING *", [randomUUID(), id, content])
-      const placeholder = await connection.query("INSERT INTO chatgpt.messages (id, conversation_id, role, status) VALUES ($1, $2, 'assistant', 'streaming') RETURNING *", [randomUUID(), id])
-      assistant = placeholder.rows[0]
-      const title = content.trim().replace(/\s+/g, ' ').slice(0, 80)
-      const changed = await connection.query("UPDATE chatgpt.conversations SET title = CASE WHEN $3 AND NOT COALESCE((provider_state->>'custom_title')::BOOLEAN, FALSE) THEN $2 ELSE title END, updated_at = NOW() WHERE id = $1 RETURNING *", [id, title, history.length === 0])
-      await connection.query('COMMIT')
-      transactionOpen = false
-      conversation = changed.rows[0]
-      if (browserConnected) {
-        response.status(200).set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' })
-        response.flushHeaders()
-      }
-      streamStarted = true
-      emit('message', publicMessage(user.rows[0]))
-      emit('message', publicMessage(assistant))
-      heartbeat = setInterval(() => {
-        if (browserConnected && !response.destroyed && !response.writableEnded && response.writableLength < 1024 * 1024) response.write(': keepalive\n\n')
-      }, 15000)
-      heartbeat.unref()
-      timeout = setTimeout(() => controller.abort(), 15 * 60 * 1000)
-      timeout.unref()
+      controller.signal.throwIfAborted()
+      await connection.query("UPDATE chatgpt.messages SET status = 'streaming', updated_at = NOW() WHERE id = $1 AND status = 'pending'", [assistant.id])
       await responses.run({
         token,
-        model: conversation.model,
+        model: job.settings.model,
         input,
         signal: controller.signal,
         accountId: account.id,
-        workspaceId: conversation.workspace_id,
-        filesEnabled,
+        workspaceId: job.settings.workspaceId,
+        filesEnabled: job.settings.filesEnabled,
         instructions: providerState.instructions,
         tools: providerState.tools,
-        reasoningEffort: conversation.reasoning_effort || 'medium',
+        reasoningEffort: job.settings.reasoningEffort,
         onDelta: async delta => {
           partial += delta
-          emit('delta', { id: assistant.id, delta })
           await persistPartial(false)
         },
         onText: async (text, length) => {
           partial = partial.slice(0, partial.length - length) + text
-          emit('message', { ...publicMessage(assistant), content: partial, tool_activity: raw?.tool_activity || [] })
+          await persistPartial(true)
         },
         onState: async state => {
           raw = state.raw
@@ -143,52 +124,206 @@ export const createTurns = (pool, conversations, oauth, provider, files) => {
           terminalStatus = state.status
           await persistPartial(true)
         },
-        onTool: async activity => { emit('tool', { id: assistant.id, activity }) }
+        onTool: async () => {}
       })
+      controller.signal.throwIfAborted()
       await finalize('completed')
-      emit('done', { conversation: publicConversation(conversation), message: publicMessage(assistant) })
     } catch (error) {
       if (transactionOpen && connection) {
         await connection.query('ROLLBACK').catch(() => {})
         transactionOpen = false
       }
-      if (!streamStarted) throw error
-      logUnexpectedError(error, { boundary: 'stream', action: 'send message', route: '/conversations/:id/messages' })
+      report(error)
       if (error.providerStatus !== undefined || error.providerResponse) raw = { ...raw, body: error.providerResponse ?? null, http_status: error.providerStatus ?? error.status, request_id: error.requestId, content_type: error.contentType }
       const reason = controller.signal.aborted ? 'The response was interrupted.' : publicError(error)
-      const toolGuidance = !controller.signal.aborted && error.code === 'server_is_overloaded' && raw?.tool_activity?.length ? ' Review tool activity and current files before retrying because file operations may already have completed.' : ''
+      const toolGuidance = raw?.tool_activity?.length ? ' Review saved tool activity and current files before retrying because file operations may already have completed.' : ''
       const message = `${reason}${partial.trim() ? ' The partial reply was saved.' : ''}${toolGuidance}`
-      if (error.providerResponse && !controller.signal.aborted && terminalStatus === 'interrupted') terminalStatus = 'failed'
+      if (controller.signal.aborted) terminalStatus = 'interrupted'
+      else if (!assistant || error.providerResponse && terminalStatus === 'interrupted') terminalStatus = 'failed'
       if (terminalStatus === 'completed') terminalStatus = 'interrupted'
-      try {
-        await finalize(terminalStatus, message)
-        emit('message', publicMessage(assistant))
-        emit('error', { message, ...(error.code ? { code: error.code } : {}) })
-      } catch {
-        await connection?.query('ROLLBACK').catch(() => {})
-        transactionOpen = false
-        // Last committed chunks survive. Startup repairs any remaining streaming status.
-        emit('error', { message: 'The database could not save the final reply. Previously saved content is retained.', code: 'transcript_save_failed' })
-        console.error('ChatGPT transcript persistence failed')
-      }
+      if (assistant) await finalize(terminalStatus, message)
+      else await pool.query("UPDATE chatgpt.messages SET status = $3, error = $4, updated_at = NOW() WHERE id = $1 AND conversation_id = $2 AND status IN ('pending', 'streaming')", [job.assistantId, id, terminalStatus, message])
     } finally {
-      clearInterval(heartbeat)
       clearTimeout(timeout)
       untrack?.()
       let releaseError
+      if (transactionOpen && connection) await connection.query('ROLLBACK').catch(error => { releaseError = error })
       if (locked) await connection.query('SELECT pg_advisory_unlock(hashtextextended($1, 0))', [`chatgpt.turn.${id}`]).catch(error => { releaseError = error })
       connection?.release(releaseError)
-      response.off('close', disconnected)
-      response.off('error', disconnected)
-      if (streamStarted && browserConnected && !response.writableEnded) response.end()
-      active.delete(id)
-      finish()
+      active = null
     }
   }
+
+  const drain = async () => {
+    while (!stopping) {
+      const job = await serialize(async () => {
+        if (stopping) return null
+        const next = [...jobs.values()].find(value => value.state === 'queued')
+        if (!next) return null
+        // Only a durable running marker permits provider or tool execution.
+        next.state = 'interrupted'
+        await queue.write({ ...next, state: 'running' })
+        next.state = 'running'
+        return next
+      }).catch(error => {
+        report(error)
+        return false
+      })
+      if (job === null) break
+      if (!job) continue
+      try {
+        if (stopping) {
+          job.state = 'queued'
+          await queue.write(job)
+          break
+        }
+        await run(job)
+      } catch (error) {
+        report(error)
+      } finally {
+        if (job.state !== 'queued') {
+          job.state = 'interrupted'
+          await reconcile(job).catch(report)
+        }
+      }
+    }
+  }
+  const kick = () => {
+    if (stopping || worker) return
+    worker = drain().catch(report).finally(() => {
+      worker = null
+      if (!stopping && [...jobs.values()].some(job => job.state === 'queued')) kick()
+    })
+  }
+
+  const send = (account, id, content, filesEnabled) => serialize(async () => {
+    if (stopping) throw failure(503, 'The service is stopping')
+    if (filesEnabled !== undefined && typeof filesEnabled !== 'boolean') throw failure(400, 'files_enabled must be a boolean')
+    if (typeof content !== 'string' || !content.trim() || content.length > 200000) throw failure(400, 'Enter a message between 1 and 200000 characters')
+    const controller = new AbortController()
+    const untrack = oauth.track(account.id, controller)
+    let connection
+    let job
+    try {
+      connection = await pool.connect()
+      await connection.query('BEGIN')
+      await conversations.get(account.id, id, connection)
+      const lock = await connection.query('SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0)) AS acquired', [`chatgpt.turn.${id}`])
+      if (!lock.rows[0].acquired) throw failure(409, 'This conversation already has a queued or running response')
+      if ([...jobs.values()].some(value => value.conversationId === id)) throw failure(409, 'This conversation already has a queued or running response')
+      const conversation = await conversations.get(account.id, id, connection)
+      const history = await conversations.messages(id, connection)
+      if (history.some(message => ['pending', 'streaming'].includes(message.status))) throw failure(409, 'This conversation already has a queued or running response')
+      const providerState = conversationState(conversation, history)
+      const userId = randomUUID()
+      const assistantId = randomUUID()
+      sequence += 1n
+      job = {
+        version: 1,
+        name: `${String(sequence).padStart(20, '0')}-${assistantId}.json`,
+        state: 'queued',
+        accountId: account.id,
+        sessionId: account.session_id,
+        conversationId: id,
+        userId,
+        assistantId,
+        settings: {
+          model: conversation.model,
+          reasoningEffort: conversation.reasoning_effort || 'medium',
+          workspaceId: conversation.workspace_id,
+          filesEnabled: filesEnabled ?? providerState.files_enabled ?? true,
+          providerState
+        }
+      }
+      const user = await connection.query("INSERT INTO chatgpt.messages (id, conversation_id, role, status, content) VALUES ($1, $2, 'user', 'completed', $3) RETURNING *", [userId, id, content])
+      const assistant = await connection.query("INSERT INTO chatgpt.messages (id, conversation_id, role, status) VALUES ($1, $2, 'assistant', 'pending') RETURNING *", [assistantId, id])
+      const title = content.trim().replace(/\s+/g, ' ').slice(0, 80)
+      const changed = await connection.query("UPDATE chatgpt.conversations SET title = CASE WHEN $3 AND NOT COALESCE((provider_state->>'custom_title')::BOOLEAN, FALSE) THEN $2 ELSE title END, updated_at = NOW() WHERE id = $1 RETURNING *", [id, title, history.length === 0])
+      // The file is fsynced before committing the transcript or acknowledging admission.
+      await queue.write(job)
+      controller.signal.throwIfAborted()
+      if (stopping) throw failure(503, 'The service is stopping')
+      await connection.query('COMMIT')
+      jobs.set(job.name, job)
+      return { conversation: publicConversation(changed.rows[0]), messages: [publicMessage(user.rows[0]), publicMessage(assistant.rows[0])] }
+    } catch (error) {
+      await connection?.query('ROLLBACK').catch(() => {})
+      if (job) {
+        job.state = 'interrupted'
+        jobs.set(job.name, job)
+        // A failed/ambiguous commit is never retried as a provider call in this runtime.
+        await queue.write(job).catch(report)
+        await reconcile(job).catch(report)
+      }
+      throw error
+    } finally {
+      connection?.release()
+      untrack()
+      kick()
+    }
+  })
+
+  const initialize = async () => {
+    const saved = await queue.initialize()
+    for (const job of saved) {
+      const number = BigInt(job.name.slice(0, 20))
+      if (number > sequence) sequence = number
+      jobs.set(job.name, job)
+      if (job.state !== 'queued') {
+        await reconcile(job)
+        continue
+      }
+      const result = await pool.query("SELECT m.status FROM chatgpt.messages AS m JOIN chatgpt.messages AS u ON u.id = $2 AND u.conversation_id = m.conversation_id AND u.role = 'user' AND u.status = 'completed' AND NOT u.deleted JOIN chatgpt.conversations AS c ON c.id = m.conversation_id JOIN chatgpt.accounts AS a ON a.id = c.account_id JOIN chatgpt.local_sessions AS s ON s.id = a.session_id WHERE m.id = $1 AND m.conversation_id = $3 AND m.role = 'assistant' AND NOT m.deleted AND c.account_id = $4 AND a.session_id = $5 AND NOT c.deleted AND NOT a.deleted AND NOT s.deleted AND s.expires_at > NOW()", [job.assistantId, job.userId, job.conversationId, job.accountId, job.sessionId])
+      if (result.rows[0]?.status !== 'pending') await reconcile(job)
+    }
+    const pending = [...jobs.values()].filter(job => job.state === 'queued').map(job => job.assistantId)
+    await pool.query("WITH repaired AS (UPDATE chatgpt.messages SET status = 'interrupted', error = $2, updated_at = NOW() WHERE status IN ('pending', 'streaming') AND NOT (id = ANY($1::UUID[])) RETURNING conversation_id) UPDATE chatgpt.conversations SET updated_at = NOW() WHERE id IN (SELECT conversation_id FROM repaired)", [pending, interruptMessage])
+  }
+  const start = () => {
+    timer = setInterval(() => {
+      serialize(async () => {
+        for (const job of jobs.values()) {
+          if (job.state === 'interrupted') await reconcile(job).catch(report)
+        }
+      }).then(kick).catch(report)
+    }, 5000)
+    timer.unref()
+    kick()
+  }
+  const cancelAccount = accountId => serialize(async () => {
+    if (active?.job.accountId === accountId) active.controller.abort()
+    let cancellationError
+    for (const job of jobs.values()) {
+      if (job.accountId !== accountId) continue
+      if (job.state === 'running') {
+        job.cancelled = true
+        continue
+      }
+      job.state = 'interrupted'
+      job.error = 'This account was signed out before the response started.'
+      // Keep the cancellation durable even if transcript persistence is unavailable.
+      let durable = false
+      try {
+        await queue.write(job)
+        durable = true
+      } catch (error) {
+        report(error)
+      }
+      try {
+        await reconcile(job)
+      } catch (error) {
+        report(error)
+        if (!durable) cancellationError = error
+      }
+    }
+    if (cancellationError) throw failure(503, 'Queued responses could not be cancelled durably. Try signing out again.')
+  })
   const stop = async () => {
     stopping = true
-    for (const value of active.values()) value.controller.abort()
-    await Promise.all([...active.values()].map(value => value.settled))
+    clearInterval(timer)
+    active?.controller.abort()
+    await serial
+    await worker
   }
-  return { send, stop }
+  return { send, initialize, start, cancelAccount, stop }
 }

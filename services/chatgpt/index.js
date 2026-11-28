@@ -66,7 +66,8 @@ const usage = createUsage(pool, {
 })
 const files = createFiles(config.filesDir)
 const uploads = createUploads(files)
-const turns = createTurns(pool, store, oauth, provider, files)
+const turns = createTurns(pool, store, oauth, provider, files, sessions, config.stateDir)
+oauth.setOnLogout(turns.cancelAccount)
 const app = express()
 const callbackApp = express()
 let runtimeConnection
@@ -161,7 +162,7 @@ try {
   })
   await credentials.initialize()
   // The runtime lock prevents startup recovery or rotating refreshes racing another service process.
-  await runtimeConnection.query("WITH repaired AS (UPDATE chatgpt.messages SET status = 'interrupted', error = 'The service stopped before this response completed', updated_at = NOW() WHERE status IN ('pending', 'streaming') RETURNING conversation_id) UPDATE chatgpt.conversations SET updated_at = NOW() WHERE id IN (SELECT conversation_id FROM repaired)")
+  await turns.initialize()
   ready = true
 } catch {
   console.error('ChatGPT setup incomplete: check database deployment, state directory, and single-instance startup')
@@ -170,6 +171,7 @@ try {
 }
 
 if (ready) {
+  turns.start()
   await new Promise(resolve => {
     callbackServer = callbackApp.listen(config.callbackPort, '127.0.0.1', () => {
       oauth.setCallbackAvailable(true)

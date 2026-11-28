@@ -15,6 +15,7 @@ export const createOAuth = (pool, credentials, sessions, config) => {
   const running = new Map()
   const signingOut = new Set()
   let callbackAvailable = false
+  let onLogout = async () => {}
 
   const invalidate = sessionId => {
     const state = pending.get(sessionId)
@@ -281,6 +282,7 @@ export const createOAuth = (pool, credentials, sessions, config) => {
     signingOut.add(id)
     for (const controller of running.get(id) || []) controller.abort()
     try {
+      await onLogout(id)
       return await accountSerial.run(id, async () => {
         const saved = await savedTokens(account)
         let confirmed = false
@@ -310,5 +312,5 @@ export const createOAuth = (pool, credentials, sessions, config) => {
     clearInterval(cleanup)
     for (const controllers of running.values()) for (const controller of controllers) controller.abort()
   }
-  return { start, callback, status, select, logout, accessToken, track, stop, setCallbackAvailable: value => { callbackAvailable = value } }
+  return { start, callback, status, select, logout, accessToken, track, stop, setOnLogout: callback => { onLogout = callback }, setCallbackAvailable: value => { callbackAvailable = value } }
 }

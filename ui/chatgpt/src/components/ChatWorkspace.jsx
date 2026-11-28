@@ -14,20 +14,31 @@ import ForkConversation from './ForkConversation.jsx'
 import RenameConversation from '../common/RenameConversation.jsx'
 
 const api = createChatApi()
-const COMPOSER_DRAFT_KEY = 'chatgpt-composer-draft'
 
-const readComposerDraft = () => {
+const LEGACY_COMPOSER_DRAFT_KEY = 'chatgpt-composer-draft'
+const composerDraftKey = (workspaceId, conversationId) => `chatgpt-composer-draft:${workspaceId || '_default'}:${conversationId || 'new'}`
+
+const readComposerDraft = (workspaceId, conversationId) => {
   try {
-    return localStorage.getItem(COMPOSER_DRAFT_KEY) || ''
+    const key = composerDraftKey(workspaceId, conversationId)
+    const saved = localStorage.getItem(key)
+    if (saved) return saved
+    if (conversationId) return ''
+    const legacy = localStorage.getItem(LEGACY_COMPOSER_DRAFT_KEY)
+    if (!legacy) return ''
+    localStorage.setItem(key, legacy)
+    localStorage.removeItem(LEGACY_COMPOSER_DRAFT_KEY)
+    return legacy
   } catch {
     return ''
   }
 }
 
-const writeComposerDraft = value => {
+const writeComposerDraft = (workspaceId, conversationId, value) => {
   try {
-    if (value) localStorage.setItem(COMPOSER_DRAFT_KEY, value)
-    else localStorage.removeItem(COMPOSER_DRAFT_KEY)
+    const key = composerDraftKey(workspaceId, conversationId)
+    if (value) localStorage.setItem(key, value)
+    else localStorage.removeItem(key)
   } catch {
     return
   }
@@ -169,13 +180,31 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
   const [metrics, setMetrics] = useState(null)
   const [metricsLoading, setMetricsLoading] = useState(false)
   const [metricsError, setMetricsError] = useState('')
-  const [draft, setDraftState] = useState(readComposerDraft)
+  const draftScopeRef = useRef({ workspaceId, conversationId: null })
+  const [draft, setDraftState] = useState(() => readComposerDraft(workspaceId, null))
   const draftRef = useRef(draft)
   const speechRef = useRef(null)
+  const loadDraft = conversationId => {
+    const id = conversationId || null
+    draftScopeRef.current = { workspaceId, conversationId: id }
+    const value = readComposerDraft(workspaceId, id)
+    draftRef.current = value
+    setDraftState(value)
+  }
+  const moveComposerDraft = conversationId => {
+    const id = conversationId || null
+    const previous = draftScopeRef.current
+    if (previous.workspaceId === workspaceId && previous.conversationId === id) return
+    const value = draftRef.current
+    writeComposerDraft(previous.workspaceId, previous.conversationId, '')
+    draftScopeRef.current = { workspaceId, conversationId: id }
+    writeComposerDraft(workspaceId, id, value)
+  }
   const setDraft = value => {
     draftRef.current = value
     setDraftState(value)
-    writeComposerDraft(value)
+    const scope = draftScopeRef.current
+    writeComposerDraft(scope.workspaceId, scope.conversationId, value)
   }
   const [search, setSearch] = useState('')
   const [error, setError] = useState('')
@@ -233,12 +262,16 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
   useEffect(() => {
     const controller = new AbortController()
     requests.current = controller
+    busy.current = false
+    setSending(false)
+    setActing(false)
+    setUnconfirmedTurns([])
     return () => {
       controller.abort()
       selection.current += 1
       authentication.current += 1
     }
-  }, [])
+  }, [accountId, workspaceId, planEnabled])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -414,6 +447,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
     setSearch('')
     setWelcome(false)
     setShowArchived(false)
+    loadDraft(null)
     if (!accountId) {
       setLoading(false)
       return () => { active = false }
@@ -543,7 +577,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
       if (signal.aborted || version !== selection.current) return
       applySavedConversation(result)
       setView('chat')
-      setDraft('')
+      loadDraft(result.conversation.id)
     } catch (failure) {
       if (!signal.aborted && version === selection.current) setError(failure.message)
     } finally {
@@ -558,7 +592,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
     setConversation(null)
     setMessages([])
     setView('chat')
-    setDraft('')
+    loadDraft(null)
     setError('')
     setLoading(false)
   }
@@ -579,6 +613,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
       setConversation(fork)
       setMessages([])
       setView('chat')
+      loadDraft(fork.id)
       setShowArchived(false)
       setSearch('')
       setConversations(current => [fork, ...current.filter(chat => !chat.archived)])
@@ -622,6 +657,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
         activeConversation = result.conversation
         setConversation(activeConversation)
         setConversations(chats => [activeConversation, ...chats])
+        moveComposerDraft(activeConversation.id)
       }
       setUnconfirmedTurns(ids => [...ids, activeConversation.id])
       const result = await api.sendMessage(activeConversation.id, content, filesEnabled, { signal })
@@ -643,7 +679,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
           if (!current()) return
           applySavedConversation(saved)
         } catch {
-          if (current()) setNotice('The saved transcript could not be loaded. Sending is paused in this chat until it refreshes. Use Reload to try again.')
+          if (current()) setNotice('The saved transcript could not be loaded. Use Reload to try again.')
         }
       }
     } finally {
@@ -985,8 +1021,13 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
               </DevScope>
               </header>
             </DevScope>
-            {(error || pollError || listPollError || defaultsError || notice || welcome) && (
+            {(error || pollError || listPollError || turnUnconfirmed || defaultsError || notice || welcome) && (
               <div className="chatgpt__banners column">
+                {turnUnconfirmed && !sending && (
+                  <div className="chatgpt__alert row" role="status">
+                    <span>Checking whether this turn was queued before allowing another message.</span>
+                  </div>
+                )}
                 {defaultsError && (
                   <div className="chatgpt__alert chatgpt__alert--error row" role="alert">
                     <span>Could not load new-chat defaults: {defaultsError}</span>
