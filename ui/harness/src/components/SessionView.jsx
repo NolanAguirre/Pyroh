@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Button, DevScope, ImageAttachments, Popup, SplitPane, useSubmitShortcut } from 'component-library'
+import { AudioDictationRecovery, Button, DevScope, ImageAttachments, Popup, SplitPane, useSubmitShortcut } from 'component-library'
 import { INPUT_COMMANDS, parseInputCommand } from 'prompt-triggers'
 import PromptInput from '../common/PromptInput'
 import useSessionEvents from '../useSessionEvents'
@@ -103,12 +103,13 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
   const dictation = useDictation({
     sessionId,
     mode,
-    onFinal: (text, delivery) => {
-      if (promptLocked.current || !text.trim()) return
+    onFinal: (text, delivery, { autoSubmit = true } = {}) => {
+      if (composerBusy || promptLocked.current) throw new Error('The composer is busy.')
+      if (!text.trim()) return
       const prev = promptRef.current
       const combined = prev && !/\s$/.test(prev) ? `${prev} ${text.trim()}` : `${prev}${text.trim()}`
       setPrompt(combined)
-      if (delivery || audioAutoSubmit) submitMessage(delivery || 'send', combined, true)
+      if (autoSubmit && (delivery || audioAutoSubmit)) submitMessage(delivery || 'send', combined, true)
     },
   })
 
@@ -312,8 +313,8 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
   const composerBusy = busy || Boolean(submission.pending) || submission.requestBusy
 
   useEffect(() => {
-    if (composerBusy) dictation.discard()
-  }, [composerBusy, dictation.discard])
+    if (composerBusy) dictation.interrupt()
+  }, [composerBusy, dictation.interrupt])
 
   const submitMessage = (delivery, prompt = promptRef.current, transcribed = false) => {
     if (composerBusy || promptLocked.current) return
@@ -699,7 +700,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
                     onPointerEnter={dictation.prepareMicrophone}
                     onFocus={dictation.prepareMicrophone}
                     onPointerDown={dictation.prepareMicrophone}
-                    disabled={composerBusy || dictation.pending || !dictation.supported}
+                    disabled={composerBusy || dictation.pending || dictation.recoverable || !dictation.supported}
                     aria-pressed={dictation.recording}
                     devId="hr5v2m8"
                     title={dictation.status || (dictation.recording ? 'Stop and transcribe' : 'Start dictation')}
@@ -755,6 +756,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
                 {dictation.error ? <p className="composer__error hint hint--error" role="alert">Dictation error: {dictation.error}</p> : null}
               </DevScope>
             )}
+            <AudioDictationRecovery dictation={dictation} />
           </footer>
         </DevScope>
         </SplitPane>

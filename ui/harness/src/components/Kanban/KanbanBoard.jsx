@@ -6,7 +6,7 @@ import TaskAttachments from './TaskAttachments'
 import CardRelationships from './CardRelationships'
 import CardAgentForm, { SpawnAgentButton } from './CardAgentForm'
 import { createCardHierarchy } from './hierarchy'
-import { Button, PopupDisplay, Matrix, FormInput, DevScope, Fold, FoldTrigger, FoldContent, SplitPane, useAudioDictation, useBrowserLocation } from 'component-library'
+import { AudioDictationRecovery, Button, PopupDisplay, Matrix, FormInput, DevScope, Fold, FoldTrigger, FoldContent, SplitPane, useAudioDictation, useBrowserLocation } from 'component-library'
 import api from '../../api'
 import { Icon, ICONS } from '../Session/icons'
 import KanbanQuery from './KanbanQuery'
@@ -31,7 +31,7 @@ const Editor = ({ devId, user, editor, boards, hierarchy, busy, error, onSave, o
     transcribeAudio: api.transcribeAudio,
     onFinal: text => setDescription(value => [value.trim(), text].filter(Boolean).join('\n\n')),
   })
-  const descriptionBlocked = dictation.recording || dictation.pending || description.length > 20000
+  const descriptionBlocked = dictation.recording || dictation.pending || dictation.recoverable || description.length > 20000
   const columns = boards.find((board) => board.id === boardId)?.boardColumnsByBoardId.nodes || []
   const validColumn = editor.kind !== 'card' || columns.some((column) => column.id === columnId)
   const children = hierarchy.getChildren(editor.item.id)
@@ -53,7 +53,7 @@ const Editor = ({ devId, user, editor, boards, hierarchy, busy, error, onSave, o
           <DevScope id="dw8r404"><label>Description<textarea rows={7} maxLength={20000} placeholder="Add a little more detail…" value={description} onChange={(event) => setDescription(event.target.value)} /></label></DevScope>
           <div className="kanban__description-actions row">
             <Button type="button" size="sm" variant={dictation.recording ? 'danger' : 'secondary'}
-              onClick={dictation.toggle} disabled={dictation.pending || !dictation.supported}
+              onClick={dictation.toggle} disabled={dictation.pending || dictation.recoverable || !dictation.supported}
               onPointerEnter={dictation.prepareMicrophone} onFocus={dictation.prepareMicrophone} onPointerDown={dictation.prepareMicrophone}
               aria-pressed={dictation.recording} aria-busy={dictation.pending} devId="kbdescriptionvoice">
               <Icon d={ICONS.mic} />{dictation.recording ? 'Stop and transcribe' : 'Dictate description'}
@@ -62,6 +62,7 @@ const Editor = ({ devId, user, editor, boards, hierarchy, busy, error, onSave, o
           </div>
           {dictation.status && <p role="status">{dictation.status}</p>}
           {dictation.error && <p className="kanban__error" role="alert">{dictation.error}</p>}
+          <AudioDictationRecovery dictation={dictation} />
           {description.length > 20000 && <p className="kanban__error" role="alert">Shorten the description to 20,000 characters before saving.</p>}
           <div className="kanban__advanced">
             <Fold>

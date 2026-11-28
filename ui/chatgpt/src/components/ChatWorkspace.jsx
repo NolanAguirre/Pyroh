@@ -14,6 +14,24 @@ import ForkConversation from './ForkConversation.jsx'
 import RenameConversation from '../common/RenameConversation.jsx'
 
 const api = createChatApi()
+const COMPOSER_DRAFT_KEY = 'chatgpt-composer-draft'
+
+const readComposerDraft = () => {
+  try {
+    return localStorage.getItem(COMPOSER_DRAFT_KEY) || ''
+  } catch {
+    return ''
+  }
+}
+
+const writeComposerDraft = value => {
+  try {
+    if (value) localStorage.setItem(COMPOSER_DRAFT_KEY, value)
+    else localStorage.removeItem(COMPOSER_DRAFT_KEY)
+  } catch {
+    return
+  }
+}
 
 const AccountTrigger = ({ accountName, connectionTone, connectionLabel, popup, onClick }) => {
   return (
@@ -151,12 +169,13 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
   const [metrics, setMetrics] = useState(null)
   const [metricsLoading, setMetricsLoading] = useState(false)
   const [metricsError, setMetricsError] = useState('')
-  const [draft, setDraftState] = useState('')
-  const draftRef = useRef('')
+  const [draft, setDraftState] = useState(readComposerDraft)
+  const draftRef = useRef(draft)
   const speechRef = useRef(null)
   const setDraft = value => {
     draftRef.current = value
     setDraftState(value)
+    writeComposerDraft(value)
   }
   const [search, setSearch] = useState('')
   const [error, setError] = useState('')
@@ -325,7 +344,6 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
     setModels([])
     setModel('')
     setReasoningEffort('medium')
-    setDraft('')
     setSearch('')
     setWelcome(false)
     setShowArchived(false)

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Button, useAudioDictation } from 'component-library'
+import { AudioDictationRecovery, Button, useAudioDictation } from 'component-library'
 import api from '../../api'
 import { Icon, ICONS } from '../Session/icons'
 import { client } from './client'
@@ -75,7 +75,7 @@ const RequestForm = ({ board, workspaceId }) => {
 
   const submit = async event => {
     event?.preventDefault()
-    if (sendingRef.current || dictation.recording || dictation.pending) return
+    if (sendingRef.current || dictation.recording || dictation.pending || dictation.recoverable) return
     const input = submission || { requestId: crypto.randomUUID(), boardId: board.id,
       ...(workspaceId ? { workspaceId } : {}), prompt: prompt.trim() }
     if (!input.prompt || input.prompt.length > 20000) return
@@ -119,16 +119,17 @@ const RequestForm = ({ board, workspaceId }) => {
     </label>
     {!submission && <div className="kanban-assistant__actions row">
       <Button type="button" size="sm" variant={dictation.recording ? 'danger' : 'secondary'}
-        onClick={dictation.toggle} disabled={sending || dictation.pending || !dictation.supported}
+        onClick={dictation.toggle} disabled={sending || dictation.pending || dictation.recoverable || !dictation.supported}
         onPointerEnter={dictation.prepareMicrophone} onFocus={dictation.prepareMicrophone} onPointerDown={dictation.prepareMicrophone}
         aria-pressed={dictation.recording} aria-busy={dictation.pending} devId="kbvoice">
         <Icon d={ICONS.mic} />{dictation.recording ? 'Stop and transcribe' : 'Dictate request'}
       </Button>
       {(dictation.recording || dictation.pending) && <Button type="button" size="sm" variant="secondary" onClick={dictation.discard} devId="kbcancelvoice">Discard recording</Button>}
-      <Button type="submit" size="sm" disabled={sending || dictation.recording || dictation.pending || !prompt.trim() || prompt.length > 20000} devId="kbsendrequest">Send request</Button>
+      <Button type="submit" size="sm" disabled={sending || dictation.recording || dictation.pending || dictation.recoverable || !prompt.trim() || prompt.length > 20000} devId="kbsendrequest">Send request</Button>
     </div>}
     {!submission && dictation.status && <p role="status">{dictation.status}</p>}
     {!submission && dictation.error && <p className="kanban__error" role="alert">{dictation.error}</p>}
+    {!submission && <AudioDictationRecovery dictation={dictation} />}
     {!submission && prompt.length > 20000 && <p className="kanban__error" role="alert">Shorten the request to 20,000 characters before sending.</p>}
     {submission && <p role="status">{sending ? 'Submitting request…' : rejected ? 'Request not sent.' : !job ? 'Checking request…' : job.status === 'running' ? 'Agent is updating this board…' : job.status === 'completed' ? 'Request finished.' : 'Request stopped.'}</p>}
     {error && <div className="kanban-assistant__feedback" role="alert">
