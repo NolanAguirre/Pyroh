@@ -18,6 +18,13 @@ const createFilesApi = (accountId, workspaceId = null, conversationId = null) =>
     return request(`/files?${query}`, { signal })
   }
 
+  const read = (path, signal) => {
+    const query = new URLSearchParams({ account_id: accountId, path })
+    if (workspaceId) query.set('workspace_id', workspaceId)
+    if (conversationId) query.set('conversation_id', conversationId)
+    return request(`/files/read?${query}`, { signal })
+  }
+
   const upload = async (path, files, signal) => {
     const uploaded = []
     for (const file of files) {
@@ -44,7 +51,10 @@ const createFilesApi = (accountId, workspaceId = null, conversationId = null) =>
     return { files: uploaded }
   }
 
-  return { list, upload }
+  return { list, read, upload }
 }
+
+// Strip citation line suffixes before decoding so encoded filename characters survive.
+export const fileLinkPath = href => decodeURIComponent(href.replace(/(?:#L?\d+(?:-L?\d+)?|:\d+(?::\d+|-\d+)?)$/i, '')).replace(/^(?:\.\/)+/, '')
 
 export default createFilesApi

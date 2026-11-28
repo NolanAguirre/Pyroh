@@ -1214,6 +1214,36 @@ select:focus,
   border: 0.0625rem solid var(--danger-border);
 }
 
+.file-view__panel {
+  width: min(64rem, 94vw);
+  max-width: 94vw;
+}
+
+.file-view {
+  gap: 1rem;
+  min-width: 0;
+}
+
+.file-view__title {
+  margin: 0;
+  padding-right: 2rem;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.file-view__content {
+  margin: 0;
+  padding: 1rem;
+  max-height: 70vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--bg);
+  border: 0.0625rem solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 0.875rem;
+}
+
 /* Tool Activity */
 .tool-activity {
   list-style: none;

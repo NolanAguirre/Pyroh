@@ -1103,6 +1103,8 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
                 {conversation ? <ChatMetrics metrics={metrics?.conversationId === conversation.id ? metrics : null} loading={metricsLoading} error={metricsError} /> : <p className="chatgpt__hint">Select a chat to see its context and token usage.</p>}
               </div>
             ) : <Transcript
+              accountId={accountId}
+              workspaceId={conversation ? conversation.workspace_id : workspaceId}
               speechRef={speechRef}
               conversationId={conversation?.id}
               devId="kt89bkl"

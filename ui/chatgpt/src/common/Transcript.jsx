@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
-import { Badge, DevScope } from 'component-library'
+import { AIOutput, Badge, DevScope } from 'component-library'
+import ChatFileLinks from '../components/ChatFileLinks.jsx'
 import ToolActivity from './ToolActivity.jsx'
 import { messageSpeechId } from './useSpeech.js'
 
@@ -38,7 +39,7 @@ const statusTones = {
   interrupted: 'warning',
 }
 
-const Transcript = ({ devId, messages, busy, modelName, filesEnabled, onSuggestion, conversationId, speechRef }) => {
+const Transcript = ({ devId, messages, busy, modelName, filesEnabled, onSuggestion, accountId, workspaceId, conversationId, speechRef }) => {
   const end = useRef(null)
   const follow = useRef(true)
 
@@ -52,6 +53,7 @@ const Transcript = ({ devId, messages, busy, modelName, filesEnabled, onSuggesti
   }
 
   return (
+    <ChatFileLinks key={`${accountId}:${workspaceId || '_default'}:${conversationId || ''}`} accountId={accountId} workspaceId={workspaceId} conversationId={conversationId}>
     <DevScope id={devId} state={{ busy, count: messages.length }}>
       <div ref={speechRef} className="transcript column" onScroll={trackScroll} role="log" aria-label="Chat transcript" aria-busy={busy}>
         <div className="transcript__inner column">
@@ -98,8 +100,10 @@ const Transcript = ({ devId, messages, busy, modelName, filesEnabled, onSuggesti
                     )}
                   </header>
                   <ToolActivity devId="9leqilq" activity={message.tool_activity} />
-                  <div className="message__content" data-speech-source-id={message.content ? messageSpeechId(conversationId, message.id) : undefined}>
-                    {message.content || (message.status === 'pending' ? 'Queued. Waiting to start…' : message.status === 'streaming' ? 'Working on your reply…' : message.tool_activity?.length ? 'File activity is shown above.' : 'No text was returned.')}
+                  <div className="message__content" data-speech-source-id={isUser && message.content ? messageSpeechId(conversationId, message.id) : undefined}>
+                    {message.content
+                      ? isUser ? message.content : <AIOutput text={message.content} sourceId={messageSpeechId(conversationId, message.id)} />
+                      : (message.status === 'pending' ? 'Queued. Waiting to start…' : message.status === 'streaming' ? 'Working on your reply…' : message.tool_activity?.length ? 'File activity is shown above.' : 'No text was returned.')}
                   </div>
                   {message.error && <p className="message__error">{message.error}</p>}
                 </article>
@@ -110,6 +114,7 @@ const Transcript = ({ devId, messages, busy, modelName, filesEnabled, onSuggesti
         </div>
       </div>
     </DevScope>
+    </ChatFileLinks>
   )
 }
 
