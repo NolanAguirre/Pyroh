@@ -32,6 +32,8 @@ const createFork = (source, options, writeDir = config.writeDir) => {
   // builder below excludes them, so nested history envelopes are never sent back.
   const events = raw.split('\n').filter(line => line.trim()).map(line => JSON.parse(line))
     .map(event => ({ ...event, inherited: true }))
+  const mcpSelection = options.fork?.kind === 'native'
+    ? require('./mcpSelection').initialize(source, writeDir, runs) : null
   const created = store.createSession(options, writeDir)
   try {
     const fork = { sourceSessionId: source.id, sourceRunId: ownRuns.at(-1)?.id || null, createdAt: Date.now(), ...options.fork,
@@ -49,6 +51,7 @@ const createFork = (source, options, writeDir = config.writeDir) => {
         status: 'preparing',
         claudePermissions: source.claudePermissions,
         providerConfiguration: source.providerConfiguration,
+        mcpSelection: { ...mcpSelection, ids: [...mcpSelection.ids] },
       } : {}),
       fork,
     }, writeDir)

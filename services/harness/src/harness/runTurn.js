@@ -15,6 +15,7 @@ const { sessionModel } = require('../prompt/context')
 const { actionsForPrompt, prependNotesWithProvenance } = require('../prompt/actions')
 const { publishPrompt } = require('./promptPublisher')
 const mcpRegistry = require('../registry/mcp')
+const mcpSelection = require('./mcpSelection')
 
 const addUsage = (total, usage) => {
   if (!usage) return total
@@ -37,14 +38,14 @@ const memoryServer = (session) => {
 
 // Harness tools for the driver: `list` holds the allowed ids, and each tool's
 // callback is only present when it is allowed. Providers deliver them their own way.
-// `mcpServers` ({ name, url }) holds the MCP-delivered tools; `extraMcpServers`
-// come from prompt trigger actions.
-const driverTools = ({ askUser, harnessTools, session, extraMcpServers = [] }) => {
+// `mcpServers` ({ name, url }) holds MCP tools resolved from current registrations
+// and live run credentials. Retained selection never grants tool permission.
+const driverTools = ({ askUser, harnessTools, session, extraMcpServers = [], selectedMcpIds = [] }) => {
   const list = Array.isArray(harnessTools) ? harnessTools : typeof askUser === 'function' ? ['ask_user'] : []
   const tools = { list }
   const mcpServers = [...extraMcpServers]
   if (list.includes('ask_user') && typeof askUser === 'function') tools.askUser = askUser
-  if (list.includes('create_memory')) mcpServers.push(memoryServer(session))
+  if (list.includes('create_memory') && selectedMcpIds.includes('harness:memory')) mcpServers.push(memoryServer(session))
   if (mcpServers.length) tools.mcpServers = mcpServers
   return tools
 }
@@ -168,6 +169,7 @@ const runOneTurn = async ({
   const allowedTools = inheritedConfiguration?.tools.list && Array.isArray(harnessTools)
     ? inheritedConfiguration.tools.list.filter(id => harnessTools.includes(id)) : harnessTools
   const requestedMcp = runId ? sessionStore.loadRun(session.id, runId, writeDir)?.queuedMessage?.mcpIncludes || [] : []
+  if (!promptFree && !textOnly) mcpSelection.initialize(session, writeDir)
   const selectMcp = (text, context) => {
     if (promptFree || textOnly) {
       if (requestedMcp.length) throw new Error('This turn does not permit registered MCP services')
@@ -177,23 +179,24 @@ const runOneTurn = async ({
       workspaceId: session.workspaceId, model: settings.model, mode: logicalMode, messageType,
       memoryAllowed: allowedTools?.includes('create_memory'), ...context }, requestedMcp)
     if (selection.rejected.length) throw new Error(`MCP continuation could not activate: ${selection.rejected.map(item => `${item.id}: ${item.reason}`).join(', ')}`)
+    mcpSelection.retain(session, selection.ids, writeDir)
     return selection
   }
   let selectedMcp = selectMcp(prompt, { first, appliedPromptIds: initialPromptIds })
-  // Only current declarations and settings select services. Saved configurations
-  // are evidence for removals, never an inclusion source.
+  // Saved names track removals. Legacy recovery maps them to canonical IDs once,
+  // but saved URLs are never used to activate a service.
   const managedMcpNames = new Set([...(previousTools?.mcpServers || []), ...(inheritedConfiguration?.tools.mcpServers || [])]
     .map(server => server.name).filter(name => ['harness_agents', MEMORY_SERVER_NAME, 'mcpdevid'].includes(name) || name.startsWith('harness_mcp_')))
   for (const name of [...(previousTools?.removedMcpServers || []), ...(inheritedConfiguration?.tools.removedMcpServers || [])]) {
     if (['harness_agents', MEMORY_SERVER_NAME, 'mcpdevid'].includes(name) || name.startsWith('harness_mcp_')) managedMcpNames.add(name)
   }
-  const agentServer = !textOnly ? delegation.open(session, runId, mode, {
+  const agentServer = !textOnly && (kanbanAssistant || selectedMcp.ids.includes('harness:agents')) ? delegation.open(session, runId, mode, {
     delegationAllowed: eligible && delegation.canDelegate(delegationSession),
   }) : null
   const extraMcpServers = [...selectedMcp.servers, ...(agentServer ? [agentServer] : [])]
   if (managed && session.provider === 'grok') onEvent?.({ type: 'status', status: 'Native spawning cannot be fully blocked by Grok; harness-only delegation is instructed.' })
   const configuredTools = {
-    ...(textOnly ? {} : driverTools({ askUser, harnessTools: allowedTools, session, extraMcpServers })),
+    ...(textOnly ? {} : driverTools({ askUser, harnessTools: allowedTools, session, extraMcpServers, selectedMcpIds: selectedMcp.ids })),
     disableNativeSpawning: promptFree || managed || Boolean(inheritedConfiguration?.tools.disableNativeSpawning),
     ...(promptFree ? { summaryOnly: true } : {}),
     ...(kanbanAssistant ? { kanbanOnly: true } : {}),
@@ -395,7 +398,8 @@ const runOneTurn = async ({
     const refreshMcp = async (text, context) => {
       const selection = selectMcp(text, context)
       const next = textOnly ? [] : driverTools({ askUser, harnessTools: allowedTools, session,
-        extraMcpServers: [...selection.servers, ...(agentServer ? [agentServer] : [])] }).mcpServers || []
+        selectedMcpIds: selection.ids,
+        extraMcpServers: [...selection.servers, ...(agentServer && (kanbanAssistant || selection.ids.includes('harness:agents')) ? [agentServer] : [])] }).mcpServers || []
       if (JSON.stringify(next) !== JSON.stringify(configuredTools.mcpServers)) {
         await driver.close()
         configuredTools.mcpServers = next

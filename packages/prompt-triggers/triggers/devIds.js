@@ -10,8 +10,8 @@ export const devIds = {
   id: 'devIds',
   label: 'Dev ids',
   description: 'Attaches the mcpdevid MCP server and explains dev ids.',
-  // The MCP list is fixed when the agent is created, so only its first
-  // prompt can fire it.
+  // Insert these instructions on the first prompt. The selected MCP remains
+  // available for the session, subject to current settings and permissions.
   scope: 'first',
   patterns: [
     new RegExp(`${VERBS}[^.?!\\n]{0,60}?${DEV_ID}`, 'gi'),

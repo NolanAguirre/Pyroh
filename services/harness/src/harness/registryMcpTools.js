@@ -8,7 +8,7 @@ const { invalid } = require('../registry/mcpValidation')
 const schema = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false })
 const tools = [
   { name: 'mcp_list', description: 'List registered HTTP MCP services and aliases in this session workspace, including effective settings. Does not connect to services.', inputSchema: schema({}) },
-  { name: 'mcp_include', description: 'Include a registered MCP service by canonical ID or alias in one queued continuation of this session. Tools cannot be added during the current turn. End this turn after requesting inclusion; the queued continuation reloads the provider with the service. Disabled, removed, or changed registrations are rechecked at activation. Does not change always-include settings.',
+  { name: 'mcp_include', description: 'Include a registered MCP service by canonical ID or alias for this session, starting with a queued continuation. Tools cannot be added during the current turn. End this turn after requesting inclusion; the queued continuation reloads the provider with the service. Disabled, removed, or changed registrations are rechecked at activation, and current settings and permissions apply on later turns. Does not change always-include settings.',
     inputSchema: schema({ service: { type: 'string', minLength: 1, maxLength: 200 },
       prompt: { type: 'string', minLength: 1, maxLength: 16000, description: 'Concrete work to continue after the service activates.' } }, ['service', 'prompt']) },
 ]
@@ -45,7 +45,7 @@ const handlers = {
       mcpIncludes: [{ id: entry.id, selectionVersion: entry.selectionVersion }] })
     return { serviceId: entry.id, alias: args.service, status: 'queued', activeNow: false,
       activation: 'queued-continuation', messageId: message.id,
-      instruction: 'End this turn. The queued continuation will resume this conversation with the service, subject to current settings. Do not poll or call the service in this turn.' }
+      instruction: 'End this turn. The queued continuation will activate the service for this session, subject to current settings and permissions on every turn. Do not poll or call the service in this turn.' }
   }),
 }
 

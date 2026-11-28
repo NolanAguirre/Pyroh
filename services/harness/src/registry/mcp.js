@@ -84,6 +84,9 @@ const lookup = (resolved, reference) => {
   if (!entry) throw validate.invalid(`Unknown registered MCP service: ${reference}`, 404)
   return entry
 }
+const availableFor = (entry, context) => entry.available
+  && (entry.id !== 'harness:dev-ids' || Boolean(context.workspaceId))
+  && (entry.id !== 'harness:memory' || Boolean(context.memoryAllowed && context.sourceSessionId))
 const evaluate = (resolved, text, context = {}, conditions = [], overlay) => {
   if (context.tokenOnly || context.textOnly) return []
   const applied = new Set(conditions.filter(condition => condition.effect === 'applied').map(condition => condition.id))
@@ -99,17 +102,17 @@ const evaluate = (resolved, text, context = {}, conditions = [], overlay) => {
     const matches = matchMcpKeywords(text, entry.effective.keywords)
     const triggers = [...new Set([...entry.effective.promptTriggers.filter(id => applied.has(id)), ...(referenced.get(entry.id) || [])])]
     const reasons = [
+      ...(context.selectedMcpIds?.includes(entry.id) ? ['session'] : []),
       ...(entry.effective.alwaysInclude ? ['alwaysInclude'] : []),
       ...(matches.length ? ['keyword'] : []),
       ...triggers.map(id => `prompt:${id}`),
     ]
     if (entry.id === 'harness:memory' && context.memoryAllowed) reasons.push('create_memory')
     if (!reasons.length) return null
-    const available = entry.available && (entry.id !== 'harness:dev-ids' || Boolean(context.workspaceId))
-      && (entry.id !== 'harness:memory' || Boolean(context.memoryAllowed && context.sourceSessionId))
+    const available = availableFor(entry, context)
     return { id: `mcp:${entry.id}`, serviceId: entry.id, label: entry.label, target: 'mcp', defaultOn: false,
       effect: entry.effective.enabled && available ? 'applied' : 'excluded', reasons, matches,
-      description: !entry.effective.enabled ? 'MCP service is disabled' : !available ? 'MCP prerequisites are missing' : 'Included for the next provider turn' }
+      description: !entry.effective.enabled ? 'MCP service is disabled' : !available ? 'MCP prerequisites are missing' : 'Selected for this session, subject to current settings and permissions' }
   }).filter(Boolean)
 }
 const workspaceForContext = context => context.workspace || (context.workspaceId
@@ -121,18 +124,19 @@ const forTurn = (session, text, context, requests = []) => {
   const resolved = resolve(workspace)
   const conditions = require('../prompt/conditions').evaluateConditions(text, { ...context, skipMcp: true })
   const overlay = require('../prompts/overlays').resolve(context)
-  const evaluation = evaluate(resolved, text, { ...context, sourceSessionId: session.sourceSessionId }, conditions, overlay)
+  const selectionContext = { ...context, sourceSessionId: session.sourceSessionId, selectedMcpIds: session.mcpSelection?.ids || [] }
+  const evaluation = evaluate(resolved, text, selectionContext, conditions, overlay)
   const selected = new Set(evaluation.filter(item => item.effect === 'applied').map(item => item.serviceId))
   const rejected = []
   for (const request of requests) {
     const entry = resolved.services.find(entry => entry.id === request.id)
-    if (!entry || entry.selectionVersion !== request.selectionVersion || !entry.effective.enabled || !entry.available || entry.locked) {
+    if (!entry || entry.selectionVersion !== request.selectionVersion || !entry.effective.enabled || !availableFor(entry, selectionContext) || entry.locked) {
       rejected.push({ id: request.id, reason: 'Registration or settings changed since inclusion was requested' })
       continue
     }
     selected.add(entry.id)
   }
-  const services = resolved.services.filter(entry => selected.has(entry.id))
+  const services = context.tokenOnly || context.textOnly ? [] : resolved.services.filter(entry => selected.has(entry.id))
   const servers = services.flatMap(entry => {
     if (entry.id === 'harness:dev-ids') return session.workspaceId && config.devIdMcpUrl
       ? [{ name: entry.name, url: `${config.devIdMcpUrl}/mcp/${[session.workspaceId, session.id].map(encodeURIComponent).join('/')}` }] : []
