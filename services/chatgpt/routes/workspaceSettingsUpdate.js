@@ -11,5 +11,6 @@ const workspaceSettingsUpdate = (sessions, store) => route(async (request, respo
       default_reasoning_effort: request.body?.default_reasoning_effort
     })
   })
+})
 
 export default workspaceSettingsUpdate
