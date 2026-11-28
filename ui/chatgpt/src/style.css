@@ -1068,7 +1068,7 @@ select:focus,
 }
 
 .transcript__inner {
-  max-width: 50rem;
+  max-width: 72rem;
   width: 100%;
   margin: 0 auto;
   gap: 1rem;
