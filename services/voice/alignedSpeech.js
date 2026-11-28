@@ -21,7 +21,13 @@ const alignedSpeech = async ({ source, tts, signal, speed, voice, speakerId, opt
     const wav = await tts.synthesize(sentence.text, signal, speed, voice, speakerId, options)
     signal.throwIfAborted()
     const timing = audio.append(wav)
-    segments.push({ start: sentence.start, end: sentence.end, ...timing, words: sentence.wordTiming.estimate(timing) })
+    segments.push({
+      start: sentence.start,
+      end: sentence.end,
+      startTime: timing.startTime,
+      endTime: timing.endTime,
+      words: sentence.wordTiming.estimate(timing),
+    })
   }
   signal.throwIfAborted()
   return { ...audio.finish(), segments, highlightExclusions: source.highlightExclusions || [], wordTiming: 'estimated' }

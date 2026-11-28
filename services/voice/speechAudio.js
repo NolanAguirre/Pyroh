@@ -41,6 +41,48 @@ const readPcm = audio => {
   return { format, parts, length, sampleRate, blockAlign }
 }
 
+const speechBounds = pcm => {
+  const windowFrames = Math.max(1, Math.round(pcm.sampleRate * 0.01))
+  const channels = pcm.blockAlign / 2
+  const windows = []
+  let frames = 0
+  let count = 0
+  let energy = 0
+  let peakEnergy = 0
+  const appendWindow = () => {
+    const meanEnergy = energy / (count * channels)
+    windows.push({ start: frames - count, end: frames, energy: meanEnergy })
+    peakEnergy = Math.max(peakEnergy, meanEnergy)
+    count = 0
+    energy = 0
+  }
+  for (const part of pcm.parts) {
+    for (let offset = 0; offset < part.length; offset += pcm.blockAlign) {
+      for (let channel = 0; channel < channels; channel += 1) {
+        const sample = part.readInt16LE(offset + channel * 2)
+        energy += sample * sample
+      }
+      frames += 1
+      count += 1
+      if (count === windowFrames) appendWindow()
+    }
+  }
+  if (count) appendWindow()
+  // Ignore quiet padding, retaining a window on either side for soft consonants.
+  const threshold = Math.max(16 * 16, peakEnergy * 0.02 * 0.02)
+  let first = null
+  let last = null
+  for (const window of windows) {
+    if (window.energy < threshold) continue
+    if (first === null) first = window.start
+    last = window.end
+  }
+  return {
+    startTime: first === null ? 0 : Math.max(0, first - windowFrames) / pcm.sampleRate,
+    endTime: last === null ? frames / pcm.sampleRate : Math.min(frames, last + windowFrames) / pcm.sampleRate,
+  }
+}
+
 const createSpeechAudio = () => {
   let format = null
   let sampleRate = 0
@@ -59,11 +101,17 @@ const createSpeechAudio = () => {
     format = Buffer.from(pcm.format)
     sampleRate = pcm.sampleRate
     const startTime = frames / sampleRate
+    const speech = speechBounds(pcm)
     frames += pcm.length / pcm.blockAlign
     length += pcm.length
     // Retain only PCM bytes, not potentially large ancillary WAV chunks.
     for (const part of pcm.parts) parts.push(Buffer.from(part))
-    return { startTime, endTime: frames / sampleRate }
+    return {
+      startTime,
+      endTime: frames / sampleRate,
+      speechStartTime: startTime + speech.startTime,
+      speechEndTime: startTime + speech.endTime,
+    }
   }
 
   const finish = () => {

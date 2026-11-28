@@ -51,9 +51,14 @@ const createSpeechWords = (sentence, dictionary) => {
   }
   totalWeight += pauseWeight(text.slice(cursor))
 
-  const estimate = ({ startTime, endTime }) => {
+  const estimate = ({ startTime, endTime, speechStartTime = startTime, speechEndTime = endTime }) => {
     // These are duration-weighted estimates, not acoustic or forced alignment.
-    const timeAt = weight => Math.min(endTime, Math.max(startTime, startTime + (endTime - startTime) * weight / totalWeight))
+    // Audio bounds already exclude outer pauses, so only weight pauses between words.
+    const firstWeight = words[0]?.weightStart || 0
+    const lastWeight = words[words.length - 1]?.weightEnd || totalWeight
+    const timeAt = weight => Math.min(speechEndTime, Math.max(speechStartTime,
+      speechStartTime + (speechEndTime - speechStartTime) * (weight - firstWeight) / (lastWeight - firstWeight)
+    ))
     return words.map(({ start, end, weightStart, weightEnd }) => ({
       start,
       end,
