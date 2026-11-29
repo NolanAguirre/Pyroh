@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { failure, logUnexpectedError, publicError } from './errors.js'
-import { conversationState, publicConversation, publicMessage } from './conversations.js'
+import { conversationState, publicConversation, publicMessage, REASONING_EFFORTS } from './conversations.js'
 import { createResponses } from './responses.js'
 import { createTurnQueue } from './turnQueue.js'
 import spellcheck from '../../spellcheck/lib/client.js'
@@ -229,9 +229,11 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
     })
   }
 
-  const send = (account, id, content, filesEnabled) => serialize(async () => {
+  const send = (account, id, content, filesEnabled, model, reasoningEffort) => serialize(async () => {
     if (stopping) throw failure(503, 'The service is stopping')
     if (filesEnabled !== undefined && typeof filesEnabled !== 'boolean') throw failure(400, 'files_enabled must be a boolean')
+    if (model !== undefined && (typeof model !== 'string' || !model || model.length > 200)) throw failure(400, 'Choose a model from the ChatGPT model catalog')
+    if (reasoningEffort !== undefined && (typeof reasoningEffort !== 'string' || !REASONING_EFFORTS.includes(reasoningEffort))) throw failure(400, 'Choose a reasoning effort')
     if (typeof content !== 'string' || !content.trim() || content.length > 200000) throw failure(400, 'Enter a message between 1 and 200000 characters')
     const controller = new AbortController()
     const untrack = oauth.track(account.id, controller)
@@ -241,6 +243,10 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
       connection = await pool.connect()
       await connection.query('BEGIN')
       await conversations.get(account.id, id, connection)
+      if (model !== undefined) {
+        const models = await provider.models(account)
+        if (!models.some(value => value.id === model)) throw failure(400, 'This model is not available for the selected ChatGPT account')
+      }
       const lock = await connection.query('SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0)) AS acquired', [`chatgpt.turn.${id}`])
       if (!lock.rows[0].acquired) throw failure(409, 'This conversation already has a queued or running response')
       if ([...jobs.values()].some(value => value.conversationId === id)) throw failure(409, 'This conversation already has a queued or running response')
@@ -261,8 +267,8 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
         userId,
         assistantId,
         settings: {
-          model: conversation.model,
-          reasoningEffort: conversation.reasoning_effort || 'medium',
+          model: model === undefined ? conversation.model : model,
+          reasoningEffort: reasoningEffort === undefined ? conversation.reasoning_effort || 'medium' : reasoningEffort,
           workspaceId: conversation.workspace_id,
           filesEnabled: filesEnabled ?? providerState.files_enabled ?? true,
           providerState
@@ -271,7 +277,7 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
       const user = await connection.query("INSERT INTO chatgpt.messages (id, conversation_id, role, status, content) VALUES ($1, $2, 'user', 'completed', $3) RETURNING *", [userId, id, content])
       const assistant = await connection.query("INSERT INTO chatgpt.messages (id, conversation_id, role, status) VALUES ($1, $2, 'assistant', 'pending') RETURNING *", [assistantId, id])
       const title = content.trim().replace(/\s+/g, ' ').slice(0, 80)
-      const changed = await connection.query("UPDATE chatgpt.conversations SET title = CASE WHEN $3 AND NOT COALESCE((provider_state->>'custom_title')::BOOLEAN, FALSE) THEN $2 ELSE title END, updated_at = NOW() WHERE id = $1 RETURNING *", [id, title, history.length === 0])
+      const changed = await connection.query("UPDATE chatgpt.conversations SET title = CASE WHEN $3 AND NOT COALESCE((provider_state->>'custom_title')::BOOLEAN, FALSE) THEN $2 ELSE title END, model = $4, reasoning_effort = $5, updated_at = NOW() WHERE id = $1 RETURNING *", [id, title, history.length === 0, job.settings.model, job.settings.reasoningEffort])
       // The file is fsynced before committing the transcript or acknowledging admission.
       await queue.write(job)
       controller.signal.throwIfAborted()

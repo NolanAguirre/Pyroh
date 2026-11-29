@@ -22,6 +22,8 @@ export const createResponses = (provider, files) => {
     const seenCalls = new Set()
     const contextOutput = []
     const requestContext = {
+      model,
+      reasoning: reasoningEffort ? { effort: reasoningEffort } : null,
       mode: 'replay',
       previous_response_id: null,
       instructions: instructions ?? (filesEnabled ? fileInstructions : null),
@@ -51,8 +53,8 @@ export const createResponses = (provider, files) => {
             ...(round === ROUND_LIMIT || seenCalls.size >= CALL_LIMIT ? { tool_choice: 'none' } : {})
           } : { tools: [] })
         }
-        if (reasoningEffort) options.reasoning = { ...options.reasoning, effort: reasoningEffort }
-        const body = await provider.open(token, model, input, signal, options)
+        if (requestContext.reasoning) options.reasoning = { ...requestContext.reasoning }
+        const body = await provider.open(token, requestContext.model, input, signal, options)
         await provider.consume(body, async (type, event) => {
           signal.throwIfAborted()
           if (type === 'response.output_text.delta' && typeof event.delta === 'string') {

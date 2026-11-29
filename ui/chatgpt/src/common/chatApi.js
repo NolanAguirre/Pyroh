@@ -33,8 +33,8 @@ const createChatApi = () => {
     return (await request(path, { ...options, method: 'POST', body: JSON.stringify(body) })).json()
   }
 
-  const sendMessage = async (id, content, filesEnabled = true, options = {}) => {
-    return post(`/conversations/${encodeURIComponent(id)}/messages`, { content, files_enabled: filesEnabled }, options)
+  const sendMessage = async (id, content, filesEnabled = true, model, reasoningEffort, options = {}) => {
+    return post(`/conversations/${encodeURIComponent(id)}/messages`, { content, files_enabled: filesEnabled, model, reasoning_effort: reasoningEffort }, options)
   }
 
   const exportUrl = id => `${base}/conversations/${encodeURIComponent(id)}/export`

@@ -168,8 +168,7 @@ const groupConversations = items => {
 
 const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy, beforeAccountChange }) => {
   const [models, setModels] = useState([])
-  const [model, setModel] = useState('')
-  const [reasoningEffort, setReasoningEffort] = useState('medium')
+  const [turnSelections, setTurnSelections] = useState(() => new Map())
   const [defaultsState, setDefaultsState] = useState(null)
   const [defaultsError, setDefaultsError] = useState('')
   const [defaultsReload, setDefaultsReload] = useState(0)
@@ -261,13 +260,28 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
   const accountId = auth?.authenticated ? auth.account?.id : null
   const planEnabled = Boolean(auth?.authenticated && auth.account?.plan_enabled)
   const defaultsReady = defaultsState?.version === defaultsVersion && defaultsState?.models === models && defaultsState?.accountId === accountId && defaultsState?.workspaceId === workspaceId
-  const activeModel = conversation?.model || model
+  const selectionScope = JSON.stringify([accountId, workspaceId || null])
+  const turnSelectionKey = conversation ? `${selectionScope}:${conversation.id}` : newDraft.current
+  const turnSelection = turnSelections.get(turnSelectionKey)
+  const activeModel = turnSelection?.model ?? conversation?.model ?? (defaultsReady ? defaultsState.model : '')
   const activeModelName = models.find(item => item.id === activeModel)?.name || activeModel
-  const activeReasoningEffort = conversation?.reasoning_effort || reasoningEffort
+  const activeReasoningEffort = turnSelection?.reasoningEffort ?? conversation?.reasoning_effort ?? (defaultsReady ? defaultsState.reasoningEffort : 'medium')
   const activeReasoningEffortName = REASONING_EFFORTS.find(item => item.id === activeReasoningEffort)?.name || activeReasoningEffort
+  const modelAvailable = models.some(item => item.id === activeModel)
+  const effortAvailable = REASONING_EFFORTS.some(item => item.id === activeReasoningEffort)
+  const selectionError = activeModel && !modelAvailable
+    ? `Model "${activeModel}" is unavailable. Select an available model before sending.`
+    : !effortAvailable ? 'This thinking effort is unavailable. Select an effort before sending.' : ''
+  const saveTurnSelection = (key, value) => {
+    setTurnSelections(current => new Map(current).set(key, value))
+  }
+  const chooseTurnSettings = value => {
+    saveTurnSelection(turnSelectionKey, { model: activeModel, reasoningEffort: activeReasoningEffort, ...value })
+  }
   const turnStatus = messages.find(message => message.role === 'assistant' && ['pending', 'streaming'].includes(message.status))?.status
   const turnBusy = Boolean(turnStatus)
   const turnUnconfirmed = unconfirmedTurns.includes(conversation?.id)
+  const settingsDisabled = sending || turnBusy || turnUnconfirmed || loading || acting || !planEnabled || !models.length || (!conversation && !defaultsReady)
   const turnLabel = sending ? 'Submitting' : turnStatus === 'pending' ? 'Queued' : turnStatus === 'streaming' ? 'Running' : ''
   const applySavedConversation = useCallback(result => {
     setConversation(current => JSON.stringify(current) === JSON.stringify(result.conversation) ? current : result.conversation)
@@ -461,8 +475,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
     setMessages([])
     setConversations([])
     setModels([])
-    setModel('')
-    setReasoningEffort('medium')
+    setTurnSelections(new Map())
     setSearch('')
     setView('chat')
     setNotice('')
@@ -515,9 +528,14 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
         if (result.account_id !== accountId || result.workspace_id !== (workspaceId || null)) throw new Error('The selected account or workspace changed. Reload the page.')
         const preferredModel = result.effective_settings.default_model
         const preferredEffort = result.effective_settings.default_reasoning_effort
-        setModel(models.some(item => item.id === preferredModel) ? preferredModel : models[0].id)
-        setReasoningEffort(REASONING_EFFORTS.some(item => item.id === preferredEffort) ? preferredEffort : 'medium')
-        setDefaultsState({ version: defaultsVersion, models, accountId, workspaceId })
+        setDefaultsState({
+          version: defaultsVersion,
+          models,
+          accountId,
+          workspaceId,
+          model: preferredModel ?? models[0].id,
+          reasoningEffort: preferredEffort ?? 'medium',
+        })
       } catch (failure) {
         if (!controller.signal.aborted) setDefaultsError(failure.message)
       }
@@ -613,7 +631,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
     if (acting) return
     dictation.discard()
     selection.current += 1
-    newDraft.current = {}
+    if (newDraft.current.submitted) newDraft.current = {}
     setConversation(null)
     setMessages([])
     setView('chat')
@@ -662,7 +680,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
 
   const send = async (event, transcribedDraft) => {
     event?.preventDefault()
-    if (isSending() || turnBusy || turnUnconfirmed || loading || acting || !planEnabled || !activeModel || (!conversation && !defaultsReady)) return
+    if (isSending() || turnBusy || turnUnconfirmed || loading || acting || !planEnabled || !modelAvailable || !effortAvailable || (!conversation && !defaultsReady)) return
     if (transcribedDraft === undefined && dictation.finishForSubmit('send')) return
     const submittedDraft = transcribedDraft ?? draftRef.current
     const content = submittedDraft.trim()
@@ -671,18 +689,28 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
     if (signal.aborted) return
     const version = ++selection.current
     const current = () => !signal.aborted && version === selection.current
-    const turn = { workspaceId, conversationId: conversation?.id || null, draft: newDraft.current }
+    const turn = {
+      workspaceId,
+      conversationId: conversation?.id || null,
+      draft: newDraft.current,
+      settings: { model: activeModel, reasoningEffort: activeReasoningEffort },
+    }
+    saveTurnSelection(turnSelectionKey, turn.settings)
     updateSubmissions(turns => [...turns, turn])
     if (turn.conversationId) turnVersions.current.set(turn.conversationId, turn)
     setError('')
     setNotice('')
     let activeConversation = conversation
     // Reserve the new-chat draft so another new chat can be composed during creation.
-    if (!activeConversation) setDraft('')
+    if (!activeConversation) {
+      turn.draft.submitted = true
+      setDraft('')
+    }
     try {
       if (!activeConversation) {
-        const result = await api.post('/conversations', { account_id: accountId, model, reasoning_effort: reasoningEffort, workspace_id: workspaceId || null })
+        const result = await api.post('/conversations', { account_id: accountId, model: turn.settings.model, reasoning_effort: turn.settings.reasoningEffort, workspace_id: workspaceId || null })
         activeConversation = result.conversation
+        saveTurnSelection(`${selectionScope}:${activeConversation.id}`, turn.settings)
         turn.conversationId = activeConversation.id
         turnVersions.current.set(activeConversation.id, turn)
         updateSubmissions(turns => [...turns])
@@ -695,7 +723,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
       }
       setUnconfirmedTurns(ids => [...ids.filter(id => id !== activeConversation.id), activeConversation.id])
       // Enqueue belongs to this conversation and must survive selection changes.
-      const result = await api.sendMessage(activeConversation.id, content, filesEnabled)
+      const result = await api.sendMessage(activeConversation.id, content, filesEnabled, turn.settings.model, turn.settings.reasoningEffort)
       saveSubmittedDraft(activeConversation.id, '', submittedDraft)
       if (!current()) return
       setUnconfirmedTurns(ids => ids.filter(id => id !== activeConversation.id))
@@ -716,6 +744,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
           if (current()) setNotice('The saved transcript could not be loaded. Use Reload to try again.')
         }
       } else {
+        turn.draft.submitted = false
         saveSubmittedDraft(null, submittedDraft, '')
       }
     } finally {
@@ -1027,9 +1056,9 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
                   <DevScope id="u8owjom" state={{ model: activeModel }}>
                     <label className="row chatgpt__model">
                       <span className="chatgpt__control-label">Model</span>
-                      <select value={activeModel} onChange={event => setModel(event.target.value)} disabled={Boolean(conversation) || sending || loading || !models.length || !defaultsReady}>
-                        {!models.length && !conversation && <option value="">{accountId ? 'No models available' : 'Sign in to choose'}</option>}
-                        {conversation && !models.some(item => item.id === conversation.model) && <option value={conversation.model}>{conversation.model}</option>}
+                      <select value={activeModel} onChange={event => chooseTurnSettings({ model: event.target.value })} disabled={settingsDisabled}>
+                        {!activeModel && <option value="">{accountId ? 'Choose a model' : 'Sign in to choose'}</option>}
+                        {activeModel && !modelAvailable && <option value={activeModel}>{activeModel} (unavailable)</option>}
                         {models.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
                       </select>
                     </label>
@@ -1037,8 +1066,8 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
                   <DevScope id="rffrt9k" state={{ reasoningEffort: activeReasoningEffort }}>
                     <label className="row chatgpt__effort">
                       <span className="chatgpt__control-label">Effort</span>
-                      <select value={activeReasoningEffort} onChange={event => setReasoningEffort(event.target.value)} disabled={Boolean(conversation) || sending || loading || !planEnabled || !defaultsReady}>
-                        {conversation && !REASONING_EFFORTS.some(item => item.id === conversation.reasoning_effort) && <option value={conversation.reasoning_effort}>{activeReasoningEffortName}</option>}
+                      <select value={activeReasoningEffort} onChange={event => chooseTurnSettings({ reasoningEffort: event.target.value })} disabled={settingsDisabled}>
+                        {!effortAvailable && <option value={activeReasoningEffort}>{activeReasoningEffortName} (unavailable)</option>}
                         {REASONING_EFFORTS.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
                       </select>
                     </label>
@@ -1055,8 +1084,13 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
               </DevScope>
               </header>
             </DevScope>
-            {(error || pollError || listPollError || turnUnconfirmed || defaultsError || notice || welcome) && (
+            {(error || pollError || listPollError || turnUnconfirmed || defaultsError || selectionError || notice || welcome) && (
               <div className="chatgpt__banners column">
+                {selectionError && (
+                  <div className="chatgpt__alert chatgpt__alert--error row" role="alert">
+                    <span>{selectionError}</span>
+                  </div>
+                )}
                 {turnUnconfirmed && !sending && (
                   <div className="chatgpt__alert row" role="status">
                     <span>Checking whether this turn was queued before allowing another message.</span>
@@ -1127,7 +1161,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
                 onSend={send}
                 dictation={dictation}
                 speech={speech}
-                disabled={!planEnabled || turnBusy || turnUnconfirmed || loading || acting || !activeModel || (!conversation && !defaultsReady)}
+                disabled={!planEnabled || turnBusy || turnUnconfirmed || loading || acting || !modelAvailable || !effortAvailable || (!conversation && !defaultsReady)}
                 sending={sending}
                 planEnabled={planEnabled}
                 modelName={activeModelName}
