@@ -70,7 +70,7 @@ export const createPairing = (pool, sessions, oauth) => {
       const result = await connection.query(`
         UPDATE chatgpt.pairing_codes
         SET redeemed_at = NOW(), redeemed_by_session_id = $2, updated_at = NOW()
-        WHERE secret_hash = $1 AND NOT deleted AND redeemed_at IS NULL AND expires_at > NOW()
+        WHERE secret_hash = $1 AND NOT deleted AND redeemed_at IS NULL AND expires_at > CLOCK_TIMESTAMP()
         RETURNING account_id, session_id
       `, [hash(secret), session.id])
       const pairing = result.rows[0]

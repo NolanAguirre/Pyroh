@@ -127,7 +127,7 @@ export const createOAuth = (pool, credentials, sessions, config) => {
     const selected = available.find(value => value.id === selectedId)
     const saved = selected ? await savedTokens(selected) : null
     const authenticated = Boolean(saved?.access_token && (saved.expires_at > Date.now() || saved.refresh_token))
-    const error = problems.get(session.id) || (!callbackAvailable ? 'OAuth callback listener is unavailable. Check CHATGPT_CALLBACK_PORT and restart the service.' : authenticated && !account.plan_enabled ? 'Signed in, but permission to use your ChatGPT plan was not granted. Connect this account again to enable it.' : undefined)
+    const error = problems.get(session.id) || (!authenticated && !account?.linked && !callbackAvailable ? 'OAuth callback listener is unavailable. Check CHATGPT_CALLBACK_PORT and restart the service.' : authenticated && !account.plan_enabled ? 'Signed in, but permission to use your ChatGPT plan was not granted. Connect this account again to enable it.' : undefined)
     return { authenticated, account, accounts, pending: pending.has(session.id), ...(error ? { error } : {}) }
   }
 
@@ -295,11 +295,11 @@ export const createOAuth = (pool, credentials, sessions, config) => {
         try {
           confirmed = await revoke(saved)
         } finally {
+          await credentials.remove(id)
           const connection = await pool.connect()
           try {
             await connection.query('BEGIN')
             await connection.query('SELECT id FROM chatgpt.accounts WHERE id = $1 FOR UPDATE', [id])
-            await credentials.remove(id)
             await connection.query('UPDATE chatgpt.account_grants SET deleted = TRUE, updated_at = NOW() WHERE account_id = $1 AND NOT deleted', [id])
             await connection.query('UPDATE chatgpt.pairing_codes SET deleted = TRUE, updated_at = NOW() WHERE account_id = $1 AND NOT deleted', [id])
             await connection.query('UPDATE chatgpt.local_sessions SET active_account_id = NULL, updated_at = NOW() WHERE active_account_id = $1', [id])
@@ -311,7 +311,7 @@ export const createOAuth = (pool, credentials, sessions, config) => {
             connection.release()
           }
         }
-        return { message: confirmed ? 'Signed out. Saved chats are retained.' : 'Signed out locally. Remote revocation was not confirmed. Disconnect this app in ChatGPT Settings. Saved chats are retained.' }
+        return { message: confirmed ? 'Signed out on all devices. Saved chats are retained.' : 'Signed out on all devices in Harness. Remote revocation was not confirmed. Disconnect this app in ChatGPT Settings. Saved chats are retained.' }
       })
     } finally {
       signingOut.delete(id)

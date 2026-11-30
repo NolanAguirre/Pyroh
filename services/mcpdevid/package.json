@@ -1,7 +1,7 @@
 {
   "name": "mcpdevid",
   "version": "1.0.0",
-  "description": "HTTP MCP server that issues unique dev ids",
+  "description": "Development ID storage and issuance API for Harness",
   "main": "index.js",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
