@@ -11,8 +11,8 @@ const writeFlags = constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | c
 const invalid = message => failure(400, message, 'attachment_error')
 const publicAttachment = ({ id, filename, size, mime, kind }) => ({ id, filename, size, mime, kind })
 
-export const createAttachments = stateDir => {
-  const root = resolve(stateDir, 'attachments')
+export const createAttachments = writeDir => {
+  const root = resolve(writeDir, 'chatgpt', 'attachments')
   const tickets = new Map()
 
   // Pin every directory component so symlinks cannot redirect reads or writes.
@@ -149,6 +149,7 @@ export const createAttachments = stateDir => {
   }
 
   const references = history => history.filter(message => message.role === 'user' && message.status === 'completed').flatMap(message => message.provider_response?.attachments || [])
+  const get = (accountId, conversationId, id, history) => load(accountId, conversationId, id, new Set(references(history).map(item => item.id)), true)
   const checkTotal = items => {
     if (items.reduce((sum, item) => sum + item.size, 0) > ATTACHMENT_TOTAL_LIMIT) throw invalid('Attachments in this chat exceed the 20 MiB replay limit. Use a new chat with fewer or smaller files.')
   }
@@ -190,5 +191,5 @@ export const createAttachments = stateDir => {
     }
     return input
   }
-  return { create, pending, put, prepare, input, limit: ATTACHMENT_FILE_LIMIT }
+  return { create, pending, put, get, prepare, input, limit: ATTACHMENT_FILE_LIMIT }
 }

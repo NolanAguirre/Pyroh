@@ -100,7 +100,7 @@ const Transcript = ({ devId, messages, busy, modelName, filesEnabled, onSuggesti
                       </Badge>
                     )}
                   </header>
-                  <AttachmentList attachments={message.attachments} />
+                  <AttachmentList attachments={message.attachments} accountId={accountId} conversationId={conversationId} />
                   <ToolActivity devId="9leqilq" activity={message.tool_activity} />
                   <div className="message__content" data-speech-source-id={isUser && message.content ? messageSpeechId(conversationId, message.id) : undefined}>
                     {message.content

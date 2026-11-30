@@ -1222,6 +1222,8 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
                 onDraft={setDraft}
                 onSend={send}
                 attachments={attachments.items}
+                accountId={accountId}
+                attachmentScope={attachments.scope}
                 attachmentsBlocked={attachments.blocked}
                 onAttach={addAttachments}
                 onRemoveAttachment={attachments.remove}

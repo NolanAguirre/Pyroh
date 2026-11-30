@@ -68,7 +68,7 @@ const useAttachments = ({ accountId, workspaceId, conversationId, messages }) =>
       try {
         const attachment = await api.uploadAttachment(id, accountId, item.file, { signal: controller.signal })
         if (controller.signal.aborted) throw new Error('Upload stopped. Remove the file and attach it again.')
-        update(key, current => current.map(entry => entry.key === item.key ? { ...entry, ...attachment, file: undefined, status: 'ready' } : entry))
+        update(key, current => current.map(entry => entry.key === item.key ? { ...entry, ...attachment, uploadConversationId: id, file: undefined, status: 'ready' } : entry))
       } catch (failure) {
         fail(key, [item], controller.signal.aborted ? 'Upload stopped. Remove the file and attach it again.' : failure.message)
       } finally {

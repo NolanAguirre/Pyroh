@@ -25,6 +25,28 @@
   overflow-wrap: anywhere;
 }
 
+.attachments__download {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.attachments__download:disabled {
+  opacity: 0.75;
+  text-decoration: none;
+  cursor: default;
+}
+
+.attachments__download:focus-visible {
+  outline: 0.125rem solid currentColor;
+  outline-offset: 0.125rem;
+}
+
 .attachments__status,
 .attachments__error {
   font-size: 0.75rem;

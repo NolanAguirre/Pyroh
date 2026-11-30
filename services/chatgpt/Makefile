@@ -17,6 +17,8 @@ help:
 	@echo "CHATGPT_CALLBACK_PORT defaults to 6018, bound only to 127.0.0.1."
 	@echo "OAuth callback: http://127.0.0.1:6018/auth/callback (use the configured callback port)."
 	@echo "CHATGPT_STATE_DIR defaults to ~/.local/state/harness/chatgpt; keep it private and persistent."
+	@echo "HARNESS_WRITE_DIR defaults to ~/.harness; attachments use <WriteDir>/chatgpt/attachments/<account-id>/<attachment-id>."
+	@echo "Attachment downloads require a session and X-ChatGPT-Account at GET /conversations/<chat-id>/attachments/<attachment-id>."
 	@echo "CHATGPT_FILES_DIR defaults to CHATGPT_STATE_DIR/files; files use <account-id>/<workspace-id>/ or <account-id>/_default/."
 	@echo "Legacy files directly under <account-id>/ stay untouched. Copy selected regular files into _default/ explicitly if needed."
 	@echo "File tools require Linux /proc/self/fd, limit text files to 256 KiB, and list up to 100 entries."

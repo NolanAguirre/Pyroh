@@ -437,7 +437,7 @@ const runOneTurn = async ({
         const selection = selectMcp(text, context)
         const next = textOnly ? [] : driverTools({ askUser: readOnly ? undefined : askUser, harnessTools: allowedTools, session,
           selectedMcpIds: selection.ids,
-          extraMcpServers: [...selection.servers, ...workspaceServers(selection), ...(agentServer && (kanbanAssistant || selection.ids.includes('harness:agents')) ? [agentServer] : [])] }).mcpServers || []
+          extraMcpServers: [...selection.servers, ...(agentServer && (kanbanAssistant || selection.ids.includes('harness:agents')) ? [agentServer] : []), ...workspaceServers(selection)] }).mcpServers || []
         const nextDefinitions = await discoverHarnessTools(next)
         if (JSON.stringify(next) !== JSON.stringify(configuredTools.mcpServers)
           || JSON.stringify(nextDefinitions) !== JSON.stringify(discoveredTools)) {

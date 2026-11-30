@@ -43,6 +43,14 @@ const createChatApi = () => {
     return result.attachment
   }
 
+  const downloadAttachment = async (id, attachmentId, accountId, { signal } = {}) => {
+    const response = await request(`/conversations/${encodeURIComponent(id)}/attachments/${encodeURIComponent(attachmentId)}`, {
+      signal,
+      headers: { 'X-ChatGPT-Account': accountId },
+    })
+    return response.blob()
+  }
+
   const exportUrl = id => `${base}/conversations/${encodeURIComponent(id)}/export`
 
   const transcribeAudio = async (audio, { signal } = {}) => {
@@ -153,7 +161,7 @@ const createChatApi = () => {
     return { ...decodeSpeech(await response.json(), text), playbackRate }
   }
 
-  return { get, post, sendMessage, uploadAttachment, exportUrl, transcribeAudio, synthesizeSpeech, getUiSettings, setUiSettings, getVoiceConfig, getTtsVoices, saveChatgptTtsSpeed, saveChatgptTranscriptFontSize, saveChatgptAudioAutoSubmit }
+  return { get, post, sendMessage, uploadAttachment, downloadAttachment, exportUrl, transcribeAudio, synthesizeSpeech, getUiSettings, setUiSettings, getVoiceConfig, getTtsVoices, saveChatgptTtsSpeed, saveChatgptTranscriptFontSize, saveChatgptAudioAutoSubmit }
 }
 
 export default createChatApi
