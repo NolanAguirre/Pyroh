@@ -16,17 +16,18 @@ const useWorkspaces = () => {
         setWorkspacesLoaded(true)
       })
       .catch(() => {
-        setWorkspaces([])
         setWorkspacesLoaded(true)
       })
   }, [])
 
   useEffect(() => {
     loadWorkspaces()
+    const timer = setInterval(loadWorkspaces, 3000)
     window.addEventListener('pyroh:remotes-changed', loadWorkspaces)
     window.addEventListener('focus', loadWorkspaces)
     window.addEventListener('online', loadWorkspaces)
     return () => {
+      clearInterval(timer)
       window.removeEventListener('pyroh:remotes-changed', loadWorkspaces)
       window.removeEventListener('focus', loadWorkspaces)
       window.removeEventListener('online', loadWorkspaces)
