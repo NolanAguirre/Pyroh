@@ -85,16 +85,32 @@ const createPlayback = onChange => {
     })
   }
   const play = async text => {
+    // Handle prefetch failures immediately, then report them in playback order.
+    const prepare = cursor => Promise.resolve().then(() => {
+      if (controller.signal.aborted) return null
+      return api.synthesizeSpeech(text, { signal: controller.signal, cursor })
+    }).then(
+      result => ({ result }),
+      error => ({ error }),
+    )
     let cursor = 0
+    await waitForResume()
+    if (controller.signal.aborted) return false
+    let pending = prepare(cursor)
     while (cursor !== null) {
       await waitForResume()
       if (controller.signal.aborted) return false
       setStatus('Preparing speech…')
-      const result = await api.synthesizeSpeech(text, { signal: controller.signal, cursor })
+      const prepared = await pending
+      await waitForResume()
+      if (controller.signal.aborted) return false
+      if (prepared.error) throw prepared.error
+      const { result } = prepared
       const nextCursor = result.nextCursor ?? null
       if (nextCursor !== null && (!Number.isSafeInteger(nextCursor) || nextCursor <= cursor)) {
         throw new Error('Invalid speech page cursor')
       }
+      pending = nextCursor === null ? null : prepare(nextCursor)
       if (!await playPage(result)) return false
       cursor = nextCursor
     }
