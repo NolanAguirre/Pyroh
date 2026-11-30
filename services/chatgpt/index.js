@@ -48,6 +48,7 @@ import fileRead from './routes/fileRead.js'
 import fileSave from './routes/fileSave.js'
 import workspaces from './routes/workspaces.js'
 import workspaceCreate from './routes/workspaceCreate.js'
+import mcp from './routes/mcp.js'
 
 const pool = new pg.Pool({
   connectionString: config.databaseUrl,
@@ -98,6 +99,7 @@ app.use((request, response, next) => {
   next()
 })
 app.use(sessions.load)
+app.all('/mcp', mcp(sessions))
 app.get('/auth', auth(oauth))
 app.post('/auth/start', authStart(oauth))
 app.post('/auth/select', authSelect(oauth))
@@ -135,6 +137,11 @@ app.use((error, request, response, next) => {
   const tooLarge = error.type === 'entity.too.large'
   if (!malformed && !tooLarge) logUnexpectedError(error, { boundary: 'http', route: request.route?.path || '<middleware>', method: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'].includes(request.method) ? request.method : '<other>' })
   if (response.headersSent) return next(error)
+  if (request.path === '/mcp' && (malformed || tooLarge)) return response.status(malformed ? 400 : 413).json({
+    jsonrpc: '2.0',
+    id: null,
+    error: { code: malformed ? -32700 : -32600, message: malformed ? 'Parse error: send valid JSON' : 'The request is too large' }
+  })
   response.status(malformed ? 400 : tooLarge ? 413 : error.safe ? error.status : 500).json({
     error: malformed ? 'Send a valid JSON request' : tooLarge ? 'The request is too large' : publicError(error),
     ...(error.safe && error.code ? { code: error.code } : {}),

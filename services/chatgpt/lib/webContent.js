@@ -1,5 +1,6 @@
 import { parentPort, workerData } from 'node:worker_threads'
-import { load, loadBuffer } from 'cheerio'
+import { loadBuffer } from 'cheerio'
+import { decodeBuffer } from 'encoding-sniffer'
 import TurndownService from 'turndown'
 
 const convert = () => {
@@ -38,9 +39,8 @@ const convert = () => {
     content = markdown.turndown(source || '').trim()
     format = 'markdown'
   } else {
-    // HTML defaults to Windows-1252 and honors meta encodings, like a browser.
-    const encoding = html && !charset ? loadBuffer(Buffer.from(buffer))._options?.encoding : null
-    content = new TextDecoder(charset || encoding?.defaultEncoding || 'utf-8').decode(buffer)
+    // Decode raw HTML without parsing or rewriting its markup.
+    content = html ? decodeBuffer(Buffer.from(buffer), { transportLayerEncodingLabel: charset }) : new TextDecoder(charset || 'utf-8').decode(buffer)
     format = html ? 'html' : 'text'
   }
   if (content.length > contentLimit) throw new Error('Converted content exceeds the 4 Mi character limit. Try raw: true.')

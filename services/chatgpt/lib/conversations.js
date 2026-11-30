@@ -51,7 +51,7 @@ export const publicMessage = row => ({
   status: row.status,
   created_at: row.created_at,
   tool_activity: (row.provider_response?.tool_activity || []).map(item => item.status === 'running' && row.status !== 'streaming'
-    ? { ...item, status: 'interrupted', result: { ok: false, error: 'The operation was interrupted. Read the file before retrying a write.' } }
+    ? { ...item, status: 'interrupted', result: { ok: false, error: item.name === 'fetch' ? 'The web fetch was interrupted.' : 'The operation was interrupted. Read the file before retrying a write.' } }
     : item),
   ...(row.error ? { error: row.error } : {})
 })

@@ -1335,6 +1335,13 @@ select:focus,
 
 .tool-activity__error {
   color: var(--danger-text);
+  overflow-wrap: anywhere;
+}
+
+.tool-activity__url {
+  font-size: 0.75rem;
+  color: var(--accent-bright);
+  overflow-wrap: anywhere;
 }
 
 .tool-activity__listing summary {

@@ -15,6 +15,7 @@ const CONTENT_LIMIT = 4 * 1024 * 1024
 const TIMEOUT_MS = 20000
 const REDIRECT_LIMIT = 5
 const ACTIVE_LIMIT = 8
+const BLOCKED_IPV6 = ['2001::/23', '2001:db8::/32', '2002::/16', '3fff::/20'].map(range => ipaddr.parseCIDR(range))
 const invalid = (message, code = 'fetch_error') => failure(400, message, code)
 const normalizeAddress = address => ipaddr.process(address).toString()
 
@@ -74,6 +75,8 @@ const publicAddress = address => {
   const parsed = ipaddr.parse(address)
   // Block mapped, transition, reserved and non-global IPv6 ranges as well as private IPv4.
   if (parsed.range() !== 'unicast' || (parsed.kind() === 'ipv6' && !parsed.match(ipaddr.parse('2000::'), 3))) return false
+  if (parsed.kind() === 'ipv6' && BLOCKED_IPV6.some(range => parsed.match(range))) return false
+  if (address === '168.63.129.16') return false
   return !Object.values(networkInterfaces()).flat().some(item => item && normalizeAddress(item.address) === normalizeAddress(address))
 }
 

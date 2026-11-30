@@ -1,5 +1,6 @@
 import { failure, providerFailure } from './errors.js'
 import { fileTools, fileInstructions } from './files.js'
+import { web, webTools, webInstructions } from './web.js'
 
 const ROUND_LIMIT = 30
 const CALL_LIMIT = 32
@@ -15,19 +16,21 @@ const addUsage = (total, value) => {
 }
 
 export const createResponses = (provider, files) => {
-  const run = async ({ token, model, input, signal, accountId, workspaceId, filesEnabled, instructions = null, tools = null, reasoningEffort = null, onDelta, onText, onState, onTool }) => {
+  const run = async ({ token, model, input, signal, accountId, workspaceId, filesEnabled, instructions = null, reasoningEffort = null, onDelta, onText, onState, onTool }) => {
     const session = filesEnabled ? files.createSession(accountId, workspaceId) : null
     const activity = []
     const rounds = []
     const seenCalls = new Set()
     const contextOutput = []
+    const currentInstructions = [filesEnabled ? fileInstructions : null, webInstructions].filter(Boolean).reduce((value, instruction) => value.includes(instruction) ? value : [value, instruction].filter(Boolean).join('\n\n'), instructions ?? '')
     const requestContext = {
       model,
       reasoning: reasoningEffort ? { effort: reasoningEffort } : null,
       mode: 'replay',
       previous_response_id: null,
-      instructions: instructions ?? (filesEnabled ? fileInstructions : null),
-      tools: tools ?? fileTools,
+      instructions: currentInstructions,
+      // Persisted definitions are historical context, not the current tool registry.
+      tools: [...(filesEnabled ? fileTools : []), ...webTools],
       files_enabled: filesEnabled
     }
     let usage = null
@@ -48,11 +51,9 @@ export const createResponses = (provider, files) => {
           store: false,
           ...(requestContext.instructions !== null ? { instructions: requestContext.instructions } : {}),
           include: ['reasoning.encrypted_content'],
-          ...(filesEnabled ? {
-            tools: requestContext.tools,
-            parallel_tool_calls: false,
-            ...(continuedEmptyResponse || round === ROUND_LIMIT || seenCalls.size >= CALL_LIMIT ? { tool_choice: 'none' } : {})
-          } : { tools: [] })
+          tools: requestContext.tools,
+          parallel_tool_calls: false,
+          ...(continuedEmptyResponse || round === ROUND_LIMIT || seenCalls.size >= CALL_LIMIT ? { tool_choice: 'none' } : {})
         }
         if (requestContext.reasoning) options.reasoning = { ...requestContext.reasoning }
         const body = await provider.open(token, requestContext.model, input, signal, options)
@@ -98,7 +99,7 @@ export const createResponses = (provider, files) => {
           if (!roundText.trim()) {
             if (continuedEmptyResponse || round === ROUND_LIMIT) {
               status = 'failed'
-              throw failure(502, 'OpenAI returned no visible reply. Review any file activity before retrying.', 'empty_response')
+              throw failure(502, 'OpenAI returned no visible reply. Review any tool activity before retrying.', 'empty_response')
             }
             continuedEmptyResponse = true
             const continuation = {
@@ -114,9 +115,9 @@ export const createResponses = (provider, files) => {
           await update()
           return
         }
-        if (!filesEnabled || continuedEmptyResponse || round === ROUND_LIMIT || seenCalls.size + calls.length > CALL_LIMIT) throw failure(502, 'The file tool call limit was reached. Send another message to continue.', 'tool_call_limit')
+        if (continuedEmptyResponse || round === ROUND_LIMIT || seenCalls.size + calls.length > CALL_LIMIT) throw failure(502, 'The tool call limit was reached. Send another message to continue.', 'tool_call_limit')
         for (const call of calls) {
-          if (!call.call_id || typeof call.call_id !== 'string' || seenCalls.has(call.call_id) || typeof call.name !== 'string' || typeof call.arguments !== 'string' || (call.status && call.status !== 'completed')) throw failure(502, 'OpenAI returned an invalid or duplicate file call', 'invalid_tool_call')
+          if (!call.call_id || typeof call.call_id !== 'string' || seenCalls.has(call.call_id) || typeof call.name !== 'string' || typeof call.arguments !== 'string' || (call.status && call.status !== 'completed')) throw failure(502, 'OpenAI returned an invalid or duplicate tool call', 'invalid_tool_call')
           seenCalls.add(call.call_id)
         }
         input.push(...terminal.output)
@@ -132,6 +133,7 @@ export const createResponses = (provider, files) => {
             call_id: call.call_id,
             name: call.name.slice(0, 100),
             path: typeof args?.path === 'string' ? args.path.slice(0, 1024) : null,
+            ...(typeof args?.url === 'string' ? { url: args.url.slice(0, 8192) } : {}),
             ...(typeof args?.query === 'string' ? { query: args.query.slice(0, 1024) } : {}),
             ...(typeof args?.mode === 'string' ? { mode: args.mode.slice(0, 20) } : {}),
             status: 'running'
@@ -139,7 +141,10 @@ export const createResponses = (provider, files) => {
           activity.push(item)
           await update()
           await onTool(item)
-          const result = await session.execute(call.name, args, signal)
+          const available = requestContext.tools.some(tool => tool.name === call.name)
+          const result = !available ? { ok: false, error: 'This tool is not available in this turn.' }
+            : webTools.some(tool => tool.name === call.name) ? await web.execute(call.name, args, signal)
+              : await session.execute(call.name, args, signal)
           const { content, ...metadata } = result
           item.status = result.ok ? 'completed' : 'failed'
           item.result = metadata
@@ -155,7 +160,7 @@ export const createResponses = (provider, files) => {
       for (const item of activity) {
         if (item.status !== 'running') continue
         item.status = 'interrupted'
-        item.result = { ok: false, error: 'The operation was interrupted. Read the file before retrying a write.' }
+        item.result = { ok: false, error: item.name === 'fetch' ? 'The web fetch was interrupted.' : 'The operation was interrupted. Read the file before retrying a write.' }
         await onTool(item).catch(() => {})
       }
       await update()

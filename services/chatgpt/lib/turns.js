@@ -139,7 +139,6 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
         workspaceId: job.settings.workspaceId,
         filesEnabled: job.settings.filesEnabled,
         instructions: providerState.instructions,
-        tools: providerState.tools,
         reasoningEffort: job.settings.reasoningEffort,
         onDelta: async delta => {
           partial += delta
@@ -167,7 +166,7 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
       report(error)
       if (error.providerStatus !== undefined || error.providerResponse) raw = { ...raw, body: error.providerResponse ?? null, http_status: error.providerStatus ?? error.status, request_id: error.requestId, content_type: error.contentType }
       const reason = controller.signal.aborted ? 'The response was interrupted.' : publicError(error)
-      const toolGuidance = raw?.tool_activity?.length ? ' Review saved tool activity and current files before retrying because file operations may already have completed.' : ''
+      const toolGuidance = raw?.tool_activity?.length ? ' Review saved tool activity before retrying. Any completed file changes remain saved.' : ''
       const message = `${reason}${partial.trim() ? ' The partial reply was saved.' : ''}${toolGuidance}`
       if (controller.signal.aborted) terminalStatus = 'interrupted'
       else if (!assistant || error.providerResponse && terminalStatus === 'interrupted') terminalStatus = 'failed'
