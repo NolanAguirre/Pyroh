@@ -229,6 +229,7 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
 
   const send = (account, id, content, filesEnabled, model, reasoningEffort, attachmentIds = []) => serialize(async () => {
     if (stopping) throw failure(503, 'The service is stopping')
+    await sessions.account(account.access_session_id, account.id)
     if (filesEnabled !== undefined && typeof filesEnabled !== 'boolean') throw failure(400, 'files_enabled must be a boolean')
     if (model !== undefined && (typeof model !== 'string' || !model || model.length > 200)) throw failure(400, 'Choose a model from the ChatGPT model catalog')
     if (reasoningEffort !== undefined && (typeof reasoningEffort !== 'string' || !REASONING_EFFORTS.includes(reasoningEffort))) throw failure(400, 'Choose a reasoning effort')
@@ -262,7 +263,7 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
         name: `${String(sequence).padStart(20, '0')}-${assistantId}.json`,
         state: 'queued',
         accountId: account.id,
-        sessionId: account.session_id,
+        sessionId: account.access_session_id,
         conversationId: id,
         userId,
         assistantId,
@@ -312,7 +313,7 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
         await reconcile(job)
         continue
       }
-      const result = await pool.query("SELECT m.status FROM chatgpt.messages AS m JOIN chatgpt.messages AS u ON u.id = $2 AND u.conversation_id = m.conversation_id AND u.role = 'user' AND u.status = 'completed' AND NOT u.deleted JOIN chatgpt.conversations AS c ON c.id = m.conversation_id JOIN chatgpt.accounts AS a ON a.id = c.account_id JOIN chatgpt.local_sessions AS s ON s.id = a.session_id WHERE m.id = $1 AND m.conversation_id = $3 AND m.role = 'assistant' AND NOT m.deleted AND c.account_id = $4 AND a.session_id = $5 AND NOT c.deleted AND NOT a.deleted AND NOT s.deleted AND s.expires_at > NOW()", [job.assistantId, job.userId, job.conversationId, job.accountId, job.sessionId])
+      const result = await pool.query("SELECT m.status FROM chatgpt.messages AS m JOIN chatgpt.messages AS u ON u.id = $2 AND u.conversation_id = m.conversation_id AND u.role = 'user' AND u.status = 'completed' AND NOT u.deleted JOIN chatgpt.conversations AS c ON c.id = m.conversation_id JOIN chatgpt.accounts AS a ON a.id = c.account_id JOIN chatgpt.local_sessions AS s ON s.id = $5 WHERE m.id = $1 AND m.conversation_id = $3 AND m.role = 'assistant' AND NOT m.deleted AND c.account_id = $4 AND (a.session_id = s.id OR EXISTS (SELECT 1 FROM chatgpt.account_grants AS g WHERE g.account_id = a.id AND g.session_id = s.id AND NOT g.deleted)) AND NOT c.deleted AND NOT a.deleted AND NOT s.deleted AND s.expires_at > NOW()", [job.assistantId, job.userId, job.conversationId, job.accountId, job.sessionId])
       if (result.rows[0]?.status !== 'pending') await reconcile(job)
     }
     const pending = [...jobs.values()].filter(job => job.state === 'queued').map(job => job.assistantId)
@@ -329,17 +330,18 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
     timer.unref()
     kick()
   }
-  const cancelAccount = accountId => serialize(async () => {
-    if (active?.job.accountId === accountId) active.controller.abort()
+  const cancel = (accountId, sessionId) => serialize(async () => {
+    const matches = job => job.accountId === accountId && (!sessionId || job.sessionId === sessionId)
+    if (active && matches(active.job)) active.controller.abort()
     let cancellationError
     for (const job of jobs.values()) {
-      if (job.accountId !== accountId) continue
+      if (!matches(job)) continue
       if (job.state === 'running') {
         job.cancelled = true
         continue
       }
       job.state = 'interrupted'
-      job.error = 'This account was signed out before the response started.'
+      job.error = sessionId ? 'This device was disconnected before the response started.' : 'This account was signed out before the response started.'
       // Keep the cancellation durable even if transcript persistence is unavailable.
       let durable = false
       try {
@@ -357,6 +359,8 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
     }
     if (cancellationError) throw failure(503, 'Queued responses could not be cancelled durably. Try signing out again.')
   })
+  const cancelAccount = accountId => cancel(accountId)
+  const cancelSession = (accountId, sessionId) => cancel(accountId, sessionId)
   const stop = async () => {
     stopping = true
     clearInterval(timer)
@@ -364,5 +368,5 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
     await serial
     await worker
   }
-  return { send, initialize, start, cancelAccount, stop }
+  return { send, initialize, start, cancelAccount, cancelSession, stop }
 }

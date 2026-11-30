@@ -94,7 +94,7 @@ const ensureNativeFork = async (source, { mode, workspaceId, prompt, images, ret
     // particularly a parent's authenticated Harness URL. The first child turn
     // resolves its own live registry and credentials.
     const removedMcpServers = [...new Set([...(tools.removedMcpServers || []), ...(tools.mcpServers || []).map(server => server.name)])]
-      .filter(name => ['harness_agents', 'harness_memory', 'mcpdevid'].includes(name) || name.startsWith('harness_mcp_'))
+      .filter(name => ['harness_agents', 'harness_mcp', 'harness_memory', 'mcpdevid'].includes(name) || name.startsWith('harness_mcp_'))
     driver = createDriver({
       provider: session.provider, writeDir, codex: session.codex, claude: session.claude,
       permissions: session.claudePermissions,

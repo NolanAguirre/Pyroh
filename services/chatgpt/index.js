@@ -4,6 +4,7 @@ import { config } from './lib/config.js'
 import { createCredentials } from './lib/credentials.js'
 import { createSessions } from './lib/sessions.js'
 import { createOAuth } from './lib/oauth.js'
+import { createPairing } from './lib/pairing.js'
 import { createProvider } from './lib/provider.js'
 import { createConversations } from './lib/conversations.js'
 import { createSettings } from './lib/settings.js'
@@ -24,6 +25,9 @@ import auth from './routes/auth.js'
 import authStart from './routes/authStart.js'
 import authSelect from './routes/authSelect.js'
 import authLogout from './routes/authLogout.js'
+import authPairingCreate from './routes/authPairingCreate.js'
+import authPairingRedeem from './routes/authPairingRedeem.js'
+import authDisconnect from './routes/authDisconnect.js'
 import authCallback from './routes/authCallback.js'
 import models from './routes/models.js'
 import conversations from './routes/conversations.js'
@@ -58,6 +62,7 @@ pool.on('error', () => console.error('Database connection unavailable'))
 const credentials = createCredentials(config.stateDir)
 const sessions = createSessions(pool, config)
 const oauth = createOAuth(pool, credentials, sessions, config)
+const pairing = createPairing(pool, sessions, oauth)
 const provider = createProvider(oauth, config)
 const workspaceStore = createWorkspaces(pool)
 const settingsStore = createSettings(pool, workspaceStore, provider)
@@ -96,6 +101,9 @@ app.get('/auth', auth(oauth))
 app.post('/auth/start', authStart(oauth))
 app.post('/auth/select', authSelect(oauth))
 app.post('/auth/logout', authLogout(oauth))
+app.post('/auth/pairing', authPairingCreate(pairing))
+app.post('/auth/pairing/redeem', authPairingRedeem(pairing, oauth))
+app.post('/auth/disconnect', authDisconnect(pairing, oauth, turns))
 app.get('/models', models(sessions, provider))
 app.get('/settings', settings(sessions, settingsStore))
 app.post('/settings', settingsUpdate(sessions, settingsStore))

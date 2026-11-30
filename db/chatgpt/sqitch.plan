@@ -11,3 +11,4 @@ v1.006.0 [v1.005.0] 2026-11-27T01:00:00Z nolan <nolan@nolan> # add account defau
 v1.007.0 [v1.006.0] 2026-11-27T07:40:00Z nolan <nolan@nolan> # add conversation reasoning effort
 v1.008.0 [v1.007.0] 2026-11-27T07:49:44Z nolan <nolan@nolan> # add account default model and reasoning effort
 v1.009.0 [v1.008.0] 2026-11-28T01:57:06Z nolan <nolan@nolan> # add workspace default model and reasoning overrides
+v1.010.0 [v1.009.0] 2026-11-29T00:00:00Z nolan <nolan@nolan> # add device account grants and single-use pairing

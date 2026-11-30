@@ -47,8 +47,22 @@ export const createSessions = (pool, config) => {
       next(failure(503, 'The chat database is unavailable or needs its Sqitch changes deployed'))
     }
   }
-  const account = async (sessionId, accountId) => {
-    const result = await pool.query('SELECT a.* FROM chatgpt.accounts AS a JOIN chatgpt.local_sessions AS s ON s.id = a.session_id WHERE a.id = $1 AND a.session_id = $2 AND NOT a.deleted AND NOT s.deleted AND s.expires_at > NOW()', [accountId, sessionId])
+  const accessibleAccounts = `
+    SELECT a.*, s.id AS access_session_id, a.session_id = s.id AS is_owner
+    FROM chatgpt.accounts AS a
+    JOIN chatgpt.local_sessions AS s ON s.id = $1
+    WHERE NOT a.deleted AND NOT s.deleted AND s.expires_at > NOW()
+      AND (a.session_id = s.id OR EXISTS (
+        SELECT 1 FROM chatgpt.account_grants AS g
+        WHERE g.account_id = a.id AND g.session_id = s.id AND NOT g.deleted
+      ))
+  `
+  const list = async sessionId => {
+    const result = await pool.query(`${accessibleAccounts} ORDER BY a.created_at, a.id`, [sessionId])
+    return result.rows
+  }
+  const account = async (sessionId, accountId, connection = pool) => {
+    const result = await connection.query(`${accessibleAccounts} AND a.id = $2`, [sessionId, accountId])
     if (!result.rows[0]) throw failure(404, 'Saved account not found')
     return result.rows[0]
   }
@@ -58,5 +72,5 @@ export const createSessions = (pool, config) => {
     if (!id) throw failure(401, 'Choose a saved account or sign in with ChatGPT')
     return account(request.localSession.id, id)
   }
-  return { guard, load, account, selected }
+  return { guard, load, account, selected, list }
 }
