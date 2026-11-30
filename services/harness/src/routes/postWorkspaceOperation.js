@@ -1,6 +1,7 @@
 const config = require('../config')
 const delegation = require('../harness/delegation')
 const { createWorkspaceWithRetry } = require('../store/workspaceStore')
+
 module.exports = (req, res, next) => {
   try {
     const token = /^Bearer ([a-f0-9]{64})$/.exec(req.get('authorization') || '')?.[1]

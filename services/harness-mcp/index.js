@@ -4,10 +4,9 @@ const { createMcpRoute } = require('./routes/mcp')
 
 const createApp = () => {
   const app = express()
-  app.use(express.json({ limit: '4mb' }))
   app.get('/health', require('./routes/health'))
-  app.all('/mcp/agents/:token', require('./routes/agents'))
-  app.all('/mcp/:token', createMcpRoute())
+  app.all('/mcp/agents/:token', express.json({ limit: '4mb' }), require('./routes/agents'))
+  app.all('/mcp/:token', express.json({ limit: '64kb', inflate: false }), createMcpRoute())
   app.use((err, _req, res, _next) => {
     const status = err.status || 500
     res.status(status).json({ error: status === 400 ? 'Invalid JSON request' : status === 413 ? 'Request body too large' : 'Request failed' })
