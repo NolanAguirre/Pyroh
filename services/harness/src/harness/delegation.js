@@ -293,6 +293,7 @@ const spawn = (context, args) => withLock(context.sessionId, context.runId, (fil
   if (statesFor(context.sessionId).flatMap(({ state: item }) => Object.values(item.children || {}))
     .filter(child => !describe(child).done || childHasWork(child)).length >= 4) fail('Child limit reached: at most four active children per parent session')
   const parent = store.loadSession(context.sessionId, config.writeDir)
+  if (internalReadOnly.isReadOnly(parent) && dontReturn) fail('Digest exploration must return child results before publication')
   assertSpawnDepth(parent)
   const target = targetFor(parent, state, args)
   const child = { childKind: 'delegation', requestHash, task: args.task, dontReturn, parentSessionId: parent.id, parentRunId: context.runId, resultId: `${context.runId}:${key}`, createdAt: Date.now(),

@@ -232,7 +232,7 @@ const runOneTurn = async ({
     const extraMcpServers = [...selectedMcp.servers, ...(agentServer ? [agentServer] : []), ...workspaceServers(selectedMcp)]
     if (managed && session.provider === 'grok') onEvent?.({ type: 'status', status: 'Native spawning cannot be fully blocked by Grok; harness-only delegation is instructed.' })
     const configuredTools = {
-      ...(textOnly ? {} : driverTools({ askUser, harnessTools: allowedTools, session, extraMcpServers, selectedMcpIds: selectedMcp.ids })),
+      ...(textOnly ? {} : driverTools({ askUser: readOnly ? undefined : askUser, harnessTools: allowedTools, session, extraMcpServers, selectedMcpIds: selectedMcp.ids })),
       disableNativeSpawning: promptFree || managed || Boolean(inheritedConfiguration?.tools.disableNativeSpawning),
       ...(promptFree ? { summaryOnly: true } : {}),
       ...(kanbanAssistant ? { kanbanOnly: true } : {}),
@@ -435,7 +435,7 @@ const runOneTurn = async ({
       if (assembled.text !== prompt) onPromptRewrite?.(assembled.text, assembled)
       const refreshMcp = async (text, context) => {
         const selection = selectMcp(text, context)
-        const next = textOnly ? [] : driverTools({ askUser, harnessTools: allowedTools, session,
+        const next = textOnly ? [] : driverTools({ askUser: readOnly ? undefined : askUser, harnessTools: allowedTools, session,
           selectedMcpIds: selection.ids,
           extraMcpServers: [...selection.servers, ...workspaceServers(selection), ...(agentServer && (kanbanAssistant || selection.ids.includes('harness:agents')) ? [agentServer] : [])] }).mcpServers || []
         const nextDefinitions = await discoverHarnessTools(next)

@@ -18,8 +18,8 @@ export const createSessions = (pool, config) => {
     if (!allowedHosts.has(host) || (origin && !config.allowedOrigins.has(origin)) || request.get('sec-fetch-site') === 'cross-site') {
       return next(failure(403, 'This browser origin is not allowed'))
     }
-    // Upload PUTs carry raw file bytes and are authorized by their single-use token.
-    const upload = request.method === 'PUT' && request.path.startsWith('/uploads/')
+    // Upload PUTs carry raw file bytes and are authorized by their single-use token or pending attachment ticket.
+    const upload = request.method === 'PUT' && (request.path.startsWith('/uploads/') || request.path.startsWith('/attachments/'))
     if (!['GET', 'HEAD'].includes(request.method) && (!origin || (!upload && !request.is('application/json')))) {
       return next(failure(403, 'Use a same-origin JSON request'))
     }

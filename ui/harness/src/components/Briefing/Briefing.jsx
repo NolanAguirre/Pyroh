@@ -136,8 +136,8 @@ const Briefing = ({ briefing, onOpenSession }) => {
               Stop reading
             </Button>
           )}
-          <Button type="button" variant="secondary" size="sm" onClick={prune} disabled={requesting || pruning || !state}>
-            {pruning ? 'Requesting prune…' : 'Prune and summarize'}
+          <Button type="button" variant="secondary" size="sm" onClick={prune} disabled={requesting || pruning || prunePending || !state || (pruneJob?.status === 'failed' ? !pruneJob.retryable : !briefs.length || (briefs.length === 1 && briefs[0].id === pruneJob?.id))}>
+            {pruning ? 'Requesting digest…' : prunePending ? 'Summarizing…' : pruneJob?.status === 'failed' ? 'Retry digest' : 'Prune and summarize'}
           </Button>
           <Button variant="secondary" size="sm" onClick={refresh} disabled={requesting || pruning || Boolean(pending)}>Refresh briefing</Button>
           <Button variant="secondary" size="sm" onClick={close} aria-label="Close briefing">Close</Button>
@@ -147,7 +147,7 @@ const Briefing = ({ briefing, onOpenSession }) => {
         {requesting ? <p>Requesting briefing…</p> : pending ? <p>Generating briefing… Existing unread briefs remain below.</p> : !state && !error ? <p>Loading briefing…</p> : null}
         {pending && <p>Requested: <Timestamp value={pending.createdAt} /> · Snapshot: <Timestamp value={pending.snapshotAt} /></p>}
         {pruning && <p>Requesting prune and summary…</p>}
-        {prunePending && <p>Pruning and summarizing captured unread briefs… Requested: <Timestamp value={pruneJob.requestedAt} /></p>}
+        {prunePending && <p>{pruneJob.progress}… {pruneJob.count} captured {pruneJob.count === 1 ? 'brief' : 'briefs'}. New arrivals stay separate. Requested: <Timestamp value={pruneJob.requestedAt} /></p>}
         {!pruning && pruneJob?.status === 'completed' && <p>Prune and summary completed.{pruneJob.completedAt && <> <Timestamp value={pruneJob.completedAt} /></>}</p>}
         {state?.stale && <p>The briefing is out of date.{!pending && ' Refresh briefing to request an update.'}</p>}
         {speech.status && <p>{speech.status}</p>}
@@ -156,7 +156,7 @@ const Briefing = ({ briefing, onOpenSession }) => {
       {speech.error && <p className="briefing__error hint hint--error" role="alert">Read aloud error: {speech.error}</p>}
       {error && <p className="briefing__error hint hint--error" role="alert">{error}</p>}
       {pruneError && <p className="briefing__error hint hint--error" role="alert">Prune and summarize request failed: {pruneError} Use Prune and summarize to retry.</p>}
-      {!pruning && pruneJob?.status === 'failed' && <p className="briefing__error hint hint--error" role="alert">Prune and summarize failed: {pruneJob.error || 'The job could not finish.'} Use Prune and summarize to retry.</p>}
+      {!pruning && pruneJob?.status === 'failed' && <p className="briefing__error hint hint--error" role="alert">Digest failed: {pruneJob.error || 'The job could not finish.'} Originals were kept. {pruneJob.retryable ? 'Retry digest uses the same captured briefs.' : 'The saved conversation needs recovery before this job can continue.'}</p>}
       {state?.lastError && <p className="briefing__error hint hint--error" role="alert">Last generation failed: {state.lastError}</p>}
       {saves.filter(save => !save.pending).map(save => (
         <div className="briefing__save-error row" key={`${save.kind}:${save.briefIds.join(',')}`}>

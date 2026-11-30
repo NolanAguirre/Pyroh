@@ -99,7 +99,7 @@ const useBriefing = () => {
     setPruneError('')
     const version = ++readVersion.current
     try {
-      const next = await api.requestBriefingPrune()
+      const next = await api.requestBriefingPrune(snapshot.current?.prune?.id || null)
       if (version === readVersion.current) {
         apply(next)
         setError('')
