@@ -22,7 +22,7 @@ export const createAttachments = stateDir => {
       let directory = await open(parse(root).root, directoryFlags)
       handles.push(directory)
       const parts = [...root.slice(parse(root).root.length).split('/').filter(Boolean), requireUuid(accountId).toLowerCase()]
-      for (const part of parts) {
+      for (const [index, part] of parts.entries()) {
         const path = `/proc/self/fd/${directory.fd}/${part}`
         if (create) await mkdir(path, { mode: 0o700 }).catch(error => {
           if (error.code !== 'EEXIST') throw error
@@ -30,9 +30,9 @@ export const createAttachments = stateDir => {
         const parent = directory
         directory = await open(path, directoryFlags)
         handles.push(directory)
+        if (index >= parts.length - 2) await directory.chmod(0o700)
         if (create) await parent.sync()
       }
-      await directory.chmod(0o700)
       return await operation(`/proc/self/fd/${directory.fd}`, directory)
     } finally {
       for (const handle of handles.reverse()) await handle.close().catch(() => {})
@@ -156,6 +156,7 @@ export const createAttachments = stateDir => {
     if (!Array.isArray(ids) || ids.length > ATTACHMENT_COUNT_LIMIT || new Set(ids).size !== ids.length) throw invalid('Attach at most 10 distinct files per message.')
     const previous = references(history)
     const inherited = new Set(previous.map(item => item.id))
+    for (const id of inherited) await load(accountId, conversationId, id, inherited)
     const items = []
     for (const id of ids) items.push(await load(accountId, conversationId, id, inherited))
     checkTotal([...previous, ...items])

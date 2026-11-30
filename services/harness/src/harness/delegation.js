@@ -84,6 +84,7 @@ const parentActive = (sessionId, runId) => {
 }
 
 const open = (session, runId, baseMode, { delegationAllowed = false } = {}) => withLock(session.id, runId, (file) => {
+  if (!config.harnessMcpUrl) fail('Harness tools require HARNESS_MCP_URL')
   if (!parentActive(session.id, runId)) fail('Delegation requires an active parent run that may delegate')
   const previous = readJson(file)
   if (previous?.closed) fail('Delegation is closed for this run')
@@ -98,7 +99,7 @@ const open = (session, runId, baseMode, { delegationAllowed = false } = {}) => w
     kanbanTarget: kanbanOnly ? session.kanbanTarget : null,
     credentialHash: hash, children: previous?.children || {} })
   writeJson(credentialFile(hash), { sessionId: session.id, runId })
-  return { name: 'harness_agents', url: `${config.publicUrl}/mcp/agents/${token}` }
+  return { name: 'harness_agents', url: `${config.harnessMcpUrl}/mcp/agents/${token}` }
 })
 
 const authenticate = (token) => {
@@ -699,11 +700,11 @@ const assertChildRun = (session, mode, { userFollowup = false } = {}) => {
   if (!Object.hasOwn(rank, mode) || rank[mode] < rank[baseMode]) fail('Child permissions cannot be broadened')
 }
 
-const guidance = (provider, child = false, { session, canDelegate: enabled, model, mode, messageType } = {}) => {
+const guidance = (provider, child = false, { session, canDelegate: enabled, model, mode, messageType, delegationTools } = {}) => {
   const maxDepth = getUiSettings(config.writeDir).maxSubagentDepth
   const allowed = enabled ?? (session ? canSpawn(session) : !child && maxDepth > 0)
   const prompts = require('../prompts')
-  const context = { model: model || require('../prompt/context').sessionModel(session), mode: mode ?? session?.mode, messageType, child, canDelegate: allowed }
+  const context = { model: model || require('../prompt/context').sessionModel(session), mode: mode ?? session?.mode, messageType, child, canDelegate: allowed, delegationTools }
   if (!allowed) return prompts.text('delegationChild', provider, context)
   if (!child && context.mode === 'leader') return prompts.text('delegationLeader', provider, context)
   const id = prompts.selectVersion('delegationParent', context)

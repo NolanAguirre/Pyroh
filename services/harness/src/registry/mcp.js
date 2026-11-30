@@ -13,7 +13,7 @@ const builtins = () => [
     promptTriggers: ['newWorkspace'], alwaysInclude: false, dynamic: 'run',
     requirements: ['HARNESS_MCP_URL', 'workspace', 'active writable run', 'unrestricted internal role'], available: Boolean(config.harnessMcpUrl) },
   { id: 'harness:agents', name: 'harness_agents', label: 'Harness tools', aliases: ['harness_agents'], alwaysInclude: true,
-    locked: true, dynamic: 'run', requirements: ['active authenticated run'], available: true },
+    locked: true, dynamic: 'run', requirements: ['HARNESS_MCP_URL', 'active authenticated run'], available: Boolean(config.harnessMcpUrl) },
   { id: 'harness:dev-ids', name: 'mcpdevid', label: 'Development IDs', aliases: ['mcpdevid', 'dev-ids'], promptTriggers: ['devIds'],
     dynamic: 'session', requirements: ['HARNESS_DEVID_MCP_URL', 'workspace'], available: Boolean(config.devIdMcpUrl) },
   { id: 'harness:memory', name: 'harness_memory', label: 'Memory extraction', aliases: ['harness_memory'],

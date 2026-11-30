@@ -1,0 +1,92 @@
+const config = require('../config')
+const sessionStore = require('../store/sessionStore')
+const { getUiSettings } = require('../store/uiSettings')
+const delegation = require('./delegation')
+const terminalPreparation = require('./terminalPreparation')
+const notes = require('./notes')
+const kanban = require('./kanban')
+const agentScope = require('./kanbanAgentScope')
+const registryOperations = require('./registryOperations')
+const { validateOperation } = require('./operationValidation')
+const { invalid } = require('../registry/mcpValidation')
+
+const delegationHandlers = {
+  terminal_prepare: (context, args) => terminalPreparation.prepare(context, args),
+  spawn: (context, args) => delegation.spawn(context, args),
+  status: (context, args) => delegation.status(context, args),
+  wait: (context, args) => delegation.wait(context, args),
+  stop: (context, args) => delegation.stop(context, args),
+}
+const notesHandlers = {
+  notes_list: () => notes.list(),
+  notes_read: (_context, args) => notes.read(args),
+  notes_write: (_context, args) => notes.write(args),
+  notes_create: (_context, args) => notes.create(args),
+  notes_search: (_context, args) => notes.search(args),
+}
+const kanbanOperations = {
+  kanban_get_workspace_kanban: 'getWorkspaceKanban',
+  kanban_list_boards: 'listBoards',
+  kanban_get_board: 'getBoard',
+  kanban_create_board: 'createBoard',
+  kanban_update_board: 'updateBoard',
+  kanban_delete_board: 'deleteBoard',
+  kanban_list_columns: 'listColumns',
+  kanban_create_column: 'createColumn',
+  kanban_update_column: 'updateColumn',
+  kanban_move_column: 'moveColumn',
+  kanban_delete_column: 'deleteColumn',
+  kanban_list_items: 'listItems',
+  kanban_get_item: 'getItem',
+  kanban_list_item_comments: 'listItemComments',
+  kanban_add_item_comment: 'addItemComment',
+  kanban_search_items: 'searchItems',
+  kanban_create_item: 'createItem',
+  kanban_update_item: 'updateItem',
+  kanban_move_item: 'moveItem',
+  kanban_archive_item: 'archiveItem',
+  kanban_restore_item: 'restoreItem',
+  kanban_list_epics: 'listEpics',
+  kanban_move_epic: 'moveEpic',
+}
+const kanbanHandlers = Object.fromEntries(Object.entries(kanbanOperations).map(([name, operation]) => [name,
+  (context, args) => context.toolScope === 'kanban'
+    ? agentScope.call(context, name, operation, args)
+    : ['getWorkspaceKanban', 'searchItems'].includes(operation) ? kanban[operation](context, args) : kanban[operation](args),
+]))
+const registryHandlers = {
+  mcp_list: context => registryOperations.list(context),
+  mcp_include: (context, args) => registryOperations.include(context, args),
+}
+const handlers = { ...delegationHandlers, ...notesHandlers, ...kanbanHandlers, ...registryHandlers }
+
+const availableOperations = context => {
+  const kanbanNames = Object.keys(kanbanHandlers)
+  if (context.toolScope === 'kanban') return kanbanNames.filter(name => agentScope.available(name))
+  const session = sessionStore.loadSession(context.sessionId, config.writeDir)
+  const delegationNames = context.delegationAllowed === false ? [] : Object.keys(delegationHandlers)
+    .filter(name => name !== 'spawn' || delegation.canSpawn(session))
+  return [...delegationNames, ...Object.keys(notesHandlers), ...kanbanNames,
+    ...(registryOperations.available(context) ? Object.keys(registryHandlers) : [])]
+}
+
+const authenticate = context => {
+  const session = sessionStore.loadSession(context.sessionId, config.writeDir)
+  const { maxSubagentDepth } = getUiSettings(config.writeDir)
+  return { operations: availableOperations(context), toolScope: context.toolScope ?? null,
+    depth: session?.depth ?? 0, maxSubagentDepth }
+}
+
+// Context is supplied only by the route's credential authentication.
+const callOperation = async (context, operation, args) => {
+  if (operation === 'authenticate') {
+    validateOperation(operation, args)
+    return authenticate(context)
+  }
+  if (!Object.hasOwn(handlers, operation)) throw invalid('Unknown agent operation')
+  if (!availableOperations(context).includes(operation)) throw invalid('Agent operation is unavailable for this session', 403)
+  validateOperation(operation, args)
+  return handlers[operation](context, args)
+}
+
+module.exports = { authenticate, availableOperations, callOperation }

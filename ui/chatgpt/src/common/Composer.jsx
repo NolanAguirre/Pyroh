@@ -75,6 +75,7 @@ const Composer = ({
           <TextArea id="chat-message" className="composer__input" value={draft} onChange={event => onDraft(event.target.value)} onSubmit={send} placeholder={planEnabled ? 'Ask anything or reference workspace files…' : 'Connect your ChatGPT account to start chatting…'} rows={3} maxLength={100000} disabled={disabled || sending} />
         </DevScope>
         <AttachmentList attachments={attachments} onRemove={onRemoveAttachment} disabled={sending} />
+        {attachmentsBlocked && attachments.every(file => file.status === 'ready') && <p className="attachments__error" role="alert">Attachments exceed this chat’s 20 MiB limit. Remove attachments or start a new chat.</p>}
         <p className="composer__attachment-hint">Drop files here or attach them below. Up to 10 per message, 8 MiB each, 20 MiB per chat. Images, documents, spreadsheets, text, and code.</p>
         <input ref={picker} className="composer__file-picker" type="file" multiple accept={ATTACHMENT_ACCEPT} disabled={uploadDisabled} aria-label="Choose attachments" onChange={event => {
           const files = Array.from(event.target.files || [])

@@ -453,7 +453,7 @@ const pumpPrune = () => {
       const created = getPruneSession(state, job)
       const delegation = require('./delegation')
       delegation.withDeliveryLock(created.id, () => {
-        const lease = sessionLock.acquire(created.id, config.writeDir, { exclusive: true })
+        const lease = sessionLock.acquire(created.id, config.writeDir)
         try {
           let session = sessionStore.recoverSession(created.id, config.writeDir)
           assertThread(session)

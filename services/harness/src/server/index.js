@@ -13,7 +13,7 @@ const createApp = () => {
   app.post('/api/sessions/:id/images', express.json({ limit: UPLOAD_JSON_LIMIT, inflate: false }))
   app.use(express.json({ limit: '4mb' }))
   app.post('/api/provider-telemetry/codex/:captureId/v1/logs', require('../agents/providers/codexTelemetry').receive)
-  app.use('/mcp/agents', require('./delegationMcp'))
+  app.post('/api/internal/agent-operation', require('../routes/postAgentOperation'))
   app.post('/api/internal/workspace-operation', require('../routes/postWorkspaceOperation'))
   app.use('/api/analytics', analyticsRoutes)
   app.use('/api', routes)

@@ -18,6 +18,7 @@ const { publishPrompt } = require('./promptPublisher')
 const mcpRegistry = require('../registry/mcp')
 const mcpSelection = require('./mcpSelection')
 const workspaceAccess = require('./workspaceAccess')
+const { discoverHarnessTools } = require('./mcpDiscovery')
 const internalReadOnly = require('./internalReadOnly')
 
 const addUsage = (total, usage) => {
@@ -247,7 +248,8 @@ const runOneTurn = async ({
       for (const name of currentNames) managedMcpNames.add(name)
     }
     trackMcp()
-    const configuration = require('./providerConfiguration').snapshot(session.provider, settings, configuredTools, { instructions, outputSchema })
+    let discoveredTools = await discoverHarnessTools(configuredTools.mcpServers)
+    const configuration = require('./providerConfiguration').snapshot(session.provider, settings, configuredTools, { instructions, outputSchema }, discoveredTools)
     sessionStore.updateSession(session.id, { providerConfiguration: configuration }, writeDir)
     if (nativeFork) {
       const comparison = require('./providerConfiguration').compare(session.fork.configurationKnown ? inheritedConfiguration : null, configuration)
@@ -304,7 +306,7 @@ const runOneTurn = async ({
         }, writeDir)
       }
       configuration.settings = { ...configuration.settings, ...driver.resolvedSettings?.() }
-      const promptContext = () => ({ cwd: settings.cwd, workspaceId: session.workspaceId, internalRole: session.internalRole, baseMode: mode,
+      const promptContext = () => ({ delegationTools: discoveredTools.harness_agents, cwd: settings.cwd, workspaceId: session.workspaceId, internalRole: session.internalRole, baseMode: mode,
         model: driver.resolvedSettings?.().model || configuration.settings.model || settings.model, mode: logicalMode, messageType, appliedPromptIds: [...includedPromptIds] })
       sessionStore.updateSession(session.id, { providerConfiguration: configuration }, writeDir)
       if (typeof onCreated === 'function') onCreated(providerAgentId)
@@ -436,14 +438,20 @@ const runOneTurn = async ({
         const next = textOnly ? [] : driverTools({ askUser, harnessTools: allowedTools, session,
           selectedMcpIds: selection.ids,
           extraMcpServers: [...selection.servers, ...workspaceServers(selection), ...(agentServer && (kanbanAssistant || selection.ids.includes('harness:agents')) ? [agentServer] : [])] }).mcpServers || []
-        if (JSON.stringify(next) !== JSON.stringify(configuredTools.mcpServers)) {
+        const nextDefinitions = await discoverHarnessTools(next)
+        if (JSON.stringify(next) !== JSON.stringify(configuredTools.mcpServers)
+          || JSON.stringify(nextDefinitions) !== JSON.stringify(discoveredTools)) {
           await driver.close()
           configuredTools.mcpServers = next
+          discoveredTools = nextDefinitions
           trackMcp()
           driver = makeDriver()
           await driver.resume(providerAgentId, settings)
           if (driver.providerAgentId() !== providerAgentId) throw new Error('MCP refresh returned a different provider conversation')
-          configuration.tools = require('./providerConfiguration').snapshot(session.provider, settings, configuredTools).tools
+          const refreshed = require('./providerConfiguration').snapshot(session.provider, settings, configuredTools, {}, discoveredTools)
+          configuration.tools = refreshed.tools
+          configuration.delegationDefinitions = refreshed.delegationDefinitions
+          configuration.workspaceDefinitions = refreshed.workspaceDefinitions
           sessionStore.updateSession(session.id, { providerConfiguration: configuration }, writeDir)
         }
         selectedMcp = selection

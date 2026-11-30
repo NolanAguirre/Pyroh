@@ -8,6 +8,7 @@ const safeDiagnostic = value => {
   if (typeof value !== 'string') return undefined
   if (/<\/?[a-z!][^>]*>/i.test(value)) return '[redacted HTML]'
   return value
+    .replace(/data:[^\s,]+;base64,[A-Za-z0-9+/=]+/gi, '[redacted attachment]')
     .replace(/\b(?:Bearer|Basic)\s+\S+/gi, '[redacted]')
     .replace(/\b(?:sk-[\w-]+|eyJ[\w-]+\.[\w-]+\.[\w-]+)\b/g, '[redacted]')
     .replace(/(https?:\/\/)[^\s/@]+:[^\s/@]+@/gi, '$1[redacted]@')
@@ -19,7 +20,7 @@ const sanitizeBody = (value, depth = 0) => {
   if (depth > 6) return '[truncated]'
   if (typeof value === 'string') return safeDiagnostic(value)
   if (Array.isArray(value)) return value.slice(0, 50).map(item => sanitizeBody(item, depth + 1))
-  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).slice(0, 50).map(([key, item]) => [safeDiagnostic(key), /authorization|cookie|password|secret|token|api.?key|credential/i.test(key) ? '[redacted]' : sanitizeBody(item, depth + 1)]))
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).slice(0, 50).map(([key, item]) => [safeDiagnostic(key), /authorization|cookie|password|secret|token|api.?key|credential|file_data|image_url/i.test(key) ? '[redacted]' : sanitizeBody(item, depth + 1)]))
   return value
 }
 

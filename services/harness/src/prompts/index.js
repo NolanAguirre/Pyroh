@@ -105,15 +105,15 @@ const loadOverrides = () => {
   return overrides
 }
 
-const providerDefaultText = (id, provider) => {
+const providerDefaultText = (id, provider, context = {}) => {
   const entry = get(id)
   const version = providerEntries(provider)?.get(id)
   if (provider == null) return entry.template
   const shared = editText(loadOverrides()[id]) ?? entry.template
-  return typeof version === 'function' ? version(shared) : version ?? shared
+  return typeof version === 'function' ? version(shared, context) : version ?? shared
 }
-const providerText = (id, provider) => {
-  const fallback = providerDefaultText(id, provider)
+const providerText = (id, provider, context = {}) => {
+  const fallback = providerDefaultText(id, provider, context)
   const edits = loadOverrides()
   return editText(provider == null ? edits[id] : edits.$providers[provider]?.[id]) ?? fallback
 }
@@ -126,9 +126,10 @@ const selectedEdit = (id, provider, { model, mode } = {}) => {
   const edits = loadOverrides()
   return provider == null ? edits[id] : edits.$providers[provider]?.[id]
 }
-const defaultText = (id, provider, { model, mode } = {}) => {
-  if (model == null) return providerDefaultText(id, provider)
-  const inherited = providerText(id, provider)
+const defaultText = (id, provider, context = {}) => {
+  const { model, mode } = context
+  if (model == null) return providerDefaultText(id, provider, context)
+  const inherited = providerText(id, provider, context)
   return mode == null ? inherited : editText(modelEdits(model)?.prompts?.[id]) ?? inherited
 }
 const defaultMessageTypes = (id, provider, { model, mode } = {}) => {
