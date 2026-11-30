@@ -5,6 +5,7 @@ import { REASONING_EFFORTS, settingsPath } from '../common/chatDefaults.js'
 import Composer from '../common/Composer.jsx'
 import useDictation from '../common/useDictation.js'
 import useSpeech from '../common/useSpeech.js'
+import useAttachments from '../common/useAttachments.js'
 import Transcript from '../common/Transcript.jsx'
 import { DownloadIcon, PinIcon, RestoreIcon, TrashIcon } from '../common/ConversationIcons.jsx'
 import CacheTimer from './CacheTimer.jsx'
@@ -258,6 +259,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
   const requests = useRef(null)
   const authentication = useRef(0)
   const accountId = auth?.authenticated ? auth.account?.id : null
+  const attachments = useAttachments({ accountId, workspaceId, conversationId: conversation?.id, messages })
   const planEnabled = Boolean(auth?.authenticated && auth.account?.plan_enabled)
   const defaultsReady = defaultsState?.version === defaultsVersion && defaultsState?.models === models && defaultsState?.accountId === accountId && defaultsState?.workspaceId === workspaceId
   const selectionScope = JSON.stringify([accountId, workspaceId || null])
@@ -678,13 +680,46 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
     }
   }
 
+  const addAttachments = async files => {
+    if (settingsDisabled || activity.current || isSending()) return
+    const entries = attachments.stage(files)
+    if (!entries.some(item => item.status === 'uploading')) return
+    const signal = requests.current.signal
+    const version = selection.current
+    let target = conversation
+    let key = attachments.scope
+    try {
+      if (!target) {
+        setActing(true)
+        const result = await api.post('/conversations', { account_id: accountId, model: activeModel, reasoning_effort: activeReasoningEffort, workspace_id: workspaceId || null }, { signal })
+        if (signal.aborted || version !== selection.current) throw new Error('Chat selection changed. Remove the files and attach them again.')
+        target = result.conversation
+        const value = draftRef.current
+        writeComposerDraft(workspaceId, target.id, value)
+        writeComposerDraft(workspaceId, null, '')
+        key = attachments.move(target.id)
+        setConversation(target)
+        setConversations(current => [target, ...current])
+        loadDraft(target.id)
+        saveTurnSelection(`${selectionScope}:${target.id}`, { model: activeModel, reasoningEffort: activeReasoningEffort })
+      }
+      await attachments.upload(key, entries, target.id)
+    } catch (failure) {
+      attachments.fail(key, entries, failure.message)
+    } finally {
+      if (!signal.aborted) setActing(false)
+    }
+  }
+
   const send = async (event, transcribedDraft) => {
     event?.preventDefault()
     if (isSending() || turnBusy || turnUnconfirmed || loading || acting || !planEnabled || !modelAvailable || !effortAvailable || (!conversation && !defaultsReady)) return
+    const submittedAttachments = attachments.snapshot()
+    if (attachments.blocked || submittedAttachments.some(item => item.status !== 'ready')) return
     if (transcribedDraft === undefined && dictation.finishForSubmit('send')) return
     const submittedDraft = transcribedDraft ?? draftRef.current
     const content = submittedDraft.trim()
-    if (!content) return
+    if (!content && !submittedAttachments.length) return
     const signal = requests.current.signal
     if (signal.aborted) return
     const version = ++selection.current
@@ -723,7 +758,8 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
       }
       setUnconfirmedTurns(ids => [...ids.filter(id => id !== activeConversation.id), activeConversation.id])
       // Enqueue belongs to this conversation and must survive selection changes.
-      const result = await api.sendMessage(activeConversation.id, content, filesEnabled, turn.settings.model, turn.settings.reasoningEffort)
+      const result = await api.sendMessage(activeConversation.id, content, filesEnabled, turn.settings.model, turn.settings.reasoningEffort, {}, submittedAttachments.map(item => item.id), accountId)
+      attachments.clear(attachments.scope, submittedAttachments)
       saveSubmittedDraft(activeConversation.id, '', submittedDraft)
       if (!current()) return
       setUnconfirmedTurns(ids => ids.filter(id => id !== activeConversation.id))
@@ -1159,6 +1195,10 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
                 draft={draft}
                 onDraft={setDraft}
                 onSend={send}
+                attachments={attachments.items}
+                attachmentsBlocked={attachments.blocked}
+                onAttach={addAttachments}
+                onRemoveAttachment={attachments.remove}
                 dictation={dictation}
                 speech={speech}
                 disabled={!planEnabled || turnBusy || turnUnconfirmed || loading || acting || !modelAvailable || !effortAvailable || (!conversation && !defaultsReady)}

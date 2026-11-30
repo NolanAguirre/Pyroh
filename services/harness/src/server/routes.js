@@ -31,6 +31,7 @@ router.get('/usage', require('../routes/getUsage'))
 
 router.get('/briefing', require('../routes/getBriefing'))
 router.post('/briefing', require('../routes/requestBriefing'))
+router.post('/briefing/prune', require('../routes/pruneBriefing'))
 router.post('/briefing/acknowledge', require('../routes/acknowledgeBriefing'))
 router.post('/kanban/requests', require('../routes/requestKanbanAssistant'))
 router.get('/kanban/requests/:id', require('../routes/getKanbanAssistant'))

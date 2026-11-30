@@ -33,8 +33,14 @@ const createChatApi = () => {
     return (await request(path, { ...options, method: 'POST', body: JSON.stringify(body) })).json()
   }
 
-  const sendMessage = async (id, content, filesEnabled = true, model, reasoningEffort, options = {}) => {
-    return post(`/conversations/${encodeURIComponent(id)}/messages`, { content, files_enabled: filesEnabled, model, reasoning_effort: reasoningEffort }, options)
+  const sendMessage = async (id, content, filesEnabled = true, model, reasoningEffort, options = {}, attachmentIds = [], accountId) => {
+    return post(`/conversations/${encodeURIComponent(id)}/messages`, { content, files_enabled: filesEnabled, model, reasoning_effort: reasoningEffort, attachment_ids: attachmentIds, account_id: accountId }, options)
+  }
+
+  const uploadAttachment = async (id, accountId, file, { signal } = {}) => {
+    const ticket = await post(`/conversations/${encodeURIComponent(id)}/attachments`, { account_id: accountId, filename: file.name, size: file.size }, { signal })
+    const result = await (await request(ticket.url, { method: 'PUT', body: file, signal, headers: { 'Content-Type': 'application/octet-stream', 'X-ChatGPT-Account': accountId } })).json()
+    return result.attachment
   }
 
   const exportUrl = id => `${base}/conversations/${encodeURIComponent(id)}/export`
@@ -147,7 +153,7 @@ const createChatApi = () => {
     return { ...decodeSpeech(await response.json(), text), playbackRate }
   }
 
-  return { get, post, sendMessage, exportUrl, transcribeAudio, synthesizeSpeech, getUiSettings, setUiSettings, getVoiceConfig, getTtsVoices, saveChatgptTtsSpeed, saveChatgptTranscriptFontSize, saveChatgptAudioAutoSubmit }
+  return { get, post, sendMessage, uploadAttachment, exportUrl, transcribeAudio, synthesizeSpeech, getUiSettings, setUiSettings, getVoiceConfig, getTtsVoices, saveChatgptTtsSpeed, saveChatgptTranscriptFontSize, saveChatgptAudioAutoSubmit }
 }
 
 export default createChatApi

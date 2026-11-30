@@ -7,6 +7,8 @@ const useBriefing = () => {
   const [isOpen, setIsOpen] = useState(false)
   const [state, setState] = useState(null)
   const [requesting, setRequesting] = useState(false)
+  const [pruning, setPruning] = useState(false)
+  const [pruneError, setPruneError] = useState('')
   const [error, setError] = useState('')
   const [saves, setSaves] = useState([])
   const [completedIds, setCompletedIds] = useState([])
@@ -90,6 +92,26 @@ const useBriefing = () => {
     }
   }, [apply])
 
+  const prune = useCallback(async () => {
+    if (busy.current) return
+    busy.current = true
+    setPruning(true)
+    setPruneError('')
+    const version = ++readVersion.current
+    try {
+      const next = await api.requestBriefingPrune()
+      if (version === readVersion.current) {
+        apply(next)
+        setError('')
+      }
+    } catch (err) {
+      if (version === readVersion.current) setPruneError(err.message || 'Could not prune and summarize. Try again.')
+    } finally {
+      busy.current = false
+      setPruning(false)
+    }
+  }, [apply])
+
   const open = useCallback(() => {
     setIsOpen(true)
     refresh()
@@ -98,7 +120,7 @@ const useBriefing = () => {
   const close = useCallback(() => setIsOpen(false), [])
 
   useEffect(() => {
-    if (!isOpen || requesting || !state?.pending) return
+    if (!isOpen || requesting || pruning || (!state?.pending && state?.prune?.status !== 'pending')) return
     const controller = new AbortController()
     const timer = { id: null }
     const poll = async () => {
@@ -120,9 +142,9 @@ const useBriefing = () => {
       controller.abort()
       clearTimeout(timer.id)
     }
-  }, [isOpen, requesting, state, apply])
+  }, [isOpen, requesting, pruning, state, apply])
 
-  return { isOpen, state, requesting, error, saves, completedIds, acknowledge, complete, retrySave: save, open, close, refresh }
+  return { isOpen, state, requesting, pruning, pruneError, error, saves, completedIds, acknowledge, complete, retrySave: save, open, close, refresh, prune }
 }
 
 export default useBriefing

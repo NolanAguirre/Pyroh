@@ -11,6 +11,7 @@ const questions = require('../store/questionStore')
 const registry = require('../registry')
 const { getUiSettings } = require('../store/uiSettings')
 const { isDelegatedChild } = require('../store/delegationBoundary')
+const internalReadOnly = require('./internalReadOnly')
 
 const fileFor = (sessionId, runId) => path.join(paths.sessionDir(sessionId, config.writeDir), 'delegation', `${runId}.json`)
 const credentialFile = (hash) => path.join(config.writeDir, 'delegation-credentials', `${hash}.json`)
@@ -93,7 +94,7 @@ const open = (session, runId, baseMode, { delegationAllowed = false } = {}) => w
   const kanbanOnly = session.internalRole === 'kanban-assistant'
   writeJson(file, { ...previous, sessionId: session.id, runId, baseMode,
     delegationAllowed: kanbanOnly ? false : delegationAllowed,
-    toolScope: kanbanOnly ? 'kanban' : null,
+    toolScope: kanbanOnly ? 'kanban' : internalReadOnly.isReadOnly(session) ? 'briefing-prune' : null,
     kanbanTarget: kanbanOnly ? session.kanbanTarget : null,
     credentialHash: hash, children: previous?.children || {} })
   writeJson(credentialFile(hash), { sessionId: session.id, runId })
@@ -117,6 +118,7 @@ const workspaceSession = (sessionId, runId, baseMode) => {
   const session = store.loadSession(sessionId, config.writeDir)
   const run = store.loadRun(sessionId, runId, config.writeDir)
   const runMode = registry.turnMode(run?.mode, run?.plugin)
+  if (internalReadOnly.isReadOnly(session)) fail('Digest sessions cannot use workspace mutation tools')
   if (!require('./workspaceAccess').availableFor({ ...session, mode: run?.mode,
     baseMode: runMode?.base || run?.mode }) || baseMode !== 'agent'
     || session?.codex?.sandbox === 'read-only' || session?.claude?.permissionMode === 'plan'
@@ -194,11 +196,13 @@ const targetFor = (parent, state, args) => {
     // Inheritance keeps the provider/model pair together; only a different model needs routing.
     const candidates = require('../agents/driver').listProviders().filter(id => models[id]?.some(item => item.id === model))
     if (!candidates.length) fail(`Unknown model: ${model}`)
-    provider = candidates.includes(parent.provider) ? parent.provider : candidates[0]
+    provider = internalReadOnly.isReadOnly(parent) && model === 'grok-4.7' && candidates.includes('cursor')
+      ? 'cursor' : candidates.includes(parent.provider) ? parent.provider : candidates[0]
   }
   const mode = args.mode || state.baseMode
   const rank = { agent: 0, plan: 1, ask: 2 }
   if (!Object.hasOwn(rank, mode) || rank[mode] < rank[state.baseMode]) fail('Child mode must be at least as restrictive as the parent base mode')
+  internalReadOnly.assertMode({ ...parent, provider }, mode)
   if (!require('../agents/driver').listProviders().includes(provider)) fail(`Unknown provider: ${provider}`)
   registry.requireMode(registry.sessionWorkspace(parent), mode, { provider })
   if (provider === 'grok' && mode !== 'agent') fail('Grok restricted child modes cannot be enforced by its current transport; use Cursor, Codex, or Claude')
@@ -302,6 +306,7 @@ const spawn = (context, args) => withLock(context.sessionId, context.runId, (fil
     child.sessionId = session.id
     writeJson(file, state)
     store.updateSession(session.id, { mode: target.mode, parentSessionId: parent.id, parentRunId: context.runId,
+      ...(internalReadOnly.isReadOnly(parent) ? { internalReadOnly: true } : {}),
       rootSessionId: parent.rootSessionId || parent.id, childKind: 'delegation', delegationMode: target.mode }, config.writeDir)
     if (store.loadSession(parent.id, config.writeDir)?.archived) {
       store.updateSession(session.id, { archived: true }, config.writeDir)
@@ -684,6 +689,7 @@ const childrenForAsync = async (sessionId, { readQuestions = loadQuestionsAsync 
 }
 
 const assertChildRun = (session, mode, { userFollowup = false } = {}) => {
+  internalReadOnly.assertMode(session, mode)
   if (!session?.parentRunId || session.delegationDetached) return
   if (userFollowup && session.childKind !== 'workflow' && store.listRuns(session.id, config.writeDir).length) return
   if (session.stopRequestedAt || session.status === 'stopped') fail('This child was stopped; it cannot start another run')

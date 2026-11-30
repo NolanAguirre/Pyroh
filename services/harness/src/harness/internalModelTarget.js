@@ -13,7 +13,8 @@ const applyInternalModelTarget = (session, target) => {
   if (['running', 'awaiting_input', 'subagent', 'queued'].includes(session.status)) {
     throw Object.assign(new Error('Internal session is busy'), { status: 409 })
   }
-  if (['session-summarizer', 'harness-briefing'].includes(session.internalRole)) {
+  require('./internalReadOnly').assertMode({ ...session, provider: target.provider }, 'ask')
+  if (['session-summarizer', 'harness-briefing', 'harness-briefing-prune'].includes(session.internalRole)) {
     assertThread(session)
     if (session.providerAgentId && session.provider !== target.provider) {
       throw new Error('Changing the internal provider would lose its persistent conversation. Restore the previous provider setting to continue without replaying history.')

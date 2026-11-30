@@ -47,7 +47,7 @@ const writeSession = (next, writeDir) => {
   return next
 }
 
-const createSession = ({ workspaceId, provider, model, codex, grok, claude, summarySource, briefing = false, briefingSource, kanbanTarget }, writeDir) => {
+const createSession = ({ workspaceId, provider, model, codex, grok, claude, summarySource, briefing = false, briefingPrune = false, briefingSource, kanbanTarget }, writeDir) => {
   if (!listProviders().includes(provider)) throw new Error(`unknown provider: ${provider}`)
   const providerOptions = provider === 'codex' ? { codex: normalizeCodexOptions(codex) }
     : provider === 'grok' ? { grok: normalizeGrokOptions(grok) }
@@ -56,6 +56,12 @@ const createSession = ({ workspaceId, provider, model, codex, grok, claude, summ
   if (!workspaceId) throw new Error('workspaceId is required')
   const workspace = workspaceStore.loadWorkspace(workspaceId, writeDir)
   if (!workspace) throw new Error(`workspace not found: ${workspaceId}`)
+  if (briefingPrune) {
+    if (workspaceId !== workspaceStore.SYSTEM_WORKSPACE_ID || summarySource || briefing || briefingSource || kanbanTarget) {
+      throw new Error('Digest pruning requires its own internal system session')
+    }
+    require('../harness/internalReadOnly').assertMode({ internalReadOnly: true, provider }, 'ask')
+  }
   if (briefing && (workspaceId !== workspaceStore.SYSTEM_WORKSPACE_ID || summarySource)) {
     throw new Error('Briefing requires its internal session')
   }
@@ -82,6 +88,7 @@ const createSession = ({ workspaceId, provider, model, codex, grok, claude, summ
     model: model || null,
     ...(summarySource ? { internalRole: 'session-summarizer', summarySource } : {}),
     ...(briefing ? { internalRole: 'harness-briefing' } : {}),
+    ...(briefingPrune ? { internalRole: 'harness-briefing-prune', internalReadOnly: true, mode: 'ask' } : {}),
     ...(briefingSource ? { briefingSource } : {}),
     ...(kanbanTarget ? { internalRole: 'kanban-assistant', kanbanTarget } : {}),
     ...providerOptions,
