@@ -1173,6 +1173,38 @@ select:focus,
   font-size: 0.8rem;
 }
 
+.message__tools {
+  justify-content: flex-end;
+  gap: 0.5rem;
+  flex-shrink: 0;
+}
+
+.message__copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.35rem;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.message__copy svg {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+.message__copy:hover,
+.message__copy:focus-visible {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+
 .message__author {
   justify-content: flex-start;
   gap: 0.5rem;

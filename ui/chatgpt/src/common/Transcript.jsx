@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AIOutput, Badge, DevScope } from 'component-library'
 import ChatFileLinks from '../components/ChatFileLinks.jsx'
 import ToolActivity from './ToolActivity.jsx'
@@ -38,6 +38,51 @@ const statusTones = {
   streaming: 'info',
   failed: 'danger',
   interrupted: 'warning',
+}
+
+const CopyIcon = () => {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <rect x="9" y="9" width="13" height="13" rx="2" />
+      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+    </svg>
+  )
+}
+
+const CheckIcon = () => {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <polyline points="20 6 9 17 4 12" />
+    </svg>
+  )
+}
+
+const MessageCopy = ({ text }) => {
+  const [copied, setCopied] = useState(false)
+
+  useEffect(() => {
+    if (!copied) return undefined
+    const timeout = setTimeout(() => setCopied(false), 2000)
+    return () => clearTimeout(timeout)
+  }, [copied])
+
+  const copy = () => {
+    navigator.clipboard?.writeText(text).then(() => {
+      setCopied(true)
+    }).catch(() => {})
+  }
+
+  return (
+    <button
+      type="button"
+      className="message__copy"
+      aria-label={copied ? 'Copied' : 'Copy message'}
+      title={copied ? 'Copied' : 'Copy'}
+      onClick={copy}
+    >
+      {copied ? <CheckIcon /> : <CopyIcon />}
+    </button>
+  )
 }
 
 const Transcript = ({ devId, messages, busy, modelName, filesEnabled, onSuggestion, accountId, workspaceId, conversationId, speechRef }) => {
@@ -94,10 +139,15 @@ const Transcript = ({ devId, messages, busy, modelName, filesEnabled, onSuggesti
                       <span className={`message__avatar message__avatar--${message.role}`} aria-hidden="true">{isUser ? 'U' : 'AI'}</span>
                       <strong>{isUser ? 'You' : 'ChatGPT'}</strong>
                     </div>
-                    {showStatus && (
-                      <Badge variant={statusTones[message.status] || 'neutral'} size="small">
-                        {statusLabels[message.status] || message.status}
-                      </Badge>
+                    {(showStatus || message.content) && (
+                      <div className="row message__tools">
+                        {showStatus && (
+                          <Badge variant={statusTones[message.status] || 'neutral'} size="small">
+                            {statusLabels[message.status] || message.status}
+                          </Badge>
+                        )}
+                        {message.content && <MessageCopy text={message.content} />}
+                      </div>
                     )}
                   </header>
                   <AttachmentList attachments={message.attachments} accountId={accountId} conversationId={conversationId} />

@@ -181,10 +181,14 @@ export const createAttachments = writeDir => {
       const content = []
       for (const reference of attached) {
         const file = await load(accountId, conversationId, reference.id, inherited, true)
+        if (file.kind === 'text') {
+          content.push({ type: 'input_text', text: `Attachment filename: ${JSON.stringify(file.filename)}\n\n${file.bytes.toString('utf8')}` })
+          continue
+        }
         const data = `data:${file.mime};base64,${file.bytes.toString('base64')}`
         content.push(file.kind === 'image'
           ? { type: 'input_image', image_url: data }
-          : { type: 'input_file', filename: file.kind === 'text' && file.mime === 'text/plain' ? `${file.filename}.txt` : file.filename, file_data: data })
+          : { type: 'input_file', filename: file.filename, file_data: data })
       }
       if (message.content) content.push({ type: 'input_text', text: message.content })
       input.push({ role: message.role, content })

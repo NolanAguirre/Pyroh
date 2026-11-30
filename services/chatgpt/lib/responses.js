@@ -33,6 +33,7 @@ export const createResponses = (provider, files) => {
     let usage = null
     let raw = null
     let status = 'interrupted'
+    let continuedEmptyResponse = false
     const snapshot = () => ({ ...raw, request_context: requestContext, context_output: contextOutput, tool_activity: activity, tool_rounds: rounds })
     const update = async () => onState({ raw: snapshot(), usage, status })
 
@@ -50,7 +51,7 @@ export const createResponses = (provider, files) => {
           ...(filesEnabled ? {
             tools: requestContext.tools,
             parallel_tool_calls: false,
-            ...(round === ROUND_LIMIT || seenCalls.size >= CALL_LIMIT ? { tool_choice: 'none' } : {})
+            ...(continuedEmptyResponse || round === ROUND_LIMIT || seenCalls.size >= CALL_LIMIT ? { tool_choice: 'none' } : {})
           } : { tools: [] })
         }
         if (requestContext.reasoning) options.reasoning = { ...requestContext.reasoning }
@@ -68,9 +69,11 @@ export const createResponses = (provider, files) => {
             usage = response.usage ? addUsage(usage, response.usage) : usage
             rounds.push({ id: response.id, status: response.status, usage: response.usage || null, completed_at: new Date().toISOString() })
             const finalText = (response.output || []).flatMap(item => item.type === 'message' ? item.content || [] : []).map(item => item.type === 'output_text' ? item.text || '' : item.type === 'refusal' ? item.refusal || '' : '').join('')
-            if (finalText.startsWith(roundText) && finalText.length > roundText.length) await onDelta(finalText.slice(roundText.length))
-            else if (finalText && finalText !== roundText) await onText(finalText, roundText.length)
-            if (finalText) roundText = finalText
+            if (finalText.trim()) {
+              if (finalText.startsWith(roundText) && finalText.length > roundText.length) await onDelta(finalText.slice(roundText.length))
+              else if (finalText !== roundText) await onText(finalText, roundText.length)
+              roundText = finalText
+            }
           }
           if (type === 'response.completed') {
             if (event.response?.status !== 'completed' || !Array.isArray(event.response.output)) throw failure(502, 'OpenAI did not confirm a completed response', 'stream_interrupted')
@@ -92,11 +95,26 @@ export const createResponses = (provider, files) => {
         contextOutput.push(...terminal.output)
         const calls = terminal.output.filter(item => item.type === 'function_call')
         if (!calls.length) {
+          if (!roundText.trim()) {
+            if (continuedEmptyResponse || round === ROUND_LIMIT) {
+              status = 'failed'
+              throw failure(502, 'OpenAI returned no visible reply. Review any file activity before retrying.', 'empty_response')
+            }
+            continuedEmptyResponse = true
+            const continuation = {
+              role: 'user',
+              content: [{ type: 'input_text', text: 'Provide a visible answer to my request using the context and tool results already returned. State the outcome and any conflicts or remaining limitations. Do not repeat completed file operations or expose internal reasoning.' }]
+            }
+            input.push(...terminal.output, continuation)
+            contextOutput.push(continuation)
+            await update()
+            continue
+          }
           status = 'completed'
           await update()
           return
         }
-        if (!filesEnabled || round === ROUND_LIMIT || seenCalls.size + calls.length > CALL_LIMIT) throw failure(502, 'The file tool call limit was reached. Send another message to continue.', 'tool_call_limit')
+        if (!filesEnabled || continuedEmptyResponse || round === ROUND_LIMIT || seenCalls.size + calls.length > CALL_LIMIT) throw failure(502, 'The file tool call limit was reached. Send another message to continue.', 'tool_call_limit')
         for (const call of calls) {
           if (!call.call_id || typeof call.call_id !== 'string' || seenCalls.has(call.call_id) || typeof call.name !== 'string' || typeof call.arguments !== 'string' || (call.status && call.status !== 'completed')) throw failure(502, 'OpenAI returned an invalid or duplicate file call', 'invalid_tool_call')
           seenCalls.add(call.call_id)
