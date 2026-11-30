@@ -703,11 +703,11 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
         loadDraft(target.id)
         saveTurnSelection(`${selectionScope}:${target.id}`, { model: activeModel, reasoningEffort: activeReasoningEffort })
       }
-      await attachments.upload(key, entries, target.id)
+      await attachments.upload(key, entries, target.id, signal)
     } catch (failure) {
       attachments.fail(key, entries, failure.message)
     } finally {
-      if (!signal.aborted) setActing(false)
+      if (!conversation && !signal.aborted) setActing(false)
     }
   }
 

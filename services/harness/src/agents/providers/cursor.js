@@ -200,7 +200,7 @@ const createDriver = ({ apiKey = config.cursorApiKey, tools = {}, sdkStoreDir } 
 
   const localOptions = ({ includeCustom = true } = {}) => {
     // "project" loads the workspace .cursor/rules. An empty list skips them.
-    const opts = { settingSources: ['project'] }
+    const opts = { settingSources: tools.internalReadOnly ? [] : ['project'] }
     const store = buildStore(ensureSdk(), sdkStoreDir)
     if (store) opts.store = store
     if (includeCustom) {

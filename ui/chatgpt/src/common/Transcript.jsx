@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { AIOutput, Badge, DevScope } from 'component-library'
 import ChatFileLinks from '../components/ChatFileLinks.jsx'
 import ToolActivity from './ToolActivity.jsx'
+import AttachmentList from './AttachmentList.jsx'
 import { messageSpeechId } from './useSpeech.js'
 
 const SUGGESTIONS = [
@@ -99,11 +100,12 @@ const Transcript = ({ devId, messages, busy, modelName, filesEnabled, onSuggesti
                       </Badge>
                     )}
                   </header>
+                  <AttachmentList attachments={message.attachments} />
                   <ToolActivity devId="9leqilq" activity={message.tool_activity} />
                   <div className="message__content" data-speech-source-id={isUser && message.content ? messageSpeechId(conversationId, message.id) : undefined}>
                     {message.content
                       ? isUser ? message.content : <AIOutput text={message.content} sourceId={messageSpeechId(conversationId, message.id)} />
-                      : (message.status === 'pending' ? 'Queued. Waiting to start…' : message.status === 'streaming' ? 'Working on your reply…' : message.tool_activity?.length ? 'File activity is shown above.' : 'No text was returned.')}
+                      : (isUser && message.attachments?.length ? 'Attached files' : message.status === 'pending' ? 'Queued. Waiting to start…' : message.status === 'streaming' ? 'Working on your reply…' : message.tool_activity?.length ? 'File activity is shown above.' : 'No text was returned.')}
                   </div>
                   {message.error && <p className="message__error">{message.error}</p>}
                 </article>

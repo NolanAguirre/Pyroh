@@ -18,6 +18,7 @@ const { publishPrompt } = require('./promptPublisher')
 const mcpRegistry = require('../registry/mcp')
 const mcpSelection = require('./mcpSelection')
 const workspaceAccess = require('./workspaceAccess')
+const internalReadOnly = require('./internalReadOnly')
 
 const addUsage = (total, usage) => {
   if (!usage) return total
@@ -89,7 +90,10 @@ const runOneTurn = async ({
   delegationEligible,
 }) => {
   const summarizer = ['session-summarizer', 'harness-briefing'].includes(session.internalRole)
-  if (summarizer) {
+  const briefingPrune = session.internalRole === internalReadOnly.ROLE
+  const internalConversation = summarizer || briefingPrune
+  const readOnly = internalReadOnly.isReadOnly(session)
+  if (internalConversation) {
     require('./internalAgentDelivery').assertThread(session)
     const delivery = runId && sessionStore.loadRun(session.id, runId, writeDir)?.internalDelivery
     if (delivery && delivery.status !== 'prepared') {
@@ -98,7 +102,8 @@ const runOneTurn = async ({
   }
   const kanbanAssistant = session.internalRole === 'kanban-assistant'
   const promptFree = summarizer || kanbanAssistant
-  if (promptFree && fresh) {
+  const isolatedPrompt = promptFree || readOnly
+  if ((promptFree || readOnly) && fresh) {
     throw new Error('Internal agent calls require their managed persistent conversation')
   }
   if (kanbanAssistant && (session.workspaceId !== workspaceStore.KANBAN_WORKSPACE_ID || !session.kanbanTarget?.boardId)) {
@@ -109,12 +114,18 @@ const runOneTurn = async ({
     harnessTools = []
     delegationEligible = false
   }
+  if (readOnly) {
+    if (briefingPrune && session.workspaceId !== workspaceStore.SYSTEM_WORKSPACE_ID) throw new Error('Digest requires its internal system session')
+    if (Array.isArray(tools) && tools.length === 0) throw new Error('Digest requires source read tools')
+    harnessTools = []
+  }
   const entry = registry.turnMode(mode ?? session.mode, plugin)
   const logicalMode = entry?.id ?? mode ?? session.mode ?? 'agent'
   const previousLogicalMode = session.providerConfiguration?.settings.logicalMode
   const leavingLeader = logicalMode !== 'leader' && (previousLogicalMode?.id ?? previousLogicalMode) === 'leader'
   let messageType = promptProvenance?.messageType ?? 'user'
   mode = entry?.base || mode || session.mode
+  internalReadOnly.assertMode(session, mode)
   const primitive = AGENT_MODES.includes(mode)
   const nativeFork = session.fork?.kind === 'native'
   if (nativeFork && (fresh || session.fork.state !== 'ready' || !session.providerAgentId || session.providerAgentId === session.fork.sourceProviderAgentId || session.provider !== session.fork.sourceConfiguration?.provider)) {
@@ -138,7 +149,7 @@ const runOneTurn = async ({
   const inheritedConfiguration = nativeFork ? session.fork.sourceConfiguration : null
   if (tools === undefined && inheritedConfiguration?.settings.tools !== undefined) tools = inheritedConfiguration.settings.tools
   const settings = { model: model || sessionModel(session) || inheritedConfiguration?.settings.model, cwd: workspaceStore.resolveSessionCwd(session, writeDir), mode, logicalMode, tools,
-    ...(promptFree && session.providerAgentId ? { requireExisting: true } : {}),
+    ...((promptFree || internalConversation) && session.providerAgentId ? { requireExisting: true } : {}),
     ...(nativeFork ? { requireExisting: true, reasoningEffort: inheritedConfiguration?.settings.reasoningEffort } : {}) }
   // Each daemon owns one session. Set its cwd before loading SDKs so shell
   // initialization and provider subprocesses inherit the workspace directory.
@@ -154,7 +165,7 @@ const runOneTurn = async ({
   const triggerText = promptProvenance?.triggerText ?? promptProvenance?.originalText ?? prompt
   const triggerContext = { first, provider: session.provider, model: settings.model, mode: logicalMode,
     cwd: settings.cwd, workspaceId: session.workspaceId, messageType, triggerText }
-  const detectedTriggers = promptFree ? new Set() : detectTriggers(triggerText, triggerContext)
+  const detectedTriggers = isolatedPrompt ? new Set() : detectTriggers(triggerText, triggerContext)
   // Retries may carry an already assembled prompt. Keep unsent instructions,
   // but remove once-only inserts that the conversation already received.
   const automation = require('../store/promptAutomations').prepare(session.id,
@@ -167,18 +178,22 @@ const runOneTurn = async ({
   promptProvenance = provenance.assemble(sourcePrompt.sections.filter(part => !part.promptId || (
     !(includedPromptIds.has(part.promptId) && prompts.includeOnce(part.promptId, session.provider,
       { model: settings.model, mode: logicalMode }))
-    && (promptFree || !triggerConditionExclusion(part.promptId, triggerText, triggerContext, detectedTriggers))
+    && (isolatedPrompt || !triggerConditionExclusion(part.promptId, triggerText, triggerContext, detectedTriggers))
   )), { ...sourcePrompt, triggerText })
   prompt = promptProvenance.text
   const initialPromptIds = [...new Set([...includedPromptIds, ...promptIds(promptProvenance)])]
-  const fired = promptFree ? [] : actionsForPrompt(prompt, { first, textOnly, provider: session.provider, appliedPromptIds: initialPromptIds,
+  const fired = isolatedPrompt ? [] : actionsForPrompt(prompt, { first, textOnly, provider: session.provider, appliedPromptIds: initialPromptIds,
     cwd: settings.cwd, workspaceId: session.workspaceId, internalRole: session.internalRole, baseMode: mode, model: settings.model, mode: logicalMode, messageType, triggerText })
   const previousTools = session.providerConfiguration?.tools
   const allowedTools = inheritedConfiguration?.tools.list && Array.isArray(harnessTools)
     ? inheritedConfiguration.tools.list.filter(id => harnessTools.includes(id)) : harnessTools
   const requestedMcp = runId ? sessionStore.loadRun(session.id, runId, writeDir)?.queuedMessage?.mcpIncludes || [] : []
-  if (!promptFree && !textOnly) mcpSelection.initialize(session, writeDir)
+  if (!isolatedPrompt && !textOnly) mcpSelection.initialize(session, writeDir)
   const selectMcp = (text, context) => {
+    if (readOnly) {
+      if (requestedMcp.length) throw new Error('Digest sessions cannot include additional MCP services')
+      return { servers: [], ids: ['harness:agents'], evaluation: [], rejected: [] }
+    }
     if (promptFree || textOnly) {
       if (requestedMcp.length) throw new Error('This turn does not permit registered MCP services')
       return { servers: [], ids: [], evaluation: [], rejected: [] }
@@ -221,7 +236,8 @@ const runOneTurn = async ({
       ...(promptFree ? { summaryOnly: true } : {}),
       ...(kanbanAssistant ? { kanbanOnly: true } : {}),
       ...(session.internalRole === 'harness-briefing' ? { briefingOnly: true } : {}),
-      restrictedChild: (child && mode !== 'agent') || Boolean(inheritedConfiguration?.tools.restrictedChild),
+      ...(readOnly ? { internalReadOnly: true } : {}),
+      restrictedChild: readOnly || (child && mode !== 'agent') || Boolean(inheritedConfiguration?.tools.restrictedChild),
     }
     const trackMcp = () => {
       configuredTools.mcpRegistry = true
@@ -280,8 +296,8 @@ const runOneTurn = async ({
         await driver.create(named)
       }
       let providerAgentId = driver.providerAgentId()
-      if ((nativeFork || summarizer && session.providerAgentId) && providerAgentId !== session.providerAgentId) throw new Error('Persistent conversation resume returned a different provider thread')
-      if (summarizer) {
+      if ((nativeFork || internalConversation && session.providerAgentId) && providerAgentId !== session.providerAgentId) throw new Error('Persistent conversation resume returned a different provider thread')
+      if (internalConversation) {
         if (!providerAgentId) throw new Error('Internal conversation has no durable provider thread identity')
         sessionStore.updateSession(session.id, {
           providerAgentId, internalThread: { provider: session.provider, providerAgentId },
@@ -322,7 +338,7 @@ const runOneTurn = async ({
       }
       let deliveryAccepted = false
       const acceptDelivery = () => {
-        if (!summarizer || !runId || deliveryAccepted) return
+        if (!internalConversation || !runId || deliveryAccepted) return
         sessionStore.updateRun(session.id, runId, {
           internalDelivery: { status: 'accepted', provider: session.provider, providerAgentId },
         }, writeDir)
@@ -402,17 +418,17 @@ const runOneTurn = async ({
           }
           driver = makeDriver()
           await driver.resume(providerAgentId, settings)
-          if (nativeFork && driver.providerAgentId() !== providerAgentId) throw new Error('Native fork reconnect returned a different provider thread')
+          if ((nativeFork || internalConversation) && driver.providerAgentId() !== providerAgentId) throw new Error('Persistent reconnect returned a different provider thread')
           providerAgentId = driver.providerAgentId() || providerAgentId
           return driver.send(text, options)
         }
       }
 
-      let assembled = promptFree ? sourcePrompt : await rewritePromptWithProvenance(provenance.supplied(prompt, { ...promptProvenance, messageType }),
+      let assembled = isolatedPrompt ? sourcePrompt : await rewritePromptWithProvenance(provenance.supplied(prompt, { ...promptProvenance, messageType }),
         { cwd: settings.cwd, first, terse, triggerText, firstMessageInstructions, provider: session.provider,
           workspaceId: session.workspaceId, textOnly, ...promptContext(), appliedPromptIds: initialPromptIds })
       if (runId) assembled.userItemId = `user:${runId}`
-      assembled = promptFree ? assembled : await prependNotesWithProvenance(fired, { ...session, ...promptContext() }, assembled,
+      assembled = isolatedPrompt ? assembled : await prependNotesWithProvenance(fired, { ...session, ...promptContext() }, assembled,
         { context: { ...promptContext(), provider: session.provider, first, terse, textOnly } })
       if (assembled.text !== prompt) onPromptRewrite?.(assembled.text, assembled)
       const refreshMcp = async (text, context) => {
@@ -450,6 +466,9 @@ const runOneTurn = async ({
           historySent = false
           historyObserved = false
         }
+        if (readOnly) sendPrompt = provenance.prepend([
+          provenance.section('system', 'Read-only digest restrictions', internalReadOnly.instructions),
+        ], sendPrompt)
         // A segment is an SDK send, not a model request. Persist even unsupported
         // and interrupted segments so a later steer cannot conceal missing usage.
         requestMetrics = createRequestMetrics({ provider: session.provider, segmentId: crypto.randomUUID(), startedAt: segmentStart })
@@ -472,7 +491,7 @@ const runOneTurn = async ({
           instructions: options.instructions,
           images: segmentImages.map(({ id, sessionId, name, mimeType, size }) => ({ id, sessionId, name, mimeType, size })),
         }))
-        if (summarizer && runId) sessionStore.updateRun(session.id, runId, {
+        if (internalConversation && runId) sessionStore.updateRun(session.id, runId, {
           internalDelivery: { status: 'attempting', provider: session.provider, providerAgentId },
         }, writeDir)
         const inflight = firstSend ? await driver.send(sendPrompt.text, options) : await sendFollowUp(sendPrompt.text, options)

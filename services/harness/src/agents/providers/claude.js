@@ -177,6 +177,12 @@ const createDriver = ({ tools = {}, claude = {}, permissions = [], onPermissions
     const { signal } = context
     const deny = (message) => ({ behavior: 'deny', message })
     if (!active || active.done) return { behavior: 'deny', message: 'No active harness turn', interrupt: true }
+    if (tools.internalReadOnly) {
+      if (['Read', 'Glob', 'Grep', 'WebFetch', 'WebSearch'].includes(toolName) || toolName.startsWith('mcp__harness_agents__')) {
+        return { behavior: 'allow', updatedInput: toolInput }
+      }
+      return deny('Digest tools are restricted to source reads and scoped Harness delegation.')
+    }
     if (tools.kanbanOnly && !toolName.startsWith('mcp__harness_agents__kanban_')) return deny('Only scoped Kanban tools are available.')
     if (tools.disableNativeSpawning && ['Task', 'Agent'].includes(toolName)) return deny('Native spawning is disabled. Use harness delegation tools when available.')
     if (tools.restrictedChild && ['Bash', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'EnterWorktree', 'ExitPlanMode'].includes(toolName)) return deny('Child mode is read-only.')
@@ -544,6 +550,11 @@ const createDriver = ({ tools = {}, claude = {}, permissions = [], onPermissions
       ...(permissionMode === 'bypassPermissions' ? { allowDangerouslySkipPermissions: true } : {}),
       ...(options.reasoningEffort ? { effort: options.reasoningEffort } : {}),
       ...grantOptions,
+      ...(tools.internalReadOnly ? {
+        settingSources: [],
+        strictMcpConfig: true,
+        tools: ['Read', 'Glob', 'Grep', 'WebFetch', 'WebSearch'],
+      } : {}),
       disallowedTools: [...new Set([...(grantOptions.disallowedTools || []),
         ...(tools.disableNativeSpawning ? ['Task', 'Agent'] : []),
         ...(tools.restrictedChild ? ['Bash', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'EnterWorktree', 'ExitPlanMode'] : []),

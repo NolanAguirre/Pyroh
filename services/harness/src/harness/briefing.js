@@ -365,6 +365,33 @@ const prunePrompt = job => {
   })}`
 }
 
+const getPruneSession = (state, job) => {
+  if (job.generationSessionId) {
+    const existing = sessionStore.loadSession(job.generationSessionId, config.writeDir)
+    if (!existing || existing.internalRole !== 'harness-briefing-prune' ||
+      existing.workspaceId !== workspaceStore.SYSTEM_WORKSPACE_ID || existing.briefingPruneJobId !== job.id) {
+      job.blocked = true
+      throw new Error('Digest session is missing or changed. Input replay is blocked.')
+    }
+    if (!job.runId && !job.lastRunId && sessionStore.listRuns(existing.id, config.writeDir).length) {
+      job.blocked = true
+      throw new Error('Digest delivery receipts are missing. Input replay is blocked.')
+    }
+    return existing
+  }
+  const system = workspaceStore.ensureSystemWorkspace(config.writeDir)
+  const session = sessionStore.createSession({ workspaceId: system.id,
+    ...resolveInternalModelTarget('harness:briefing', system), briefingPrune: true,
+  }, config.writeDir)
+  const updated = sessionStore.updateSession(session.id, {
+    name: 'Prune and summarize briefs', briefingPruneJobId: job.id,
+  }, config.writeDir)
+  job.generationSessionId = session.id
+  // No provider input is sent before the session identity is durably saved.
+  save(state)
+  return updated
+}
+
 const parsePruneResult = result => {
   let parsed
   try { parsed = JSON.parse(result.trim()) }

@@ -3,35 +3,37 @@ const https = require('node:https')
 const config = require('./config')
 
 const createBackend = () => {
-  const endpoint = new URL(`${config.harnessUrl}/api/internal/workspace-operation`)
-  if (!['http:', 'https:'].includes(endpoint.protocol)) throw new Error('HARNESS_URL must use HTTP or HTTPS')
-  const transport = endpoint.protocol === 'https:' ? https : http
+  const base = new URL(config.harnessUrl)
+  if (!['http:', 'https:'].includes(base.protocol)) throw new Error('HARNESS_URL must use HTTP or HTTPS')
+  const transport = base.protocol === 'https:' ? https : http
   // Use Node HTTP directly: fetch blocks Harness's default port 6000.
-  const request = (token, operation, args) => new Promise((resolve, reject) => {
+  const request = (token, scope, operation, args) => new Promise((resolve, reject) => {
+    if (!['agent', 'workspace'].includes(scope)) return reject(new Error('Invalid operation scope'))
+    const endpoint = new URL(`${config.harnessUrl}/api/internal/${scope}-operation`)
     const body = JSON.stringify({ operation, arguments: args })
     const req = transport.request(endpoint, {
       method: 'POST',
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) },
     }, res => {
       const chunks = []
-      let size = 0
-      res.on('data', chunk => {
-        size += chunk.length
-        if (size > 1024 * 1024) res.destroy(new Error('Harness response is too large'))
-        else chunks.push(chunk)
-      })
+      // Child results and existing notes have no MCP response-size cap.
+      res.on('data', chunk => chunks.push(chunk))
       res.on('error', reject)
       res.on('end', () => {
-        try {
-          const result = JSON.parse(Buffer.concat(chunks).toString('utf8'))
-          if (res.statusCode < 200 || res.statusCode >= 300) {
-            reject(Object.assign(new Error(result.error || 'Harness operation failed'), { status: res.statusCode }))
-          } else resolve(result)
-        } catch { reject(new Error('Invalid Harness response')) }
+        let result
+        try { result = JSON.parse(Buffer.concat(chunks).toString('utf8')) }
+        catch { return reject(new Error('Invalid Harness response')) }
+        if (res.statusCode < 200 || res.statusCode >= 300) {
+          return reject(Object.assign(new Error(result.error || 'Harness operation failed'), { status: res.statusCode }))
+        }
+        resolve(result)
       })
     })
-    const timeout = setTimeout(() => req.destroy(new Error('Harness request timed out. Retry with the same retryKey and arguments.')), 30000)
-    req.on('close', () => clearTimeout(timeout))
+    // Agent operations retain their domain deadlines. Multi-step Kanban calls
+    // can exceed 30 seconds, and an outer cutoff can hide a completed write.
+    const timeout = scope === 'workspace' || operation === 'authenticate'
+      ? setTimeout(() => req.destroy(new Error('Harness request timed out. The operation may have completed. Read current state before retrying writes, or reuse the same retryKey and arguments for retryable operations.')), 30000) : null
+    req.on('close', () => { if (timeout) clearTimeout(timeout) })
     req.on('error', reject)
     req.end(body)
   })

@@ -1,0 +1,32 @@
+const delegation = require('./delegationTools')
+const notes = require('./notesTools')
+const kanban = require('./kanbanTools')
+const registry = require('./registryTools')
+const workspace = require('./workspaceTools')
+const { validateArguments } = require('./arguments')
+
+const agentTools = [...delegation.tools, ...notes.tools, ...kanban.tools, ...registry.tools]
+const structuredTools = new Set(['terminal_prepare', 'mcp_list', 'mcp_include', 'workspace_create'])
+
+const availableTools = (scope, context) => {
+  if (scope === 'workspace') return workspace.tools
+  const allowed = new Set(context.operations)
+  return agentTools.filter(tool => allowed.has(tool.name)).map(tool => {
+    if (tool.name === 'spawn') return { ...tool,
+      description: `${tool.description} Your depth is ${context.depth}; the current maximum is ${context.maxSubagentDepth}.` }
+    if (context.toolScope === 'kanban') return { ...tool,
+      description: `${tool.description} This internal request is restricted to its selected board. Board listing returns only that board and workspace resolution never creates a board.` }
+    return tool
+  })
+}
+
+const callTool = async (backend, token, scope, context, name, args) => {
+  const tool = availableTools(scope, context).find(item => item.name === name)
+  if (!tool) throw new Error('Unknown or unavailable tool')
+  validateArguments(tool.inputSchema, args)
+  const result = await backend.request(token, scope, name, args)
+  return { ...(structuredTools.has(name) ? { structuredContent: result } : {}),
+    content: [{ type: 'text', text: JSON.stringify(result) }] }
+}
+
+module.exports = { availableTools, callTool }

@@ -1,4 +1,6 @@
-import { useEffect } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import AttachmentList from './AttachmentList.jsx'
+import { ATTACHMENT_ACCEPT } from '../../../../services/chatgpt/lib/attachmentTypes.js'
 import { Button, DevScope, TextArea } from 'component-library'
 
 const PlayIcon = () => {
@@ -25,7 +27,24 @@ const Composer = ({
   planEnabled,
   modelName,
   filesEnabled,
+  attachments = [],
+  attachmentsBlocked = false,
+  onAttach,
+  onRemoveAttachment,
 }) => {
+  const picker = useRef(null)
+  const [dragging, setDragging] = useState(false)
+  const uploadDisabled = disabled || sending
+  const send = event => {
+    event?.preventDefault()
+    if (!attachmentsBlocked) onSend(event)
+  }
+  const drop = event => {
+    event.preventDefault()
+    setDragging(false)
+    if (!uploadDisabled && event.dataTransfer.files.length) onAttach?.(event.dataTransfer.files)
+  }
+
   useEffect(() => {
     if (disabled || sending) dictation.discard()
   }, [disabled, sending, dictation.discard])
@@ -34,14 +53,34 @@ const Composer = ({
 
   return (
     <DevScope id={devId} state={{ disabled, sending, planEnabled }}>
-      <form className="composer column card-section" onSubmit={onSend}>
+      <form
+        className={`composer column card-section${dragging ? ' composer--dragging' : ''}`}
+        onSubmit={send}
+        onDragOver={event => {
+          if (!Array.from(event.dataTransfer.types).includes('Files')) return
+          event.preventDefault()
+          event.dataTransfer.dropEffect = uploadDisabled ? 'none' : 'copy'
+          setDragging(!uploadDisabled)
+        }}
+        onDragLeave={event => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setDragging(false)
+        }}
+        onDrop={drop}
+      >
         <div className="row composer__top">
           <label htmlFor="chat-message" className="composer__label">Message</label>
           <span className="composer__shortcut">Enter to send · Shift+Enter for newline</span>
         </div>
         <DevScope id="cr6tudl">
-          <TextArea id="chat-message" className="composer__input" value={draft} onChange={event => onDraft(event.target.value)} onSubmit={onSend} placeholder={planEnabled ? 'Ask anything or reference workspace files…' : 'Connect your ChatGPT account to start chatting…'} rows={3} maxLength={100000} disabled={disabled || sending} />
+          <TextArea id="chat-message" className="composer__input" value={draft} onChange={event => onDraft(event.target.value)} onSubmit={send} placeholder={planEnabled ? 'Ask anything or reference workspace files…' : 'Connect your ChatGPT account to start chatting…'} rows={3} maxLength={100000} disabled={disabled || sending} />
         </DevScope>
+        <AttachmentList attachments={attachments} onRemove={onRemoveAttachment} disabled={sending} />
+        <p className="composer__attachment-hint">Drop files here or attach them below. Up to 10 per message, 8 MiB each, 20 MiB per chat. Images, documents, spreadsheets, text, and code.</p>
+        <input ref={picker} className="composer__file-picker" type="file" multiple accept={ATTACHMENT_ACCEPT} disabled={uploadDisabled} aria-label="Choose attachments" onChange={event => {
+          const files = Array.from(event.target.files || [])
+          event.target.value = ''
+          if (files.length) onAttach?.(files)
+        }} />
         <div className="row composer__footer">
           <div className="row composer__details">
             <span className={`composer__status-dot${planEnabled ? ' composer__status-dot--ready' : ''}`} aria-hidden="true" />
@@ -50,6 +89,7 @@ const Composer = ({
             <DevScope id="g0kk4su"><a href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer">Manage usage</a></DevScope>
           </div>
           <div className="row composer__actions">
+            <Button type="button" variant="secondary" size="sm" disabled={uploadDisabled} onClick={() => picker.current?.click()}>Attach files</Button>
             {speech.active ? (
               <span className="composer__icon-btn">
                 <Button
@@ -108,7 +148,7 @@ const Composer = ({
               </Button>
             </span>
             {(dictation.recording || dictation.pending) && <Button type="button" variant="ghost" size="sm" onClick={dictation.discard}>Cancel dictation</Button>}
-            <Button devId="6rexqjb" type="submit" variant="primary" size="sm" disabled={disabled || sending || (!draft.trim() && !dictation.recording && !dictation.pending)} loading={sending}>Send message</Button>
+            <Button devId="6rexqjb" type="submit" variant="primary" size="sm" disabled={disabled || sending || attachmentsBlocked || (!draft.trim() && !attachments.length && !dictation.recording && !dictation.pending)} loading={sending}>Send message</Button>
           </div>
         </div>
         <p id="chat-dictation-status" className="composer__dictation-status" role="status">{dictation.status}</p>

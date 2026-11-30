@@ -54,10 +54,16 @@ const useAttachments = ({ accountId, workspaceId, conversationId, messages }) =>
     const keys = new Set(entries.map(item => item.key))
     update(key, current => current.map(item => keys.has(item.key) && item.status === 'uploading' ? { ...item, status: 'error', error, file: undefined } : item))
   }
-  const upload = async (key, entries, id) => {
+  const upload = async (key, entries, id, signal) => {
     for (const item of entries.filter(entry => entry.status === 'uploading')) {
+      if (signal.aborted) {
+        fail(key, entries, 'Upload stopped. Remove the files and attach them again.')
+        break
+      }
       if (!(draftsRef.current.get(key) || []).some(entry => entry.key === item.key)) continue
       const controller = new AbortController()
+      const abort = () => controller.abort()
+      signal.addEventListener('abort', abort, { once: true })
       controllers.current.set(item.key, controller)
       try {
         const attachment = await api.uploadAttachment(id, accountId, item.file, { signal: controller.signal })
@@ -66,6 +72,7 @@ const useAttachments = ({ accountId, workspaceId, conversationId, messages }) =>
       } catch (failure) {
         fail(key, [item], controller.signal.aborted ? 'Upload stopped. Remove the file and attach it again.' : failure.message)
       } finally {
+        signal.removeEventListener('abort', abort)
         controllers.current.delete(item.key)
       }
     }
