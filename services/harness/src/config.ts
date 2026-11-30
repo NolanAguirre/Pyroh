@@ -6,6 +6,7 @@ import './usage/config'
 const HARNESS_DB_PATH = process.env.HARNESS_DB_PATH
 const HARNESS_MEMORY_URL = process.env.HARNESS_MEMORY_URL
 const HARNESS_MEMORY_TIMEOUT_MS = process.env.HARNESS_MEMORY_TIMEOUT_MS
+const HARNESS_MCP_URL = process.env.HARNESS_MCP_URL
 
 // Expand a leading `~` to the current user's home dir. Env-dir files are
 // exported verbatim, so `~` would otherwise stay literal.
@@ -86,6 +87,7 @@ interface HarnessConfiguration {
   memoryUrl: string | null
   memoryTimeoutMs: number
   devIdMcpUrl: string | null
+  harnessMcpUrl: string | null
   publicUrl: string
 }
 
@@ -123,6 +125,7 @@ const config: HarnessConfiguration = {
   memoryTimeoutMs: positiveInteger(HARNESS_MEMORY_TIMEOUT_MS, 75000, 'HARNESS_MEMORY_TIMEOUT_MS'),
   // mcpdevid base URL. Unset disables dev id allocation on prompts that ask for dev ids.
   devIdMcpUrl: (process.env.HARNESS_DEVID_MCP_URL || '').trim().replace(/\/+$/, '') || null,
+  harnessMcpUrl: (HARNESS_MCP_URL || '').trim().replace(/\/+$/, '') || null,
   // Callbacks and MCP use nginx: Node fetch blocks the backend's port 6000.
   publicUrl: (process.env.HARNESS_PUBLIC_URL || '').trim().replace(/\/+$/, '') || 'http://localhost:6060',
 }

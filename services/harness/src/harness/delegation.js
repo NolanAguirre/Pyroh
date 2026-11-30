@@ -104,13 +104,64 @@ const authenticate = (token) => {
   if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) fail('Invalid delegation credential')
   const hash = hashOf(token)
   const binding = readJson(credentialFile(hash))
-  if (!binding) fail('Invalid delegation credential')
+  if (!binding || binding.scope) fail('Invalid delegation credential')
   const state = readJson(fileFor(binding.sessionId, binding.runId))
   if (!state || state.credentialHash !== hash || state.closed || !parentActive(binding.sessionId, binding.runId)) {
     fail('Parent run is no longer active')
   }
   return { ...binding, hash, delegationAllowed: state.delegationAllowed !== false,
     toolScope: state.toolScope, kanbanTarget: state.kanbanTarget }
+}
+
+const workspaceSession = (sessionId, runId, baseMode) => {
+  const session = store.loadSession(sessionId, config.writeDir)
+  const run = store.loadRun(sessionId, runId, config.writeDir)
+  const runMode = registry.turnMode(run?.mode, run?.plugin)
+  if (!require('./workspaceAccess').availableFor({ ...session, mode: run?.mode,
+    baseMode: runMode?.base || run?.mode }) || baseMode !== 'agent'
+    || session?.codex?.sandbox === 'read-only' || session?.claude?.permissionMode === 'plan'
+    || !require('../store/workspaceStore').loadWorkspace(session?.workspaceId, config.writeDir)
+    || !parentActive(sessionId, runId)) fail('Workspace operations require an active writable workspace run')
+  const entry = require('../registry/mcp').resolve(registry.sessionWorkspace(session)).services
+    .find(item => item.id === 'harness:operations')
+  if (!entry?.effective.enabled) fail('Harness workspace operations are disabled')
+  return session
+}
+
+const openWorkspace = (session, runId, baseMode) => withLock(session.id, runId, file => {
+  workspaceSession(session.id, runId, baseMode)
+  const previous = readJson(file)
+  if (previous?.closed) fail('Workspace operations are closed for this run')
+  const token = crypto.randomBytes(32).toString('hex')
+  const hash = hashOf(token)
+  trackRun(session.id, runId)
+  if (previous?.workspaceCredentialHash) fs.rmSync(credentialFile(previous.workspaceCredentialHash), { force: true })
+  writeJson(file, { sessionId: session.id, runId, children: {}, delegationAllowed: false, ...previous,
+    workspaceBaseMode: baseMode, workspaceCredentialHash: hash })
+  writeJson(credentialFile(hash), { scope: 'workspace', sessionId: session.id, runId })
+  return { name: 'harness_mcp', url: `${config.harnessMcpUrl}/mcp/${token}` }
+})
+
+const authenticateWorkspace = token => {
+  if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) fail('Invalid workspace credential')
+  const hash = hashOf(token)
+  const binding = readJson(credentialFile(hash))
+  if (binding?.scope !== 'workspace') fail('Invalid workspace credential')
+  const state = readJson(fileFor(binding.sessionId, binding.runId))
+  if (!state || state.closed || state.workspaceCredentialHash !== hash) fail('Workspace credential was revoked')
+  const session = workspaceSession(binding.sessionId, binding.runId, state.workspaceBaseMode)
+  return { ...binding, hash, workspaceId: session.workspaceId }
+}
+
+const revokeWorkspace = (sessionId, runId) => {
+  if (!readJson(fileFor(sessionId, runId))?.workspaceCredentialHash) return
+  withLock(sessionId, runId, file => {
+    const state = readJson(file)
+    if (!state?.workspaceCredentialHash) return
+    fs.rmSync(credentialFile(state.workspaceCredentialHash), { force: true })
+    delete state.workspaceCredentialHash
+    writeJson(file, state)
+  })
 }
 
 const stateFor = (context) => {
@@ -311,6 +362,7 @@ const wait = async (context, args) => {
 
 const closeState = (state) => {
   if (state.credentialHash) fs.rmSync(credentialFile(state.credentialHash), { force: true })
+  if (state.workspaceCredentialHash) fs.rmSync(credentialFile(state.workspaceCredentialHash), { force: true })
   state.closed = true
   state.closedAt ||= Date.now()
 }
@@ -655,4 +707,4 @@ const guidance = (provider, child = false, { session, canDelegate: enabled, mode
 
 const withDeliveryLock = (sessionId, fn, options) => withLock(sessionId, 'delivery', fn, options)
 
-module.exports = { withDeliveryLock, childrenFor, childrenForAsync, hasPendingChildren, assertChildRun, canDelegate, canSpawn, open, authenticate, spawn, status, wait, stop, stopChildren, closeRun, cancelChild, recover, parentActive, parentAllowed, workflowAllowed, guidance, describe }
+module.exports = { withDeliveryLock, childrenFor, childrenForAsync, hasPendingChildren, assertChildRun, canDelegate, canSpawn, open, authenticate, openWorkspace, authenticateWorkspace, revokeWorkspace, spawn, status, wait, stop, stopChildren, closeRun, cancelChild, recover, parentActive, parentAllowed, workflowAllowed, guidance, describe }

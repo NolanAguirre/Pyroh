@@ -92,6 +92,7 @@ const buildConditions = (entries = TEMPLATES, triggers = TRIGGERS) => [
       ...trigger, target, defaultOn: false,
       eligible: context => inScope(trigger, context)
         && (target !== 'action' || !context.textOnly)
+        && (trigger.id !== 'newWorkspace' || require('../harness/workspaceAccess').availableFor(context))
         && (trigger.id !== 'devIds' || Boolean(config.devIdMcpUrl && context.workspaceId)),
     })
   }),

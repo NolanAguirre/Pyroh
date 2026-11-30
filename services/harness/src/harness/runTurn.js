@@ -17,6 +17,7 @@ const { detectTriggers, triggerConditionExclusion } = require('../prompt/conditi
 const { publishPrompt } = require('./promptPublisher')
 const mcpRegistry = require('../registry/mcp')
 const mcpSelection = require('./mcpSelection')
+const workspaceAccess = require('./workspaceAccess')
 
 const addUsage = (total, usage) => {
   if (!usage) return total
@@ -171,7 +172,7 @@ const runOneTurn = async ({
   prompt = promptProvenance.text
   const initialPromptIds = [...new Set([...includedPromptIds, ...promptIds(promptProvenance)])]
   const fired = promptFree ? [] : actionsForPrompt(prompt, { first, textOnly, provider: session.provider, appliedPromptIds: initialPromptIds,
-    cwd: settings.cwd, workspaceId: session.workspaceId, model: settings.model, mode: logicalMode, messageType, triggerText })
+    cwd: settings.cwd, workspaceId: session.workspaceId, internalRole: session.internalRole, baseMode: mode, model: settings.model, mode: logicalMode, messageType, triggerText })
   const previousTools = session.providerConfiguration?.tools
   const allowedTools = inheritedConfiguration?.tools.list && Array.isArray(harnessTools)
     ? inheritedConfiguration.tools.list.filter(id => harnessTools.includes(id)) : harnessTools
@@ -183,7 +184,7 @@ const runOneTurn = async ({
       return { servers: [], ids: [], evaluation: [], rejected: [] }
     }
     const selection = mcpRegistry.forTurn(session, text, { provider: session.provider, cwd: settings.cwd,
-      workspaceId: session.workspaceId, model: settings.model, mode: logicalMode, messageType,
+      workspaceId: session.workspaceId, internalRole: session.internalRole, baseMode: mode, model: settings.model, mode: logicalMode, messageType,
       memoryAllowed: allowedTools?.includes('create_memory'), ...context }, requestedMcp)
     if (selection.rejected.length) throw new Error(`MCP continuation could not activate: ${selection.rejected.map(item => `${item.id}: ${item.reason}`).join(', ')}`)
     mcpSelection.retain(session, selection.ids, writeDir)
@@ -193,383 +194,398 @@ const runOneTurn = async ({
   // Saved names track removals. Legacy recovery maps them to canonical IDs once,
   // but saved URLs are never used to activate a service.
   const managedMcpNames = new Set([...(previousTools?.mcpServers || []), ...(inheritedConfiguration?.tools.mcpServers || [])]
-    .map(server => server.name).filter(name => ['harness_agents', MEMORY_SERVER_NAME, 'mcpdevid'].includes(name) || name.startsWith('harness_mcp_')))
+    .map(server => server.name).filter(name => ['harness_agents', 'harness_mcp', MEMORY_SERVER_NAME, 'mcpdevid'].includes(name) || name.startsWith('harness_mcp_')))
   for (const name of [...(previousTools?.removedMcpServers || []), ...(inheritedConfiguration?.tools.removedMcpServers || [])]) {
-    if (['harness_agents', MEMORY_SERVER_NAME, 'mcpdevid'].includes(name) || name.startsWith('harness_mcp_')) managedMcpNames.add(name)
+    if (['harness_agents', 'harness_mcp', MEMORY_SERVER_NAME, 'mcpdevid'].includes(name) || name.startsWith('harness_mcp_')) managedMcpNames.add(name)
   }
-  const agentServer = !textOnly && (kanbanAssistant || selectedMcp.ids.includes('harness:agents')) ? delegation.open(session, runId, mode, {
-    delegationAllowed: eligible && delegation.canDelegate(delegationSession),
-  }) : null
-  const extraMcpServers = [...selectedMcp.servers, ...(agentServer ? [agentServer] : [])]
-  if (managed && session.provider === 'grok') onEvent?.({ type: 'status', status: 'Native spawning cannot be fully blocked by Grok; harness-only delegation is instructed.' })
-  const configuredTools = {
-    ...(textOnly ? {} : driverTools({ askUser, harnessTools: allowedTools, session, extraMcpServers, selectedMcpIds: selectedMcp.ids })),
-    disableNativeSpawning: promptFree || managed || Boolean(inheritedConfiguration?.tools.disableNativeSpawning),
-    ...(promptFree ? { summaryOnly: true } : {}),
-    ...(kanbanAssistant ? { kanbanOnly: true } : {}),
-    ...(session.internalRole === 'harness-briefing' ? { briefingOnly: true } : {}),
-    restrictedChild: (child && mode !== 'agent') || Boolean(inheritedConfiguration?.tools.restrictedChild),
-  }
-  const trackMcp = () => {
-    configuredTools.mcpRegistry = true
-    configuredTools.mcpServers ||= []
-    const currentNames = new Set(configuredTools.mcpServers.map(server => server.name))
-    configuredTools.removedMcpServers = [...managedMcpNames].filter(name => !currentNames.has(name))
-    for (const name of currentNames) managedMcpNames.add(name)
-  }
-  trackMcp()
-  const configuration = require('./providerConfiguration').snapshot(session.provider, settings, configuredTools, { instructions, outputSchema })
-  sessionStore.updateSession(session.id, { providerConfiguration: configuration }, writeDir)
-  if (nativeFork) {
-    const comparison = require('./providerConfiguration').compare(session.fork.configurationKnown ? inheritedConfiguration : null, configuration)
-    const cacheConfiguration = { ...comparison, runId, updatedAt: Date.now() }
-    sessionStore.updateSession(session.id, { cacheConfiguration }, writeDir)
-    if (runId) sessionStore.updateRun(session.id, runId, { cacheConfiguration }, writeDir)
-    onEvent?.({ type: 'cache_configuration', ...cacheConfiguration })
-  }
-  const makeDriver = () => createDriver({
-    provider: session.provider,
-    writeDir,
-    sdkStoreDir,
-    codex: session.codex,
-    grok: session.grok,
-    claude: session.claude,
-    permissions: session.claudePermissions,
-    requestEvidence: runId ? { sessionId: session.id, runId } : undefined,
-    onPermissions: (claudePermissions) => sessionStore.updateSession(session.id, { claudePermissions }, writeDir),
-    tools: configuredTools,
-  })
-  let driver = makeDriver()
-  let usage = null
-  let durationMs = null
-  let requestMetrics = null
-  let requestMetricsOpen = false
-  const requestSegments = new Map()
-  const publishRequestMetrics = (segmentResult, collector = requestMetrics) => {
-    if (!collector) return null
-    const metrics = { ...collector.snapshot(segmentResult), updatedAt: Date.now() }
-    requestSegments.set(metrics.segmentId, metrics)
-    if (segmentResult && collector === requestMetrics) requestMetricsOpen = false
-    const modelRequests = { ...summarizeRequestMetrics([...requestSegments.values()]), updatedAt: metrics.updatedAt }
-    onEvent?.({ type: 'model_request_metrics', metrics })
-    if (runId) sessionStore.updateRun(session.id, runId, { modelRequests }, writeDir)
-    return modelRequests
-  }
-
+  let workspaceServer = null
   try {
-    if (signal?.aborted) return { result: { status: 'cancelled' }, providerAgentId: session.providerAgentId }
-    if (session.fork && fresh) sessionStore.updateSession(session.id, { forkHistorySeed: null }, writeDir)
-    if (session.providerAgentId && !fresh) {
-      await driver.resume(session.providerAgentId, settings)
-    } else {
-      const sessionName = registry.builtinMode(session.mode)?.sessionName
-      const named = session.provider === 'cursor' && sessionName ? { ...settings, name: sessionName } : settings
-      await driver.create(named)
+    const agentServer = !textOnly && (kanbanAssistant || selectedMcp.ids.includes('harness:agents')) ? delegation.open(session, runId, mode, {
+      delegationAllowed: eligible && delegation.canDelegate(delegationSession),
+    }) : null
+    const workspaceServers = selection => {
+      if (!textOnly && selection.ids.includes('harness:operations')
+        && workspaceAccess.availableFor({ ...session, baseMode: mode })) {
+        workspaceServer ||= delegation.openWorkspace(session, runId, mode)
+        return [workspaceServer]
+      }
+      if (workspaceServer) delegation.revokeWorkspace(session.id, runId)
+      workspaceServer = null
+      return []
     }
-    let providerAgentId = driver.providerAgentId()
-    if ((nativeFork || summarizer && session.providerAgentId) && providerAgentId !== session.providerAgentId) throw new Error('Persistent conversation resume returned a different provider thread')
-    if (summarizer) {
-      if (!providerAgentId) throw new Error('Internal conversation has no durable provider thread identity')
-      sessionStore.updateSession(session.id, {
-        providerAgentId, internalThread: { provider: session.provider, providerAgentId },
-      }, writeDir)
+    const extraMcpServers = [...selectedMcp.servers, ...(agentServer ? [agentServer] : []), ...workspaceServers(selectedMcp)]
+    if (managed && session.provider === 'grok') onEvent?.({ type: 'status', status: 'Native spawning cannot be fully blocked by Grok; harness-only delegation is instructed.' })
+    const configuredTools = {
+      ...(textOnly ? {} : driverTools({ askUser, harnessTools: allowedTools, session, extraMcpServers, selectedMcpIds: selectedMcp.ids })),
+      disableNativeSpawning: promptFree || managed || Boolean(inheritedConfiguration?.tools.disableNativeSpawning),
+      ...(promptFree ? { summaryOnly: true } : {}),
+      ...(kanbanAssistant ? { kanbanOnly: true } : {}),
+      ...(session.internalRole === 'harness-briefing' ? { briefingOnly: true } : {}),
+      restrictedChild: (child && mode !== 'agent') || Boolean(inheritedConfiguration?.tools.restrictedChild),
     }
-    configuration.settings = { ...configuration.settings, ...driver.resolvedSettings?.() }
-    const promptContext = () => ({ cwd: settings.cwd, workspaceId: session.workspaceId,
-      model: driver.resolvedSettings?.().model || configuration.settings.model || settings.model, mode: logicalMode, messageType, appliedPromptIds: [...includedPromptIds] })
+    const trackMcp = () => {
+      configuredTools.mcpRegistry = true
+      configuredTools.mcpServers ||= []
+      const currentNames = new Set(configuredTools.mcpServers.map(server => server.name))
+      configuredTools.removedMcpServers = [...managedMcpNames].filter(name => !currentNames.has(name))
+      for (const name of currentNames) managedMcpNames.add(name)
+    }
+    trackMcp()
+    const configuration = require('./providerConfiguration').snapshot(session.provider, settings, configuredTools, { instructions, outputSchema })
     sessionStore.updateSession(session.id, { providerConfiguration: configuration }, writeDir)
-    if (typeof onCreated === 'function') onCreated(providerAgentId)
-    const saveInclusions = () => sessionStore.updateSession(session.id, {
-      promptInclusions: { provider: session.provider, providerAgentId, ids: [...includedPromptIds] },
-    }, writeDir)
-    saveInclusions()
-
-    if (signal?.aborted) return { result: { status: 'cancelled' }, providerAgentId }
-    const seed = session.fork ? sessionStore.loadSession(session.id, writeDir)?.forkHistorySeed : null
-    let needsHistory = Boolean(session.fork) && !nativeFork && (fresh || !seed
-      || seed.provider !== session.provider || seed.providerAgentId !== providerAgentId)
-    let historySent = false
-    let historyObserved = false
-    const markHistorySeeded = () => {
-      if (!needsHistory || !historySent) return
-      providerAgentId = driver.providerAgentId() || providerAgentId
-      sessionStore.updateSession(session.id, {
-        forkHistorySeed: { provider: session.provider, providerAgentId },
-      }, writeDir)
-      needsHistory = false
+    if (nativeFork) {
+      const comparison = require('./providerConfiguration').compare(session.fork.configurationKnown ? inheritedConfiguration : null, configuration)
+      const cacheConfiguration = { ...comparison, runId, updatedAt: Date.now() }
+      sessionStore.updateSession(session.id, { cacheConfiguration }, writeDir)
+      if (runId) sessionStore.updateRun(session.id, runId, { cacheConfiguration }, writeDir)
+      onEvent?.({ type: 'cache_configuration', ...cacheConfiguration })
     }
-    // Persist snapshots separately from totals so reconnects retain the latest
-    // context size, including decreases after compaction, in every run mode.
-    let pendingInclusions = []
-    const commitInclusions = () => {
-      if (!pendingInclusions.length) return
-      for (const id of pendingInclusions) includedPromptIds.add(id)
-      pendingInclusions = []
+    const makeDriver = () => createDriver({
+      provider: session.provider,
+      writeDir,
+      sdkStoreDir,
+      codex: session.codex,
+      grok: session.grok,
+      claude: session.claude,
+      permissions: session.claudePermissions,
+      requestEvidence: runId ? { sessionId: session.id, runId } : undefined,
+      onPermissions: (claudePermissions) => sessionStore.updateSession(session.id, { claudePermissions }, writeDir),
+      tools: configuredTools,
+    })
+    let driver = makeDriver()
+    let usage = null
+    let durationMs = null
+    let requestMetrics = null
+    let requestMetricsOpen = false
+    const requestSegments = new Map()
+    const publishRequestMetrics = (segmentResult, collector = requestMetrics) => {
+      if (!collector) return null
+      const metrics = { ...collector.snapshot(segmentResult), updatedAt: Date.now() }
+      requestSegments.set(metrics.segmentId, metrics)
+      if (segmentResult && collector === requestMetrics) requestMetricsOpen = false
+      const modelRequests = { ...summarizeRequestMetrics([...requestSegments.values()]), updatedAt: metrics.updatedAt }
+      onEvent?.({ type: 'model_request_metrics', metrics })
+      if (runId) sessionStore.updateRun(session.id, runId, { modelRequests }, writeDir)
+      return modelRequests
+    }
+
+    try {
+      if (signal?.aborted) return { result: { status: 'cancelled' }, providerAgentId: session.providerAgentId }
+      if (session.fork && fresh) sessionStore.updateSession(session.id, { forkHistorySeed: null }, writeDir)
+      if (session.providerAgentId && !fresh) {
+        await driver.resume(session.providerAgentId, settings)
+      } else {
+        const sessionName = registry.builtinMode(session.mode)?.sessionName
+        const named = session.provider === 'cursor' && sessionName ? { ...settings, name: sessionName } : settings
+        await driver.create(named)
+      }
+      let providerAgentId = driver.providerAgentId()
+      if ((nativeFork || summarizer && session.providerAgentId) && providerAgentId !== session.providerAgentId) throw new Error('Persistent conversation resume returned a different provider thread')
+      if (summarizer) {
+        if (!providerAgentId) throw new Error('Internal conversation has no durable provider thread identity')
+        sessionStore.updateSession(session.id, {
+          providerAgentId, internalThread: { provider: session.provider, providerAgentId },
+        }, writeDir)
+      }
+      configuration.settings = { ...configuration.settings, ...driver.resolvedSettings?.() }
+      const promptContext = () => ({ cwd: settings.cwd, workspaceId: session.workspaceId, internalRole: session.internalRole, baseMode: mode,
+        model: driver.resolvedSettings?.().model || configuration.settings.model || settings.model, mode: logicalMode, messageType, appliedPromptIds: [...includedPromptIds] })
+      sessionStore.updateSession(session.id, { providerConfiguration: configuration }, writeDir)
+      if (typeof onCreated === 'function') onCreated(providerAgentId)
+      const saveInclusions = () => sessionStore.updateSession(session.id, {
+        promptInclusions: { provider: session.provider, providerAgentId, ids: [...includedPromptIds] },
+      }, writeDir)
       saveInclusions()
-    }
-    let deliveryAccepted = false
-    const acceptDelivery = () => {
-      if (!summarizer || !runId || deliveryAccepted) return
-      sessionStore.updateRun(session.id, runId, {
-        internalDelivery: { status: 'accepted', provider: session.provider, providerAgentId },
-      }, writeDir)
-      deliveryAccepted = true
-    }
-    const handleEvent = (event, collector = requestMetrics) => {
-      if (event.type === 'provider_prompt') {
-        pendingInclusions = promptIds(event)
-        providerAgentId = event.providerAgentId || driver.providerAgentId() || providerAgentId
-      }
-      if (['text', 'thinking', 'tool_call', 'question'].includes(event.type)) commitInclusions()
-      if (['text', 'thinking', 'reasoning', 'tool_call', 'question'].includes(event.type)) acceptDelivery()
-      if (['model_request', 'model_request_evidence'].includes(event.type) && collector) {
-        if (!collector.observe(event)) return
-        // The OTLP receiver also persists delayed batches after this daemon exits.
-        if (!event.sessionPersisted) onEvent?.({ ...event, segmentId: collector.segmentId, providerRunId: event.providerRunId ?? event.runId })
-        publishRequestMetrics(undefined, collector)
-        return
-      }
-      if (event.type === 'provider_settings') {
-        configuration.settings = { ...configuration.settings, ...event.settings }
-        sessionStore.updateSession(session.id, { providerConfiguration: configuration }, writeDir)
-        return
-      }
-      // Some drivers return an inflight handle even when the request failed.
-      // Provider output confirms acceptance, including turns later cancelled.
-      if (needsHistory && ['text', 'thinking', 'tool_call', 'question'].includes(event.type)) {
-        historyObserved = true
-        markHistorySeeded()
-      }
-      if (event.type === 'context' && event.context) {
-        const { usedTokens, maxTokens, status } = event.context
-        const context = {
-          usedTokens: Number.isFinite(usedTokens) && usedTokens >= 0 ? usedTokens : null,
-          maxTokens: Number.isFinite(maxTokens) && maxTokens > 0 ? maxTokens : null,
-          status: status || 'reported',
-          updatedAt: Date.now(),
-          runId,
-          providerAgentId,
-        }
-        sessionStore.updateSession(session.id, { context }, writeDir)
-        onEvent?.({ ...event, context })
-        return
-      }
-      onEvent?.(event)
-    }
-    if (session.context && session.context.providerAgentId !== providerAgentId) {
-      sessionStore.updateSession(session.id, { context: null }, writeDir)
-    }
 
-    const firstMessageInstructions = managed && first && logicalMode !== 'leader'
-      ? delegation.guidance(session.provider, child, {
-        session: delegationSession, canDelegate: canDelegate && !textOnly, ...promptContext(),
-      }) : undefined
-    const managedInstructions = managed
-      ? [
-        instructions,
-        leavingLeader && 'Leader mode is off. The following delegation guidance replaces the earlier Leader instructions.',
-        (logicalMode === 'leader' || leavingLeader) && delegation.guidance(session.provider, child, {
-          session: delegationSession, canDelegate: canDelegate && !textOnly, ...promptContext(),
-        }),
-        canManageChildren && !canDelegate && !textOnly && 'Existing children may still finish. Use harness_agents status/wait/stop to manage them; spawning is unavailable. If their results are needed, end this turn with a brief pending-work update. Their results will resume you automatically unless spawned with dontReturn: true. Do not poll or wait in a loop.',
-      ].filter(Boolean).join('\n\n')
-      : instructions
-    const sendOptions = { mode, logicalMode, onEvent: handleEvent, outputSchema, instructions: managedInstructions }
-    // Codex and Grok drop their transport when a cancel overruns its grace
-    // period, so a follow-up send may need a fresh driver on the same agent.
-    const sendFollowUp = async (text, options) => {
-      try {
-        return await driver.send(text, options)
-      } catch (err) {
-        if (signal?.aborted) throw err
-        try {
-          await driver.close()
-        } catch {
-          // transport already gone
-        }
-        driver = makeDriver()
-        await driver.resume(providerAgentId, settings)
-        if (nativeFork && driver.providerAgentId() !== providerAgentId) throw new Error('Native fork reconnect returned a different provider thread')
+      if (signal?.aborted) return { result: { status: 'cancelled' }, providerAgentId }
+      const seed = session.fork ? sessionStore.loadSession(session.id, writeDir)?.forkHistorySeed : null
+      let needsHistory = Boolean(session.fork) && !nativeFork && (fresh || !seed
+        || seed.provider !== session.provider || seed.providerAgentId !== providerAgentId)
+      let historySent = false
+      let historyObserved = false
+      const markHistorySeeded = () => {
+        if (!needsHistory || !historySent) return
         providerAgentId = driver.providerAgentId() || providerAgentId
-        return driver.send(text, options)
+        sessionStore.updateSession(session.id, {
+          forkHistorySeed: { provider: session.provider, providerAgentId },
+        }, writeDir)
+        needsHistory = false
       }
-    }
-
-    let assembled = promptFree ? sourcePrompt : await rewritePromptWithProvenance(provenance.supplied(prompt, { ...promptProvenance, messageType }),
-      { cwd: settings.cwd, first, terse, triggerText, firstMessageInstructions, provider: session.provider,
-        workspaceId: session.workspaceId, textOnly, ...promptContext(), appliedPromptIds: initialPromptIds })
-    if (runId) assembled.userItemId = `user:${runId}`
-    assembled = promptFree ? assembled : await prependNotesWithProvenance(fired, { ...session, ...promptContext() }, assembled,
-      { context: { ...promptContext(), provider: session.provider, first, terse, textOnly } })
-    if (assembled.text !== prompt) onPromptRewrite?.(assembled.text, assembled)
-    const refreshMcp = async (text, context) => {
-      const selection = selectMcp(text, context)
-      const next = textOnly ? [] : driverTools({ askUser, harnessTools: allowedTools, session,
-        selectedMcpIds: selection.ids,
-        extraMcpServers: [...selection.servers, ...(agentServer && (kanbanAssistant || selection.ids.includes('harness:agents')) ? [agentServer] : [])] }).mcpServers || []
-      if (JSON.stringify(next) !== JSON.stringify(configuredTools.mcpServers)) {
-        await driver.close()
-        configuredTools.mcpServers = next
-        trackMcp()
-        driver = makeDriver()
-        await driver.resume(providerAgentId, settings)
-        if (driver.providerAgentId() !== providerAgentId) throw new Error('MCP refresh returned a different provider conversation')
-        configuration.tools = require('./providerConfiguration').snapshot(session.provider, settings, configuredTools).tools
-        sessionStore.updateSession(session.id, { providerConfiguration: configuration }, writeDir)
+      // Persist snapshots separately from totals so reconnects retain the latest
+      // context size, including decreases after compaction, in every run mode.
+      let pendingInclusions = []
+      const commitInclusions = () => {
+        if (!pendingInclusions.length) return
+        for (const id of pendingInclusions) includedPromptIds.add(id)
+        pendingInclusions = []
+        saveInclusions()
       }
-      selectedMcp = selection
-      if (runId) sessionStore.updateRun(session.id, runId, { mcp: { ids: selection.ids, evaluation: selection.evaluation } }, writeDir)
-      onEvent?.({ type: 'mcp_configuration', ids: selection.ids, activation: 'provider-turn' })
-    }
-    if (runId) sessionStore.updateRun(session.id, runId, { mcp: { ids: selectedMcp.ids, evaluation: selectedMcp.evaluation } }, writeDir)
-    let firstSend = true
-    let segmentImages = require('../store/imageStore').resolveImages(session.id, images, writeDir)
-    const pendingSteers = []
-    let result
-    while (true) {
-      pendingInclusions = []
-      const segmentStart = Date.now()
-      let sendPrompt = assembled
-      if (needsHistory) {
-        const history = require('./fork').historyPrompt(session.id, writeDir)
-        if (typeof history !== 'string' || !history.trim()) throw new Error(`Fork history unavailable: ${session.id}`)
-        sendPrompt = provenance.prepend([provenance.section('context', 'Fork conversation history', history)], assembled)
-        historySent = false
-        historyObserved = false
+      let deliveryAccepted = false
+      const acceptDelivery = () => {
+        if (!summarizer || !runId || deliveryAccepted) return
+        sessionStore.updateRun(session.id, runId, {
+          internalDelivery: { status: 'accepted', provider: session.provider, providerAgentId },
+        }, writeDir)
+        deliveryAccepted = true
       }
-      // A segment is an SDK send, not a model request. Persist even unsupported
-      // and interrupted segments so a later steer cannot conceal missing usage.
-      requestMetrics = createRequestMetrics({ provider: session.provider, segmentId: crypto.randomUUID(), startedAt: segmentStart })
-      requestMetricsOpen = true
-      publishRequestMetrics()
-      const collector = requestMetrics
-      const options = { ...sendOptions, evidenceSegmentId: collector.segmentId,
-        promptContext: promptContext(),
-        images: segmentImages,
-        promptProvenance: sendPrompt,
-        onEvent: event => handleEvent(event, collector) }
-      // Publish the final segment once, including notes and any fork history.
-      // A follow-up transport retry retains the same segment and published prompt.
-      await publishPrompt(provenance.capture(sendPrompt, {
-        sessionId: session.id, runId, segmentId: collector.segmentId,
-        provider: session.provider, providerAgentId, workspaceId: session.workspaceId,
-        parentSessionId: session.parentSessionId, parentRunId: session.parentRunId,
-        childKind: session.childKind, depth, action, mode, logicalMode,
-        followUp: !firstSend, promptContext: options.promptContext,
-        instructions: options.instructions,
-        images: segmentImages.map(({ id, sessionId, name, mimeType, size }) => ({ id, sessionId, name, mimeType, size })),
-      }))
-      if (summarizer && runId) sessionStore.updateRun(session.id, runId, {
-        internalDelivery: { status: 'attempting', provider: session.provider, providerAgentId },
-      }, writeDir)
-      const inflight = firstSend ? await driver.send(sendPrompt.text, options) : await sendFollowUp(sendPrompt.text, options)
-      historySent = true
-      if (historyObserved) markHistorySeeded()
-      firstSend = false
-      if (typeof onInflight === 'function') onInflight(inflight)
-      if (signal?.aborted) await inflight.cancel()
-
-      let steered = false
-      const stopWatch = steering && !signal?.aborted
-        ? steering.watch(() => {
-          if (steered) return
-          steered = true
-          steering.onSteer?.()
-          Promise.resolve(inflight.cancel()).catch(() => {})
-        })
-        : null
-      let segment
-      try {
-        segment = await inflight.wait()
-      } finally {
-        stopWatch?.()
+      const handleEvent = (event, collector = requestMetrics) => {
+        if (event.type === 'provider_prompt') {
+          pendingInclusions = promptIds(event)
+          providerAgentId = event.providerAgentId || driver.providerAgentId() || providerAgentId
+        }
+        if (['text', 'thinking', 'tool_call', 'question'].includes(event.type)) commitInclusions()
+        if (['text', 'thinking', 'reasoning', 'tool_call', 'question'].includes(event.type)) acceptDelivery()
+        if (['model_request', 'model_request_evidence'].includes(event.type) && collector) {
+          if (!collector.observe(event)) return
+          // The OTLP receiver also persists delayed batches after this daemon exits.
+          if (!event.sessionPersisted) onEvent?.({ ...event, segmentId: collector.segmentId, providerRunId: event.providerRunId ?? event.runId })
+          publishRequestMetrics(undefined, collector)
+          return
+        }
+        if (event.type === 'provider_settings') {
+          configuration.settings = { ...configuration.settings, ...event.settings }
+          sessionStore.updateSession(session.id, { providerConfiguration: configuration }, writeDir)
+          return
+        }
+        // Some drivers return an inflight handle even when the request failed.
+        // Provider output confirms acceptance, including turns later cancelled.
+        if (needsHistory && ['text', 'thinking', 'tool_call', 'question'].includes(event.type)) {
+          historyObserved = true
+          markHistorySeeded()
+        }
+        if (event.type === 'context' && event.context) {
+          const { usedTokens, maxTokens, status } = event.context
+          const context = {
+            usedTokens: Number.isFinite(usedTokens) && usedTokens >= 0 ? usedTokens : null,
+            maxTokens: Number.isFinite(maxTokens) && maxTokens > 0 ? maxTokens : null,
+            status: status || 'reported',
+            updatedAt: Date.now(),
+            runId,
+            providerAgentId,
+          }
+          sessionStore.updateSession(session.id, { context }, writeDir)
+          onEvent?.({ ...event, context })
+          return
+        }
+        onEvent?.(event)
       }
-      if (segment.status === 'completed') {
-        acceptDelivery()
-        commitInclusions()
-        markHistorySeeded()
+      if (session.context && session.context.providerAgentId !== providerAgentId) {
+        sessionStore.updateSession(session.id, { context: null }, writeDir)
       }
 
-      usage = addUsage(usage, segment.usage)
-      durationMs = (durationMs || 0) + (segment.durationMs ?? Date.now() - segmentStart)
-      result = { ...segment, usage, durationMs, modelRequests: publishRequestMetrics(segment) }
-
-      if (!steering || signal?.aborted) break
-      pendingSteers.push(...steering.take())
-      const steers = []
-      let imageCount = 0
-      while (pendingSteers.length) {
-        const count = pendingSteers[0].images?.length || 0
-        if (steers.length && imageCount + count > 5) break
-        imageCount += count
-        steers.push(pendingSteers.shift())
-      }
-      if (!steers.length) break
-      segmentImages = steers.flatMap(steer => require('../store/imageStore').resolveImages(session.id, steer.images, writeDir))
-      const currentSession = sessionStore.loadSession(session.id, writeDir)
-      if (child && currentSession?.delegationDetached) {
-        sendOptions.instructions = [
+      const firstMessageInstructions = managed && first && logicalMode !== 'leader'
+        ? delegation.guidance(session.provider, child, {
+          session: delegationSession, canDelegate: canDelegate && !textOnly, ...promptContext(),
+        }) : undefined
+      const managedInstructions = managed
+        ? [
           instructions,
-          'The user has taken over this conversation. Follow their requests as an independent agent. Your replies are not returned to the original parent.',
+          leavingLeader && 'Leader mode is off. The following delegation guidance replaces the earlier Leader instructions.',
+          (logicalMode === 'leader' || leavingLeader) && delegation.guidance(session.provider, child, {
+            session: delegationSession, canDelegate: canDelegate && !textOnly, ...promptContext(),
+          }),
+          canManageChildren && !canDelegate && !textOnly && 'Existing children may still finish. Use harness_agents status/wait/stop to manage them; spawning is unavailable. If their results are needed, end this turn with a brief pending-work update. Their results will resume you automatically unless spawned with dontReturn: true. Do not poll or wait in a loop.',
         ].filter(Boolean).join('\n\n')
+        : instructions
+      const sendOptions = { mode, logicalMode, onEvent: handleEvent, outputSchema, instructions: managedInstructions }
+      // Codex and Grok drop their transport when a cancel overruns its grace
+      // period, so a follow-up send may need a fresh driver on the same agent.
+      const sendFollowUp = async (text, options) => {
+        try {
+          return await driver.send(text, options)
+        } catch (err) {
+          if (signal?.aborted) throw err
+          try {
+            await driver.close()
+          } catch {
+            // transport already gone
+          }
+          driver = makeDriver()
+          await driver.resume(providerAgentId, settings)
+          if (nativeFork && driver.providerAgentId() !== providerAgentId) throw new Error('Native fork reconnect returned a different provider thread')
+          providerAgentId = driver.providerAgentId() || providerAgentId
+          return driver.send(text, options)
+        }
       }
-      const sources = []
-      const mcpSources = []
-      const pendingPromptIds = new Set(includedPromptIds)
-      for (const steer of steers) {
-        const automation = require('../store/promptAutomations').prepare(session.id, provenance.supplied(steer.text, { ...steer.promptProvenance,
-          messageType: steer.promptProvenance?.messageType ?? 'user' }), writeDir)
-        const source = automation.prompt
-        require('../store/promptAutomations').replayStart(source.promptAutomationId, session.id, runId, writeDir)
-        if (!source.text.trim() && !steer.images?.length) continue
-        const context = { ...promptContext(), terse, cwd: settings.cwd, messageType: source.messageType,
-          triggerText: source.triggerText ?? source.originalText ?? source.text, appliedPromptIds: [...pendingPromptIds] }
-        mcpSources.push({ text: source.text, context })
-        const rewritten = await rewritePromptWithProvenance(source,
-          { cwd: settings.cwd, first: false, provider: session.provider, workspaceId: session.workspaceId, textOnly, ...context })
-        const actions = actionsForPrompt(source.text, { ...context, first: false, textOnly,
-          provider: session.provider, workspaceId: session.workspaceId })
-        const prepared = await prependNotesWithProvenance(actions, { ...session, ...context }, rewritten,
-          { context: { ...context, first: false, textOnly, provider: session.provider } })
-        sources.push(prepared)
-        for (const id of promptIds(prepared)) pendingPromptIds.add(id)
-      }
-      if (!sources.length) break
-      messageType = sources.some(source => source.messageType === 'user') ? 'user' : 'agent'
-      await refreshMcp(mcpSources.map(source => source.text).join('\n\n'), { ...promptContext(), first: false, promptInputs: mcpSources })
-      const sections = sources.flatMap((source, index) => source.sections.map((part, partIndex) => ({
-        ...part, text: part.text + (index < sources.length - 1 && partIndex === source.sections.length - 1 ? '\n\n' : ''),
-      })))
-      const metadata = { userItemId: `steer:${steers[0].id}`, messageType,
-        triggerText: mcpSources.map(source => source.context.triggerText).join('\n\n') }
-      if (sources.every(source => typeof source.originalText === 'string')) {
-        metadata.originalText = sources.map(source => source.originalText).join('\n\n')
-      }
-      if (sources.some(source => typeof source.rewrittenText === 'string')) {
-        metadata.rewrittenText = sources.map(source => source.rewrittenText ?? source.originalText ?? source.text).join('\n\n')
-      }
-      assembled = provenance.assemble(sections, metadata)
-      onEvent?.({ type: 'user', steer: true, text: assembled.text, itemId: assembled.userItemId, messageType,
-        interactionAt: Math.max(...steers.filter(steer => !steer.queuedMessageId && steer.promptProvenance?.messageType !== 'agent')
-          .map(steer => steer.createdAt), 0),
-        ...(segmentImages.length ? { images: segmentImages.map(({ id, sessionId, name, mimeType, size }) => ({ id, sessionId, name, mimeType, size })) } : {}) })
-      if (signal?.aborted) break
-    }
 
-    if (runId) {
-      const path = require('path')
-      require('../store/jsonFile').writeJson(path.join(paths.sessionDir(session.id, writeDir), 'receipts', `${runId}.json`), {
-        ...result, runId, providerAgentId, endedAt: Date.now(),
-      })
+      let assembled = promptFree ? sourcePrompt : await rewritePromptWithProvenance(provenance.supplied(prompt, { ...promptProvenance, messageType }),
+        { cwd: settings.cwd, first, terse, triggerText, firstMessageInstructions, provider: session.provider,
+          workspaceId: session.workspaceId, textOnly, ...promptContext(), appliedPromptIds: initialPromptIds })
+      if (runId) assembled.userItemId = `user:${runId}`
+      assembled = promptFree ? assembled : await prependNotesWithProvenance(fired, { ...session, ...promptContext() }, assembled,
+        { context: { ...promptContext(), provider: session.provider, first, terse, textOnly } })
+      if (assembled.text !== prompt) onPromptRewrite?.(assembled.text, assembled)
+      const refreshMcp = async (text, context) => {
+        const selection = selectMcp(text, context)
+        const next = textOnly ? [] : driverTools({ askUser, harnessTools: allowedTools, session,
+          selectedMcpIds: selection.ids,
+          extraMcpServers: [...selection.servers, ...workspaceServers(selection), ...(agentServer && (kanbanAssistant || selection.ids.includes('harness:agents')) ? [agentServer] : [])] }).mcpServers || []
+        if (JSON.stringify(next) !== JSON.stringify(configuredTools.mcpServers)) {
+          await driver.close()
+          configuredTools.mcpServers = next
+          trackMcp()
+          driver = makeDriver()
+          await driver.resume(providerAgentId, settings)
+          if (driver.providerAgentId() !== providerAgentId) throw new Error('MCP refresh returned a different provider conversation')
+          configuration.tools = require('./providerConfiguration').snapshot(session.provider, settings, configuredTools).tools
+          sessionStore.updateSession(session.id, { providerConfiguration: configuration }, writeDir)
+        }
+        selectedMcp = selection
+        if (runId) sessionStore.updateRun(session.id, runId, { mcp: { ids: selection.ids, evaluation: selection.evaluation } }, writeDir)
+        onEvent?.({ type: 'mcp_configuration', ids: selection.ids, activation: 'provider-turn' })
+      }
+      if (runId) sessionStore.updateRun(session.id, runId, { mcp: { ids: selectedMcp.ids, evaluation: selectedMcp.evaluation } }, writeDir)
+      let firstSend = true
+      let segmentImages = require('../store/imageStore').resolveImages(session.id, images, writeDir)
+      const pendingSteers = []
+      let result
+      while (true) {
+        pendingInclusions = []
+        const segmentStart = Date.now()
+        let sendPrompt = assembled
+        if (needsHistory) {
+          const history = require('./fork').historyPrompt(session.id, writeDir)
+          if (typeof history !== 'string' || !history.trim()) throw new Error(`Fork history unavailable: ${session.id}`)
+          sendPrompt = provenance.prepend([provenance.section('context', 'Fork conversation history', history)], assembled)
+          historySent = false
+          historyObserved = false
+        }
+        // A segment is an SDK send, not a model request. Persist even unsupported
+        // and interrupted segments so a later steer cannot conceal missing usage.
+        requestMetrics = createRequestMetrics({ provider: session.provider, segmentId: crypto.randomUUID(), startedAt: segmentStart })
+        requestMetricsOpen = true
+        publishRequestMetrics()
+        const collector = requestMetrics
+        const options = { ...sendOptions, evidenceSegmentId: collector.segmentId,
+          promptContext: promptContext(),
+          images: segmentImages,
+          promptProvenance: sendPrompt,
+          onEvent: event => handleEvent(event, collector) }
+        // Publish the final segment once, including notes and any fork history.
+        // A follow-up transport retry retains the same segment and published prompt.
+        await publishPrompt(provenance.capture(sendPrompt, {
+          sessionId: session.id, runId, segmentId: collector.segmentId,
+          provider: session.provider, providerAgentId, workspaceId: session.workspaceId,
+          parentSessionId: session.parentSessionId, parentRunId: session.parentRunId,
+          childKind: session.childKind, depth, action, mode, logicalMode,
+          followUp: !firstSend, promptContext: options.promptContext,
+          instructions: options.instructions,
+          images: segmentImages.map(({ id, sessionId, name, mimeType, size }) => ({ id, sessionId, name, mimeType, size })),
+        }))
+        if (summarizer && runId) sessionStore.updateRun(session.id, runId, {
+          internalDelivery: { status: 'attempting', provider: session.provider, providerAgentId },
+        }, writeDir)
+        const inflight = firstSend ? await driver.send(sendPrompt.text, options) : await sendFollowUp(sendPrompt.text, options)
+        historySent = true
+        if (historyObserved) markHistorySeeded()
+        firstSend = false
+        if (typeof onInflight === 'function') onInflight(inflight)
+        if (signal?.aborted) await inflight.cancel()
+
+        let steered = false
+        const stopWatch = steering && !signal?.aborted
+          ? steering.watch(() => {
+            if (steered) return
+            steered = true
+            steering.onSteer?.()
+            Promise.resolve(inflight.cancel()).catch(() => {})
+          })
+          : null
+        let segment
+        try {
+          segment = await inflight.wait()
+        } finally {
+          stopWatch?.()
+        }
+        if (segment.status === 'completed') {
+          acceptDelivery()
+          commitInclusions()
+          markHistorySeeded()
+        }
+
+        usage = addUsage(usage, segment.usage)
+        durationMs = (durationMs || 0) + (segment.durationMs ?? Date.now() - segmentStart)
+        result = { ...segment, usage, durationMs, modelRequests: publishRequestMetrics(segment) }
+
+        if (!steering || signal?.aborted) break
+        pendingSteers.push(...steering.take())
+        const steers = []
+        let imageCount = 0
+        while (pendingSteers.length) {
+          const count = pendingSteers[0].images?.length || 0
+          if (steers.length && imageCount + count > 5) break
+          imageCount += count
+          steers.push(pendingSteers.shift())
+        }
+        if (!steers.length) break
+        segmentImages = steers.flatMap(steer => require('../store/imageStore').resolveImages(session.id, steer.images, writeDir))
+        const currentSession = sessionStore.loadSession(session.id, writeDir)
+        if (child && currentSession?.delegationDetached) {
+          sendOptions.instructions = [
+            instructions,
+            'The user has taken over this conversation. Follow their requests as an independent agent. Your replies are not returned to the original parent.',
+          ].filter(Boolean).join('\n\n')
+        }
+        const sources = []
+        const mcpSources = []
+        const pendingPromptIds = new Set(includedPromptIds)
+        for (const steer of steers) {
+          const automation = require('../store/promptAutomations').prepare(session.id, provenance.supplied(steer.text, { ...steer.promptProvenance,
+            messageType: steer.promptProvenance?.messageType ?? 'user' }), writeDir)
+          const source = automation.prompt
+          require('../store/promptAutomations').replayStart(source.promptAutomationId, session.id, runId, writeDir)
+          if (!source.text.trim() && !steer.images?.length) continue
+          const context = { ...promptContext(), terse, cwd: settings.cwd, messageType: source.messageType,
+            triggerText: source.triggerText ?? source.originalText ?? source.text, appliedPromptIds: [...pendingPromptIds] }
+          mcpSources.push({ text: source.text, context })
+          const rewritten = await rewritePromptWithProvenance(source,
+            { cwd: settings.cwd, first: false, provider: session.provider, workspaceId: session.workspaceId, textOnly, ...context })
+          const actions = actionsForPrompt(source.text, { ...context, first: false, textOnly,
+            provider: session.provider, workspaceId: session.workspaceId })
+          const prepared = await prependNotesWithProvenance(actions, { ...session, ...context }, rewritten,
+            { context: { ...context, first: false, textOnly, provider: session.provider } })
+          sources.push(prepared)
+          for (const id of promptIds(prepared)) pendingPromptIds.add(id)
+        }
+        if (!sources.length) break
+        messageType = sources.some(source => source.messageType === 'user') ? 'user' : 'agent'
+        await refreshMcp(mcpSources.map(source => source.text).join('\n\n'), { ...promptContext(), first: false, promptInputs: mcpSources })
+        const sections = sources.flatMap((source, index) => source.sections.map((part, partIndex) => ({
+          ...part, text: part.text + (index < sources.length - 1 && partIndex === source.sections.length - 1 ? '\n\n' : ''),
+        })))
+        const metadata = { userItemId: `steer:${steers[0].id}`, messageType,
+          triggerText: mcpSources.map(source => source.context.triggerText).join('\n\n') }
+        if (sources.every(source => typeof source.originalText === 'string')) {
+          metadata.originalText = sources.map(source => source.originalText).join('\n\n')
+        }
+        if (sources.some(source => typeof source.rewrittenText === 'string')) {
+          metadata.rewrittenText = sources.map(source => source.rewrittenText ?? source.originalText ?? source.text).join('\n\n')
+        }
+        assembled = provenance.assemble(sections, metadata)
+        onEvent?.({ type: 'user', steer: true, text: assembled.text, itemId: assembled.userItemId, messageType,
+          interactionAt: Math.max(...steers.filter(steer => !steer.queuedMessageId && steer.promptProvenance?.messageType !== 'agent')
+            .map(steer => steer.createdAt), 0),
+          ...(segmentImages.length ? { images: segmentImages.map(({ id, sessionId, name, mimeType, size }) => ({ id, sessionId, name, mimeType, size })) } : {}) })
+        if (signal?.aborted) break
+      }
+
+      if (runId) {
+        const path = require('path')
+        require('../store/jsonFile').writeJson(path.join(paths.sessionDir(session.id, writeDir), 'receipts', `${runId}.json`), {
+          ...result, runId, providerAgentId, endedAt: Date.now(),
+        })
+      }
+      return { result, providerAgentId }
+    } catch (err) {
+      if (requestMetricsOpen) publishRequestMetrics({ status: signal?.aborted ? 'cancelled' : 'error' })
+      if (signal?.aborted) return { result: { status: 'cancelled', usage, durationMs }, providerAgentId: driver.providerAgentId() }
+      throw err
+    } finally {
+      await driver.close()
+      if (typeof onInflight === 'function') onInflight(null)
     }
-    return { result, providerAgentId }
-  } catch (err) {
-    if (requestMetricsOpen) publishRequestMetrics({ status: signal?.aborted ? 'cancelled' : 'error' })
-    if (signal?.aborted) return { result: { status: 'cancelled', usage, durationMs }, providerAgentId: driver.providerAgentId() }
-    throw err
   } finally {
-    await driver.close()
-    if (typeof onInflight === 'function') onInflight(null)
+    if (runId) delegation.revokeWorkspace(session.id, runId)
   }
 }
 

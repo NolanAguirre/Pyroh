@@ -6,6 +6,7 @@ import { makefileConventions } from './triggers/makefileConventions.js'
 import { toolkitTerminology } from './triggers/toolkitTerminology.js'
 import { bootstrapServices } from './triggers/bootstrapServices.js'
 import { javascriptConventions } from './triggers/javascriptConventions.js'
+import { newWorkspace } from './triggers/newWorkspace.js'
 
 // Keep command matching and help text together as the command list grows.
 export const INPUT_COMMANDS = [
@@ -63,7 +64,7 @@ export const parseInputCommand = (text) => {
 // scope: 'message' applies to every user message (prompts, follow-ups,
 // queued messages, steers, answers); 'first' only to the first prompt sent
 // to a new agent or subagent.
-export const TRIGGERS = [devIds, devIdPaths, sessionIdPaths, makefileRules, makefileConventions, toolkitTerminology, bootstrapServices]
+export const TRIGGERS = [devIds, devIdPaths, sessionIdPaths, makefileRules, makefileConventions, toolkitTerminology, bootstrapServices, newWorkspace]
 
 export const inScope = (trigger, { first = true } = {}) => first || trigger.scope !== 'first'
 

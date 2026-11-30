@@ -14,6 +14,7 @@ const createApp = () => {
   app.use(express.json({ limit: '4mb' }))
   app.post('/api/provider-telemetry/codex/:captureId/v1/logs', require('../agents/providers/codexTelemetry').receive)
   app.use('/mcp/agents', require('./delegationMcp'))
+  app.post('/api/internal/workspace-operation', require('../routes/postWorkspaceOperation'))
   app.use('/api/analytics', analyticsRoutes)
   app.use('/api', routes)
   app.use((err, _req, res, _next) => {

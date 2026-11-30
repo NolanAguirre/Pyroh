@@ -34,6 +34,7 @@ const instructionAction = id => {
 }
 
 const actions = {
+  newWorkspace: instructionAction('newWorkspace'),
   toolkitTerminology: instructionAction('toolkitTerminology'),
   makefileRules: instructionAction('makefileRules'),
   makefileConventions: instructionAction('makefileConventions'),
@@ -55,6 +56,7 @@ const firedActions = (matches, provider, context = {}) => [...new Set(matches.ma
 
 const actionsFromConditions = evaluated => evaluated
   .filter(entry => entry.target === 'action' && entry.effect === 'applied')
+  .filter(entry => entry.id !== 'newWorkspace' || evaluated.some(item => item.serviceId === 'harness:operations' && item.effect === 'applied'))
   .filter(entry => entry.id !== 'devIds' || evaluated.some(item => item.serviceId === 'harness:dev-ids' && item.effect === 'applied'))
   .map(entry => actions[entry.id])
   .filter(Boolean)

@@ -72,6 +72,42 @@ const createWorkspace = ({ name, cwd }, writeDir) => {
   return workspace
 }
 
+const createWorkspaceWithRetry = (args, workspaceId, writeDir = config.writeDir) => {
+  const { prepareWorkDir, resolveWorkDir } = require('./workDir')
+  const key = crypto.createHash('sha256').update(JSON.stringify([workspaceId, args.retryKey])).digest('hex')
+  const file = path.join(writeDir, 'workspace-operations', `${key}.json`)
+  const request = { name: args.name, cwd: args.cwd, createDirectory: args.createDirectory ?? false }
+  ensureDir(path.dirname(file))
+  const lock = fileLock.acquire(`${file}.lock`)
+  try {
+    let receipt = readJson(file)
+    if (receipt && JSON.stringify(receipt.request) !== JSON.stringify(request)) {
+      throw Object.assign(new Error('retryKey was already used with different arguments'), { status: 409 })
+    }
+    if (receipt?.result) return receipt.result
+    if (!receipt) {
+      const cwd = resolveWorkDir(args.cwd)
+      const now = Date.now()
+      // Save the exact record before provisioning or publishing it. Recovery
+      // always uses this ID, including a crash after workspace.json is written.
+      receipt = { request, workspace: { id: genId('w'), name: args.name.trim(), cwd,
+        favorite: false, createdAt: now, updatedAt: now } }
+      writeJson(file, receipt)
+    }
+    const workspace = receipt.workspace
+    prepareWorkDir(workspace.cwd, request.createDirectory)
+    const existing = loadWorkspace(workspace.id, writeDir)
+    if (existing && (existing.cwd !== workspace.cwd || existing.name !== workspace.name)) {
+      throw Object.assign(new Error('Reserved workspace record changed'), { status: 409 })
+    }
+    ensureDir(paths.sessionsDir(workspace.id, writeDir))
+    if (!existing) writeJson(paths.workspaceFile(workspace.id, writeDir), workspace)
+    receipt.result = existing || workspace
+    writeJson(file, receipt)
+    return receipt.result
+  } finally { lock.release() }
+}
+
 const loadWorkspace = (workspaceId, writeDir) =>
   readJson(paths.workspaceFile(workspaceId, writeDir), null)
 
@@ -248,6 +284,7 @@ module.exports = {
   genId,
   defaultNameForCwd,
   createWorkspace,
+  createWorkspaceWithRetry,
   loadWorkspace,
   loadWorkspaceAsync,
   listWorkspaces,

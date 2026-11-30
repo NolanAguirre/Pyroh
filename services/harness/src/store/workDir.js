@@ -22,6 +22,30 @@ const resolveWorkDir = (requested) => {
   return resolved
 }
 
+// Walk each component without following symlinks. mkdir never replaces an
+// existing entry, and retries can safely reuse directories already provisioned.
+const prepareWorkDir = (requested, createDirectory = false) => {
+  const target = resolveWorkDir(requested)
+  const root = fs.realpathSync(allowedRoot)
+  if (!isInsideBase(root)) throw new Error('home directory resolves outside the allowed root')
+  let current = allowedRoot
+  for (const part of path.relative(allowedRoot, target).split(path.sep).filter(Boolean)) {
+    current = path.join(current, part)
+    let stats
+    try { stats = fs.lstatSync(current) }
+    catch (err) {
+      if (err.code !== 'ENOENT' || !createDirectory) throw err
+      try { fs.mkdirSync(current) }
+      catch (cause) { if (cause.code !== 'EEXIST') throw cause }
+      stats = fs.lstatSync(current)
+    }
+    if (stats.isSymbolicLink()) throw new Error(`symlink work directory is not allowed: ${current}`)
+    if (!stats.isDirectory()) throw new Error(`not a directory: ${current}`)
+    if (!isInsideBase(fs.realpathSync(current))) throw new Error(`work dir escapes home dir: ${current}`)
+  }
+  return target
+}
+
 // List the immediate subdirectories of a work dir (default = base). Skips
 // dotfiles and anything that resolves outside the home dir.
 const listWorkDirs = (requested) => {
@@ -94,6 +118,7 @@ const renameWorkDir = (from, to) => {
 
 module.exports = {
   resolveWorkDir,
+  prepareWorkDir,
   listWorkDirs,
   isInsideBase,
   renameWorkDir,

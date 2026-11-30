@@ -9,6 +9,9 @@ const defaults = value => ({ enabled: true, alwaysInclude: false, aliases: [], k
   ...Object.fromEntries(['enabled', 'alwaysInclude', 'aliases', 'keywords', 'promptTriggers']
     .filter(key => value[key] !== undefined).map(key => [key, value[key]])) })
 const builtins = () => [
+  { id: 'harness:operations', name: 'harness_mcp', label: 'Harness workspace operations', aliases: ['harness_mcp'],
+    promptTriggers: ['newWorkspace'], alwaysInclude: false, dynamic: 'run',
+    requirements: ['HARNESS_MCP_URL', 'workspace', 'active writable run', 'unrestricted internal role'], available: Boolean(config.harnessMcpUrl) },
   { id: 'harness:agents', name: 'harness_agents', label: 'Harness tools', aliases: ['harness_agents'], alwaysInclude: true,
     locked: true, dynamic: 'run', requirements: ['active authenticated run'], available: true },
   { id: 'harness:dev-ids', name: 'mcpdevid', label: 'Development IDs', aliases: ['mcpdevid', 'dev-ids'], promptTriggers: ['devIds'],
@@ -85,6 +88,7 @@ const lookup = (resolved, reference) => {
   return entry
 }
 const availableFor = (entry, context) => entry.available
+  && (entry.id !== 'harness:operations' || require('../harness/workspaceAccess').availableFor(context))
   && (entry.id !== 'harness:dev-ids' || Boolean(context.workspaceId))
   && (entry.id !== 'harness:memory' || Boolean(context.memoryAllowed && context.sourceSessionId))
 const evaluate = (resolved, text, context = {}, conditions = [], overlay) => {
@@ -127,7 +131,8 @@ const forTurn = (session, text, context, requests = []) => {
     ? context.promptInputs.flatMap(input => evaluateConditions(input.text, { ...context, ...input.context, skipMcp: true }))
     : evaluateConditions(text, { ...context, skipMcp: true })
   const overlay = require('../prompts/overlays').resolve(context)
-  const selectionContext = { ...context, sourceSessionId: session.sourceSessionId, selectedMcpIds: session.mcpSelection?.ids || [] }
+  const selectionContext = { ...context, internalRole: session.internalRole,
+    sourceSessionId: session.sourceSessionId, selectedMcpIds: session.mcpSelection?.ids || [] }
   const evaluation = evaluate(resolved, text, selectionContext, conditions, overlay)
   const selected = new Set(evaluation.filter(item => item.effect === 'applied').map(item => item.serviceId))
   const rejected = []

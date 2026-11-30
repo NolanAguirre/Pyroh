@@ -30,6 +30,8 @@
 .PHONY: services.voice.bounce
 
 help: ## Show this help
+	@printf '%s\n' '  services.harness-mcp.{help,install,start,bounce}  Harness workspace MCP on port 6020'
+	@printf '%s\n' '  infrastructure.harness-mcp.{help,install,start,up,down,bounce}  Manage Harness MCP'
 	@printf '%s\n' '  services.agent-spawn.bounce      Restart supervised agent-spawn app processes; reread configured env'
 	@printf '%s\n' '  services.analytics.bounce        Restart supervised analytics app processes; reread configured env'
 	@printf '%s\n' '  services.categorizer.bounce      Restart supervised categorizer app processes; reread configured env'
@@ -317,6 +319,14 @@ services.analytics.backfill: ## Recompute stale results for a metric (METRIC=<na
 services.mcp-memory.install: ## mcp-memory: Install dependencies
 	$(MAKE) -C services/mcp-memory install
 
+.PHONY: services.harness-mcp.help services.harness-mcp.install services.harness-mcp.start services.harness-mcp.bounce
+services.harness-mcp.help services.harness-mcp.install services.harness-mcp.start services.harness-mcp.bounce:
+	$(MAKE) -C services/harness-mcp $(patsubst services.harness-mcp.%,%,$@)
+
+.PHONY: infrastructure.harness-mcp.help infrastructure.harness-mcp.install infrastructure.harness-mcp.start infrastructure.harness-mcp.up infrastructure.harness-mcp.down infrastructure.harness-mcp.bounce
+infrastructure.harness-mcp.help infrastructure.harness-mcp.install infrastructure.harness-mcp.start infrastructure.harness-mcp.up infrastructure.harness-mcp.down infrastructure.harness-mcp.bounce:
+	$(MAKE) -C infrastructure/harness-mcp $(patsubst infrastructure.harness-mcp.%,%,$@)
+
 services.mcp-memory.build: ## mcp-memory: Run the configured build
 	$(MAKE) -C services/mcp-memory build
 
@@ -493,6 +503,7 @@ install: ## Install all services and UIs, including python venvs
 	$(MAKE) services.notepad.install
 	$(MAKE) services.chatgpt.install
 	$(MAKE) services.mcpdevid.install
+	$(MAKE) services.harness-mcp.install
 	$(MAKE) ui.harness.install
 	$(MAKE) ui.analytics.install
 	$(MAKE) ui.chatgpt.install
@@ -513,6 +524,7 @@ install.js: ## Install only JS packages across all services and UIs
 	$(MAKE) services.notepad.install
 	$(MAKE) services.chatgpt.install
 	$(MAKE) services.mcpdevid.install
+	$(MAKE) services.harness-mcp.install
 	$(MAKE) ui.harness.install
 	$(MAKE) ui.analytics.install
 	$(MAKE) ui.chatgpt.install

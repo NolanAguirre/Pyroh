@@ -81,6 +81,16 @@ Continue useful coordination while children run. Never poll, sleep, or wait for 
   },
   ...FIRST_MESSAGE_TEMPLATES,
   {
+    id: 'newWorkspace',
+    activation: { kind: 'Text trigger', condition: 'Each workspace-creation request in a writable workspace session with Harness MCP enabled.' },
+    name: 'New workspace',
+    group: 'rewrites',
+    description: 'Attaches workspace creation instructions and the Harness MCP service. Does not create anything automatically.',
+    usedBy: ['prompt/conditions.js', 'prompt/actions.js', 'registry/mcp.js'],
+    vars: [],
+    template: 'Use workspace_create on harness_mcp when the user requests a new Harness workspace. Supply a name, an explicit cwd, and a stable retryKey. Resolve missing intent or paths with the user before creating anything. Set createDirectory only when the user authorized creating missing directories. Existing files must stay intact. Reuse the same retryKey and identical arguments after an error or lost response, including on later turns in this source workspace. A prompt match only makes these tools available and is not permission to create a workspace.',
+  },
+  {
     id: 'bootstrapServices',
     activation: { kind: 'Text trigger', condition: 'Each prompt indicating service creation, such as “new service”, “add a service”, or “bootstrap service add”. Includes linked MCP services without adding prompt text.' },
     name: 'Bootstrap services',
