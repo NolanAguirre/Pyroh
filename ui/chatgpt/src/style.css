@@ -509,6 +509,8 @@ select:focus,
 
 .popup__panel.account__popup {
   width: min(24rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
   min-width: 0;
   padding: 1.25rem;
   background: var(--bg-elev);

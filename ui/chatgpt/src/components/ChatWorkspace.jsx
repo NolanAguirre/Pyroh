@@ -13,6 +13,7 @@ import ChatMetrics from './ChatMetrics.jsx'
 import ContextSpend from './ContextSpend.jsx'
 import ForkConversation from './ForkConversation.jsx'
 import RenameConversation from '../common/RenameConversation.jsx'
+import DevicePairing from './DevicePairing.jsx'
 
 const api = createChatApi()
 
@@ -81,6 +82,8 @@ const AccountPopup = ({
   onStartSignIn,
   onRefreshAuth,
   onSignOut,
+  onRedeem,
+  onDisconnect,
 }) => {
   return (
     <div className="account__popup-body column">
@@ -104,13 +107,14 @@ const AccountPopup = ({
           </label>
         </DevScope>
       )}
-      {(!auth?.authenticated || !planEnabled) && <Button devId="b6e2uhr" type="button" variant="primary" data-oai-siwc-button="" disabled={acting || sending || !auth} onClick={() => onStartSignIn(auth?.account?.id)}>Continue with ChatGPT</Button>}
+      {(!auth?.authenticated || !planEnabled) && (auth?.account?.linked ? <p className="chatgpt__hint">Reconnect this account on its original browser, then refresh here.</p> : <Button devId="b6e2uhr" type="button" variant="primary" data-oai-siwc-button="" disabled={acting || sending || !auth} onClick={() => onStartSignIn(auth?.account?.id)}>Continue with ChatGPT</Button>)}
       {loginUrl && <DevScope id="xsi3blg"><a className="account__signin-link" href={loginUrl} target="_blank" rel="noreferrer">Open sign-in page</a></DevScope>}
       <div className="row account__actions">
         <Button devId="i79oyzl" type="button" variant="secondary" size="sm" onClick={onRefreshAuth} disabled={acting || sending}>Refresh</Button>
         {auth?.accounts?.length > 0 && <Button devId="8h4ynxs" type="button" variant="ghost" size="sm" onClick={() => onStartSignIn()} disabled={acting || sending}>Add account</Button>}
-        {auth?.authenticated && <Button devId="tj073yh" type="button" variant="ghost" size="sm" onClick={onSignOut} disabled={acting || sending}>Sign out</Button>}
+        {auth?.authenticated && !auth.account?.linked && <Button devId="tj073yh" type="button" variant="ghost" size="sm" onClick={onSignOut} disabled={acting || sending}>Sign out on all devices</Button>}
       </div>
+      <DevicePairing key={auth?.account?.id || 'unlinked'} auth={auth} disabled={acting || sending || loading || !auth} onRedeem={onRedeem} onDisconnect={onDisconnect} />
     </div>
   )
 }
@@ -609,6 +613,26 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
     }
   }
 
+  const changeDeviceAccess = async (path, body) => {
+    if (submissionsRef.current.length || activity.current) return false
+    if (beforeAccountChange?.() === false) return false
+    const signal = requests.current.signal
+    const version = ++authentication.current
+    dictation.discard()
+    setActing(true)
+    setError('')
+    setNotice('')
+    try {
+      const result = await api.post(path, body, { signal })
+      if (signal.aborted || version !== authentication.current) return false
+      setLoginUrl('')
+      setAuth(result)
+      return true
+    } finally {
+      if (!signal.aborted) setActing(false)
+    }
+  }
+
   const openConversation = async id => {
     if (acting) return
     const signal = requests.current.signal
@@ -931,6 +955,8 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
                       onStartSignIn={startSignIn}
                       onRefreshAuth={refreshAuth}
                       onSignOut={signOut}
+                      onRedeem={code => changeDeviceAccess('/auth/pairing/redeem', { code })}
+                      onDisconnect={id => changeDeviceAccess('/auth/disconnect', { account_id: id })}
                     />
                     <AccountTrigger
                       accountName={accountName}

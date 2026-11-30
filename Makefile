@@ -30,7 +30,7 @@
 .PHONY: services.voice.bounce
 
 help: ## Show this help
-	@printf '%s\n' '  services.harness-mcp.{help,install,start,bounce}  Harness workspace MCP on port 6020'
+	@printf '%s\n' '  services.harness-mcp.{help,install,start,bounce}  Harness built-in MCP tools on port 6020'
 	@printf '%s\n' '  infrastructure.harness-mcp.{help,install,start,up,down,bounce}  Manage Harness MCP'
 	@printf '%s\n' '  services.agent-spawn.bounce      Restart supervised agent-spawn app processes; reread configured env'
 	@printf '%s\n' '  services.analytics.bounce        Restart supervised analytics app processes; reread configured env'
