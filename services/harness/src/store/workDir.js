@@ -1,6 +1,7 @@
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
+const crypto = require('crypto')
 const config = require('../config')
 
 const allowedRoot = path.resolve(os.homedir())
@@ -20,6 +21,15 @@ const resolveWorkDir = (requested) => {
     throw new Error(`work dir escapes home dir: ${raw}`)
   }
   return resolved
+}
+
+const resolveWorkspaceDir = (name, cwd) => {
+  if (cwd !== undefined) return resolveWorkDir(cwd)
+  const normalized = name.trim().normalize('NFKD').toLowerCase()
+  const slug = normalized.replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-')
+    .slice(0, 200).replace(/^-+|-+$/g, '')
+  const segment = slug || `workspace-${crypto.createHash('sha256').update(normalized).digest('hex').slice(0, 16)}`
+  return resolveWorkDir(path.join(config.workspaceParent, segment))
 }
 
 // Walk each component without following symlinks. mkdir never replaces an
@@ -118,6 +128,7 @@ const renameWorkDir = (from, to) => {
 
 module.exports = {
   resolveWorkDir,
+  resolveWorkspaceDir,
   prepareWorkDir,
   listWorkDirs,
   isInsideBase,

@@ -7,6 +7,7 @@ const HARNESS_DB_PATH = process.env.HARNESS_DB_PATH
 const HARNESS_MEMORY_URL = process.env.HARNESS_MEMORY_URL
 const HARNESS_MEMORY_TIMEOUT_MS = process.env.HARNESS_MEMORY_TIMEOUT_MS
 const HARNESS_MCP_URL = process.env.HARNESS_MCP_URL
+const HARNESS_WORKSPACE_PARENT = process.env.HARNESS_WORKSPACE_PARENT
 
 // Expand a leading `~` to the current user's home dir. Env-dir files are
 // exported verbatim, so `~` would otherwise stay literal.
@@ -69,6 +70,7 @@ if (port > 65535) throw new Error('PORT must be at most 65535')
 interface HarnessConfiguration {
   writeDir: string
   workBase: string
+  workspaceParent: string
   dbPath: string
   cursorApiKey: string
   codexBin: string
@@ -94,6 +96,7 @@ interface HarnessConfiguration {
 const config: HarnessConfiguration = {
   writeDir: resolveWriteDir(),
   workBase: resolveWorkBase(),
+  workspaceParent: path.resolve(expandHome(HARNESS_WORKSPACE_PARENT || os.homedir())),
   // Resolved from the source tree so daemons spawned with another cwd share it.
   dbPath: HARNESS_DB_PATH
     ? path.resolve(expandHome(HARNESS_DB_PATH))

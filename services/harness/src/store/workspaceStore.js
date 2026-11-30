@@ -73,10 +73,11 @@ const createWorkspace = ({ name, cwd }, writeDir) => {
 }
 
 const createWorkspaceWithRetry = (args, workspaceId, writeDir = config.writeDir) => {
-  const { prepareWorkDir, resolveWorkDir } = require('./workDir')
+  const { prepareWorkDir, resolveWorkspaceDir } = require('./workDir')
   const key = crypto.createHash('sha256').update(JSON.stringify([workspaceId, args.retryKey])).digest('hex')
   const file = path.join(writeDir, 'workspace-operations', `${key}.json`)
-  const request = { name: args.name, cwd: args.cwd, createDirectory: args.createDirectory ?? false }
+  // Keep explicit-cwd requests in the same format as legacy receipts.
+  const request = { name: args.name, cwd: args.cwd, createDirectory: args.createDirectory ?? (args.cwd === undefined) }
   ensureDir(path.dirname(file))
   const lock = fileLock.acquire(`${file}.lock`)
   try {
@@ -86,7 +87,7 @@ const createWorkspaceWithRetry = (args, workspaceId, writeDir = config.writeDir)
     }
     if (receipt?.result) return receipt.result
     if (!receipt) {
-      const cwd = resolveWorkDir(args.cwd)
+      const cwd = resolveWorkspaceDir(args.name, args.cwd)
       const now = Date.now()
       // Save the exact record before provisioning or publishing it. Recovery
       // always uses this ID, including a crash after workspace.json is written.
@@ -95,7 +96,7 @@ const createWorkspaceWithRetry = (args, workspaceId, writeDir = config.writeDir)
       writeJson(file, receipt)
     }
     const workspace = receipt.workspace
-    prepareWorkDir(workspace.cwd, request.createDirectory)
+    prepareWorkDir(workspace.cwd, receipt.request.createDirectory)
     const existing = loadWorkspace(workspace.id, writeDir)
     if (existing && (existing.cwd !== workspace.cwd || existing.name !== workspace.name)) {
       throw Object.assign(new Error('Reserved workspace record changed'), { status: 409 })

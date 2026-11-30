@@ -15,13 +15,12 @@ module.exports = (req, res, next) => {
         if (!['name', 'cwd', 'createDirectory', 'retryKey'].includes(key)) throw new Error(`Unknown argument: ${key}`)
       }
       for (const [key, limit] of [['name', 200], ['cwd', 4096], ['retryKey', 200]]) {
+        if (key === 'cwd' && !Object.hasOwn(args, key)) continue
         if (!Object.hasOwn(args, key)) throw new Error(`${key} is required`)
         if (typeof args[key] !== 'string' || !args[key].length || args[key].length > limit) throw new Error(`Invalid ${key}`)
-      }
-      if (args.createDirectory !== undefined && typeof args.createDirectory !== 'boolean') throw new Error('Invalid createDirectory')
-      for (const key of ['name', 'cwd', 'retryKey']) {
         if (!args[key].trim() || args[key].includes('\0')) throw new Error(`Invalid ${key}`)
       }
+      if (args.createDirectory !== undefined && typeof args.createDirectory !== 'boolean') throw new Error('Invalid createDirectory')
     } catch (err) {
       return res.status(400).json({ error: err.message })
     }
