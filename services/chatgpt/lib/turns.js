@@ -6,7 +6,7 @@ import { createTurnQueue } from './turnQueue.js'
 import spellcheck from '../../spellcheck/lib/client.js'
 import { config } from './config.js'
 
-export const createTurns = (pool, conversations, oauth, provider, files, sessions, stateDir) => {
+export const createTurns = (pool, conversations, oauth, provider, files, sessions, stateDir, attachments) => {
   const queue = createTurnQueue(stateDir)
   const jobs = new Map()
   const responses = createResponses(provider, files)
@@ -109,7 +109,7 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
       // Admission is already durable. Keep the turn pending and locked while
       // correction runs, outside the admission transaction and serial queue.
       const first = !history.slice(0, history.indexOf(user)).some(message => message.role === 'user')
-      const corrected = await correctText(user.content, { first, accountId: account.id, signal: controller.signal, maxLength: 200000 })
+      const corrected = !user.content.trim() ? user.content : await correctText(user.content, { first, accountId: account.id, signal: controller.signal, maxLength: 200000 })
       controller.signal.throwIfAborted()
       if (corrected !== user.content) {
         const title = corrected.trim().replace(/\s+/g, ' ').slice(0, 80)
@@ -126,10 +126,8 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
         `, [user.id, id, corrected, title, history.indexOf(user) === 0])
         user.content = corrected
       }
-      const input = history.slice(0, history.indexOf(user) + 1).filter(message => message.status === 'completed' && ['user', 'assistant', 'developer'].includes(message.role)).flatMap(message => {
-        if (message.role === 'assistant' && Array.isArray(message.provider_response?.context_output)) return message.provider_response.context_output
-        return [{ role: message.role, content: message.content }]
-      })
+      const replay = history.slice(0, history.indexOf(user) + 1).filter(message => message.status === 'completed' && ['user', 'assistant', 'developer'].includes(message.role))
+      const input = await attachments.input(account.id, id, replay)
       controller.signal.throwIfAborted()
       await connection.query("UPDATE chatgpt.messages SET status = 'streaming', updated_at = NOW() WHERE id = $1 AND status = 'pending'", [assistant.id])
       await responses.run({
@@ -229,12 +227,13 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
     })
   }
 
-  const send = (account, id, content, filesEnabled, model, reasoningEffort) => serialize(async () => {
+  const send = (account, id, content, filesEnabled, model, reasoningEffort, attachmentIds = []) => serialize(async () => {
     if (stopping) throw failure(503, 'The service is stopping')
     if (filesEnabled !== undefined && typeof filesEnabled !== 'boolean') throw failure(400, 'files_enabled must be a boolean')
     if (model !== undefined && (typeof model !== 'string' || !model || model.length > 200)) throw failure(400, 'Choose a model from the ChatGPT model catalog')
     if (reasoningEffort !== undefined && (typeof reasoningEffort !== 'string' || !REASONING_EFFORTS.includes(reasoningEffort))) throw failure(400, 'Choose a reasoning effort')
-    if (typeof content !== 'string' || !content.trim() || content.length > 200000) throw failure(400, 'Enter a message between 1 and 200000 characters')
+    if (!Array.isArray(attachmentIds)) throw failure(400, 'attachment_ids must be an array')
+    if (typeof content !== 'string' || (!content.trim() && !attachmentIds.length) || content.length > 200000) throw failure(400, 'Enter a message up to 200000 characters or attach a file')
     const controller = new AbortController()
     const untrack = oauth.track(account.id, controller)
     let connection
@@ -253,6 +252,7 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
       const conversation = await conversations.get(account.id, id, connection)
       const history = await conversations.messages(id, connection)
       if (history.some(message => ['pending', 'streaming'].includes(message.status))) throw failure(409, 'This conversation already has a queued or running response')
+      const attached = await attachments.prepare(account.id, id, attachmentIds, history)
       const providerState = conversationState(conversation, history)
       const userId = randomUUID()
       const assistantId = randomUUID()
@@ -274,9 +274,9 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
           providerState
         }
       }
-      const user = await connection.query("INSERT INTO chatgpt.messages (id, conversation_id, role, status, content) VALUES ($1, $2, 'user', 'completed', $3) RETURNING *", [userId, id, content])
+      const user = await connection.query("INSERT INTO chatgpt.messages (id, conversation_id, role, status, content, provider_response) VALUES ($1, $2, 'user', 'completed', $3, $4) RETURNING *", [userId, id, content, { attachments: attached }])
       const assistant = await connection.query("INSERT INTO chatgpt.messages (id, conversation_id, role, status) VALUES ($1, $2, 'assistant', 'pending') RETURNING *", [assistantId, id])
-      const title = content.trim().replace(/\s+/g, ' ').slice(0, 80)
+      const title = (content.trim() || attached.map(file => file.filename).join(', ')).replace(/\s+/g, ' ').slice(0, 80)
       const changed = await connection.query("UPDATE chatgpt.conversations SET title = CASE WHEN $3 AND NOT COALESCE((provider_state->>'custom_title')::BOOLEAN, FALSE) THEN $2 ELSE title END, model = $4, reasoning_effort = $5, updated_at = NOW() WHERE id = $1 RETURNING *", [id, title, history.length === 0, job.settings.model, job.settings.reasoningEffort])
       // The file is fsynced before committing the transcript or acknowledging admission.
       await queue.write(job)

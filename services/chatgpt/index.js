@@ -15,6 +15,9 @@ import { createTurns } from './lib/turns.js'
 import { createUsage } from './lib/usage.js'
 import { createFiles } from './lib/files.js'
 import { createUploads } from './lib/uploads.js'
+import { createAttachments } from './lib/attachments.js'
+import attachmentCreate from './routes/attachmentCreate.js'
+import attachmentUpload from './routes/attachmentUpload.js'
 import { failure, logUnexpectedError, publicError } from './lib/errors.js'
 import health from './routes/health.js'
 import auth from './routes/auth.js'
@@ -68,7 +71,8 @@ const usage = createUsage(pool, {
 })
 const files = createFiles(config.filesDir)
 const uploads = createUploads(files)
-const turns = createTurns(pool, store, oauth, provider, files, sessions, config.stateDir)
+const attachments = createAttachments(config.stateDir)
+const turns = createTurns(pool, store, oauth, provider, files, sessions, config.stateDir, attachments)
 oauth.setOnLogout(turns.cancelAccount)
 const app = express()
 const callbackApp = express()
@@ -108,6 +112,8 @@ app.post('/conversations/:id/archive', conversationArchive(sessions, store))
 app.post('/conversations/:id/pin', conversationPin(sessions, store))
 app.post('/conversations/:id/rename', conversationRename(sessions, store))
 app.post('/conversations/:id/messages', messageCreate(sessions, turns))
+app.post('/conversations/:id/attachments', attachmentCreate(sessions, store, attachments))
+app.put('/attachments/:id', attachmentUpload(sessions, store, attachments))
 app.post('/uploads', uploadCreate(sessions, uploads, workspaceStore, store))
 app.get('/files', listFiles(sessions, files, workspaceStore, store))
 app.get('/files/read', fileRead(sessions, files, workspaceStore, store))

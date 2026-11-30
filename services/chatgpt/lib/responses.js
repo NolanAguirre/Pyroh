@@ -3,7 +3,7 @@ import { fileTools, fileInstructions } from './files.js'
 
 const ROUND_LIMIT = 30
 const CALL_LIMIT = 32
-const INPUT_LIMIT = 8 * 1024 * 1024
+const INPUT_LIMIT = 36 * 1024 * 1024
 
 const addUsage = (total, value) => {
   const result = { ...total }
@@ -42,7 +42,7 @@ export const createResponses = (provider, files) => {
         status = 'interrupted'
         let terminal
         let roundText = ''
-        if (Buffer.byteLength(JSON.stringify(input)) > INPUT_LIMIT) throw failure(502, 'The response context limit was reached.', 'tool_context_limit')
+        if (Buffer.byteLength(JSON.stringify(input)) > INPUT_LIMIT) throw failure(502, 'The response context limit was reached, including replayed attachments. Start a new chat with less content.', 'tool_context_limit')
         const options = {
           store: false,
           ...(requestContext.instructions !== null ? { instructions: requestContext.instructions } : {}),
