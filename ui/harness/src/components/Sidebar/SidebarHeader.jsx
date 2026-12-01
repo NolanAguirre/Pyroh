@@ -177,6 +177,9 @@ const SidebarHeader = ({
         <Button variant="secondary" size="sm" devId="c9h2p4m" title="ChatGPT" aria-label="ChatGPT" onClick={() => { window.open('/chatgpt/chat', '_blank', 'noopener,noreferrer') }}>
           <Icon d={ICONS.chat} />
         </Button>
+        <Button variant="secondary" size="sm" devId="speech-command-nav" title="Speech commands" aria-label="Speech commands" onClick={() => { window.open('/chatgpt/chat?speech=commands', '_blank', 'noopener,noreferrer') }}>
+          <Icon d={ICONS.microphone} />
+        </Button>
         {panels.map((panel) => {
           if (MENU_PANEL_IDS.includes(panel.id)) return null
           // `main` panels toggle inside the layout; `page` panels replace it.

@@ -3,6 +3,7 @@ import { Button, createHarnessPlugin, DevInspector, DevScope, TabsDisplay, TabLi
 import ChatPage from './pages/ChatPage.jsx'
 import FilesPage from './pages/FilesPage.jsx'
 import SettingsPage from './pages/SettingsPage.jsx'
+import SpeechCommandPage from './pages/SpeechCommandPage.jsx'
 import WorkspacePicker from './components/WorkspacePicker.jsx'
 import createChatApi from './common/chatApi.js'
 import { ICONS } from '../../harness/src/components/Sidebar/icons.jsx'
@@ -118,11 +119,12 @@ const AccountWorkspace = ({ auth, setAuth }) => {
 
 const App = () => {
   const [auth, setAuth] = useState(null)
+  const [speechCommands] = useState(() => new URLSearchParams(window.location.search).get('speech') === 'commands')
   const accountId = auth?.authenticated ? auth.account?.id : null
 
   return (
     <DevInspector enabled={import.meta.env.DEV} forms={harnessPlugin.forms} views={harnessPlugin.views}>
-      <AccountWorkspace key={accountId || 'signed-out'} auth={auth} setAuth={setAuth} />
+      {speechCommands ? <SpeechCommandPage /> : <AccountWorkspace key={accountId || 'signed-out'} auth={auth} setAuth={setAuth} />}
     </DevInspector>
   )
 }
