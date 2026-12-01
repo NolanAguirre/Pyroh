@@ -1417,6 +1417,28 @@ select:focus,
   border-color: var(--border-strong);
 }
 
+.composer__command {
+  gap: 0.5rem;
+  font-size: 0.8rem;
+}
+
+.composer__command-status,
+.composer__command-hint {
+  margin: 0;
+}
+
+.composer__command-hint {
+  color: var(--text-muted);
+}
+
+.composer--speech-command .text-area__backdrop mark {
+  background: rgba(16, 163, 127, 0.22);
+}
+
+.composer--speech-command .text-area__backdrop mark[data-id="speech-prompt"] {
+  background: rgba(96, 165, 250, 0.18);
+}
+
 .composer__footer {
   flex-wrap: wrap;
   gap: 0.65rem;

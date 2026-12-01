@@ -4,6 +4,7 @@ import createChatApi, { CHATGPT_FONT_SIZE_EVENT, CHATGPT_AUDIO_AUTO_SUBMIT_EVENT
 import { REASONING_EFFORTS, settingsPath } from '../common/chatDefaults.js'
 import Composer from '../common/Composer.jsx'
 import useDictation from '../common/useDictation.js'
+import useSpeechSessionCommand from '../common/useSpeechSessionCommand.js'
 import useSpeech from '../common/useSpeech.js'
 import useAttachments from '../common/useAttachments.js'
 import Transcript from '../common/Transcript.jsx'
@@ -252,6 +253,11 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
       setDraftState(value)
     }
   }
+  const speechCommand = useSpeechSessionCommand({
+    draft,
+    scope: composerDraftKey(workspaceId, conversation?.id),
+    onSubmitted: text => saveSubmittedDraft(conversation?.id || null, '', text),
+  })
   const [filesEnabled, setFilesEnabled] = useState(true)
   const [welcome, setWelcome] = useState(false)
   const [showArchived, setShowArchived] = useState(false)
@@ -441,6 +447,7 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
       if (requests.current?.signal.aborted) return
       const current = draftRef.current
       const combined = current && !/\s$/.test(current) ? `${current} ${text}` : `${current}${text}`
+      if (!current.trim()) speechCommand.markSpeech()
       setDraft(combined)
       if (delivery || (audioAutoSubmit && text.trim())) void send(null, combined)
     },
@@ -737,13 +744,24 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
 
   const send = async (event, transcribedDraft) => {
     event?.preventDefault()
-    if (isSending() || turnBusy || turnUnconfirmed || loading || acting || !planEnabled || !modelAvailable || !effortAvailable || (!conversation && !defaultsReady)) return
-    const submittedAttachments = attachments.snapshot()
-    if (attachments.blocked || submittedAttachments.some(item => item.status !== 'ready')) return
+    if (isSending() || turnBusy || turnUnconfirmed || loading || acting) return
     if (transcribedDraft === undefined && dictation.finishForSubmit('send')) return
     const submittedDraft = transcribedDraft ?? draftRef.current
+    if (speechCommand.matches(submittedDraft)) {
+      setActing(true)
+      try {
+        await speechCommand.submit(submittedDraft, { hasAttachments: attachments.items.length > 0 })
+      } finally {
+        setActing(false)
+      }
+      return
+    }
+    if (!planEnabled || !modelAvailable || !effortAvailable || (!conversation && !defaultsReady)) return
+    const submittedAttachments = attachments.snapshot()
+    if (attachments.blocked || submittedAttachments.some(item => item.status !== 'ready')) return
     const content = submittedDraft.trim()
     if (!content && !submittedAttachments.length) return
+    speechCommand.dismiss()
     const signal = requests.current.signal
     if (signal.aborted) return
     const version = ++selection.current
@@ -1219,7 +1237,10 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
               <Composer
                 devId="2twlua9"
                 draft={draft}
-                onDraft={setDraft}
+                onDraft={value => {
+                  if (!value) speechCommand.dismiss()
+                  setDraft(value)
+                }}
                 onSend={send}
                 attachments={attachments.items}
                 accountId={accountId}
@@ -1228,8 +1249,10 @@ const ChatWorkspace = ({ auth, setAuth, workspaceId, defaultsVersion = 0, onBusy
                 onAttach={addAttachments}
                 onRemoveAttachment={attachments.remove}
                 dictation={dictation}
+                dictationDisabled={turnBusy || turnUnconfirmed || loading || acting || speechCommand.locked}
+                speechCommand={speechCommand}
                 speech={speech}
-                disabled={!planEnabled || turnBusy || turnUnconfirmed || loading || acting || !modelAvailable || !effortAvailable || (!conversation && !defaultsReady)}
+                disabled={turnBusy || turnUnconfirmed || loading || acting || (!speechCommand.active && (!planEnabled || !modelAvailable || !effortAvailable || (!conversation && !defaultsReady)))}
                 sending={sending}
                 planEnabled={planEnabled}
                 modelName={activeModelName}

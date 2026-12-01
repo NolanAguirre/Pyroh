@@ -23,6 +23,8 @@ const Composer = ({
   dictation,
   speech,
   disabled,
+  dictationDisabled = disabled,
+  speechCommand,
   sending,
   planEnabled,
   modelName,
@@ -39,7 +41,7 @@ const Composer = ({
   const uploadDisabled = disabled || sending
   const send = event => {
     event?.preventDefault()
-    if (!attachmentsBlocked) onSend(event)
+    if (speechCommand?.active || !attachmentsBlocked) onSend(event)
   }
   const drop = event => {
     event.preventDefault()
@@ -48,15 +50,15 @@ const Composer = ({
   }
 
   useEffect(() => {
-    if (disabled || sending) dictation.discard()
-  }, [disabled, sending, dictation.discard])
+    if (dictationDisabled || sending) dictation.discard()
+  }, [dictationDisabled, sending, dictation.discard])
 
   const speechLabel = speech.active ? speech.paused ? 'Resume reading' : 'Pause reading' : 'Read last message'
 
   return (
     <DevScope id={devId} state={{ disabled, sending, planEnabled }}>
       <form
-        className={`composer column card-section${dragging ? ' composer--dragging' : ''}`}
+        className={`composer column card-section${dragging ? ' composer--dragging' : ''}${speechCommand?.active ? ' composer--speech-command' : ''}`}
         onSubmit={send}
         onDragOver={event => {
           if (!Array.from(event.dataTransfer.types).includes('Files')) return
@@ -74,8 +76,16 @@ const Composer = ({
           <span className="composer__shortcut">Enter to send · Shift+Enter for newline</span>
         </div>
         <DevScope id="cr6tudl">
-          <TextArea id="chat-message" className="composer__input" value={draft} onChange={event => onDraft(event.target.value)} onSubmit={send} placeholder={planEnabled ? 'Ask anything or reference workspace files…' : 'Connect your ChatGPT account to start chatting…'} rows={3} maxLength={100000} disabled={disabled || sending} />
+          <TextArea id="chat-message" className="composer__input" value={draft} highlights={speechCommand?.highlights} onChange={event => onDraft(event.target.value)} onSubmit={send} placeholder={planEnabled ? 'Ask anything or reference workspace files…' : 'Connect ChatGPT to chat, or dictate a new Harness session…'} rows={3} maxLength={100000} disabled={disabled || sending || speechCommand?.locked} />
         </DevScope>
+        {speechCommand?.active && <div className="composer__command column">
+          <p className="composer__command-status" role="status">{speechCommand.busy ? 'Starting Harness session…' : speechCommand.feedback || speechCommand.summary}</p>
+          <p className="composer__command-hint">Say: new session in workspace name, then your prompt. Add “with mode Plan” before the prompt to choose a mode. Use a colon before a prompt that begins with “mode”.</p>
+          <div className="row">
+            {speechCommand.sessionUrl && <a href={speechCommand.sessionUrl}>Open Harness to review</a>}
+            <Button type="button" variant="ghost" size="sm" disabled={speechCommand.busy} onClick={speechCommand.dismiss}>{speechCommand.locked ? 'Dismiss command recovery' : 'Use as ordinary chat'}</Button>
+          </div>
+        </div>}
         <AttachmentList key={attachmentScope} attachments={attachments} accountId={accountId} onRemove={onRemoveAttachment} disabled={sending} />
         {attachmentsBlocked && attachments.every(file => file.status === 'ready') && <p className="attachments__error" role="alert">Attachments exceed this chat’s 20 MiB limit. Remove attachments or start a new chat.</p>}
         <p className="composer__attachment-hint">Drop files here or attach them below. Up to 10 per message, 8 MiB each, 20 MiB per chat. Images, documents, spreadsheets, text, and code.</p>
@@ -138,7 +148,7 @@ const Composer = ({
                 onPointerEnter={dictation.prepareMicrophone}
                 onFocus={dictation.prepareMicrophone}
                 onPointerDown={dictation.prepareMicrophone}
-                disabled={disabled || sending || dictation.pending || !dictation.supported}
+                disabled={dictationDisabled || sending || dictation.pending || !dictation.supported}
                 aria-label={dictation.pending ? dictation.status : dictation.recording ? 'Stop and transcribe' : 'Start dictation'}
                 aria-pressed={dictation.recording}
                 aria-busy={dictation.pending}
@@ -151,7 +161,7 @@ const Composer = ({
               </Button>
             </span>
             {(dictation.recording || dictation.pending) && <Button type="button" variant="ghost" size="sm" onClick={dictation.discard}>Cancel dictation</Button>}
-            <Button devId="6rexqjb" type="submit" variant="primary" size="sm" disabled={disabled || sending || attachmentsBlocked || (!draft.trim() && !attachments.length && !dictation.recording && !dictation.pending)} loading={sending}>Send message</Button>
+            <Button devId="6rexqjb" type="submit" variant="primary" size="sm" disabled={disabled || sending || (attachmentsBlocked && !speechCommand?.active) || (speechCommand?.locked && !speechCommand.canRetry) || (!draft.trim() && !attachments.length && !dictation.recording && !dictation.pending)} loading={sending || speechCommand?.busy}>{speechCommand?.active ? speechCommand.canRetry ? 'Retry first prompt' : 'Start session' : 'Send message'}</Button>
           </div>
         </div>
         <p id="chat-dictation-status" className="composer__dictation-status" role="status">{dictation.status}</p>
