@@ -15,7 +15,11 @@ const MAX_TRANSCRIPT_FONT_SIZE = 24
 const UiSettingsForm = ({ devId, workspaceId, transcriptFontSize, onTranscriptFontSize, maxSubagentDepth, onMaxSubagentDepth, ttsSpeed = 1, onTtsSpeed, ttsMode = 'cloud', onTtsMode, ttsVoice = '', ttsSpeakerId = '', onTtsSelection, ttsSelectionSaving, audioAutoSubmit = false, onAudioAutoSubmit, audioAutoSubmitSaving, error, hotkeySettings }) => {
   const [tab, setTab] = useState(0)
   const [modelsTab, setModelsTab] = useState(0)
-  const [spellcheck, setSpellcheck] = useState(null)
+  const [spellcheckAvailable, setSpellcheckAvailable] = useState(null)
+  const [spellcheckEnabled, setSpellcheckEnabled] = useState(null)
+  const [spellcheckSaving, setSpellcheckSaving] = useState(false)
+  const [spellcheckError, setSpellcheckError] = useState('')
+  const [settingsLoadError, setSettingsLoadError] = useState('')
   const [voiceConfig, setVoiceConfig] = useState(null)
   // Whether the categorizer is configured, and the saved on/off choice.
   const [namingAvailable, setNamingAvailable] = useState(null)
@@ -42,12 +46,12 @@ const UiSettingsForm = ({ devId, workspaceId, transcriptFontSize, onTranscriptFo
       .getConfig()
       .then((body) => {
         if (cancelled) return
-        setSpellcheck(Boolean(body && body.spellcheck))
+        setSpellcheckAvailable(Boolean(body && body.spellcheck))
         setNamingAvailable(Boolean(body && body.sessionNaming))
       })
       .catch(() => {
         if (!cancelled) {
-          setSpellcheck(null)
+          setSpellcheckAvailable(null)
           setNamingAvailable(null)
         }
       })
@@ -55,12 +59,13 @@ const UiSettingsForm = ({ devId, workspaceId, transcriptFontSize, onTranscriptFo
       .getUiSettings()
       .then(({ settings }) => {
         if (cancelled) return
+        setSpellcheckEnabled(settings?.spellcheckEnabled ?? true)
         setBriefingSystemPrompts(settings?.briefingSystemPrompts ?? true)
         if (!cancelled && settings && typeof settings.sessionNaming === 'boolean') setSessionNaming(settings.sessionNaming)
       })
       .catch((err) => {
         if (!cancelled) {
-          setBriefingSettingsError(err.message || String(err))
+          setSettingsLoadError(err.message || String(err))
         }
       })
       .finally(() => {
@@ -73,9 +78,21 @@ const UiSettingsForm = ({ devId, workspaceId, transcriptFontSize, onTranscriptFo
     }
   }, [])
 
-  const spellcheckLabel = spellcheck == null ? 'Unknown' : spellcheck ? 'On' : 'Off'
   const effectiveTtsMode = getTtsMode({ ttsMode }, voiceConfig)
   const ttsSelection = getTtsSelection({ ttsMode, ttsVoice, ttsSpeakerId }, effectiveTtsMode)
+
+  const changeSpellcheck = async (next) => {
+    setSpellcheckSaving(true)
+    setSpellcheckError('')
+    try {
+      const { settings } = await api.setUiSettings({ spellcheckEnabled: next })
+      setSpellcheckEnabled(settings.spellcheckEnabled ?? true)
+    } catch (err) {
+      setSpellcheckError(err.message || String(err))
+    } finally {
+      setSpellcheckSaving(false)
+    }
+  }
 
   const changeSessionNaming = async (next) => {
     if (briefingSettingsLoading || namingBusy.current) return
@@ -112,7 +129,7 @@ const UiSettingsForm = ({ devId, workspaceId, transcriptFontSize, onTranscriptFo
   }
 
   return (
-    <DevScope id={devId} state={{ tab, transcriptFontSize, maxSubagentDepth, ttsSpeed, ttsMode, ttsVoice, ttsSpeakerId, audioAutoSubmit, spellcheck, namingAvailable, sessionNaming, briefingSystemPrompts }}>
+    <DevScope id={devId} state={{ tab, transcriptFontSize, maxSubagentDepth, ttsSpeed, ttsMode, ttsVoice, ttsSpeakerId, audioAutoSubmit, spellcheckAvailable, spellcheckEnabled, namingAvailable, sessionNaming, briefingSystemPrompts }}>
       <form className="ui-settings" onSubmit={(event) => event.preventDefault()}>
         <div className="ui-settings__header">
           <h2>Settings</h2>
@@ -141,11 +158,18 @@ const UiSettingsForm = ({ devId, workspaceId, transcriptFontSize, onTranscriptFo
             <SessionDefaultsSettings />
           </div>
         </div> : tab === 2 ? <RemoteSettings /> : tab === 1 ? <HotkeySettings devId="wbt9ktk" {...hotkeySettings} /> : <div className="ui-settings__general">
-        <DevScope id="p4c8n2s" state={{ spellcheck }}>
-          <p className="field ui-settings__card">
+        <DevScope id="p4c8n2s" state={{ spellcheckAvailable, spellcheckEnabled }}>
+          <label className="field ui-settings__card">
             <span className="field__label">Spellcheck</span>
-            <span>{spellcheckLabel}</span>
-          </p>
+            <FormToggle
+              aria-label="Spellcheck"
+              disabled={spellcheckEnabled == null || spellcheckSaving}
+              field={{ value: spellcheckEnabled ?? true, onChange: (event) => changeSpellcheck(event.target.checked) }}
+            />
+            <span className="hint">Check spelling in session messages on the server.</span>
+            {spellcheckAvailable === false && <span className="hint">Server spellcheck is unavailable.</span>}
+            {spellcheckError && <span className="hint hint--error" role="alert">{spellcheckError}</span>}
+          </label>
         </DevScope>
         <DevScope id="s5k9w3m" state={{ namingAvailable, sessionNaming }}>
           <label className="field ui-settings__card">
@@ -239,6 +263,7 @@ const UiSettingsForm = ({ devId, workspaceId, transcriptFontSize, onTranscriptFo
             <span className="hint">Root depth is 0. Limit 0 disables delegation; 1 allows children; 2 lets children delegate once.</span>
           </label>
         </DevScope>
+        {settingsLoadError && <p className="hint hint--error" role="alert">{settingsLoadError}</p>}
         {namingError ? <p className="hint hint--error" role="alert">{namingError}</p> : null}
         {error ? <p className="hint hint--error" role="alert">{error}</p> : null}
         </div>}
