@@ -696,8 +696,6 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
                     variant={dictation.recording ? 'danger' : 'secondary'}
                     size="sm"
                     onClick={dictation.toggle}
-                    onPointerEnter={dictation.prepareMicrophone}
-                    onFocus={dictation.prepareMicrophone}
                     onPointerDown={dictation.prepareMicrophone}
                     disabled={composerBusy || dictation.pending || dictation.recoverable || !dictation.supported}
                     aria-pressed={dictation.recording}
