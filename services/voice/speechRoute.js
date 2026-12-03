@@ -66,7 +66,7 @@ const createSpeechRoute = ({ tts, available = config.ttsAvailable, wavenet = fal
       return res.status(413).json({ error: 'Pronunciation replacements exceed the 64000-byte speech limit. Use shorter text or replacements' })
     }
     if (req.aborted || res.destroyed) return
-    if (!available) return res.status(503).json({ error: 'Text to speech is disabled. Set TTS_ENABLED to true and start Kokoro or Piper' })
+    if (!available) return res.status(503).json({ error: 'Text to speech is disabled. Set TTS_ENABLED to true and start Kokoro or Piper, or set OPENAI_TTS_ENABLED to true' })
     if (req.aborted || res.destroyed) return
     if (activeRequests >= maxActiveRequests) {
       res.set('Retry-After', '1')

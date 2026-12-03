@@ -1,8 +1,13 @@
 const config = require('../config')
 const createKokoro = require('./kokoro')
 const createPiper = require('./piper')
+const createOpenai = require('./openai')
 
 const createTts = () => {
+  if (config.openaiTts) {
+    return createOpenai({ apiKey: config.openaiApiKey, model: config.openaiTtsModel, defaultVoice: config.openaiTtsVoice })
+  }
+
   const kokoro = createKokoro({ url: config.kokoroUrl, defaultVoice: config.kokoroVoice })
   const piper = createPiper({ url: config.piperUrl, defaultVoice: config.piperVoice })
 

@@ -29,6 +29,8 @@ help:
 	@printf '%s\n' '  Install Piper and models with make -C ../../infrastructure/voice piper-install; make start at the root starts both engines.'
 	@printf '%s\n' '  TTS_TIMEOUT_MS defaults to 120000 (1000..120000), including voice lookup and audio download. Kokoro inference deadline: 110000 ms.'
 	@printf '%s\n' '  Restart after config changes. Timeouts and client disconnects abort forwarding; Kokoro holds its inference slot until completion.'
+	@printf '%s\n' '  OpenAI TTS (short term): OPENAI_TTS_ENABLED=true with OPENAI_API_KEY sends local and cloud speech routes to OpenAI, skipping Kokoro, Piper and WaveNet.'
+	@printf '%s\n' '  It enables TTS without TTS_ENABLED. OPENAI_TTS_MODEL defaults to tts-1 (honors speed). OPENAI_TTS_VOICE defaults to alloy. Pitch is ignored.'
 	@printf '%s\n' '  POST /api/voice/speech: application/json {"text":"..."} -> audio/wav, no-store.'
 	@printf '%s\n' '  Speech cache: VOICE_CACHE_DIR defaults to ~/.harness/voice-cache, storing WAV files by SHA-256 of final spoken text.'
 	@printf '%s\n' '  Cache hits reuse recordings across providers and voice settings, even when synthesis is disabled. Cache errors allow normal synthesis.'

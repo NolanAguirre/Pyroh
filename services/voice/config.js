@@ -4,6 +4,9 @@ const VOICE_ENABLED = process.env.VOICE_ENABLED
 const OPENAI_API_KEY = process.env.OPENAI_API_KEY
 const VOICE_TRANSCRIPTION_MODEL = process.env.VOICE_TRANSCRIPTION_MODEL
 const TTS_ENABLED = process.env.TTS_ENABLED
+const OPENAI_TTS_ENABLED = process.env.OPENAI_TTS_ENABLED
+const OPENAI_TTS_MODEL = process.env.OPENAI_TTS_MODEL
+const OPENAI_TTS_VOICE = process.env.OPENAI_TTS_VOICE
 const WAVENET_ENABLED = process.env.WAVENET_ENABLED
 const WAVENET_URL = process.env.WAVENET_URL
 const WAVENET_TIMEOUT_MS = process.env.WAVENET_TIMEOUT_MS
@@ -56,6 +59,12 @@ if (!Number.isSafeInteger(cleanupTimeoutMs) || cleanupTimeoutMs < 1000 || cleanu
   throw new Error('VOICE_CLEANUP_TIMEOUT_MS must be an integer between 1000 and 25000')
 }
 
+// Short-term switch: OpenAI speech replaces Kokoro, Piper and WaveNet on every speech route.
+const openaiTts = OPENAI_TTS_ENABLED === 'true'
+if (openaiTts && !(OPENAI_API_KEY || '').trim()) {
+  throw new Error('OPENAI_TTS_ENABLED requires OPENAI_API_KEY')
+}
+
 module.exports = {
   host: HOST || 'localhost',
   port,
@@ -64,8 +73,12 @@ module.exports = {
   transcriptionModel: (VOICE_TRANSCRIPTION_MODEL || '').trim() || 'gpt-transcribe',
   cleanupUrl: cleanupUrl.href.replace(/\/+$/, ''),
   cleanupTimeoutMs,
-  ttsAvailable: TTS_ENABLED === 'true',
-  wavenetAvailable: TTS_ENABLED === 'true' && WAVENET_ENABLED === 'true',
+  ttsAvailable: TTS_ENABLED === 'true' || openaiTts,
+  wavenetAvailable: (TTS_ENABLED === 'true' || openaiTts) && WAVENET_ENABLED === 'true',
+  openaiTts,
+  // tts-1 honors the speed field; gpt-4o-mini-tts may ignore it.
+  openaiTtsModel: (OPENAI_TTS_MODEL || '').trim() || 'tts-1',
+  openaiTtsVoice: (OPENAI_TTS_VOICE || '').trim() || 'alloy',
   wavenetUrl: wavenetUrl.href.replace(/\/+$/, ''),
   wavenetTimeoutMs: Math.min(wavenetTimeoutMs, ttsTimeoutMs),
   kokoroUrl: kokoroUrl.href.replace(/\/$/, ''),

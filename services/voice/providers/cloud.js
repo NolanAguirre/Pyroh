@@ -33,4 +33,5 @@ const createCloudTts = () => {
   return { listVoices, synthesize }
 }
 
-module.exports = createCloudTts()
+// OpenAI mode serves the cloud routes too, without the WaveNet deadline.
+module.exports = config.openaiTts ? require('./index') : createCloudTts()
