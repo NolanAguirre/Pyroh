@@ -174,12 +174,6 @@
   flex: 0 0 auto;
 }
 
-.composer__shortcut-hint {
-  font-size: 11px;
-  color: var(--text-dim);
-  text-align: right;
-}
-
 .composer__error {
   margin: 4px 0 0;
 }

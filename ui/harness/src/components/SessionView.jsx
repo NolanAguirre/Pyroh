@@ -670,7 +670,6 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
                     Stop reading
                   </Button>
                 )}
-                <span className="composer__shortcut-hint">⌘↵ / Ctrl↵</span>
                 {canQueue && (
                   <Button
                     variant="secondary"

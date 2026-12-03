@@ -109,8 +109,7 @@
     padding: 8px 10px;
   }
 
-  .composer__mode-hint,
-  .composer__shortcut-hint {
+  .composer__mode-hint {
     display: none;
   }
 
