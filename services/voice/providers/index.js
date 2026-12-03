@@ -5,7 +5,9 @@ const createOpenai = require('./openai')
 
 const createTts = () => {
   if (config.openaiTts) {
-    return createOpenai({ apiKey: config.openaiApiKey, model: config.openaiTtsModel, defaultVoice: config.openaiTtsVoice })
+    return createOpenai({
+      apiKey: config.openaiApiKey, model: config.openaiTtsModel, defaultVoice: config.openaiTtsVoice, timeoutMs: config.ttsTimeoutMs,
+    })
   }
 
   const kokoro = createKokoro({ url: config.kokoroUrl, defaultVoice: config.kokoroVoice })

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
+  Button,
   createHarnessPlugin,
   DevInspector,
   DevScope,
@@ -9,6 +10,10 @@ import {
 } from 'component-library'
 import SessionsSidebar from './components/SessionsSidebar'
 import SessionView from './components/SessionView'
+import ErrorBoundary from './components/ErrorBoundary'
+import { clearComposer } from './components/Session/composerDrafts'
+import { clearPromptSubmission } from './components/Session/usePromptSubmission'
+import { clearHandoff } from './components/Session/useSessionHandoff'
 import RunningJobsNav from './components/RunningJobsNav'
 import WorkspaceTerminal from './components/Terminal/WorkspaceTerminal'
 import AppPlaceholder from './components/AppPlaceholder'
@@ -33,6 +38,13 @@ import './App.css'
 const HARNESS_WORKSPACE = { name: 'harness', cwdPatterns: [/\/harness\/?$/], label: 'harness' }
 const harnessPlugin = createHarnessPlugin({ speech: true, client: api, workspace: HARNESS_WORKSPACE })
 const MOBILE_QUERY = '(max-width: 768px)'
+
+// Saved composer state is replayed when a session loads, so a bad entry can break every load.
+const resetSessionState = (sessionId) => {
+  clearComposer(sessionId)
+  clearPromptSubmission(sessionId)
+  clearHandoff(sessionId)
+}
 
 restoreStoredWorkspace()
 
@@ -304,6 +316,26 @@ const App = () => {
       {activePanel?.placement === 'main' ? (
         PANEL_COMPONENTS[activePanel.id]()
       ) : activeId ? (
+        <ErrorBoundary
+          key={activeId}
+          title="This session could not be displayed"
+          actions={(retry) => (
+            <>
+              <Button variant="primary" size="sm" onClick={retry}>Retry</Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  resetSessionState(activeId)
+                  retry()
+                }}
+                title="Discards this session's unsent draft and pending submission in this tab"
+              >
+                Reset saved composer state and retry
+              </Button>
+            </>
+          )}
+        >
         <SessionView
           key={activeId}
           devId="hr2f3k7"
@@ -322,6 +354,7 @@ const App = () => {
             loadRunningJobs()
           }}
         />
+        </ErrorBoundary>
       ) : (
         <AppPlaceholder
           workspace={workspace}

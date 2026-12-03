@@ -23,6 +23,8 @@ const saveHandoff = (sessionId, runId) => {
   }
 }
 
+export const clearHandoff = (sessionId) => saveHandoff(sessionId, null)
+
 const useSessionHandoff = ({ sessionId, events, runs, onCreated }) => {
   const [runId, setRunId] = useState(() => readHandoff(sessionId))
 

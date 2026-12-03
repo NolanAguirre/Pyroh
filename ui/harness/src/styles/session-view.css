@@ -22,6 +22,25 @@
   color: var(--text-dim);
 }
 
+.error-boundary__actions {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.error-boundary__details {
+  max-width: 80ch;
+  text-align: left;
+}
+
+.error-boundary__stack {
+  max-height: 40vh;
+  overflow: auto;
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+
 .session-view__header {
   display: flex;
   align-items: center;

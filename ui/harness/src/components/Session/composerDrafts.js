@@ -41,6 +41,13 @@ export const loadComposer = (sessionId, fallbackMode) => {
   return { mode, prompt: sharedPrompt(entry, mode), attachments, imageError: entry?.imageError || '' }
 }
 
+export const clearComposer = (sessionId) => {
+  const drafts = readDrafts()
+  if (!(sessionId in drafts)) return
+  delete drafts[sessionId]
+  writeDrafts(drafts)
+}
+
 export const saveComposer = (sessionId, mode, prompt, fallbackMode, attachments = [], imageError = '') => {
   if (!sessionId) return
   const drafts = readDrafts()

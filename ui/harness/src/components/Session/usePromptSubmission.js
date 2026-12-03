@@ -22,6 +22,8 @@ const savePending = (sessionId, pending) => {
   }
 }
 
+export const clearPromptSubmission = (sessionId) => savePending(sessionId, null)
+
 const usePromptSubmission = ({ sessionId, submissions, connected, onSuccess }) => {
   const [pending, setPending] = useState(() => loadPromptSubmission(sessionId))
   const pendingRef = useRef(pending)
@@ -52,14 +54,16 @@ const usePromptSubmission = ({ sessionId, submissions, connected, onSuccess }) =
       return
     }
     if (!['succeeded', 'failed'].includes(receipt.status)) return
+    // Settle the saved submission first. If the success handler throws, a kept
+    // submission would replay it on every load of this session.
+    updatePending(null)
     if (receipt.status === 'succeeded') {
+      setError('')
       // Clear the saved draft before navigation can unmount this composer.
       callback.current(receipt.result || {}, current)
-      setError('')
     } else {
       setError(receipt.error || 'The prompt could not be sent. Your draft has been kept.')
     }
-    updatePending(null)
   }, [updatePending])
 
   const transmit = useCallback(async (submission) => {

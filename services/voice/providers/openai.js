@@ -29,7 +29,16 @@ const pcmToWav = pcm => {
   return Buffer.concat([header, pcm], pcm.length + 44)
 }
 
-const createOpenai = ({ apiKey, model, defaultVoice = 'alloy' }) => {
+// Settle with the shared request, or stop waiting when this caller aborts.
+const untilAborted = (promise, signal) => new Promise((resolve, reject) => {
+  const abort = () => reject(signal.reason)
+  if (signal.aborted) return abort()
+  signal.addEventListener('abort', abort, { once: true })
+  return promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort))
+})
+
+const createOpenai = ({ apiKey, model, defaultVoice = 'alloy', timeoutMs = 120000 }) => {
+  const inflight = new Map()
   // tts-1 models have the base voices only.
   const ids = /^tts-1/.test(model) ? BASE_VOICES : [...BASE_VOICES, ...EXTRA_VOICES].sort()
   const voices = ids.map(id => ({ id, label: id[0].toUpperCase() + id.slice(1), speakers: [] }))
@@ -50,7 +59,18 @@ const createOpenai = ({ apiKey, model, defaultVoice = 'alloy' }) => {
     const cachedAudio = await speechCache.read(cacheKey)
     signal.throwIfAborted()
     if (cachedAudio) return cachedAudio
+    // Read-ahead and the page request share one OpenAI call, which outlives either caller to fill the cache.
+    let pending = inflight.get(cacheKey)
+    if (!pending) {
+      pending = request(input, selected, speed, cacheKey).finally(() => inflight.delete(cacheKey))
+      pending.catch(() => {})
+      inflight.set(cacheKey, pending)
+    }
+    return untilAborted(pending, signal)
+  }
 
+  const request = async (input, selected, speed, cacheKey) => {
+    const signal = AbortSignal.timeout(timeoutMs)
     let response
     try {
       response = await fetch('https://api.openai.com/v1/audio/speech', {
@@ -61,12 +81,11 @@ const createOpenai = ({ apiKey, model, defaultVoice = 'alloy' }) => {
         redirect: 'error',
       })
     } catch (err) {
-      if (signal.aborted) throw err
+      if (signal.aborted) throw providerError(504, 'OpenAI speech timed out. Try shorter text')
       throw providerError(503, 'Could not reach OpenAI speech. Try again shortly')
     }
     if (!response.ok) {
       const payload = await response.json().catch(() => null)
-      signal.throwIfAborted()
       if (response.status === 401) throw providerError(503, 'OpenAI rejected the speech API key. Update OPENAI_API_KEY for services/voice and restart the service')
       if (response.status === 403) throw providerError(503, 'OpenAI denied speech access. Check the API key permissions and speech model access')
       if (response.status === 404 || payload?.error?.code === 'model_not_found') {
@@ -87,10 +106,10 @@ const createOpenai = ({ apiKey, model, defaultVoice = 'alloy' }) => {
     try {
       pcm = Buffer.from(await response.arrayBuffer())
     } catch (err) {
-      if (signal.aborted) throw err
-      throw providerError(502, 'OpenAI speech returned incomplete audio. Try again')
+      throw providerError(signal.aborted ? 504 : 502, signal.aborted
+        ? 'OpenAI speech timed out. Try shorter text'
+        : 'OpenAI speech returned incomplete audio. Try again')
     }
-    signal.throwIfAborted()
     // Drop a trailing half sample so the WAV holds whole 16-bit frames.
     if (pcm.length % 2) pcm = pcm.subarray(0, pcm.length - 1)
     if (!pcm.length) throw providerError(502, 'OpenAI speech returned no audio')
@@ -100,7 +119,8 @@ const createOpenai = ({ apiKey, model, defaultVoice = 'alloy' }) => {
     return audio
   }
 
-  return { synthesize, listVoices }
+  // Sentences of a page are requested together, and the next page is read ahead.
+  return { synthesize, listVoices, concurrency: 4 }
 }
 
 module.exports = createOpenai
