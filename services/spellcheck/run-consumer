@@ -1,10 +1,37 @@
 #!/bin/sh
-# Package this launcher as run alongside cli/ and its host-installed environment.
-set -e
+# Local installs and the packaged supervisor both enter here.
+set -eu
 cd "$(dirname "$0")"
-case "$(printf '%s' "${LLM_REMOTE_ENABLED:-false}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')" in
+mode=$(printf '%s' "${LLM_REMOTE_ENABLED:-false}" | tr '[:upper:]' '[:lower:]' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+case "$mode" in
   1|true|yes|on)
-    exec python3 -u cli/consumer.py "$@"
+    printf '%s\n' 'Remote spellcheck runs in the Node API. Skipping the Python worker.' >&2
+    case "${1:-}" in
+      --supervised)
+        # Keep the supervisor idle and let it signal this process directly.
+        exec sleep 2147483647
+        ;;
+      ''|--install-python|--download) exit 0 ;;
+      *) exit 1 ;;
+    esac
+    ;;
+  ''|0|false|no|off) ;;
+  *)
+    printf '%s\n' 'LLM_REMOTE_ENABLED must be true or false' >&2
+    exit 1
     ;;
 esac
-exec cli/.venv/bin/python3 -u cli/consumer.py "$@"
+
+python=cli/.venv/bin/python3
+case "${1:-}" in
+  --install-python)
+    python3 -m venv cli/.venv
+    cli/.venv/bin/pip install --upgrade pip
+    exec cli/.venv/bin/pip install -r cli/requirements.txt
+    ;;
+  --supervised)
+    python=$2
+    shift 2
+    ;;
+esac
+exec "$python" -u cli/consumer.py "$@"

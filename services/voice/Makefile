@@ -18,7 +18,7 @@ help:
 	@printf '%s\n' '  Set an empty env-dir/$${ENV_USER:-$$USER}/VOICE_CLEANUP_URL to disable cleanup. Restart after changes.'
 	@printf '%s\n' '  VOICE_CLEANUP_TIMEOUT_MS defaults to 25000 (1000..25000), including queue wait and result download.'
 	@printf '%s\n' '  Cleanup removes contextual fillers and redundant repeats. Errors, empty output, or changed/added/reordered tokens return the original transcript.'
-	@printf '%s\n' '  Cleanup sends transcripts to spellcheck generation jobs, which use the existing queue retention policy.'
+	@printf '%s\n' '  Cleanup sends transcripts to the configured spellcheck generation endpoint and polls for results.'
 	@printf '%s\n' '  TTS: set TTS_ENABLED=true in the environment or env-dir/$${ENV_USER:-$$USER}/TTS_ENABLED, then restart.'
 	@printf '%s\n' '  TTS is independent of VOICE_ENABLED and OPENAI_API_KEY. Disabled by default.'
 	@printf '%s\n' '  Local TTS prefers ready Kokoro and automatically falls back to local Piper on provider failures.'

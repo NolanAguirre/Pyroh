@@ -6,6 +6,7 @@ const generate = async (req, res) => {
   try {
     res.status(202).json(await enqueueGeneration(req.body))
   } catch (error) {
+    if (error.code === 'GENERATION_BUSY') return res.status(503).json({ error: error.message })
     console.error('generation enqueue failed:', error)
     res.status(500).json({ error: error.message })
   }

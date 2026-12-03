@@ -1,12 +1,20 @@
 const fs = require('fs')
 const path = require('path')
 const { randomUUID } = require('crypto')
+const remote = require('./remote')
 
 const QUEUE_DIR = process.env.QUEUE_DIR
 const GENERATION_TIMEOUT_SECONDS = Number(process.env.GENERATION_TIMEOUT_SECONDS || 900)
 const GENERATION_MAX_NEW_TOKENS = Number(process.env.GENERATION_MAX_NEW_TOKENS || 16384)
 const RETENTION_MS = 24 * 60 * 60 * 1000
 const JOB_ID = /^generate__[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+const MAX_REMOTE_ACTIVE = 8
+const MAX_REMOTE_JOBS = 4096
+const MAX_REMOTE_JOB_BYTES = 8 * 1024 * 1024
+const MAX_REMOTE_CACHE_BYTES = 128 * 1024 * 1024
+const remoteDeadlines = new Map()
+const remoteResults = new Map()
+let remoteResultBytes = 0
 
 if (!Number.isSafeInteger(GENERATION_TIMEOUT_SECONDS) || GENERATION_TIMEOUT_SECONDS < 1) {
   throw new Error('GENERATION_TIMEOUT_SECONDS must be a positive integer')
@@ -47,17 +55,66 @@ const validateGeneration = (body) => {
   return null
 }
 
+const sweepRemoteResults = () => {
+  const now = Date.now()
+  // Results are inserted in completion order and all have the same lifetime.
+  for (const [id, entry] of remoteResults) {
+    if (entry.expiresAt > now) break
+    remoteResultBytes -= entry.data.length
+    remoteResults.delete(id)
+  }
+}
+
+const runRemoteGeneration = async (id, messages, maxNewTokens, timeoutMs, deadline) => {
+  let data
+  try {
+    const output = await remote.generate(messages, maxNewTokens, timeoutMs)
+    if (Date.now() >= deadline) throw new Error('Generation exceeded its overall timeout')
+    const text = typeof output === 'string' ? output.trim() : ''
+    if (!text) throw new Error('Harness run returned no text')
+    const result = { text, model: remote.model, provider: remote.provider, max_new_tokens: maxNewTokens }
+    data = Buffer.from(JSON.stringify({ id, state: 'done', result }))
+    if (data.length > MAX_REMOTE_JOB_BYTES) throw new Error('Generation result exceeds the size limit')
+  } catch (error) {
+    const message = Date.now() >= deadline ? 'Generation exceeded its overall timeout' : error?.message || 'Generation failed'
+    data = Buffer.from(JSON.stringify({ id, state: 'failed', error: String(message).slice(0, 4096) }))
+  }
+  remoteDeadlines.delete(id)
+  remoteResults.set(id, { data, expiresAt: Date.now() + RETENTION_MS })
+  remoteResultBytes += data.length
+}
+
+const startRemoteGeneration = (id, messages, maxNewTokens, timeoutMs) => {
+  sweepRemoteResults()
+  // Reserve space before starting so every accepted job can keep its result.
+  const active = remoteDeadlines.size
+  if (active >= MAX_REMOTE_ACTIVE || active + remoteResults.size >= MAX_REMOTE_JOBS ||
+      remoteResultBytes + (active + 1) * MAX_REMOTE_JOB_BYTES > MAX_REMOTE_CACHE_BYTES) {
+    const error = new Error('Generation service is at capacity')
+    error.code = 'GENERATION_BUSY'
+    throw error
+  }
+  const deadline = Date.now() + timeoutMs
+  remoteDeadlines.set(id, deadline)
+  void runRemoteGeneration(id, messages, maxNewTokens, timeoutMs, deadline)
+  return { id, state: 'pending' }
+}
+
 const enqueueGeneration = async ({ messages, max_new_tokens: maxNewTokens, timeout_seconds: timeoutSeconds }) => {
-  const queueDir = requireQueueDir()
   const id = `generate__${randomUUID()}`
+  const prompt = messages.map(({ role, content }) => ({ role, content }))
+  const timeoutMs = (timeoutSeconds ?? GENERATION_TIMEOUT_SECONDS) * 1000
+  if (remote.enabled) return startRemoteGeneration(id, prompt, maxNewTokens ?? GENERATION_MAX_NEW_TOKENS, timeoutMs)
+
+  const queueDir = requireQueueDir()
   const now = Date.now()
   const descriptor = {
     id,
     type: 'generate',
-    messages: messages.map(({ role, content }) => ({ role, content })),
+    messages: prompt,
     max_new_tokens: maxNewTokens ?? null,
     enqueued_at: new Date(now).toISOString(),
-    expires_at: new Date(now + (timeoutSeconds ?? GENERATION_TIMEOUT_SECONDS) * 1000).toISOString(),
+    expires_at: new Date(now + timeoutMs).toISOString(),
   }
   const temporary = path.join(queueDir, 'tmp', `${id}.json.tmp`)
   await fs.promises.mkdir(path.dirname(temporary), { recursive: true })
@@ -73,6 +130,15 @@ const enqueueGeneration = async ({ messages, max_new_tokens: maxNewTokens, timeo
 
 const readGeneration = async (id) => {
   if (!isGenerationId(id)) throw new Error('Invalid generation job id')
+  if (remote.enabled) {
+    sweepRemoteResults()
+    const entry = remoteResults.get(id)
+    if (entry) return JSON.parse(entry.data.toString('utf8'))
+    const deadline = remoteDeadlines.get(id)
+    if (deadline === undefined) return null
+    if (Date.now() >= deadline) return { id, state: 'failed', error: 'Generation exceeded its overall timeout' }
+    return { id, state: 'processing' }
+  }
   const queueDir = requireQueueDir()
   // Follow the order of queue moves so a transition cannot hide a job.
   for (const state of ['pending', 'processing', 'done', 'failed']) {
@@ -100,6 +166,7 @@ const readGeneration = async (id) => {
 }
 
 const sweepGenerations = async () => {
+  if (remote.enabled) return sweepRemoteResults()
   const queueDir = requireQueueDir()
   const cutoff = Date.now() - RETENTION_MS
   for (const state of ['done', 'failed']) {

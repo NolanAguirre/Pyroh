@@ -202,9 +202,10 @@ module.exports = {
   },
   'services/spellcheck': {
     ...queuedModel,
+    LLM_REMOTE_ENABLED: flag('Calls the Harness run endpoint directly from the spellcheck API. Local inference uses the Python worker and file queue.', { encoding: 'flexible' }),
     MODEL_IDLE_SECONDS: system('Sets the idle time before unloading the local model, with zero unloading it after each batch.'),
     JOB_TIMEOUT_MS: system('Sets the deadline for a spellcheck candidate-selection job, in milliseconds.'),
-    GENERATION_TIMEOUT_SECONDS: system('Caps the generation deadline including time spent in the queue, in seconds.'),
+    GENERATION_TIMEOUT_SECONDS: system('Caps the total time allowed for a generation request, in seconds.'),
     GENERATION_MAX_NEW_TOKENS: system('Caps the number of new tokens produced by a generation job.'),
     GENERATION_CONTEXT_TOKENS: system('Caps the local token context within the limits supported by the model and tokenizer.'),
   },

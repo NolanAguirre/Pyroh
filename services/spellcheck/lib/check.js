@@ -1,8 +1,14 @@
 const { findTriggers } = require('../../../packages/prompt-triggers/index.js')
 const { findCandidates, findMechanicalFixes, matchCase } = require('./words')
 const { runJob } = require('./queue')
+const remote = require('./remote')
 
 const MAX_SUGGESTIONS = 5
+const PICK_INSTRUCTION = [
+  'You fix typos in messages a developer types to a coding assistant.',
+  'Pick 0 if the word is intentional (such as a name, technical term or slang) or no option fits.',
+  'Otherwise pick the numbered suggestion the developer meant. Reply with the number only.',
+].join(' ')
 
 let spellPromise = null
 
@@ -44,7 +50,26 @@ const applyFixes = (text, fixes, first) => {
   return { text: out, fixes: applied }
 }
 
-const checkText = async (text, { triggers, ignore, first = true, timeoutMs }) => {
+const pickRemotely = async (words, timeoutMs, signal) => {
+  const deadline = Date.now() + timeoutMs
+  const picks = []
+  try {
+    for (const { word, before, after, suggestions } of words) {
+      const context = [before, `[${word}]`, after].filter(Boolean).join(' ')
+      const options = suggestions.map((suggestion, index) => `${index + 1} = ${suggestion}`)
+      const prompt = [`Context: ${context}`, `Word: ${word}`, 'Options:', '0 = No change', ...options].join('\n')
+      const messages = [{ role: 'system', content: PICK_INSTRUCTION }, { role: 'user', content: prompt }]
+      const answer = (await remote.generate(messages, 3, deadline - Date.now(), signal)).trim()
+      picks.push(/^\d+$/.test(answer) ? Number(answer) : 0)
+    }
+    return { picks }
+  } catch (error) {
+    if (!signal?.aborted) console.error('spellcheck selection failed:', error.message)
+    return null
+  }
+}
+
+const checkText = async (text, { triggers, ignore, first = true, timeoutMs, signal }) => {
   const fixes = findMechanicalFixes(text, { triggers, ignore })
   const spell = await loadSpell()
   const unknown = findCandidates(text, { triggers, ignore })
@@ -54,8 +79,8 @@ const checkText = async (text, { triggers, ignore, first = true, timeoutMs }) =>
     .filter((c) => c.suggestions.length)
   if (!unknown.length) return applyFixes(text, fixes, first)
 
-  const result = await runJob(unknown.map(({ word, before, after, suggestions }) =>
-    ({ word, before, after, suggestions })), timeoutMs)
+  const words = unknown.map(({ word, before, after, suggestions }) => ({ word, before, after, suggestions }))
+  const result = remote.enabled ? await pickRemotely(words, timeoutMs, signal) : await runJob(words, timeoutMs)
   const picks = Array.isArray(result?.picks) ? result.picks : []
 
   unknown.forEach((c, i) => {

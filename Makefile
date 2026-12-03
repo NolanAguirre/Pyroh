@@ -76,13 +76,13 @@ help: ## Show this help
 	@printf '%s\n' '  services.harness.models.refresh  Refresh provider model lists (src/agents/models.json)'
 	@printf '%s\n' '  services.harness.tool-stats      Harness tool-call analytics (ARGS="...")'
 	@printf '%s\n' '  services.harness.index.rebuild   Rebuild the harness SQLite session index'
-	@printf '%s\n' '  services.spellcheck.install      Install spellcheck node deps and python venv'
+	@printf '%s\n' '  services.spellcheck.install      Install Node dependencies and the self-hosted worker when enabled'
 	@printf '%s\n' '  services.spellcheck.install.js   Install spellcheck node dependencies'
-	@printf '%s\n' '  services.spellcheck.install.python Install spellcheck Python dependencies'
-	@printf '%s\n' '  services.spellcheck.install.model Prefetch the spellcheck model weights'
+	@printf '%s\n' '  services.spellcheck.install.python Install Python dependencies in self-hosted mode only'
+	@printf '%s\n' '  services.spellcheck.install.model Prefetch spellcheck weights in self-hosted mode only'
 	@printf '%s\n' '  services.spellcheck.build        Run the spellcheck build if configured'
 	@printf '%s\n' '  services.spellcheck.start        Start the spellcheck HTTP service'
-	@printf '%s\n' '  services.spellcheck.consumer     Run the spellcheck GPU queue consumer'
+	@printf '%s\n' '  services.spellcheck.consumer     Run the GPU queue consumer in self-hosted mode only'
 	@printf '%s\n' '  services.spellcheck.package      Package spellcheck API and consumer releases'
 	@printf '%s\n' '  services.spellcheck.deploy       Deploy spellcheck to workstation (REMOTE_TARGET override supported)'
 	@printf '%s\n' '  services.spellcheck.help         Show spellcheck service commands'
@@ -253,16 +253,16 @@ services.harness.index.rebuild: ## Rebuild the harness SQLite session index
 
 .PHONY: services.spellcheck.install services.spellcheck.install.js services.spellcheck.install.python services.spellcheck.install.model services.spellcheck.build services.spellcheck.start services.spellcheck.consumer services.spellcheck.package services.spellcheck.deploy services.spellcheck.help
 
-services.spellcheck.install: ## Install spellcheck node deps and python venv
+services.spellcheck.install: ## Install Node dependencies and the self-hosted worker when enabled
 	$(MAKE) -C services/spellcheck install
 
 services.spellcheck.install.js: ## Install spellcheck node dependencies
 	$(MAKE) -C services/spellcheck install.js
 
-services.spellcheck.install.python: ## Install spellcheck Python dependencies
+services.spellcheck.install.python: ## Install Python dependencies in self-hosted mode only
 	$(MAKE) -C services/spellcheck install.python
 
-services.spellcheck.install.model: ## Prefetch the spellcheck model weights
+services.spellcheck.install.model: ## Prefetch spellcheck weights in self-hosted mode only
 	$(MAKE) -C services/spellcheck install.model
 
 services.spellcheck.build: ## Run the spellcheck build if configured
@@ -271,7 +271,7 @@ services.spellcheck.build: ## Run the spellcheck build if configured
 services.spellcheck.start: ## Start the spellcheck HTTP service
 	$(MAKE) -C services/spellcheck start
 
-services.spellcheck.consumer: ## Run the spellcheck GPU queue consumer
+services.spellcheck.consumer: ## Run the GPU queue consumer in self-hosted mode only
 	$(MAKE) -C services/spellcheck consumer
 
 services.spellcheck.package: ## Package spellcheck API and consumer releases
