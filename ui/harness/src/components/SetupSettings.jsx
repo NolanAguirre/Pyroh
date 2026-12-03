@@ -121,7 +121,9 @@ const SetupSettings = () => {
         setStatus(result)
         setInitialized(true)
         const count = Array.isArray(result.created) ? result.created.length : result.created
-        setMessage(typeof count === 'number' ? `Setup complete. Copied ${count} missing defaults.` : 'Setup complete.')
+        setMessage(typeof count === 'number'
+          ? `Setup complete. Copied ${count} missing ${count === 1 ? 'default' : 'defaults'}.`
+          : 'Setup complete.')
       }
     } catch (err) {
       setError(action === 'save'

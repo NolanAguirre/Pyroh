@@ -27,7 +27,7 @@ install: ## Install dependencies
 	npm install
 
 start: ## Start the Express API server and its maintenance worker
-	./scripts/run-with-env-dir ./env-dir npm start
+	HARNESS_SETUP_INHERITED_ENV="$$(node -p 'JSON.stringify(require("./src/setup/inheritance").summarize(process.env))')" ./scripts/run-with-env-dir ./env-dir npm start
 
 cli: ## Run the harness CLI (pass args via ARGS="...")
 	./scripts/run-with-env-dir ./env-dir node bin/harness $(ARGS)
