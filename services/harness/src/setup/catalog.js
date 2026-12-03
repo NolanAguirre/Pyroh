@@ -4,16 +4,16 @@
 // "system" covers service wiring, storage layout and values managed by launchers.
 // Entries scoped to the launcher take effect before it loads the selected profile.
 const system = description => ({ kind: 'system', description })
-const setting = description => ({ kind: 'setting', description })
-const flag = description => ({ kind: 'flag', description })
-const credential = (description, requiredWhen) => ({ kind: 'credential', description, sensitive: true, requiredWhen })
+const setting = (description, details) => ({ kind: 'text', description, ...details })
+const flag = (description, details) => ({ kind: 'boolean', description, fallback: false, ...details })
+const credential = (description, requiredWhen) => ({ kind: 'secret', description, sensitive: true, requiredWhen })
 
 const profileSelector = {
-  ...setting('Selects the env-dir profile to load at launch, defaulting to the current user.'),
+  ...system('Selects the env-dir profile to load at launch, defaulting to the current user.'),
   scope: 'launcher',
 }
 const profileDirectory = {
-  ...setting('Selects the env-dir tree that Make loads for this component.'),
+  ...system('Selects the env-dir tree that Make loads for this component.'),
   scope: 'launcher',
 }
 
@@ -31,7 +31,7 @@ const natsClient = {
 
 const workspaceFiles = {
   ...listener,
-  HARNESS_BASE_PATH: setting('Sets the base directory used to resolve workspace working directories.'),
+  HARNESS_BASE_PATH: system('Sets the base directory used to resolve workspace working directories.'),
   HARNESS_WRITE_DIR: system('Sets the Harness state directory containing workspace metadata.'),
 }
 
@@ -47,12 +47,12 @@ const queuedModel = {
   QUEUE_DIR: system('Sets the job queue directory shared by the API and its worker.'),
   GPU_LOCK_PATH: system('Selects the lock file that serializes local workers using the GPU.'),
   LLM_MODEL: setting('Selects the model to load for local inference.'),
-  LLM_QUANT: setting('Selects 4-bit, 8-bit or unquantized weights for local inference.'),
+  LLM_QUANT: setting('Selects 4-bit, 8-bit or unquantized weights for local inference.', { options: ['4bit', '8bit', 'none'] }),
   LLM_MAX_MEMORY: system('Caps memory on the first GPU when loading the local model.'),
-  LLM_REMOTE_ENABLED: flag('Routes inference through the remote Harness run endpoint and skips local model loading.'),
-  LLM_REMOTE_URL: setting('Sets the full HTTP or HTTPS run endpoint used for remote inference.'),
-  LLM_REMOTE_PROVIDER: setting('Selects the provider required when remote inference is enabled.'),
-  LLM_REMOTE_MODEL: setting('Selects the model required when remote inference is enabled.'),
+  LLM_REMOTE_ENABLED: flag('Routes inference through the remote Harness run endpoint and skips local model loading.', { encoding: 'flexible' }),
+  LLM_REMOTE_URL: setting('Sets the full HTTP or HTTPS run endpoint used for remote inference.', { fallback: 'http://127.0.0.1:6000/api/run', requiredWhen: { key: 'LLM_REMOTE_ENABLED', value: 'true' } }),
+  LLM_REMOTE_PROVIDER: setting('Selects the provider used for remote inference.', { requiredWhen: { key: 'LLM_REMOTE_ENABLED', value: 'true' } }),
+  LLM_REMOTE_MODEL: setting('Selects the model used for remote inference.', { requiredWhen: { key: 'LLM_REMOTE_ENABLED', value: 'true' } }),
 }
 
 const postgres = {
@@ -86,26 +86,26 @@ module.exports = {
   'services/categorizer': { ...queuedModel },
   'services/chatgpt': {
     ...listener,
-    DATABASE_URL: { ...system('Supplies the required PostgreSQL connection string for ChatGPT data.'), sensitive: true },
+    DATABASE_URL: { ...system('Supplies the required PostgreSQL connection string for ChatGPT data.'), sensitive: true, required: true },
     HARNESS_WRITE_DIR: system('Selects the Harness state root used for ChatGPT attachment storage.'),
     CHATGPT_CALLBACK_PORT: system('Sets the loopback port used for the OAuth sign-in callback.'),
     CHATGPT_STATE_DIR: system('Selects the directory for ChatGPT login and queue state.'),
-    CHATGPT_FILES_DIR: setting('Sets the root directory available to ChatGPT file tools.'),
-    CHATGPT_ALLOWED_ORIGINS: setting('Lists the allowed browser origins as comma-separated URLs.'),
+    CHATGPT_FILES_DIR: system('Sets the root directory available to ChatGPT file tools.'),
+    CHATGPT_ALLOWED_ORIGINS: system('Lists the allowed browser origins as comma-separated URLs.'),
     CHATGPT_COOKIE_SECURE: flag('Set to true to mark ChatGPT cookies as secure.'),
     HARNESS_SPELLCHECK_URL: system('Enables ChatGPT spellcheck by supplying the spellcheck service URL.'),
     HARNESS_SPELLCHECK_TIMEOUT_MS: system('Limits the time ChatGPT waits for spellcheck, in milliseconds.'),
   },
   'services/editor': {
     ...workspaceFiles,
-    EDITOR_ROOTS: setting('Defines named editor roots as a comma-separated list of name=path pairs.'),
+    EDITOR_ROOTS: system('Defines named editor roots as a comma-separated list of name=path pairs.'),
   },
   'services/git': { ...workspaceFiles },
   'services/harness': {
     ...listener,
     ...natsClient,
-    HARNESS_BASE_PATH: setting('Sets the base directory for resolving relative workspace paths.'),
-    HARNESS_WORKSPACE_PARENT: setting('Sets the parent directory for newly created workspaces.'),
+    HARNESS_BASE_PATH: system('Sets the base directory for resolving relative workspace paths.'),
+    HARNESS_WORKSPACE_PARENT: system('Sets the parent directory for newly created workspaces.'),
     HARNESS_WRITE_DIR: system('Sets the root for Harness session files and other local state.'),
     HARNESS_PUBLIC_URL: system('Sets the public Harness base URL used for callbacks and API requests.'),
     HARNESS_ANALYTICS_URL: system('Connects Harness to analytics for notifications and queries when set.'),
@@ -122,28 +122,28 @@ module.exports = {
     HARNESS_BRIEFING_MODEL: setting('Selects the initial briefing model until a saved model setting overrides it.'),
     HARNESS_SUMMARIZER_MODEL: setting('Selects the initial summarization model until a saved model setting overrides it.'),
     HARNESS_KANBAN_MODEL: setting('Selects the initial Kanban model until a saved model setting overrides it.'),
-    HARNESS_CLAUDE_BIN: setting('Overrides the Claude executable bundled with the agent SDK.'),
-    HARNESS_CODEX_BIN: setting('Overrides the Codex executable selected by Harness.'),
-    HARNESS_GROK_BIN: setting('Overrides the Grok executable selected by Harness.'),
-    HARNESS_CODEX_REQUEST_TELEMETRY: flag('Set to 0 to disable Codex request telemetry for Harness runs.'),
-    HARNESS_CODEX_HOME: setting('Selects the Codex configuration and login directory for Harness runs.'),
-    CODEX_HOME: setting('Supplies the inherited Codex home for CLI login when HARNESS_CODEX_HOME is unset.'),
+    HARNESS_CLAUDE_BIN: system('Overrides the Claude executable bundled with the agent SDK.'),
+    HARNESS_CODEX_BIN: system('Overrides the Codex executable selected by Harness.'),
+    HARNESS_GROK_BIN: system('Overrides the Grok executable selected by Harness.'),
+    HARNESS_CODEX_REQUEST_TELEMETRY: flag('Enables Codex request telemetry for Harness runs.', { encoding: 'zero-disables', fallback: true }),
+    HARNESS_CODEX_HOME: system('Selects the Codex configuration and login directory for Harness runs.'),
+    CODEX_HOME: system('Supplies the inherited Codex home for CLI login when HARNESS_CODEX_HOME is unset.'),
     HARNESS_CODEX_API_KEY: credential('Logs the Codex app server in with an explicit API key.', 'Codex runs use Harness API-key login in place of an existing CLI login.'),
     CURSOR_API_KEY: credential('Supplies an explicit API key for Cursor agents, model listing and SDK usage queries.', 'Cursor features are used and the SDK has no other usable credentials.'),
-    CLAUDE_CONFIG_DIR: setting('Selects the Claude configuration and login directory used by the provider and its quota reader.'),
+    CLAUDE_CONFIG_DIR: system('Selects the Claude configuration and login directory used by the provider and its quota reader.'),
     ANTHROPIC_API_KEY: credential('Passes an Anthropic API key to Claude agent runs.', 'Claude runs use direct Anthropic API-key authentication.'),
     ANTHROPIC_AUTH_TOKEN: credential('Passes a bearer token to the endpoint used by Claude agent runs.', 'The configured Claude endpoint uses bearer-token authentication.'),
     CLAUDE_CODE_OAUTH_TOKEN: credential('Passes an explicit Claude Code OAuth token to Claude agent runs.', 'Claude runs use an explicit OAuth token in place of a stored login.'),
-    ANTHROPIC_BASE_URL: setting('Overrides the Anthropic API base URL passed to Claude.'),
-    CLAUDE_CODE_USE_BEDROCK: flag('Selects Amazon Bedrock for Claude runs and uses the provider’s AWS authentication.'),
-    CLAUDE_CODE_USE_VERTEX: flag('Selects Google Vertex AI for Claude runs and uses the provider’s Google Cloud authentication.'),
-    CLAUDE_CODE_USE_FOUNDRY: flag('Selects Microsoft Foundry for Claude runs and uses the provider’s Azure authentication.'),
+    ANTHROPIC_BASE_URL: system('Overrides the Anthropic API base URL passed to Claude.'),
+    CLAUDE_CODE_USE_BEDROCK: flag('Selects Amazon Bedrock for Claude runs and uses the provider’s AWS authentication.', { encoding: 'numeric' }),
+    CLAUDE_CODE_USE_VERTEX: flag('Selects Google Vertex AI for Claude runs and uses the provider’s Google Cloud authentication.', { encoding: 'numeric' }),
+    CLAUDE_CODE_USE_FOUNDRY: flag('Selects Microsoft Foundry for Claude runs and uses the provider’s Azure authentication.', { encoding: 'numeric' }),
     OPENAI_ADMIN_KEY: credential('Authorizes OpenAI organization cost and speech usage queries.', 'OpenAI organization usage reporting is used.'),
     OPENAI_ORG_ID: setting('Adds an optional organization ID to OpenAI usage requests.'),
     CURSOR_ADMIN_API_KEY: credential('Authorizes Cursor team spending queries.', 'Team spending is requested instead of the local agent usage fallback.'),
     ANTHROPIC_ADMIN_API_KEY: credential('Authorizes Anthropic organization cost queries.', 'Anthropic organization cost reporting is used.'),
-    XAI_MANAGEMENT_API_KEY: credential('Authorizes xAI billing requests for the team selected by XAI_TEAM_ID.', 'xAI team billing is used and XAI_TEAM_ID identifies the team.'),
-    XAI_TEAM_ID: setting('Identifies the xAI team required alongside XAI_MANAGEMENT_API_KEY for billing queries.'),
+    XAI_MANAGEMENT_API_KEY: credential('Authorizes xAI billing requests for the team selected by XAI_TEAM_ID.', { key: 'XAI_TEAM_ID' }),
+    XAI_TEAM_ID: setting('Identifies the xAI team for billing queries.', { requiredWhen: { key: 'XAI_MANAGEMENT_API_KEY' } }),
     VOICE_USAGE_DIR: system('Selects the directory from which Harness reads local voice usage history.'),
     HARNESS_LOG_FILE: system('Identifies an existing Harness log capture so a detached child can avoid capturing it twice.'),
     HARNESS_LOCK_FILE: system('Identifies the lock file passed to a child that inherits a session lock.'),
@@ -160,10 +160,10 @@ module.exports = {
     ENV_DIR: profileDirectory,
     ENV_USER: profileSelector,
     PORT: system('Sets the loopback TCP port for the Kanban API.'),
-    DATABASE_URL: { ...system('Supplies the required PostgreSQL connection string for Kanban data.'), sensitive: true },
+    DATABASE_URL: { ...system('Supplies the required PostgreSQL connection string for Kanban data.'), sensitive: true, required: true },
     ATTACHMENT_DIR: system('Selects the local storage directory for Kanban attachments.'),
     ATTACHMENT_MAX_BYTES: setting('Caps the size of one attachment upload, in bytes.'),
-    KANBAN_CONFIG_PATH: setting('Selects the integration configuration file by absolute path.'),
+    KANBAN_CONFIG_PATH: system('Selects the integration configuration file by absolute path.'),
     LINEAR_TEAM_ID: setting('Supplies the default Linear team UUID when the plugin configuration does not specify a team.'),
     LINEAR_API_KEY: credential('Authenticates the Linear integration with a personal API key.', 'Linear sync is enabled with a valid team and neither an access token nor a plugin-configured key supplies authentication.'),
     LINEAR_ACCESS_TOKEN: credential('Authenticates the Linear integration with a bearer token that takes precedence over an API key.', 'Linear sync uses bearer authentication with a valid team and no token is supplied by the plugin configuration.'),
@@ -172,7 +172,7 @@ module.exports = {
     ...listener,
     QUEUE_DIR: system('Sets the synthesis queue directory shared by the Kokoro API and its worker.'),
     GPU_LOCK_PATH: system('Selects the shared GPU lock file acquired for CUDA synthesis.'),
-    KOKORO_DEVICE: setting('Selects CPU, CUDA or automatic device selection for synthesis.'),
+    KOKORO_DEVICE: setting('Selects CPU, CUDA or automatic device selection for synthesis.', { options: ['cpu', 'cuda', 'auto'] }),
     KOKORO_CPU_THREADS: system('Sets the number of CPU threads available to the synthesis worker.'),
     KOKORO_VOICE: setting('Selects the default Kokoro synthesis voice.'),
     KOKORO_TIMEOUT_MS: system('Limits queue wait and synthesis time together, in milliseconds.'),
@@ -217,7 +217,7 @@ module.exports = {
   'services/voice': {
     ...listener,
     VOICE_ENABLED: flag('Set to true to enable dictation when an OpenAI API key is available.'),
-    OPENAI_API_KEY: credential('Authenticates OpenAI transcription requests.', 'VOICE_ENABLED=true and dictation is used.'),
+    OPENAI_API_KEY: credential('Authenticates OpenAI transcription requests.', { key: 'VOICE_ENABLED', value: 'true' }),
     VOICE_TRANSCRIPTION_MODEL: setting('Selects the OpenAI model used for dictation.'),
     VOICE_CLEANUP_URL: system('Sets the spellcheck base URL for transcript cleanup, using the built-in endpoint when empty.'),
     VOICE_CLEANUP_TIMEOUT_MS: system('Limits transcript cleanup time including queue wait and download, in milliseconds.'),
