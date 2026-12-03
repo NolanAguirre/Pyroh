@@ -10,6 +10,7 @@ const { refreshModels } = require('../../scripts/refresh-models')
 
 const createApp = () => {
   const app = express()
+  app.use('/api/setup', require('../setup/routes'))
   app.post('/api/run', require('../routes/run'))
   app.post('/api/sessions/:id/images', express.json({ limit: UPLOAD_JSON_LIMIT, inflate: false }))
   app.use(express.json({ limit: '4mb' }))

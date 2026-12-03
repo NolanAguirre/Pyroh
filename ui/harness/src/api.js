@@ -206,6 +206,10 @@ const mcpUrl = (workspaceId, suffix = '') => {
 }
 
 const api = {
+  getSetup: ({ signal } = {}) =>
+    fetch(at(null, '/api/setup'), { signal, cache: 'no-store' }).then(json),
+  initializeSetup: () => post(at(null, '/api/setup/initialize')),
+  updateSetup: (changes) => send('PATCH', at(null, '/api/setup'), { changes }).then(json),
   getMcpRegistry: (workspaceId, { signal } = {}) =>
     fetch(mcpUrl(workspaceId), { signal, cache: 'no-store' }).then(json),
   putMcpService: (workspaceId, localId, body) =>
