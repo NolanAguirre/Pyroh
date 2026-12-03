@@ -5,6 +5,7 @@ const app = express()
 
 app.all('/health', require('./routes/health'))
 // Prefetch ids may be reclaimed. Tool-issued ids must remain reserved.
+// Prefetch accepts ?dir=<absolute workspace path> and imports that source first.
 app.all('/ids/:workspaceId{/:sessionId}', require('./routes/ids'))
 app.all('/issue/:workspaceId{/:sessionId}', require('./routes/issue'))
 

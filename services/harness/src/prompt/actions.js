@@ -16,7 +16,9 @@ const devIdRoute = (session) => [session.workspaceId, session.id].map(encodeURIC
 // 'none' and the agent falls back to get_dev_ids.
 const prefetchDevIds = async (session) => {
   try {
-    const res = await fetch(`${config.devIdMcpUrl}/ids/${devIdRoute(session)}?count=${PREFETCH_COUNT}`, {
+    // dir lets mcpdevid reserve ids already in the workspace source before issuing.
+    const query = new URLSearchParams({ count: String(PREFETCH_COUNT), ...(session.cwd ? { dir: session.cwd } : {}) })
+    const res = await fetch(`${config.devIdMcpUrl}/ids/${devIdRoute(session)}?${query}`, {
       method: 'POST',
       signal: AbortSignal.timeout(PREFETCH_TIMEOUT_MS),
     })
