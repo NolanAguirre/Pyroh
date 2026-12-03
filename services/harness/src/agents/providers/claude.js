@@ -591,4 +591,4 @@ const createDriver = ({ tools = {}, claude = {}, permissions = [], onPermissions
     send, steer: send, listModels, readUsage, providerAgentId: () => sessionId, close }
 }
 
-module.exports = { createDriver }
+module.exports = { createDriver, loadSdk }

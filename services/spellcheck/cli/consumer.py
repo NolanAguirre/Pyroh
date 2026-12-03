@@ -33,10 +33,15 @@ from datetime import datetime
 
 import fsqueue
 
+# Packaged consumers carry this module alongside consumer.py.
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "llm-client"))
+import llm_client
+
 DEFAULT_MODEL = os.environ.get("LLM_MODEL", "Qwen/Qwen3.5-9B")
 DEFAULT_QUANT = os.environ.get("LLM_QUANT", "8bit")
 DEFAULT_MAX_MEMORY = os.environ.get("LLM_MAX_MEMORY", "14GiB")
 IDLE_SECONDS = float(os.environ.get("MODEL_IDLE_SECONDS", "3600"))
+JOB_TIMEOUT_MS = float(os.environ.get("JOB_TIMEOUT_MS", "20000"))
 GENERATION_MAX_NEW_TOKENS = int(os.environ.get("GENERATION_MAX_NEW_TOKENS", "16384"))
 GENERATION_CONTEXT_TOKENS = int(os.environ.get("GENERATION_CONTEXT_TOKENS", "32768"))
 POLL_SECONDS = 0.05
@@ -82,6 +87,8 @@ class Handler:
         self.tokenizer = None
 
     def load(self):
+        if llm_client.ENABLED:
+            return
         import torch
         from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
 
@@ -113,6 +120,8 @@ class Handler:
         self.model.eval()
 
     def unload(self):
+        if llm_client.ENABLED:
+            return
         self.model = None
         self.tokenizer = None
         gc.collect()
@@ -125,13 +134,16 @@ class Handler:
             pass
         gc.collect()
 
-    def pick(self, item):
-        import torch
-
+    def pick(self, item, timeout_seconds=None):
         messages = [
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": build_prompt(item)},
         ]
+        if llm_client.ENABLED:
+            raw = llm_client.generate(messages, MAX_NEW_TOKENS, timeout_seconds if timeout_seconds is not None else JOB_TIMEOUT_MS / 1000)
+            return parse_pick(raw, len(item["suggestions"]))
+        import torch
+
         inputs = self.tokenizer.apply_chat_template(
             messages,
             add_generation_prompt=True,
@@ -176,8 +188,6 @@ class Handler:
             raise
 
     def generate(self, descriptor):
-        import torch
-
         messages = descriptor.get("messages")
         if not isinstance(messages, list) or not 1 <= len(messages) <= 128:
             raise ValueError("messages must contain 1 to 128 messages")
@@ -200,6 +210,21 @@ class Handler:
             raise TimeoutError("Generation exceeded its overall timeout")
 
         max_new_tokens = descriptor.get("max_new_tokens")
+        if llm_client.ENABLED:
+            max_new_tokens = GENERATION_MAX_NEW_TOKENS if max_new_tokens is None else max_new_tokens
+            if type(max_new_tokens) is not int or not 1 <= max_new_tokens <= GENERATION_MAX_NEW_TOKENS:
+                raise ValueError("Requested output exceeds the generation token limit")
+            text = llm_client.generate(messages, max_new_tokens, deadline - time.time())
+            if time.time() >= deadline:
+                raise TimeoutError("Generation exceeded its overall timeout")
+            return {
+                "text": text.strip(),
+                "model": llm_client.LLM_REMOTE_MODEL,
+                "provider": llm_client.LLM_REMOTE_PROVIDER,
+                "max_new_tokens": max_new_tokens,
+            }
+        import torch
+
         if max_new_tokens is None:
             # Reordering/copying prompts need room for the entire input, using
             # this model's tokenizer without loading a model in the caller.
@@ -281,7 +306,13 @@ class Handler:
         words = descriptor.get("words")
         if not isinstance(words, list):
             raise ValueError("descriptor has no words list")
-        picks = [self.pick(item) for item in words]
+        if llm_client.ENABLED:
+            # All word picks share the HTTP caller's original deadline.
+            expires_at = descriptor.get("expires_at")
+            deadline = datetime.fromisoformat(expires_at).timestamp() if expires_at else time.time() + JOB_TIMEOUT_MS / 1000
+            picks = [self.pick(item, deadline - time.time()) for item in words]
+        else:
+            picks = [self.pick(item) for item in words]
         self._write_result(descriptor, {"picks": picks})
         changed = [item["word"] + " -> " + item["suggestions"][p - 1] for item, p in zip(words, picks) if p]
         sys.stderr.write(str(descriptor.get("_name")) + ": " + (", ".join(changed) or "no change") + "\n")
@@ -346,6 +377,11 @@ def run_consumer(queue_dir, lock_path, handler, idle_seconds):
 
 
 def run_once(word, before, after, suggestions):
+    if llm_client.ENABLED:
+        item = {"word": word, "before": before, "after": after, "suggestions": suggestions[:5]}
+        pick = Handler().pick(item)
+        print(pick, "=", item["suggestions"][pick - 1] if pick else "No change")
+        return
     lock_path = os.environ.get("GPU_LOCK_PATH")
     if not lock_path:
         sys.exit("GPU_LOCK_PATH is not set")
@@ -364,6 +400,9 @@ def run_once(word, before, after, suggestions):
 
 
 def download():
+    if llm_client.ENABLED:
+        sys.stderr.write("Remote mode does not need model weights\n")
+        return
     from huggingface_hub import snapshot_download
 
     sys.stderr.write("downloading " + DEFAULT_MODEL + " into the Hugging Face cache\n")
@@ -372,6 +411,7 @@ def download():
 
 
 def main():
+    llm_client.validate_config()
     parser = argparse.ArgumentParser(description="Spellcheck picker consumer")
     parser.add_argument("--pick", nargs="+", metavar="ARG",
                         help="WORD BEFORE AFTER SUGGESTION...: pick for one word and print it")
@@ -393,6 +433,9 @@ def main():
     lock_path = os.environ.get("GPU_LOCK_PATH")
     if not queue_dir:
         sys.exit("QUEUE_DIR is not set")
+    if llm_client.ENABLED:
+        llm_client.run_consumer(queue_dir, Handler(queue_dir), fsqueue)
+        return
     if not lock_path:
         sys.exit("GPU_LOCK_PATH is not set")
     run_consumer(queue_dir, lock_path, Handler(queue_dir), IDLE_SECONDS)

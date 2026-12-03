@@ -1,0 +1,10 @@
+#!/bin/sh
+# Run from the consumer service directory after loading its environment.
+set -e
+case "$(printf '%s' "${LLM_REMOTE_ENABLED:-false}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')" in
+  1|true|yes|on)
+    printf '%s\n' 'Remote text mode uses Python 3 without GPU dependencies.'
+    exit 0
+    ;;
+esac
+exec make install.python

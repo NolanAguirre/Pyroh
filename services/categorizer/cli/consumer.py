@@ -26,6 +26,10 @@ import urllib.request
 
 import fsqueue
 
+# Packaged consumers carry this module alongside consumer.py.
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "llm-client"))
+import llm_client
+
 DEFAULT_MODEL = os.environ.get("LLM_MODEL", "Qwen/Qwen3-4B-Instruct-2507")
 DEFAULT_QUANT = os.environ.get("LLM_QUANT", "4bit")
 DEFAULT_MAX_MEMORY = os.environ.get("LLM_MAX_MEMORY", "6GiB")
@@ -91,6 +95,8 @@ class Handler:
         self.tokenizer = None
 
     def load(self):
+        if llm_client.ENABLED:
+            return
         import torch
         from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
 
@@ -121,6 +127,8 @@ class Handler:
         self.model.eval()
 
     def unload(self):
+        if llm_client.ENABLED:
+            return
         self.model = None
         self.tokenizer = None
         gc.collect()
@@ -134,8 +142,6 @@ class Handler:
         gc.collect()
 
     def generate(self, task_name, text):
-        import torch
-
         task = TASKS.get(task_name)
         if task is None:
             raise ValueError("unknown task: " + str(task_name))
@@ -146,6 +152,11 @@ class Handler:
             {"role": "system", "content": task["system"]},
             {"role": "user", "content": text.strip()[: task["max_input_chars"]]},
         ]
+        if llm_client.ENABLED:
+            raw = llm_client.generate(messages, task["max_new_tokens"])
+            return task["postprocess"](raw)
+        import torch
+
         inputs = self.tokenizer.apply_chat_template(
             messages,
             add_generation_prompt=True,
@@ -207,7 +218,11 @@ class Handler:
                 raise ValueError("callback returned status " + str(status))
 
     def process(self, descriptor):
-        result = self.generate(descriptor.get("task"), descriptor.get("input"))
+        try:
+            result = self.generate(descriptor.get("task"), descriptor.get("input"))
+        except Exception as error:
+            self._write_result(descriptor, {"error": str(error)})
+            raise
         self._write_result(descriptor, result)
         self._callback(descriptor, result)
         sys.stderr.write(str(descriptor.get("_name")) + " -> " + result + "\n")
@@ -215,6 +230,9 @@ class Handler:
 
 
 def run_once(task, text):
+    if llm_client.ENABLED:
+        print(Handler().generate(task, text))
+        return
     lock_path = os.environ.get("GPU_LOCK_PATH")
     if not lock_path:
         sys.exit("GPU_LOCK_PATH is not set")
@@ -231,6 +249,9 @@ def run_once(task, text):
 
 
 def download():
+    if llm_client.ENABLED:
+        sys.stderr.write("Remote mode does not need model weights\n")
+        return
     from huggingface_hub import snapshot_download
 
     sys.stderr.write("downloading " + DEFAULT_MODEL + " into the Hugging Face cache\n")
@@ -239,6 +260,7 @@ def download():
 
 
 def main():
+    llm_client.validate_config()
     parser = argparse.ArgumentParser(description="Local LLM categorizer consumer")
     parser.add_argument("--task", choices=sorted(TASKS), help="Run one task on TEXT and print the result")
     parser.add_argument("--download", action="store_true", help="Download LLM_MODEL weights and exit")
@@ -259,6 +281,9 @@ def main():
     lock_path = os.environ.get("GPU_LOCK_PATH")
     if not queue_dir:
         sys.exit("QUEUE_DIR is not set")
+    if llm_client.ENABLED:
+        llm_client.run_consumer(queue_dir, Handler(queue_dir), fsqueue)
+        return
     if not lock_path:
         sys.exit("GPU_LOCK_PATH is not set")
     fsqueue.run_consumer(queue_dir, lock_path, Handler(queue_dir))

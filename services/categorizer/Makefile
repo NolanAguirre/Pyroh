@@ -13,13 +13,15 @@ help:
 	@echo "  start           Start the HTTP service in the foreground"
 	@echo "  consumer        Drain the filesystem queue in the foreground"
 	@echo "  help            Show this help message"
+	@echo "  Remote text: set LLM_REMOTE_ENABLED=true, LLM_REMOTE_URL (full /api/run URL), LLM_REMOTE_PROVIDER and LLM_REMOTE_MODEL in the consumer env"
+	@echo "  Remote mode needs Python 3 only; install skips GPU dependencies"
 
 bounce: ## Restart supervised API and consumer; reread configured env
 	@sh ../../infrastructure/local-stack/bounce categorizer
 
 install:
 	npm install
-	${MAKE} install.python
+	./scripts/run-with-env-dir ./env-dir sh ../llm-client/install-python
 
 install.js:
 	npm install
@@ -30,7 +32,7 @@ install.python:
 	cli/.venv/bin/pip install -r cli/requirements.txt
 
 install.model:
-	./scripts/run-with-env-dir ./env-dir cli/.venv/bin/python3 cli/consumer.py --download
+	./scripts/run-with-env-dir ./env-dir sh ./run-consumer --download
 
 build:
 	npm run build --if-present
@@ -39,4 +41,4 @@ start:
 	./scripts/run-with-env-dir ./env-dir npm start
 
 consumer:
-	./scripts/run-with-env-dir ./env-dir cli/.venv/bin/python3 -u cli/consumer.py
+	./scripts/run-with-env-dir ./env-dir sh ./run-consumer

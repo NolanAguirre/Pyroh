@@ -37,10 +37,15 @@ const runJob = async (words, timeoutMs) => {
 
   await fs.promises.mkdir(path.dirname(tmpPath), { recursive: true })
   await fs.promises.mkdir(path.dirname(pendingPath), { recursive: true })
-  await fs.promises.writeFile(tmpPath, JSON.stringify({ words, enqueued_at: new Date().toISOString() }))
+  const now = Date.now()
+  await fs.promises.writeFile(tmpPath, JSON.stringify({
+    words,
+    enqueued_at: new Date(now).toISOString(),
+    expires_at: new Date(now + timeoutMs).toISOString(),
+  }))
   await fs.promises.rename(tmpPath, pendingPath)
 
-  const deadline = Date.now() + timeoutMs
+  const deadline = now + timeoutMs
   while (Date.now() < deadline) {
     const raw = await readIfExists(donePath)
     if (raw !== null) {

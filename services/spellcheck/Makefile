@@ -18,13 +18,15 @@ help:
 	@echo "  package         Package API and consumer releases under tmp/spellcheck-release"
 	@echo "  deploy          Package and deploy both services (REMOTE_TARGET=workstation)"
 	@echo "  help            Show this help message"
+	@echo "  Remote text: set LLM_REMOTE_ENABLED=true, LLM_REMOTE_URL (full /api/run URL), LLM_REMOTE_PROVIDER and LLM_REMOTE_MODEL in the consumer env"
+	@echo "  Remote mode needs Python 3 only; install skips GPU dependencies"
 
 bounce: ## Restart supervised app processes; fails while absent from the stack
 	@sh ../../infrastructure/local-stack/bounce spellcheck
 
 install:
 	npm install
-	$(MAKE) install.python
+	s6-envdir ./env-dir/default s6-envdir -I "./env-dir/$${ENV_USER:-$$USER}" sh ../llm-client/install-python
 
 install.js:
 	npm install
@@ -35,7 +37,7 @@ install.python:
 	cli/.venv/bin/pip install -r cli/requirements.txt
 
 install.model:
-	s6-envdir ./env-dir/default s6-envdir -I "./env-dir/$${ENV_USER:-$$USER}" cli/.venv/bin/python3 cli/consumer.py --download
+	s6-envdir ./env-dir/default s6-envdir -I "./env-dir/$${ENV_USER:-$$USER}" sh ./run-consumer --download
 
 build:
 	npm run build --if-present
@@ -44,7 +46,7 @@ start:
 	nohup s6-envdir ./env-dir/default s6-envdir -I "./env-dir/$${ENV_USER:-$$USER}" npm start >start.log 2>&1 </dev/null & echo "started in background, pid $$! (logs: start.log)"
 
 consumer:
-	s6-envdir ./env-dir/default s6-envdir -I "./env-dir/$${ENV_USER:-$$USER}" cli/.venv/bin/python3 -u cli/consumer.py
+	s6-envdir ./env-dir/default s6-envdir -I "./env-dir/$${ENV_USER:-$$USER}" sh ./run-consumer
 
 package:
 	sh scripts/package

@@ -2,4 +2,9 @@
 # Package this launcher as run alongside cli/ and its host-installed environment.
 set -e
 cd "$(dirname "$0")"
-exec cli/.venv/bin/python3 cli/consumer.py
+case "$(printf '%s' "${LLM_REMOTE_ENABLED:-false}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')" in
+  1|true|yes|on)
+    exec python3 -u cli/consumer.py "$@"
+    ;;
+esac
+exec cli/.venv/bin/python3 -u cli/consumer.py "$@"
