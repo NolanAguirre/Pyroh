@@ -27,6 +27,9 @@ const recoverParent = (sessionId, { withLock, statesFor, describe, retryableDeli
   }
   const collect = (receipts = new Map()) => {
     const pending = []
+    // Children that ran three or more at a time are held until all finish.
+    const batches = []
+    const open = new Set()
     for (const { runId } of statesFor(sessionId)) {
       withLock(sessionId, runId, (file) => {
         const state = readJson(file)
@@ -34,6 +37,7 @@ const recoverParent = (sessionId, { withLock, statesFor, describe, retryableDeli
         let changed = false
         for (const [key, child] of Object.entries(state.children || {})) {
           if (child.childKind === 'workflow') continue
+          if (Array.isArray(child.batchReturn)) batches.push(child.batchReturn)
           if (child.dontReturn === true || (child.sessionId && store.loadSession(child.sessionId, config.writeDir)?.delegationDetached?.suppressReturn)) {
             if (child.delivery?.status !== 'suppressed') {
               child.delivery = { status: 'suppressed', suppressedAt: Date.now() }
@@ -70,11 +74,22 @@ const recoverParent = (sessionId, { withLock, statesFor, describe, retryableDeli
             changed = true
           }
           if (child.result && child.delivery?.status === 'pending' && !state.cancelledAt) pending.push(child.result)
+          if (!child.result && !['delivered', 'suppressed'].includes(child.delivery?.status)) open.add(child.resultId)
         }
         if (changed) writeJson(file, state)
       })
     }
-    return pending
+    // Overlapping batches merge, so a held result waits for every linked child.
+    const held = new Set(open)
+    for (let grew = true; grew;) {
+      grew = false
+      for (const ids of batches) {
+        if (!ids.some(id => held.has(id)) || ids.every(id => held.has(id))) continue
+        for (const id of ids) held.add(id)
+        grew = true
+      }
+    }
+    return pending.filter(result => !held.has(result.resultId))
   }
   const receiptsFor = (runs = store.listRuns(sessionId, config.writeDir)) => {
     const receipts = new Map()

@@ -2,17 +2,62 @@
 
 // Look up a setting with catalog[componentPath][variableName]. Only metadata is stored here.
 // "system" covers service wiring, storage layout and values managed by launchers.
+// Entries scoped to the launcher take effect before it loads the selected profile.
 const system = description => ({ kind: 'system', description })
 const setting = description => ({ kind: 'setting', description })
 const flag = description => ({ kind: 'flag', description })
-const credential = (description, requiredWhen) => ({ kind: 'credential', description, requiredWhen })
+const credential = (description, requiredWhen) => ({ kind: 'credential', description, sensitive: true, requiredWhen })
+
+const profileSelector = {
+  ...setting('Selects the env-dir profile to load at launch, defaulting to the current user.'),
+  scope: 'launcher',
+}
+const profileDirectory = {
+  ...setting('Selects the env-dir tree that Make loads for this component.'),
+  scope: 'launcher',
+}
 
 const listener = {
+  ENV_USER: profileSelector,
   HOST: system('Sets the network address on which the server listens.'),
   PORT: system('Sets the TCP port on which the server listens.'),
 }
 
+const natsClient = {
+  HARNESS_NATS_URL: system('Overrides the broker URL otherwise derived from the NATS component’s host and port files.'),
+  HARNESS_SPAWN_TIMEOUT_MS: system('Sets the shared NATS spawn request timeout in milliseconds.'),
+  HARNESS_DB_PATH: system('Selects the Harness SQLite database and helps identify this instance on NATS.'),
+}
+
+const workspaceFiles = {
+  ...listener,
+  HARNESS_BASE_PATH: setting('Sets the base directory used to resolve workspace working directories.'),
+  HARNESS_WRITE_DIR: system('Sets the Harness state directory containing workspace metadata.'),
+}
+
+const memoryStore = {
+  ...listener,
+  WRITE_DIR: system('Selects the directory where memory records are stored.'),
+  OPENAI_EMBEDDING_MODEL: setting('Selects the OpenAI model used to produce memory embeddings.'),
+  MEMORY_EMBEDDING_TIMEOUT_MS: system('Limits a single OpenAI embedding request, in milliseconds.'),
+}
+
+const queuedModel = {
+  ...listener,
+  QUEUE_DIR: system('Sets the job queue directory shared by the API and its worker.'),
+  GPU_LOCK_PATH: system('Selects the lock file that serializes local workers using the GPU.'),
+  LLM_MODEL: setting('Selects the model to load for local inference.'),
+  LLM_QUANT: setting('Selects 4-bit, 8-bit or unquantized weights for local inference.'),
+  LLM_MAX_MEMORY: system('Caps memory on the first GPU when loading the local model.'),
+  LLM_REMOTE_ENABLED: flag('Routes inference through the remote Harness run endpoint and skips local model loading.'),
+  LLM_REMOTE_URL: setting('Sets the full HTTP or HTTPS run endpoint used for remote inference.'),
+  LLM_REMOTE_PROVIDER: setting('Selects the provider required when remote inference is enabled.'),
+  LLM_REMOTE_MODEL: setting('Selects the model required when remote inference is enabled.'),
+}
+
 const postgres = {
+  ENV_DIR: profileDirectory,
+  ENV_USER: profileSelector,
   PGDATABASE: system('Names the database that createdb creates and Sqitch manages.'),
   PGHOST: system('Selects the PostgreSQL host or socket directory for database setup and migrations.'),
   PGPORT: system('Sets the PostgreSQL port for database setup and migrations.'),
@@ -23,24 +68,55 @@ const postgres = {
 module.exports = {
   'db/analytics': { ...postgres },
   'db/kanban': { ...postgres },
+  // The spawn launcher loads services/harness profiles before the worker's own profiles.
+  'services/agent-spawn': {
+    ...natsClient,
+    ENV_USER: profileSelector,
+    WRITE_DIR: system('This shipped filename is unused by the worker, which reads HARNESS_WRITE_DIR.'),
+    HARNESS_WRITE_DIR: system('Locates session records and locks and helps select the NATS subject for this worker.'),
+    HARNESS_ENV_DIR: system('Selects the Harness env directory reloaded by each detached CLI process.'),
+  },
+  'services/analytics': {
+    ...listener,
+    ...natsClient,
+    DATABASE_URL: { ...system('Connects analytics to PostgreSQL and falls back to the local analytics database when unset.'), sensitive: true },
+    HARNESS_WRITE_DIR: system('Locates Harness session data and helps identify the matching NATS subjects.'),
+    COMPUTE_CONCURRENCY: system('Sets the number of analytics computations that can run concurrently.'),
+  },
+  'services/categorizer': { ...queuedModel },
+  'services/chatgpt': {
+    ...listener,
+    DATABASE_URL: { ...system('Supplies the required PostgreSQL connection string for ChatGPT data.'), sensitive: true },
+    HARNESS_WRITE_DIR: system('Selects the Harness state root used for ChatGPT attachment storage.'),
+    CHATGPT_CALLBACK_PORT: system('Sets the loopback port used for the OAuth sign-in callback.'),
+    CHATGPT_STATE_DIR: system('Selects the directory for ChatGPT login and queue state.'),
+    CHATGPT_FILES_DIR: setting('Sets the root directory available to ChatGPT file tools.'),
+    CHATGPT_ALLOWED_ORIGINS: setting('Lists the allowed browser origins as comma-separated URLs.'),
+    CHATGPT_COOKIE_SECURE: flag('Set to true to mark ChatGPT cookies as secure.'),
+    HARNESS_SPELLCHECK_URL: system('Enables ChatGPT spellcheck by supplying the spellcheck service URL.'),
+    HARNESS_SPELLCHECK_TIMEOUT_MS: system('Limits the time ChatGPT waits for spellcheck, in milliseconds.'),
+  },
+  'services/editor': {
+    ...workspaceFiles,
+    EDITOR_ROOTS: setting('Defines named editor roots as a comma-separated list of name=path pairs.'),
+  },
+  'services/git': { ...workspaceFiles },
   'services/harness': {
     ...listener,
+    ...natsClient,
     HARNESS_BASE_PATH: setting('Sets the base directory for resolving relative workspace paths.'),
     HARNESS_WORKSPACE_PARENT: setting('Sets the parent directory for newly created workspaces.'),
     HARNESS_WRITE_DIR: system('Sets the root for Harness session files and other local state.'),
-    HARNESS_DB_PATH: system('Selects the Harness SQLite database and helps identify this instance on NATS.'),
     HARNESS_PUBLIC_URL: system('Sets the public Harness base URL used for callbacks and API requests.'),
     HARNESS_ANALYTICS_URL: system('Connects Harness to analytics for notifications and queries when set.'),
     HARNESS_CATEGORIZER_URL: system('Connects Harness to the categorizer for automatic naming when session naming is enabled.'),
     HARNESS_SPELLCHECK_URL: system('Enables spellcheck requests by supplying the spellcheck service URL.'),
-    HARNESS_SPELLCHECK_TIMEOUT_MS: setting('Limits how long Harness waits for spellcheck, in milliseconds.'),
+    HARNESS_SPELLCHECK_TIMEOUT_MS: system('Limits how long Harness waits for spellcheck, in milliseconds.'),
     HARNESS_MEMORY_URL: system('Supplies the memory search endpoint used to retrieve context for queued messages.'),
-    HARNESS_MEMORY_TIMEOUT_MS: setting('Limits how long Harness waits for queued-message memory retrieval, in milliseconds.'),
+    HARNESS_MEMORY_TIMEOUT_MS: system('Limits how long Harness waits for queued-message memory retrieval, in milliseconds.'),
     HARNESS_MEMORY_MCP_URL: system('Supplies the memory MCP endpoint for runs allowed to create memories.'),
     HARNESS_MCP_URL: system('Supplies the built-in MCP endpoint for authenticated agent and workspace tools.'),
     HARNESS_DEVID_MCP_URL: system('Supplies the development ID endpoint for prefetch and for workspace tools exposed through the built-in MCP service.'),
-    HARNESS_NATS_URL: system('Overrides the broker URL otherwise derived from the NATS component’s host and port files.'),
-    HARNESS_SPAWN_TIMEOUT_MS: setting('Limits how long Harness waits for a NATS spawn reply, in milliseconds.'),
     HARNESS_TERMINAL_URL: system('Sets the terminal API endpoint used to prepare a workspace terminal.'),
     HARNESS_ENV_DIR: system('Selects the env directory reloaded when Harness launches a detached child.'),
     HARNESS_BRIEFING_MODEL: setting('Selects the initial briefing model until a saved model setting overrides it.'),
@@ -74,6 +150,98 @@ module.exports = {
     HARNESS_LOCK_CONTROL: system('Transfers the control endpoint for an inherited session lock.'),
     HARNESS_LOCK_STATUS: system('Transfers the status endpoint for an inherited session lock.'),
     HARNESS_MAINTENANCE_WORKER: system('Marks a maintenance worker so it uses a longer SQLite busy timeout.'),
+  },
+  'services/harness-mcp': {
+    ...listener,
+    HARNESS_URL: system('Sets the upstream Harness API URL for authenticated MCP tool calls.'),
+    HARNESS_DEVID_MCP_URL: system('Sets the URL of the service that issues development IDs.'),
+  },
+  'services/kanban': {
+    ENV_DIR: profileDirectory,
+    ENV_USER: profileSelector,
+    PORT: system('Sets the loopback TCP port for the Kanban API.'),
+    DATABASE_URL: { ...system('Supplies the required PostgreSQL connection string for Kanban data.'), sensitive: true },
+    ATTACHMENT_DIR: system('Selects the local storage directory for Kanban attachments.'),
+    ATTACHMENT_MAX_BYTES: setting('Caps the size of one attachment upload, in bytes.'),
+    KANBAN_CONFIG_PATH: setting('Selects the integration configuration file by absolute path.'),
+    LINEAR_TEAM_ID: setting('Supplies the default Linear team UUID when the plugin configuration does not specify a team.'),
+    LINEAR_API_KEY: credential('Authenticates the Linear integration with a personal API key.', 'Linear sync is enabled with a valid team and neither an access token nor a plugin-configured key supplies authentication.'),
+    LINEAR_ACCESS_TOKEN: credential('Authenticates the Linear integration with a bearer token that takes precedence over an API key.', 'Linear sync uses bearer authentication with a valid team and no token is supplied by the plugin configuration.'),
+  },
+  'services/kokoro': {
+    ...listener,
+    QUEUE_DIR: system('Sets the synthesis queue directory shared by the Kokoro API and its worker.'),
+    GPU_LOCK_PATH: system('Selects the shared GPU lock file acquired for CUDA synthesis.'),
+    KOKORO_DEVICE: setting('Selects CPU, CUDA or automatic device selection for synthesis.'),
+    KOKORO_CPU_THREADS: system('Sets the number of CPU threads available to the synthesis worker.'),
+    KOKORO_VOICE: setting('Selects the default Kokoro synthesis voice.'),
+    KOKORO_TIMEOUT_MS: system('Limits queue wait and synthesis time together, in milliseconds.'),
+    KOKORO_STARTUP_TIMEOUT_MS: system('Limits worker startup and model loading time, in milliseconds.'),
+    HF_HOME: system('Selects the Hugging Face cache directory used for model downloads.'),
+  },
+  'services/mcp-memory': {
+    ...memoryStore,
+    OPENAI_API_KEY: credential('Authenticates embedding requests when memories are written through MCP.', 'Memories written through MCP should receive OpenAI embeddings.'),
+    MEMORY_SEARCH_TIMEOUT_MS: system('Sets the timeout in milliseconds in the shared memory configuration, which the MCP service loads without exposing search.'),
+    MEMORY_SEARCH_BACKFILL_LIMIT: system('Sets the per-search backfill count in the shared memory configuration, which the MCP service loads without exposing search.'),
+  },
+  'services/mcpdevid': {
+    ...listener,
+    DB_FILE: system('Selects the SQLite database file for development IDs.'),
+  },
+  'services/memory': {
+    ...memoryStore,
+    OPENAI_API_KEY: credential('Authenticates OpenAI embedding requests for memory writes and semantic search.', 'Semantic search or embedding generation is used.'),
+    MEMORY_SEARCH_TIMEOUT_MS: system('Limits each semantic memory search, in milliseconds.'),
+    MEMORY_SEARCH_BACKFILL_LIMIT: system('Caps the number of stored memories that can receive missing embeddings during one search.'),
+  },
+  'services/nats': { ...listener },
+  'services/notepad': {
+    ...listener,
+    WRITE_DIR: system('Selects the directory for notes and their display metadata.'),
+  },
+  'services/spellcheck': {
+    ...queuedModel,
+    MODEL_IDLE_SECONDS: system('Sets the idle time before unloading the local model, with zero unloading it after each batch.'),
+    JOB_TIMEOUT_MS: system('Sets the deadline for a spellcheck candidate-selection job, in milliseconds.'),
+    GENERATION_TIMEOUT_SECONDS: system('Caps the generation deadline including time spent in the queue, in seconds.'),
+    GENERATION_MAX_NEW_TOKENS: system('Caps the number of new tokens produced by a generation job.'),
+    GENERATION_CONTEXT_TOKENS: system('Caps the local token context within the limits supported by the model and tokenizer.'),
+  },
+  'services/terminal': {
+    ...workspaceFiles,
+    HARNESS_WRITE_DIR: system('Sets the Harness state root for workspace metadata and terminal host state.'),
+    HARNESS_CATEGORIZER_URL: system('Enables automatic terminal naming by supplying the categorizer URL.'),
+    HARNESS_PUBLIC_URL: system('Sets the base URL the categorizer uses to send naming results back to the terminal service.'),
+  },
+  'services/voice': {
+    ...listener,
+    VOICE_ENABLED: flag('Set to true to enable dictation when an OpenAI API key is available.'),
+    OPENAI_API_KEY: credential('Authenticates OpenAI transcription requests.', 'VOICE_ENABLED=true and dictation is used.'),
+    VOICE_TRANSCRIPTION_MODEL: setting('Selects the OpenAI model used for dictation.'),
+    VOICE_CLEANUP_URL: system('Sets the spellcheck base URL for transcript cleanup, using the built-in endpoint when empty.'),
+    VOICE_CLEANUP_TIMEOUT_MS: system('Limits transcript cleanup time including queue wait and download, in milliseconds.'),
+    TTS_ENABLED: flag('Set to true to enable speech synthesis with Kokoro and a local Piper fallback.'),
+    KOKORO_URL: system('Sets the Kokoro API URL for local speech synthesis.'),
+    KOKORO_VOICE: setting('Selects the default voice requested from Kokoro.'),
+    PIPER_PORT: system('Sets the loopback port used by the Piper launcher and the voice service.'),
+    PIPER_VOICE: setting('Selects the Piper voice for model download, startup and fallback synthesis.'),
+    TTS_TIMEOUT_MS: system('Limits the total time for a speech synthesis request, in milliseconds.'),
+    WAVENET_ENABLED: flag('Set to true alongside TTS_ENABLED=true to enable Google WaveNet speech through the WaveNet service.'),
+    WAVENET_URL: system('Sets the WaveNet service URL for cloud speech requests.'),
+    WAVENET_TIMEOUT_MS: system('Limits calls to the WaveNet service in milliseconds, subject to the overall speech deadline.'),
+    VOICE_CACHE_DIR: system('Sets the directory for cached speech audio.'),
+    VOICE_USAGE_DIR: system('Sets the directory for recording dictation usage.'),
+  },
+  'services/wavenet': {
+    ...listener,
+    GOOGLE_APPLICATION_CREDENTIALS: credential('Points Google Application Default Credentials at a credential file for Cloud Text-to-Speech.', 'Cloud voice listing or synthesis is used and Google credentials are supplied through a file instead of another ADC source.'),
+    GOOGLE_CLOUD_PROJECT: setting('Identifies the Google Cloud project used by the Text-to-Speech SDK.'),
+    GOOGLE_CLOUD_QUOTA_PROJECT: setting('Overrides the Google Cloud project charged for quota and billing.'),
+    WAVENET_VOICE: setting('Selects the default Google WaveNet voice for synthesis.'),
+    WAVENET_LANGUAGE_CODE: setting('Overrides the language code used for the default WaveNet voice.'),
+    WAVENET_TIMEOUT_MS: system('Limits the time for catalog lookup and all synthesis chunks in one request, in milliseconds.'),
+    WAVENET_MAX_CONCURRENCY: system('Caps the number of concurrent WaveNet requests before the service returns HTTP 503.'),
   },
   'ui/analytics': { ...listener },
   'ui/chatgpt': {

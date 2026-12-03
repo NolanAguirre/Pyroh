@@ -324,6 +324,18 @@ const spawn = (context, args) => withLock(context.sessionId, context.runId, (fil
     child.error = err.message
     writeJson(file, state)
   }
+  // Three or more returning children running together report as one batch.
+  // Finished and non-returning children never count toward the threshold.
+  if (!dontReturn && !child.error) {
+    const running = statesFor(context.sessionId)
+      .flatMap(({ runId, state: item }) => Object.values((runId === context.runId ? state : item).children || {}))
+      .filter(item => item.childKind !== 'workflow' && item.dontReturn !== true && item.resultId && !item.result &&
+        !['delivered', 'suppressed'].includes(item.delivery?.status) && !describe(item).done)
+    if (running.length >= 3) {
+      child.batchReturn = running.map(item => item.resultId)
+      writeJson(file, state)
+    }
+  }
   return describe(child)
 })
 

@@ -9,6 +9,9 @@ router.use((req, res, next) => {
   if (req.method !== 'GET' && fetchSite && !['same-origin', 'none'].includes(fetchSite)) {
     return res.status(403).json({ error: 'Open Setup in the Harness popup to change settings.' })
   }
+  if (['POST', 'PATCH'].includes(req.method) && !req.is('application/json')) {
+    return res.status(415).json({ error: 'Setup changes require JSON.' })
+  }
   next()
 })
 

@@ -24,7 +24,7 @@ async function projectComponents() {
 
 function profileName() {
   const name = process.env.ENV_USER || process.env.USER
-  if (!name || !/^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(name) || name.toLowerCase() === 'default') {
+  if (!name?.trim() || name.startsWith('.') || /[/\\\x00-\x1f]/.test(name) || name.toLowerCase() === 'default') {
     throw new Error('Set ENV_USER to a personal profile name before using Setup.')
   }
   return name

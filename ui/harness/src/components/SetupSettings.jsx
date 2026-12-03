@@ -32,7 +32,7 @@ const SetupField = ({ field, value, disabled, onChange }) => {
   const state = field.missing ? 'Missing' : field.configured ? 'Configured' : 'Unset'
   let control
   if (field.kind === 'system') {
-    control = <output id={id}>{value || 'Unset'}</output>
+    control = <output id={id}>{value || state}</output>
   } else if (field.kind === 'secret') {
     control = <input {...props} type="password" autoComplete="new-password" spellCheck={false}
       placeholder={field.configured ? 'Enter a replacement' : 'Enter a secret'} />
@@ -74,6 +74,7 @@ const errorStatus = err => err.status ? ` (HTTP ${err.status})` : ''
 const SetupSettings = () => {
   const [status, setStatus] = useState(null)
   const [view, setView] = useState('features')
+  const [query, setQuery] = useState('')
   const [changes, setChanges] = useState([])
   const [attempt, setAttempt] = useState(0)
   const [operation, setOperation] = useState('load')
@@ -90,7 +91,7 @@ const SetupSettings = () => {
       setView(result.components.some(component => component.fields.some(field => field.missing)) ? 'missing' : 'features')
       setStatus(result)
     }).catch(err => {
-      if (!controller.signal.aborted) setError(`Could not load setup${errorStatus(err)}. Retry to load the profile.`)
+      if (!controller.signal.aborted) setError(err.body?.error || `Could not load setup${errorStatus(err)}.`)
     }).finally(() => {
       if (!controller.signal.aborted) setOperation('')
     })
@@ -115,7 +116,7 @@ const SetupSettings = () => {
       if (action === 'save') {
         setStatus(await api.updateSetup(changes))
         setChanges([])
-        setMessage('Setup changes saved.')
+        setMessage('Changes saved. Restart the affected services to load them.')
       } else {
         const result = await api.initializeSetup()
         setStatus(result)
@@ -126,9 +127,9 @@ const SetupSettings = () => {
           : 'Setup complete.')
       }
     } catch (err) {
-      setError(action === 'save'
+      setError(err.body?.error || (action === 'save'
         ? `Could not save changes${errorStatus(err)}. Review your edits and try again.`
-        : `Could not initialize setup${errorStatus(err)}. Try again.`)
+        : `Could not initialize setup${errorStatus(err)}. Try again.`))
     } finally {
       setOperation('')
     }
@@ -142,16 +143,20 @@ const SetupSettings = () => {
     : <p className="hint" role="status">Loading setup…</p>
 
   const missing = status.components.reduce((count, component) => count + component.fields.filter(field => field.missing).length, 0)
+  const search = query.trim().toLowerCase()
   const visible = status.components.map(component => ({
     ...component,
-    fields: component.fields.filter(field => view === 'missing' ? field.missing : view === 'system' ? field.kind === 'system' : field.kind !== 'system'),
+    fields: component.fields.filter(field => {
+      const inView = view === 'missing' ? field.missing : view === 'system' ? field.kind === 'system' : field.kind !== 'system'
+      return inView && `${component.id} ${field.key} ${field.description}`.toLowerCase().includes(search)
+    }),
   })).filter(component => component.fields.length)
   const profile = typeof status.profile === 'string' ? status.profile : status.profile?.name
   const busy = Boolean(operation)
 
   return <div className="setup-settings" aria-busy={busy}>
     <div className="setup-settings__toolbar">
-      {profile && <h3>Profile: {profile}</h3>}
+      {profile && <h3>Environment profile <code>{profile}</code></h3>}
       <p className="hint">Initialize setup to copy missing defaults into this profile. You can run it again at any time.</p>
       <div className="setup-settings__actions">
         <Button type="button" variant="secondary" size="sm" disabled={busy} loading={operation === 'initialize'}
@@ -167,6 +172,11 @@ const SetupSettings = () => {
           <option value="system">System settings (read-only)</option>
         </select>
       </label>
+      <label className="field">
+        <span className="field__label">Find a setting</span>
+        <input className="text-input" type="search" value={query} placeholder="Service, variable, or description"
+          onChange={event => setQuery(event.target.value)} />
+      </label>
       {error && <p className="hint hint--error" role="alert">{error}</p>}
       {message && <p className="hint" role="status">{message}</p>}
     </div>
@@ -180,7 +190,7 @@ const SetupSettings = () => {
         })}
       </div>
     </section>)}
-    {!visible.length && <p className="hint" role="status">{view === 'missing' ? 'No required fields are missing.' : 'No settings in this view.'}</p>}
+    {!visible.length && <p className="hint" role="status">{search ? 'No matching settings.' : view === 'missing' ? 'No required fields are missing.' : 'No settings in this view.'}</p>}
   </div>
 }
 
