@@ -5,7 +5,7 @@ const MAX_CONCURRENT = 4
 const MAX_INPUT_BYTES = 256 * 1024
 const MAX_MESSAGES = 128
 const MAX_TOKENS = 16384
-const MAX_TIMEOUT_SECONDS = 300
+const MAX_TIMEOUT_SECONDS = 900
 
 const validate = body => {
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw failure(400, 'Expected a JSON object')
@@ -26,7 +26,7 @@ const validate = body => {
   let bytes = 0
   for (const message of messages) {
     if (!message || typeof message !== 'object' || Array.isArray(message) ||
-      !['system', 'user', 'assistant'].includes(message.role) || typeof message.content !== 'string' ||
+      !['system', 'user', 'assistant'].includes(message.role) || typeof message.content !== 'string' || !message.content.trim() ||
       Object.keys(message).some(key => !['role', 'content'].includes(key))) {
       throw failure(400, 'Each message must contain a system, user, or assistant role and string content')
     }

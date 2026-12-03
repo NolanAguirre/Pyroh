@@ -10,6 +10,7 @@ const createLocalUploadRoute = require('./routes/local-upload')
 const createAttachmentCompleteRoute = require('./routes/attachment-complete')
 const createAttachmentsRoute = require('./routes/attachments')
 const createLocalFileRoute = require('./routes/local-file')
+const createIntegrations = require('./lib/integrations')
 
 const DATABASE_URL = process.env.DATABASE_URL
 const PORT = Number(process.env.PORT || 6011)
@@ -21,6 +22,7 @@ const start = async () => {
   const pool = new Pool({ connectionString: DATABASE_URL })
   const api = createApi(pool)
   const storage = createLocalStorage(pool)
+  const integrations = createIntegrations(pool, { connectionString: DATABASE_URL })
   const routes = [
     createGraphqlRoute(api), createGraphiqlRoute(api), createPresignedUrlRoute(storage),
     createLocalUploadRoute(storage), createAttachmentCompleteRoute(storage),
@@ -28,6 +30,7 @@ const start = async () => {
   ]
   await api.prepare()
   await storage.prepare()
+  await integrations.start()
 
   const server = http.createServer((request, response) => {
     // Allow local clients and same-origin requests through the harness proxy.
@@ -45,27 +48,40 @@ const start = async () => {
     route.handle(request, response)
   })
 
+  let stopping = false
+  const stop = async (exitCode = 0) => {
+    if (stopping) return
+    stopping = true
+    storage.stop()
+    const closed = new Promise((resolve) => server.close(resolve))
+    server.closeAllConnections()
+    // Hung custom handlers are terminated by the existing shutdown deadline.
+    // Their unacknowledged events replay after restart.
+    const deadline = setTimeout(() => process.exit(1), 8000)
+    deadline.unref()
+    try {
+      await integrations.stop()
+      await closed
+      await pool.end()
+      clearTimeout(deadline)
+      process.exit(exitCode)
+    } catch (error) {
+      console.error(error.message)
+      process.exit(1)
+    }
+  }
+
   server.on('error', (error) => {
     console.error(error.message)
-    storage.stop()
-    pool.end().finally(() => process.exit(1))
+    stop(1)
   })
   server.listen(PORT, '127.0.0.1', () => {
     console.log(`Kanban API: http://127.0.0.1:${PORT}/graphql`)
     console.log(`GraphiQL: http://127.0.0.1:${PORT}/graphiql`)
   })
 
-  let stopping = false
-  const stop = () => {
-    if (stopping) return
-    stopping = true
-    storage.stop()
-    server.close(() => pool.end().finally(() => process.exit(0)))
-    server.closeAllConnections()
-    setTimeout(() => process.exit(1), 8000).unref()
-  }
-  process.on('SIGINT', stop)
-  process.on('SIGTERM', stop)
+  process.on('SIGINT', () => stop())
+  process.on('SIGTERM', () => stop())
 }
 
 start().catch((error) => {

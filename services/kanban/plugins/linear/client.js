@@ -47,9 +47,9 @@ const createClient = ({ authorization }) => {
       // The host retries deliveries. Persist the server deadline instead of blocking its worker.
       throw failure('Linear rate limit reached', { retryAfterMs })
     }
+    if (lookup && [200, 400, 404].includes(response.status) && notFound(errors)) return null
     if (!response.ok) throw failure(`Linear HTTP request failed (${response.status})`)
     if (errors.length) {
-      if (lookup && notFound(errors)) return null
       throw failure('Linear GraphQL request failed')
     }
     if (!body?.data) throw failure('Linear response omitted data')
@@ -58,7 +58,7 @@ const createClient = ({ authorization }) => {
 
   const lookup = async (type, id, context) => {
     const fields = type === 'issue'
-      ? 'id identifier url description archivedAt team { id }'
+      ? 'id identifier url description archivedAt trashed team { id }'
       : 'id body issue { id } parent { id }'
     const data = await request(`query($id: String!) { ${type}(id: $id) { ${fields} } }`, { id }, context, true)
     if (!data) return null
@@ -80,7 +80,7 @@ const createClient = ({ authorization }) => {
     const payload = data[name]
     if (payload?.success !== true) throw failure(`Linear ${name} did not succeed`)
     const result = create || update ? payload[entity] : name === 'commentDelete' ? { id: payload.entityId } : payload.entity
-    if (result?.id !== (create ? input.id : id)) throw failure(`Linear ${name} returned an unexpected entity`)
+    if (result?.id !== (create ? input.id : id)) throw failure(`Linear ${name} returned an unexpected entity`, { unexpectedEntity: true })
     return result
   }
 

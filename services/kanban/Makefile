@@ -19,6 +19,12 @@ help:
 	@echo 'ATTACHMENT_DIR defaults to $$HOME/.harness/kanban; keep it on persistent disk.'
 	@echo 'ATTACHMENT_MAX_BYTES defaults to 104857600 (100 MiB), at most 1073741824 (1 GiB).'
 	@echo 'Upload links expire after 10 minutes; unfinished attachments are removed after 24 hours.'
+	@echo 'Integrations load harness.js, or the absolute path in KANBAN_CONFIG_PATH from ENV_DIR.'
+	@echo 'Linear is included by default; set linear.enabled: false in the config to opt out.'
+	@echo 'Linear options: apiKey/accessToken, teamId, boards, stateMap; missing credentials leave it inactive.'
+	@echo 'Plugins receive at-least-once events: make remote writes idempotent and checkpoint local mappings/state.'
+	@echo 'Each plugin replays the baseline and journal in order; failures retry with backoff capped at 60 seconds.'
+	@echo 'Handlers must honor their AbortSignal for shutdown; pending events replay after restart.'
 
 bounce: ## Restart supervised app processes; reread configured env
 	@sh ../../infrastructure/local-stack/bounce kanban

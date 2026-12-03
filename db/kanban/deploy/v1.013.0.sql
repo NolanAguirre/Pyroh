@@ -10,13 +10,24 @@ LOCK TABLE kanban.board, kanban.board_column, kanban.card, kanban.card_comment,
 CREATE SCHEMA kanban_integration;
 REVOKE ALL ON SCHEMA kanban_integration FROM PUBLIC;
 
+CREATE TABLE kanban_integration.entity_type (
+  value public.citext PRIMARY KEY
+);
+INSERT INTO kanban_integration.entity_type(value)
+VALUES ('board'), ('column'), ('card'), ('comment'), ('reply'), ('user'), ('epic_row'), ('attachment');
+
+CREATE TABLE kanban_integration.operation (
+  value public.citext PRIMARY KEY
+);
+INSERT INTO kanban_integration.operation(value) VALUES ('snapshot'), ('insert'), ('update'), ('delete');
+
 CREATE TABLE kanban_integration.event (
   id UUID PRIMARY KEY DEFAULT pg_catalog.gen_random_uuid(),
   position BIGINT GENERATED ALWAYS AS IDENTITY UNIQUE,
   transaction_id BIGINT NOT NULL DEFAULT pg_catalog.txid_current(),
-  entity_type public.citext NOT NULL,
+  entity_type public.citext NOT NULL REFERENCES kanban_integration.entity_type(value),
   entity_id UUID NOT NULL,
-  operation public.citext NOT NULL CHECK (operation IN ('snapshot', 'insert', 'update', 'delete')),
+  operation public.citext NOT NULL REFERENCES kanban_integration.operation(value),
   before_data JSONB,
   after_data JSONB,
   changed_fields JSONB NOT NULL,
@@ -40,7 +51,7 @@ CREATE TABLE kanban_integration.plugin (
 CREATE TABLE kanban_integration.mapping (
   id UUID PRIMARY KEY DEFAULT pg_catalog.gen_random_uuid(),
   plugin_id public.citext NOT NULL REFERENCES kanban_integration.plugin(plugin_id),
-  entity_type public.citext NOT NULL,
+  entity_type public.citext NOT NULL REFERENCES kanban_integration.entity_type(value),
   entity_id UUID NOT NULL,
   value JSONB NOT NULL,
   UNIQUE (plugin_id, entity_type, entity_id)
@@ -54,11 +65,12 @@ CREATE TABLE kanban_integration.state (
   UNIQUE (plugin_id, key)
 );
 
--- Only safe deleted rows are retained until deferred cleanup at transaction end.
+-- Safe tombstones survive every cascade in this transaction, including SET CONSTRAINTS ALL IMMEDIATE.
+-- The next deleting transaction removes committed tombstones from its predecessor.
 CREATE TABLE kanban_integration.deleted_row (
   id UUID PRIMARY KEY DEFAULT pg_catalog.gen_random_uuid(),
   transaction_id BIGINT NOT NULL,
-  entity_type public.citext NOT NULL,
+  entity_type public.citext NOT NULL REFERENCES kanban_integration.entity_type(value),
   entity_id UUID NOT NULL,
   data JSONB NOT NULL,
   UNIQUE (transaction_id, entity_type, entity_id)
@@ -145,25 +157,34 @@ BEGIN
 END;
 $$;
 
-CREATE FUNCTION kanban_integration.remember_deleted() RETURNS TRIGGER
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
-BEGIN
-  INSERT INTO kanban_integration.deleted_row(transaction_id, entity_type, entity_id, data)
-  VALUES (pg_catalog.txid_current(), TG_ARGV[0], OLD.id, kanban_integration.safe_row(TG_ARGV[0], pg_catalog.to_jsonb(OLD)))
-  ON CONFLICT (transaction_id, entity_type, entity_id) DO UPDATE SET data = EXCLUDED.data;
-  RETURN OLD;
-END;
-$$;
+CREATE TABLE kanban_integration.before_context (
+  id UUID PRIMARY KEY DEFAULT pg_catalog.gen_random_uuid(),
+  transaction_id BIGINT NOT NULL,
+  entity_type public.citext NOT NULL REFERENCES kanban_integration.entity_type(value),
+  entity_id UUID NOT NULL,
+  context JSONB NOT NULL,
+  UNIQUE (transaction_id, entity_type, entity_id)
+);
 
-CREATE FUNCTION kanban_integration.forget_deleted() RETURNS TRIGGER
+CREATE FUNCTION kanban_integration.remember_before() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
+DECLARE
+  safe JSONB;
 BEGIN
-  DELETE FROM kanban_integration.deleted_row WHERE transaction_id = NEW.transaction_id;
-  RETURN NULL;
+  safe := kanban_integration.safe_row(TG_ARGV[0], pg_catalog.to_jsonb(OLD));
+  IF TG_OP = 'DELETE' THEN
+    DELETE FROM kanban_integration.deleted_row WHERE transaction_id <> pg_catalog.txid_current();
+    INSERT INTO kanban_integration.deleted_row(transaction_id, entity_type, entity_id, data)
+    VALUES (pg_catalog.txid_current(), TG_ARGV[0], OLD.id, safe)
+    ON CONFLICT (transaction_id, entity_type, entity_id) DO UPDATE SET data = EXCLUDED.data;
+  END IF;
+  INSERT INTO kanban_integration.before_context(transaction_id, entity_type, entity_id, context)
+  VALUES (pg_catalog.txid_current(), TG_ARGV[0], OLD.id, kanban_integration.row_context(TG_ARGV[0], safe, TRUE))
+  ON CONFLICT (transaction_id, entity_type, entity_id) DO UPDATE SET context = EXCLUDED.context;
+  IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+  RETURN NEW;
 END;
 $$;
-CREATE CONSTRAINT TRIGGER forget_deleted AFTER INSERT OR UPDATE ON kanban_integration.deleted_row
-  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION kanban_integration.forget_deleted();
 
 CREATE FUNCTION kanban_integration.capture() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
@@ -174,9 +195,14 @@ DECLARE
   new_safe JSONB;
   changed JSONB;
   redacted JSONB;
+  previous_context JSONB;
 BEGIN
   IF TG_OP <> 'INSERT' THEN old_raw := pg_catalog.to_jsonb(OLD); END IF;
   IF TG_OP <> 'DELETE' THEN new_raw := pg_catalog.to_jsonb(NEW); END IF;
+  DELETE FROM kanban_integration.before_context
+  WHERE transaction_id = pg_catalog.txid_current() AND entity_type = TG_ARGV[0]
+    AND entity_id = COALESCE(NEW.id, OLD.id)
+  RETURNING context INTO previous_context;
   -- JSONB compares string bytes, preserving case-only citext edits.
   IF old_raw IS NOT DISTINCT FROM new_raw THEN RETURN NULL; END IF;
   old_safe := kanban_integration.safe_row(TG_ARGV[0], old_raw);
@@ -190,7 +216,7 @@ BEGIN
   INSERT INTO kanban_integration.event(entity_type, entity_id, operation, before_data, after_data,
     changed_fields, redacted_fields, context_before, context_after)
   VALUES (TG_ARGV[0], COALESCE(NEW.id, OLD.id), pg_catalog.lower(TG_OP), old_safe, new_safe,
-    changed, redacted, kanban_integration.row_context(TG_ARGV[0], old_safe, TRUE),
+    changed, redacted, COALESCE(previous_context, kanban_integration.row_context(TG_ARGV[0], old_safe, TRUE)),
     kanban_integration.row_context(TG_ARGV[0], new_safe));
   RETURN NULL;
 END;
@@ -222,7 +248,7 @@ BEGIN
     EXECUTE pg_catalog.format('CREATE TRIGGER integration_lock BEFORE INSERT OR UPDATE OR DELETE ON kanban.%I FOR EACH STATEMENT EXECUTE FUNCTION kanban.lock_ordering()', entity.table_name);
     EXECUTE pg_catalog.format('CREATE TRIGGER integration_no_truncate BEFORE TRUNCATE ON kanban.%I FOR EACH STATEMENT EXECUTE FUNCTION kanban_integration.reject_truncate()', entity.table_name);
     -- Alphabetically precedes existing delete_* triggers that remove attachments and epic rows.
-    EXECUTE pg_catalog.format('CREATE TRIGGER aa_integration_remember BEFORE DELETE ON kanban.%I FOR EACH ROW EXECUTE FUNCTION kanban_integration.remember_deleted(%L)', entity.table_name, entity.entity_type);
+    EXECUTE pg_catalog.format('CREATE TRIGGER aa_integration_remember BEFORE UPDATE OR DELETE ON kanban.%I FOR EACH ROW EXECUTE FUNCTION kanban_integration.remember_before(%L)', entity.table_name, entity.entity_type);
     EXECUTE pg_catalog.format('CREATE TRIGGER aa_integration_capture AFTER INSERT OR UPDATE OR DELETE ON kanban.%I FOR EACH ROW EXECUTE FUNCTION kanban_integration.capture(%L)', entity.table_name, entity.entity_type);
     FOR source IN EXECUTE pg_catalog.format('SELECT pg_catalog.to_jsonb(source) AS data FROM kanban.%I AS source ORDER BY id', entity.table_name)
     LOOP
@@ -242,5 +268,29 @@ $$;
 REVOKE ALL ON ALL TABLES IN SCHEMA kanban_integration FROM PUBLIC;
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA kanban_integration FROM PUBLIC;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA kanban_integration FROM PUBLIC;
+
+-- Preserve explicitly granted application roles without exposing the schema to PUBLIC.
+DO $$
+DECLARE
+  permission RECORD;
+  role_name TEXT;
+BEGIN
+  FOR permission IN
+    SELECT DISTINCT acl.grantee
+    FROM pg_catalog.pg_class AS relation
+    CROSS JOIN LATERAL pg_catalog.aclexplode(
+      COALESCE(relation.relacl, pg_catalog.acldefault('r', relation.relowner))
+    ) AS acl
+    WHERE relation.oid = 'kanban.card'::pg_catalog.regclass
+      AND acl.privilege_type = 'SELECT' AND acl.grantee <> 0 AND acl.grantee <> relation.relowner
+  LOOP
+    role_name := pg_catalog.quote_ident(pg_catalog.pg_get_userbyid(permission.grantee));
+    EXECUTE pg_catalog.format('GRANT USAGE ON SCHEMA kanban_integration TO %s', role_name);
+    EXECUTE pg_catalog.format('GRANT SELECT ON TABLE kanban_integration.event TO %s', role_name);
+    EXECUTE pg_catalog.format('GRANT SELECT, INSERT, UPDATE ON TABLE kanban_integration.plugin, kanban_integration.mapping, kanban_integration.state TO %s', role_name);
+    EXECUTE pg_catalog.format('GRANT EXECUTE ON FUNCTION kanban_integration.safe_row(TEXT, JSONB), kanban_integration.row_data(TEXT, UUID, BOOLEAN), kanban_integration.row_context(TEXT, JSONB, BOOLEAN) TO %s', role_name);
+  END LOOP;
+END;
+$$;
 
 COMMIT;
