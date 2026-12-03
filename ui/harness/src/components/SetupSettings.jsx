@@ -11,14 +11,33 @@ const savedValue = field => {
 }
 
 const conditionLabel = condition => {
-  if (typeof condition === 'string') return condition
+  if (typeof condition === 'string') return condition.replace(/\.$/, '').replace(/^./, first => first.toLowerCase())
   if (!condition?.key) return ''
   const key = [condition.component, condition.key].filter(Boolean).join(' / ')
   const value = condition.value ?? condition.equals
-  return value == null ? key : `${key} = ${value}`
+  return value == null ? `${key} is configured` : `${key} = ${value}`
 }
 
-const SetupField = ({ field, value, disabled, onChange }) => {
+function withDrafts(component, changes) {
+  const edits = new Map(changes.filter(change => change.component === component.id).map(change => [change.key, change.value]))
+  const fields = new Map(component.fields.map(field => [field.key, field]))
+  return { ...component, fields: component.fields.map(field => {
+    const when = field.requiredWhen
+    const trigger = fields.get(when?.key)
+    const triggerValue = edits.get(trigger?.key)
+    let required = field.required
+    if (trigger) {
+      required = when.value == null
+        ? (triggerValue === undefined ? trigger.configured : Boolean(triggerValue.trim()))
+        : (triggerValue ?? trigger.value) === when.value
+    }
+    const draft = edits.get(field.key)
+    const configured = draft === undefined ? field.configured : Boolean(draft.trim())
+    return { ...field, draft, missing: Boolean(!field.unmanaged && required && !configured), showWhileEditing: required && draft !== undefined }
+  }) }
+}
+
+const SetupField = ({ field, value, disabled, onChange, onClear }) => {
   const id = useId()
   const props = {
     id,
@@ -29,13 +48,13 @@ const SetupField = ({ field, value, disabled, onChange }) => {
     onChange: event => onChange(event.target.value),
   }
   const condition = conditionLabel(field.requiredWhen)
-  const state = field.missing ? 'Missing' : field.configured ? 'Configured' : 'Unset'
+  const state = field.unmanaged ? 'Managed outside Setup' : field.missing ? 'Missing' : field.draft !== undefined ? 'Unsaved change' : field.configured ? 'Configured' : 'Unset'
   let control
   if (field.kind === 'system') {
     control = <output id={id}>{value || state}</output>
   } else if (field.kind === 'secret') {
     control = <input {...props} type="password" autoComplete="new-password" spellCheck={false}
-      placeholder={field.configured ? 'Enter a replacement' : 'Enter a secret'} />
+      placeholder={field.draft === '' ? 'Clears on save' : field.placeholder || (field.configured ? 'Enter a replacement' : 'Enter a secret')} />
   } else if (field.kind === 'boolean' && savedValue(field) !== '') {
     control = <FormToggle id={id} aria-describedby={props['aria-describedby']} disabled={disabled}
       field={{ value: value === 'true', onChange: event => onChange(String(event.target.checked)) }} />
@@ -66,6 +85,10 @@ const SetupField = ({ field, value, disabled, onChange }) => {
         {field.kind === 'system' && ' · Read-only system setting'}</p>
     </div>
     {control}
+    {field.kind === 'secret' && field.configured && field.source === 'profile' && <div>
+      <Button type="button" variant="secondary" size="sm" disabled={disabled}
+        onClick={field.draft === '' ? () => onChange('') : onClear}>{field.draft === '' ? 'Keep saved value' : 'Clear saved value'}</Button>
+    </div>}
   </div>
 }
 
@@ -98,10 +121,10 @@ const SetupSettings = () => {
     return () => controller.abort()
   }, [attempt])
 
-  const edit = (component, field, value) => {
+  const edit = (component, field, value, explicitClear = false) => {
     setChanges(previous => {
       const others = previous.filter(change => change.component !== component || change.key !== field.key)
-      return savedValue(field) === value ? others : [...others, { component, key: field.key, value }]
+      return !explicitClear && savedValue(field) === value ? others : [...others, { component, key: field.key, value }]
     })
     setError('')
     setMessage('')
@@ -142,12 +165,15 @@ const SetupSettings = () => {
       </div>
     : <p className="hint" role="status">Loading setup…</p>
 
-  const missing = status.components.reduce((count, component) => count + component.fields.filter(field => field.missing).length, 0)
+  const components = status.components.map(component => withDrafts(component, changes))
+  const missing = components.reduce((count, component) => count + component.fields.filter(field => field.missing).length, 0)
   const search = query.trim().toLowerCase()
-  const visible = status.components.map(component => ({
+  const visible = components.map(component => ({
     ...component,
     fields: component.fields.filter(field => {
-      const inView = view === 'missing' ? field.missing : view === 'system' ? field.kind === 'system' : field.kind !== 'system'
+      const inView = view === 'missing' ? field.missing || field.showWhileEditing
+        : view === 'system' ? field.kind === 'system'
+        : view === 'keys' ? field.kind === 'secret' : field.kind !== 'system'
       return inView && `${component.id} ${field.key} ${field.description}`.toLowerCase().includes(search)
     }),
   })).filter(component => component.fields.length)
@@ -157,7 +183,7 @@ const SetupSettings = () => {
   return <div className="setup-settings" aria-busy={busy}>
     <div className="setup-settings__toolbar">
       {profile && <h3>Environment profile <code>{profile}</code></h3>}
-      <p className="hint">Initialize setup to copy missing defaults into this profile. You can run it again at any time.</p>
+      <p className="hint">Copy missing defaults into each component’s <code>env-dir/{profile}</code> directory. Existing files are preserved.</p>
       <div className="setup-settings__actions">
         <Button type="button" variant="secondary" size="sm" disabled={busy} loading={operation === 'initialize'}
           onClick={() => apply('initialize')}>{initialized ? 'Re-run setup' : 'Initialize setup'}</Button>
@@ -169,6 +195,7 @@ const SetupSettings = () => {
         <select className="text-input" value={view} onChange={event => setView(event.target.value)}>
           <option value="missing">Missing fields ({missing})</option>
           <option value="features">Feature settings</option>
+          <option value="keys">Keys and credentials</option>
           <option value="system">System settings (read-only)</option>
         </select>
       </label>
@@ -182,12 +209,11 @@ const SetupSettings = () => {
     </div>
     {visible.map(component => <section className="setup-settings__component" key={component.id} aria-label={component.id}>
       <h3>{component.id}</h3>
+      {component.id === 'services/wavenet' && component.fields.some(field => field.source === 'environment') &&
+        <p className="hint">WaveNet gives shell variables priority over profile values.</p>}
       <div className="setup-settings__fields">
-        {component.fields.map(field => {
-          const draft = changes.find(change => change.component === component.id && change.key === field.key)
-          return <SetupField key={field.key} field={field} value={draft?.value ?? savedValue(field)} disabled={busy}
-            onChange={value => edit(component.id, field, value)} />
-        })}
+        {component.fields.map(field => <SetupField key={field.key} field={field} value={field.draft ?? savedValue(field)} disabled={busy}
+          onClear={() => edit(component.id, field, '', true)} onChange={value => edit(component.id, field, value)} />)}
       </div>
     </section>)}
     {!visible.length && <p className="hint" role="status">{search ? 'No matching settings.' : view === 'missing' ? 'No required fields are missing.' : 'No settings in this view.'}</p>}

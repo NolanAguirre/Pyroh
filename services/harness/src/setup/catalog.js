@@ -235,7 +235,10 @@ module.exports = {
   },
   'services/wavenet': {
     ...listener,
-    GOOGLE_APPLICATION_CREDENTIALS: credential('Points Google Application Default Credentials at a credential file for Cloud Text-to-Speech.', 'Cloud voice listing or synthesis is used and Google credentials are supplied through a file instead of another ADC source.'),
+    GOOGLE_APPLICATION_CREDENTIALS: {
+      ...credential('Points Google Cloud Text-to-Speech at a credentials file on this machine.', 'WaveNet uses a credentials file instead of a Google Cloud login or attached service account.'),
+      placeholder: '/path/to/credentials.json',
+    },
     GOOGLE_CLOUD_PROJECT: setting('Identifies the Google Cloud project used by the Text-to-Speech SDK.'),
     GOOGLE_CLOUD_QUOTA_PROJECT: setting('Overrides the Google Cloud project charged for quota and billing.'),
     WAVENET_VOICE: setting('Selects the default Google WaveNet voice for synthesis.'),

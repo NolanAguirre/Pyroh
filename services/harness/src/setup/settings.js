@@ -13,6 +13,16 @@ const unknownField = {
   description: 'The component launcher loads this additional environment variable from its env directory.',
 }
 
+function privateUrl(key, value) {
+  if (!value || !/(?:_URL|_TARGET)$/.test(key)) return false
+  try {
+    const url = new URL(value)
+    return Boolean(url.username || url.password || url.search || url.hash)
+  } catch {
+    return true
+  }
+}
+
 function booleanValue(value, metadata) {
   if (metadata.encoding === 'zero-disables') return value !== '0'
   if (metadata.encoding === 'numeric' || metadata.encoding === 'flexible') return /^(1|true|on|yes)$/i.test(value.trim())
@@ -32,11 +42,14 @@ async function describeField(component, key, metadata, files, harness, profile) 
     kind: state.unmanaged ? 'system' : metadata.kind,
     configured: state.configured, source: state.source,
     required: metadata.required, requiredWhen: metadata.requiredWhen, options: metadata.options,
+    placeholder: metadata.placeholder, unmanaged: state.unmanaged,
   }
   if (state.source === 'unset' && metadata.fallback !== undefined) {
     return { ...field, configured: true, source: 'default', value: String(metadata.fallback) }
   }
-  if (state.value !== undefined && !metadata.sensitive) {
+  if (privateUrl(key, state.value)) {
+    if (field.kind !== 'system') field.kind = 'secret'
+  } else if (state.value !== undefined && !metadata.sensitive) {
     field.value = metadata.kind === 'boolean' ? String(booleanValue(state.value, metadata)) : state.value
   }
   return field
@@ -59,7 +72,7 @@ async function status() {
       const when = field.requiredWhen
       const trigger = when && typeof when === 'object' && byKey.get(when.key)
       const required = field.required || (trigger && (when.value === undefined ? trigger.configured : trigger.value === when.value))
-      field.missing = !field.configured && Boolean(required)
+      field.missing = !field.unmanaged && !field.configured && Boolean(required)
     }
     return { id, fields }
   }))

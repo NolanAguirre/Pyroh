@@ -4,7 +4,7 @@ function summarize(environment) {
   const presence = Object.create(null)
   for (const [name, value] of Object.entries(environment)) {
     if (!value.trim()) presence[name] = ''
-    else if (value === 'true' || value === 'false') presence[name] = value
+    else if (/^(?:true|false|0|1|on|off|yes|no)$/i.test(value)) presence[name] = value
     else presence[name] = 'present'
   }
   return presence
