@@ -1,7 +1,6 @@
 #!/bin/sh
 set -e
 cd "$(dirname "$0")"
-exec 9>&-
 printf '%s\n' "$$" > .run-pid
 cd "../../../../services/kokoro"
 exec >>consumer.log 2>&1

@@ -15,14 +15,13 @@ case "${1:-all}" in
         ;;
 esac
 if ! command -v s6-svscanctl >/dev/null 2>&1 ||
-    ! command -v flock >/dev/null 2>&1; then
-    echo 'stop: s6 and flock are required on PATH' >&2
+    ! command -v s6-setlock >/dev/null 2>&1; then
+    echo 'stop: s6 is required on PATH' >&2
     exit 1
 fi
 s6-svscanctl -t scan
 # The launcher releases this lock only after the terminal-host cleanup finishes.
-exec 9>stack.lock
-if ! flock -w 45 9; then
+if ! s6-setlock -N -t 45000 stack.lock true; then
     echo 'stop: shutdown did not finish within 45 seconds' >&2
     exit 1
 fi

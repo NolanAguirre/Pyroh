@@ -16,18 +16,25 @@ if ! command -v s6-svscan >/dev/null 2>&1 ||
     ! command -v s6-svok >/dev/null 2>&1 ||
     ! command -v s6-svscanctl >/dev/null 2>&1 ||
     ! command -v s6-setsid >/dev/null 2>&1 ||
-    ! command -v flock >/dev/null 2>&1; then
-    echo 'start: the full s6 suite and flock are required on PATH' >&2
+    ! command -v s6-setlock >/dev/null 2>&1; then
+    echo 'start: the full s6 suite is required on PATH' >&2
     exit 1
 fi
 
 # Cover preparation and terminal-host cleanup as well as the scanner lifetime.
-# The lock file is permanent; application processes close this descriptor.
-exec 9>stack.lock
-if ! flock -n 9; then
-    echo 'start: the stack is starting, running, or stopping; use make up or make stop' >&2
-    exit 1
+# The lock file is permanent. s6-setlock takes a POSIX lock owned by this
+# process alone, so children never retain it. Do not pass -d: moving the
+# descriptor closes the original, which drops a POSIX lock.
+if [ "${STACK_LOCK_HELD:-}" != 1 ]; then
+    probe=0
+    s6-setlock -n stack.lock true 2>/dev/null || probe=$?
+    if [ "$probe" -eq 1 ]; then
+        echo 'start: the stack is starting, running, or stopping; use make up or make stop' >&2
+        exit 1
+    fi
+    exec s6-setlock -n stack.lock env STACK_LOCK_HELD=1 sh ./start "$STACK_MAKE"
 fi
+unset STACK_LOCK_HELD
 if s6-svscanctl -a scan 2>/dev/null; then
     echo 'start: the supervisor is already running; use make up or make stop' >&2
     exit 1

@@ -3,7 +3,6 @@
 ## Called from a scan entry after its Make process exits.
 ## Give remaining children eight seconds after TERM, then KILL and wait three.
 ##</help>
-exec 9>&-
 group=${4:-}
 # Older packaged s6 versions do not pass the process group to finish.
 if [ -z "$group" ] && [ -f .run-pid ]; then

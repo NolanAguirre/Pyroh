@@ -4,7 +4,7 @@
 help:
 	@echo 'start   Prepare and run the active harness stack under foreground s6'
 	@echo '        Ctrl+C stops the stack, terminal host, and shells'
-	@echo '        Requires the full s6 suite, flock, and installed application dependencies'
+	@echo '        Requires the full s6 suite and installed application dependencies'
 	@echo 'up      Request service startup under a running supervisor; does not wait for readiness'
 	@echo 'down    Stop services and wait up to 25 seconds; leave the supervisor and terminal host running'
 	@echo 'restart Stop and start one service; requires SERVICE=<scan-entry>'

@@ -1,8 +1,6 @@
 #!/bin/sh
 set -e
 cd "$(dirname "$0")"
-# Keep detached application children from retaining the stack lifecycle lock.
-exec 9>&-
 # Preserve the process group for finish on older s6 releases.
 printf '%s\n' "$$" > .run-pid
 cd "../../../../services/categorizer"

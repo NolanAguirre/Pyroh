@@ -4,7 +4,7 @@
 ## Bound the root Make target to ten seconds, then TERM/KILL its process group.
 ##</help>
 cd "$(dirname "$0")/../.." || exit 1
-s6-setsid "${STACK_MAKE:-make}" services.terminal.stop-host 9>&- &
+s6-setsid "${STACK_MAKE:-make}" services.terminal.stop-host &
 stop_pid=$!
 remaining=10
 while kill -s 0 "$stop_pid" 2>/dev/null && [ "$remaining" -gt 0 ]; do
