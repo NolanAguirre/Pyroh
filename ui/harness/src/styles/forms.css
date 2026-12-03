@@ -107,6 +107,61 @@
   margin: 0.25rem 0 0;
 }
 
+.setup-settings,
+.setup-settings__component,
+.setup-settings__toolbar {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.setup-settings h3,
+.setup-settings .hint,
+.setup-settings .hint p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.setup-settings h3 {
+  font-size: 1rem;
+}
+
+.setup-settings__toolbar {
+  padding-bottom: 0.75rem;
+  border-bottom: 0.0625rem solid var(--border);
+  background: var(--bg-elev);
+}
+
+.setup-settings__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.setup-settings__fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(21rem, 100%), 1fr));
+  gap: 0.75rem;
+  align-items: start;
+}
+
+.setup-settings__fields .field {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (min-height: 48rem) {
+  .setup-settings__toolbar {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+  }
+
+  .setup-settings__fields .field {
+    scroll-margin-top: 14rem;
+  }
+}
+
 .ui-settings__hotkeys {
   display: flex;
   flex-direction: column;

@@ -6,6 +6,22 @@ const { randomUUID } = require('node:crypto')
 const root = path.resolve(__dirname, '../../../..')
 const envName = /^[A-Za-z_][A-Za-z0-9_]*$/
 
+async function projectComponents() {
+  const components = []
+  for (const group of ['db', 'services', 'ui', 'infrastructure']) {
+    const directory = path.join(root, group)
+    for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue
+      const component = path.join(group, entry.name)
+      const defaults = await fs.lstat(path.join(root, component, 'env-dir/default')).catch(err => {
+        if (err.code !== 'ENOENT') throw err
+      })
+      if (defaults?.isDirectory()) components.push(component)
+    }
+  }
+  return components.sort()
+}
+
 function profileName() {
   const name = process.env.ENV_USER || process.env.USER
   if (!name || !/^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(name) || name.toLowerCase() === 'default') {
@@ -91,4 +107,31 @@ async function copyDefaults(files) {
   return created
 }
 
-module.exports = { profileName, componentFiles, readFile, ensureProfile, writeFile, copyDefaults }
+async function writeChanges(changes) {
+  const prepared = []
+  for (const { files, key, value } of changes) {
+    const directory = files.profileDir
+    await ensureProfile(directory)
+    const previous = files.overrides.has(key) ? await readFile(directory, key) : null
+    prepared.push({ directory, key, value, previous })
+  }
+
+  const applied = []
+  try {
+    for (const change of prepared) {
+      const { directory, key, value, previous } = change
+      if (!await writeFile(directory, key, value, previous === null)) {
+        throw Object.assign(new Error(`${key} was created concurrently. Reload Setup before saving.`), { status: 409 })
+      }
+      applied.push(change)
+    }
+  } catch (err) {
+    for (const { directory, key, previous } of applied.reverse()) {
+      if (previous === null) await fs.unlink(path.join(directory, key))
+      else await writeFile(directory, key, previous, false)
+    }
+    throw err
+  }
+}
+
+module.exports = { projectComponents, profileName, componentFiles, readFile, copyDefaults, writeChanges }

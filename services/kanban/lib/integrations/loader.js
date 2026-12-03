@@ -9,7 +9,7 @@ const loadPlugins = async () => {
   if (config.plugins !== undefined && !Array.isArray(config.plugins)) throw new Error('Kanban config plugins must be an array')
   const entries = [...(config.plugins || [])]
   if (config.linear?.enabled !== false) {
-    const createLinearPlugin = require('../../plugins/linear')
+    const { createLinearPlugin } = require('../../plugins/linear')
     entries.unshift(() => createLinearPlugin(config.linear || {}))
   }
   const plugins = []

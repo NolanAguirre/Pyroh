@@ -5,7 +5,8 @@ const router = express.Router()
 
 router.use((req, res, next) => {
   res.set('Cache-Control', 'no-store')
-  if (req.method !== 'GET' && req.headers['sec-fetch-site'] === 'cross-site') {
+  const fetchSite = req.get('Sec-Fetch-Site')
+  if (req.method !== 'GET' && fetchSite && !['same-origin', 'none'].includes(fetchSite)) {
     return res.status(403).json({ error: 'Open Setup in the Harness popup to change settings.' })
   }
   next()
