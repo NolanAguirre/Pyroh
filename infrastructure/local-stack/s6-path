@@ -1,0 +1,10 @@
+#!/bin/sh
+##<help>
+## Sourced by the local-stack scripts to prefer the s6 build in ~/.local/opt/s6.
+## Homebrew's s6 2.15.1.1 (skalibs 2.16.0.0) s6-svscan crashes on SIGTERM or
+## s6-svscanctl -t on macOS and leaves its s6-supervise children running.
+##</help>
+if [ -d "$HOME/.local/opt/s6/bin" ]; then
+    PATH=$HOME/.local/opt/s6/bin:$PATH
+    export PATH
+fi

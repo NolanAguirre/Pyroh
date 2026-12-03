@@ -6,6 +6,7 @@ set -e
 ## Use down to select a single service without stopping the supervisor.
 ##</help>
 cd "$(dirname "$0")"
+. ./s6-path
 case "${1:-all}" in
     all)
         ;;

@@ -7,7 +7,6 @@ import HotkeySettings from './HotkeySettings'
 import RemoteSettings from './RemoteSettings'
 import SessionDefaultsSettings from './SessionDefaultsSettings'
 import ModelSettings from './ModelSettings'
-import SetupSettings from './SetupSettings'
 import WavenetSettings from './WavenetSettings'
 
 const MIN_TRANSCRIPT_FONT_SIZE = 12
@@ -125,11 +124,10 @@ const UiSettingsForm = ({ devId, workspaceId, transcriptFontSize, onTranscriptFo
             <Tab devId="ajzjh8e">Hotkeys</Tab>
             <Tab devId="itk95lc">Remotes</Tab>
             <Tab devId="modelsettings">Models</Tab>
-            <Tab devId="setupsettings">Setup</Tab>
           </TabList>
         </TabsDisplay>
         <div className="ui-settings__body">
-        {tab === 4 ? <SetupSettings /> : tab === 3 ? <div className="column">
+        {tab === 3 ? <div className="column">
           <TabsDisplay index={modelsTab} select={setModelsTab}>
             <TabList>
               <Tab devId="modeltargets">Modes and nodes</Tab>

@@ -16,8 +16,9 @@ to 15), uses Node 22 packages, and
 enables AWS's SPAL repository for ripgrep (requires a recent AL2023 release).
 Amazon Linux installs a pinned official NATS Server RPM if it is missing.
 macOS requires Homebrew and the Xcode Command Line Tools, runs as your normal
-user, preserves an installed postgresql@N formula (defaults to 17), and
-installs Sqitch from the sqitchers/sqitch tap if it is missing.
+user, preserves an installed postgresql@N formula (defaults to 17),
+installs Sqitch from the sqitchers/sqitch tap if it is missing, and builds
+s6 2.14.0.1 from source into ~/.local/opt/s6 instead of using Homebrew's s6.
 
   --start-postgres  Initialize the default RPM-based cluster if absent, then
                     enable and start PostgreSQL (requires systemd on Linux;
@@ -112,13 +113,54 @@ case "$ID" in
                 break
             fi
         done
-        brew install python git ripgrep nginx nats-server s6 sqlite \
+        brew install python git ripgrep nginx nats-server sqlite \
             "$postgres_formula" "$@"
         if ! command -v sqitch >/dev/null 2>&1; then
             brew tap sqitchers/sqitch
             brew install sqitchers/sqitch/sqitch \
                 --with-postgres-support --with-sqlite-support
         fi
+
+        # Homebrew's s6 2.15.1.1 (skalibs 2.16.0.0) s6-svscan crashes on
+        # SIGTERM or s6-svscanctl -t on macOS and leaves its supervisors running.
+        skalibs_version=2.14.5.1
+        skalibs_sha256=fa359c70439b480400a0a2ef68026a2736b315025a9d95df69d34601fb938f0f
+        s6_version=2.14.0.1
+        s6_sha256=c25afe817cbc3f594efc5050351f8b9101ba78616d0ce915658f370e7ee2e258
+        s6_name="s6-$s6_version-skalibs-$skalibs_version"
+        s6_prefix="$HOME/.local/opt/$s6_name"
+        if [ ! -x "$s6_prefix/bin/s6-svscan" ]; then
+            build_dir=$(mktemp -d "${TMPDIR:-/tmp}/pyroh-deps.XXXXXX")
+            trap 'rm -rf "$build_dir"' 0
+            trap 'exit 1' HUP INT TERM
+            (
+                cd "$build_dir"
+                curl -fL --retry 3 -o skalibs.tar.gz \
+                    "https://skarnet.org/software/skalibs/skalibs-$skalibs_version.tar.gz"
+                curl -fL --retry 3 -o s6.tar.gz \
+                    "https://skarnet.org/software/s6/s6-$s6_version.tar.gz"
+                printf '%s  %s\n' "$skalibs_sha256" skalibs.tar.gz "$s6_sha256" s6.tar.gz |
+                    shasum -a 256 -c -
+                tar -xzf skalibs.tar.gz
+                tar -xzf s6.tar.gz
+                cd "skalibs-$skalibs_version"
+                ./configure --prefix="$build_dir/local" --disable-shared
+                make
+                make install
+                cd "../s6-$s6_version"
+                ./configure --prefix="$build_dir/local" --disable-shared --disable-execline \
+                    --with-include="$build_dir/local/include" \
+                    --with-lib="$build_dir/local/lib" \
+                    --with-sysdeps="$build_dir/local/lib/skalibs/sysdeps"
+                make
+                make install
+            )
+            mkdir -p "$HOME/.local/opt"
+            rm -rf "$s6_prefix.tmp"
+            cp -R "$build_dir/local" "$s6_prefix.tmp"
+            mv "$s6_prefix.tmp" "$s6_prefix"
+        fi
+        ln -sfn "$s6_name" "$HOME/.local/opt/s6"
         ;;
     ubuntu)
         as_root apt-get update
@@ -253,6 +295,10 @@ if [ "$ID" = macos ]; then
     # PostgreSQL formulae are keg-only, so their binaries are not linked onto PATH.
     printf 'Add %s/bin to PATH to use the PostgreSQL client and server tools.\n' \
         "$(brew --prefix "$postgres_formula")"
+    printf 'Add %s to the front of PATH to use s6.\n' "$HOME/.local/opt/s6/bin"
+    if brew list --versions s6 >/dev/null 2>&1; then
+        printf '%s\n' 'Homebrew s6 is installed and may shadow it; remove it with brew uninstall s6.'
+    fi
 fi
 
 # Older Ubuntu repositories ship Node versions without built-in node:sqlite.

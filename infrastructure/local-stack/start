@@ -6,6 +6,7 @@ set -e
 ## Ctrl+C or loss of the parent stops the stack and the terminal host.
 ##</help>
 cd "$(dirname "$0")"
+. ./s6-path
 STACK_MAKE=${1:-make}
 export STACK_MAKE
 stack_parent_pid=$PPID

@@ -6,6 +6,7 @@ set -e
 ## The terminal host and shells remain until make stop or Ctrl+C.
 ##</help>
 cd "$(dirname "$0")"
+. ./s6-path
 case "${1:-all}" in
     all)
         set -- scan/*

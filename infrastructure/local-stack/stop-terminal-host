@@ -3,7 +3,9 @@
 ## Stop the terminal host after the supervised terminal API has stopped.
 ## Bound the root Make target to ten seconds, then TERM/KILL its process group.
 ##</help>
-cd "$(dirname "$0")/../.." || exit 1
+cd "$(dirname "$0")" || exit 1
+. ./s6-path
+cd ../.. || exit 1
 s6-setsid "${STACK_MAKE:-make}" services.terminal.stop-host &
 stop_pid=$!
 remaining=10

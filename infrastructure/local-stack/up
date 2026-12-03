@@ -5,6 +5,7 @@ set -e
 ## Request startup under a running supervisor; does not wait for readiness.
 ##</help>
 cd "$(dirname "$0")"
+. ./s6-path
 case "${1:-all}" in
     all)
         set --

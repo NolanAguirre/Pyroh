@@ -7,6 +7,7 @@ set -e
 ## Keep other services, the supervisor, and the terminal host running.
 ##</help>
 cd "$(dirname "$0")"
+. ./s6-path
 if [ "$#" -ne 1 ]; then
     echo 'bounce: usage: sh ../../infrastructure/local-stack/bounce <app-name>' >&2
     exit 2

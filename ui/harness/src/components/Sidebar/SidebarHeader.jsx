@@ -1,6 +1,7 @@
 import { Popup, Button, DevScope } from 'component-library'
 import NewSessionForm from '../NewSessionForm'
 import NewWorkspaceForm from '../NewWorkspaceForm'
+import SetupSettings from '../SetupSettings'
 import UiSettingsForm from '../UiSettingsForm'
 import { ICONS, Icon } from './icons'
 
@@ -16,7 +17,7 @@ const PANEL_DEV_IDS = {
   memories: 'm7e4q2z',
 }
 
-// Workspace create, settings, file breakdown, memories, and registry live in the more menu.
+// Workspace create, settings, setup, file breakdown, memories, and registry live in the more menu.
 const MENU_PANEL_IDS = ['code-stats', 'memories', 'registry']
 
 const MENU_PANEL_DESCRIPTIONS = {
@@ -127,6 +128,24 @@ const MoreMenu = ({
             <span className="sidebar__more-menu-copy">
               <span className="sidebar__more-menu-label">Settings</span>
               <span className="sidebar__more-menu-desc" aria-hidden="true">Appearance, audio, hotkeys, remotes, and defaults</span>
+            </span>
+          </Button>
+        </Popup>
+        <Popup devId="s4t8p2e" panelClassName="ui-settings-panel sidebar__toolbar-popup">
+          <div className="ui-settings">
+            <div className="ui-settings__header">
+              <h2>Setup</h2>
+              <p className="hint">Environment profile files are saved on disk.</p>
+            </div>
+            <div className="ui-settings__body">
+              <SetupSettings />
+            </div>
+          </div>
+          <Button variant="secondary" size="sm" devId="setupsettings" title="Setup" aria-label="Setup">
+            <Icon d={ICONS.setup} />
+            <span className="sidebar__more-menu-copy">
+              <span className="sidebar__more-menu-label">Setup</span>
+              <span className="sidebar__more-menu-desc" aria-hidden="true">Environment files, defaults, and credentials</span>
             </span>
           </Button>
         </Popup>
