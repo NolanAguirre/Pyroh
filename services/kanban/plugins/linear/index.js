@@ -172,7 +172,7 @@ const createLinearPlugin = (options = {}) => {
       const selectedTeam = configured.teamId || teamId
       if (!selectedTeam) return null
       if (!UUID.test(selectedTeam)) throw new Error('Linear teamId must be a UUID')
-      return { teamId: selectedTeam, stateMap: { ...(options.stateMap || {}), ...(configured.stateMap || {}) } }
+      return { teamId: selectedTeam.toLowerCase(), stateMap: { ...(options.stateMap || {}), ...(configured.stateMap || {}) } }
     }
 
     const stateFor = async (config, column) => {
@@ -180,7 +180,7 @@ const createLinearPlugin = (options = {}) => {
       const states = workflowStates.get(config.teamId)
       const explicit = own(config.stateMap, column.id) ?? own(config.stateMap, column.title)
       const value = explicit ?? column.title
-      const matches = states.filter(state => state.id === value || normalize(state.name) === normalize(value))
+      const matches = states.filter(state => normalize(state.id) === normalize(value) || normalize(state.name) === normalize(value))
       if (matches.length === 1) return matches[0].id
       if (matches.length > 1) throw new Error('Linear workflow state name is ambiguous, configure its UUID')
       if (explicit !== undefined) throw new Error('Linear configured workflow state was not found in the selected team')
