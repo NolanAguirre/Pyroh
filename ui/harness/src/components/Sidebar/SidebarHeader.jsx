@@ -3,6 +3,10 @@ import NewSessionForm from '../NewSessionForm'
 import NewWorkspaceForm from '../NewWorkspaceForm'
 import SetupSettings from '../SetupSettings'
 import UiSettingsForm from '../UiSettingsForm'
+import HotkeySettings from '../HotkeySettings'
+import RemoteSettings from '../RemoteSettings'
+import ModelSettings from '../ModelSettings'
+import SessionDefaultsSettings from '../SessionDefaultsSettings'
 import { ICONS, Icon } from './icons'
 
 // Header buttons come from registry panels; these are their DevScope ids.
@@ -17,7 +21,7 @@ const PANEL_DEV_IDS = {
   memories: 'm7e4q2z',
 }
 
-// Workspace create, settings, setup, file breakdown, memories, and registry live in the more menu.
+// Workspace create, settings panels, setup, file breakdown, memories, and registry live in the more menu.
 const MENU_PANEL_IDS = ['code-stats', 'memories', 'registry']
 
 const MENU_PANEL_DESCRIPTIONS = {
@@ -54,6 +58,29 @@ const panelButton = (panel, view, onOpenPanel, workspace, after, { labeled } = {
     </Button>
   )
 }
+
+const SettingsPanel = ({ title, hint, children }) => (
+  <div className="ui-settings">
+    <div className="ui-settings__header">
+      <h2>{title}</h2>
+      {hint ? <p className="hint">{hint}</p> : null}
+    </div>
+    <div className="ui-settings__body">{children}</div>
+  </div>
+)
+
+const MenuPopup = ({ popupId, buttonId, label, description, icon, children }) => (
+  <Popup devId={popupId} panelClassName="ui-settings-panel sidebar__toolbar-popup">
+    {children}
+    <Button variant="secondary" size="sm" devId={buttonId} title={label} aria-label={label}>
+      <Icon d={icon} />
+      <span className="sidebar__more-menu-copy">
+        <span className="sidebar__more-menu-label">{label}</span>
+        <span className="sidebar__more-menu-desc" aria-hidden="true">{description}</span>
+      </span>
+    </Button>
+  </Popup>
+)
 
 const MoreMenu = ({
   popup,
@@ -101,10 +128,9 @@ const MoreMenu = ({
             </span>
           </Button>
         </Popup>
-        <Popup devId="n7p3v6c" panelClassName="ui-settings-panel sidebar__toolbar-popup">
+        <MenuPopup popupId="n7p3v6c" buttonId="k4m8q2w" label="General settings" description="Appearance, audio, and defaults" icon={ICONS.settings}>
           <UiSettingsForm
             devId="b2x9t5h"
-            workspaceId={workspace?.id}
             transcriptFontSize={transcriptFontSize}
             onTranscriptFontSize={onTranscriptFontSize}
             maxSubagentDepth={maxSubagentDepth}
@@ -121,16 +147,28 @@ const MoreMenu = ({
             onAudioAutoSubmit={onAudioAutoSubmit}
             audioAutoSubmitSaving={audioAutoSubmitSaving}
             error={settingsError}
-            hotkeySettings={hotkeySettings}
           />
-          <Button variant="secondary" size="sm" devId="k4m8q2w" title="Settings" aria-label="Settings">
-            <Icon d={ICONS.settings} />
-            <span className="sidebar__more-menu-copy">
-              <span className="sidebar__more-menu-label">Settings</span>
-              <span className="sidebar__more-menu-desc" aria-hidden="true">Appearance, audio, hotkeys, remotes, and defaults</span>
-            </span>
-          </Button>
-        </Popup>
+        </MenuPopup>
+        <MenuPopup popupId="hk3p8m2" buttonId="ajzjh8e" label="Hotkeys" description="Key bindings for chat, panels, and navigation" icon={ICONS.hotkeys}>
+          <SettingsPanel title="Hotkeys" hint="Shortcuts are saved on disk.">
+            <HotkeySettings devId="wbt9ktk" {...hotkeySettings} />
+          </SettingsPanel>
+        </MenuPopup>
+        <MenuPopup popupId="rm6t4v9" buttonId="itk95lc" label="Remotes" description="Other Pyroh instances this one can reach" icon={ICONS.remotes}>
+          <SettingsPanel title="Remotes" hint="Routes are saved on disk.">
+            <RemoteSettings />
+          </SettingsPanel>
+        </MenuPopup>
+        <MenuPopup popupId="md5n9q2" buttonId="modeltargets" label="Modes and nodes" description="Model targets for modes and nodes" icon={ICONS.models}>
+          <SettingsPanel title="Modes and nodes" hint="Saved for this workspace.">
+            <ModelSettings key={workspace?.id || 'global'} workspaceId={workspace?.id} />
+          </SettingsPanel>
+        </MenuPopup>
+        <MenuPopup popupId="sd8w1c4" buttonId="sessiondefaults" label="New session defaults" description="Starting provider and model for new sessions" icon={ICONS.defaults}>
+          <SettingsPanel title="New session defaults" hint="Saved on disk.">
+            <SessionDefaultsSettings />
+          </SettingsPanel>
+        </MenuPopup>
         <Popup devId="s4t8p2e" panelClassName="ui-settings-panel sidebar__toolbar-popup">
           <div className="ui-settings">
             <div className="ui-settings__header">

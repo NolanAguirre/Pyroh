@@ -1,20 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import { DevScope, FormRange, FormToggle, Tab, TabList, TabsDisplay } from 'component-library'
+import { DevScope, FormRange, FormToggle } from 'component-library'
 import api from '../api'
 import TtsVoiceSettings from '../common/TtsVoiceSettings'
 import { getTtsMode, getTtsSelection } from '../common/ttsMode'
-import HotkeySettings from './HotkeySettings'
-import RemoteSettings from './RemoteSettings'
-import SessionDefaultsSettings from './SessionDefaultsSettings'
-import ModelSettings from './ModelSettings'
 import WavenetSettings from './WavenetSettings'
 
 const MIN_TRANSCRIPT_FONT_SIZE = 12
 const MAX_TRANSCRIPT_FONT_SIZE = 24
 
-const UiSettingsForm = ({ devId, workspaceId, transcriptFontSize, onTranscriptFontSize, maxSubagentDepth, onMaxSubagentDepth, ttsSpeed = 1, onTtsSpeed, ttsMode = 'cloud', onTtsMode, ttsVoice = '', ttsSpeakerId = '', onTtsSelection, ttsSelectionSaving, audioAutoSubmit = false, onAudioAutoSubmit, audioAutoSubmitSaving, error, hotkeySettings }) => {
-  const [tab, setTab] = useState(0)
-  const [modelsTab, setModelsTab] = useState(0)
+const UiSettingsForm = ({ devId, transcriptFontSize, onTranscriptFontSize, maxSubagentDepth, onMaxSubagentDepth, ttsSpeed = 1, onTtsSpeed, ttsMode = 'cloud', onTtsMode, ttsVoice = '', ttsSpeakerId = '', onTtsSelection, ttsSelectionSaving, audioAutoSubmit = false, onAudioAutoSubmit, audioAutoSubmitSaving, error }) => {
   const [spellcheckAvailable, setSpellcheckAvailable] = useState(null)
   const [spellcheckEnabled, setSpellcheckEnabled] = useState(null)
   const [spellcheckSaving, setSpellcheckSaving] = useState(false)
@@ -129,35 +123,14 @@ const UiSettingsForm = ({ devId, workspaceId, transcriptFontSize, onTranscriptFo
   }
 
   return (
-    <DevScope id={devId} state={{ tab, transcriptFontSize, maxSubagentDepth, ttsSpeed, ttsMode, ttsVoice, ttsSpeakerId, audioAutoSubmit, spellcheckAvailable, spellcheckEnabled, namingAvailable, sessionNaming, briefingSystemPrompts }}>
+    <DevScope id={devId} state={{ transcriptFontSize, maxSubagentDepth, ttsSpeed, ttsMode, ttsVoice, ttsSpeakerId, audioAutoSubmit, spellcheckAvailable, spellcheckEnabled, namingAvailable, sessionNaming, briefingSystemPrompts }}>
       <form className="ui-settings" onSubmit={(event) => event.preventDefault()}>
         <div className="ui-settings__header">
-          <h2>Settings</h2>
+          <h2>General settings</h2>
           <p className="hint">Global settings are saved on disk.</p>
         </div>
-        <TabsDisplay index={tab} select={setTab}>
-          <TabList>
-            <Tab devId="nuw4hjy">General</Tab>
-            <Tab devId="ajzjh8e">Hotkeys</Tab>
-            <Tab devId="itk95lc">Remotes</Tab>
-            <Tab devId="modelsettings">Models</Tab>
-          </TabList>
-        </TabsDisplay>
         <div className="ui-settings__body">
-        {tab === 3 ? <div className="column">
-          <TabsDisplay index={modelsTab} select={setModelsTab}>
-            <TabList>
-              <Tab devId="modeltargets">Modes and nodes</Tab>
-              <Tab devId="sessiondefaults">New session defaults</Tab>
-            </TabList>
-          </TabsDisplay>
-          <div hidden={modelsTab !== 0}>
-            <ModelSettings key={workspaceId || 'global'} workspaceId={workspaceId} />
-          </div>
-          <div hidden={modelsTab !== 1}>
-            <SessionDefaultsSettings />
-          </div>
-        </div> : tab === 2 ? <RemoteSettings /> : tab === 1 ? <HotkeySettings devId="wbt9ktk" {...hotkeySettings} /> : <div className="ui-settings__general">
+        <div className="ui-settings__general">
         <DevScope id="p4c8n2s" state={{ spellcheckAvailable, spellcheckEnabled }}>
           <label className="field ui-settings__card">
             <span className="field__label">Spellcheck</span>
@@ -266,7 +239,7 @@ const UiSettingsForm = ({ devId, workspaceId, transcriptFontSize, onTranscriptFo
         {settingsLoadError && <p className="hint hint--error" role="alert">{settingsLoadError}</p>}
         {namingError ? <p className="hint hint--error" role="alert">{namingError}</p> : null}
         {error ? <p className="hint hint--error" role="alert">{error}</p> : null}
-        </div>}
+        </div>
         </div>
       </form>
     </DevScope>
