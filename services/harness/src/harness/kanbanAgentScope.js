@@ -24,7 +24,7 @@ const call = async (context, name, operation, args) => {
   }
   if (operation === 'listBoards') return { items: args.offset ? [] : [board], next: null }
   if (operation === 'searchItems') return kanban.searchItems(context, { ...args, boardId: target.boardId })
-  return kanban[operation](args)
+  return kanban[operation]({ ...args, boardId: target.boardId })
 }
 
 module.exports = { available, call }

@@ -4,7 +4,7 @@ const FIRST_MESSAGE_TEMPLATES = [
   {
     id: 'kanbanTools',
     name: 'Kanban tools',
-    template: 'Use Harness MCP kanban_get_workspace_kanban for the current workspace Kanban. It resolves the authenticated session workspace and reads without creating a board. Set create: true only when a board is needed for requested work. Kanban items are UI cards, including epics and child tasks. Use kanban_list_boards and explicit board IDs when another board is requested. Follow list pagination until next is null.',
+    template: 'For Kanban work, call the relevant card or column tool directly. Omit boardId for the current board. Use kanban_list_boards and an explicit boardId when another board is requested. Use kanban_get_workspace_kanban with create: true only when the requested work needs a missing workspace board. Kanban items are UI cards, including epics and child tasks. Follow list pagination until next is null.',
   },
   {
     id: 'workingDirectory',

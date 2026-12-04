@@ -47,15 +47,15 @@ const schemas = {
   kanban_create_board: schema({ title }, ['title']),
   kanban_update_board: schema({ boardId: id, title }, ['boardId', 'title']),
   kanban_delete_board: schema({ boardId: id }, ['boardId']),
-  kanban_list_columns: schema({ boardId: id, ...pagination }, ['boardId']),
-  kanban_create_column: schema({ boardId: id, title }, ['boardId', 'title']),
+  kanban_list_columns: schema({ boardId: id, ...pagination }),
+  kanban_create_column: schema({ boardId: id, title }, ['title']),
   kanban_update_column: schema({ columnId: id, title }, ['columnId', 'title']),
   kanban_move_column: schema({ columnId: id, beforeColumnId: nullableId }, ['columnId']),
   kanban_delete_column: schema({ columnId: id }, ['columnId']),
   kanban_list_items: schema({
     boardId: id, columnId: id, parentId: nullableId, epic: boolean, archived,
     limit, columnOffset: offset, itemOffset: offset,
-  }, ['boardId']),
+  }),
   kanban_get_item: schema({ itemId: id }, ['itemId']),
   kanban_list_item_comments: schema({ itemId: id, ...pagination }, ['itemId']),
   kanban_add_item_comment: schema({
@@ -68,15 +68,15 @@ const schemas = {
   }, ['query']),
   kanban_create_item: schema({
     boardId: id, columnId: id, title, description, parentId: nullableId, epic: boolean, authorName,
-  }, ['boardId', 'columnId', 'title']),
+  }, ['columnId', 'title']),
   kanban_update_item: schema({
     itemId: id, title, description, columnId: id, parentId: nullableId, epic: boolean,
   }, ['itemId']),
   kanban_move_item: schema({ itemId: id, columnId: id, parentId: nullableId, beforeItemId: nullableId }, ['itemId']),
   kanban_archive_item: schema({ itemId: id }, ['itemId']),
   kanban_restore_item: schema({ itemId: id }, ['itemId']),
-  kanban_list_epics: schema({ boardId: id, ...pagination }, ['boardId']),
-  kanban_move_epic: schema({ boardId: id, epicId: id, beforeEpicId: nullableId }, ['boardId', 'epicId']),
+  kanban_list_epics: schema({ boardId: id, ...pagination }),
+  kanban_move_epic: schema({ boardId: id, epicId: id, beforeEpicId: nullableId }, ['epicId']),
   mcp_list: schema({}),
   mcp_include: schema({ service: title, prompt: { ...string, minLength: 1, maxLength: 16000 } }, ['service', 'prompt']),
 }

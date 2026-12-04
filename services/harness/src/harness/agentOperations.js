@@ -50,10 +50,20 @@ const kanbanOperations = {
   kanban_list_epics: 'listEpics',
   kanban_move_epic: 'moveEpic',
 }
-const kanbanHandlers = Object.fromEntries(Object.entries(kanbanOperations).map(([name, operation]) => [name,
-  (context, args) => context.toolScope === 'kanban'
-    ? agentScope.call(context, name, operation, args)
-    : ['getWorkspaceKanban', 'searchItems'].includes(operation) ? kanban[operation](context, args) : kanban[operation](args),
+const currentBoardOperations = new Set(['listColumns', 'listItems', 'listEpics', 'createColumn', 'createItem', 'moveEpic'])
+const callKanban = async (context, name, operation, args) => {
+  if (context.toolScope === 'kanban') return agentScope.call(context, name, operation, args)
+  if (operation === 'getWorkspaceKanban' || operation === 'searchItems') return kanban[operation](context, args)
+  if (args.boardId || !currentBoardOperations.has(operation)) return kanban[operation](args)
+
+  const { board } = await kanban.getWorkspaceKanban(context, { create: false })
+  if (board) return kanban[operation]({ ...args, boardId: board.id })
+  if (operation === 'listItems') return { boardId: null, column: null, items: [], next: null }
+  if (operation === 'listColumns' || operation === 'listEpics') return { items: [], next: null }
+  throw new Error('Workspace has no Kanban board. Use kanban_get_workspace_kanban with create: true to create it.')
+}
+const kanbanHandlers = Object.fromEntries(Object.entries(kanbanOperations).map(([name, operation]) => [
+  name, (context, args) => callKanban(context, name, operation, args),
 ]))
 const registryHandlers = {
   mcp_list: context => registryOperations.list(context),
