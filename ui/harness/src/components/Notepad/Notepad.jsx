@@ -5,26 +5,25 @@ import MarkdownPreview, { isMarkdown } from '../../common/MarkdownPreview'
 import './Notepad.css'
 
 const SAVE_DELAY_MS = 500
-const DEFAULT_FILE = 'notepad.txt'
 
-// Serialize writes, including edits flushed when the popup closes.
-let writes = Promise.resolve()
-const saveNote = (text, file) => {
-  writes = writes.catch(() => {}).then(() => api.saveNote(text, file))
-  return writes
+// Keep autosaves, file changes, and reads ordered across popup sessions.
+let noteOperations = Promise.resolve()
+const queueNoteOperation = (operation) => {
+  noteOperations = noteOperations.catch(() => {}).then(operation)
+  return noteOperations
 }
 
 const Notepad = ({ devId }) => {
   const id = useId()
-  const [files, setFiles] = useState([DEFAULT_FILE])
+  const [files, setFiles] = useState(null)
   const [displayNames, setDisplayNames] = useState({})
   const [rename, setRename] = useState(null)
   const [renaming, setRenaming] = useState(false)
   const [renameError, setRenameError] = useState('')
-  const namesRevision = useRef(0)
-  const [activeFile, setActiveFile] = useState(DEFAULT_FILE)
+  const [activeFile, setActiveFile] = useState(null)
   const [notes, setNotes] = useState({})
   const [creating, setCreating] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const [retry, setRetry] = useState(0)
   const [error, setError] = useState('')
   const cache = useRef({})
@@ -37,7 +36,7 @@ const Notepad = ({ devId }) => {
   }
 
   const save = (file, next) => {
-    saveNote(next, file)
+    queueNoteOperation(() => api.saveNote(next, file))
       .then(() => {
         if (cache.current[file]?.text === next) setNote(file, { error: '' })
       })
@@ -64,12 +63,12 @@ const Notepad = ({ devId }) => {
 
   useEffect(() => {
     let cancelled = false
-    const revision = namesRevision.current
-    api.listNoteFiles()
+    queueNoteOperation(api.listNoteFiles)
       .then((body) => {
         if (cancelled) return
-        setFiles((current) => [...new Set([...body.files, ...current])])
-        if (revision === namesRevision.current) setDisplayNames(body.displayNames || {})
+        setFiles(body.files)
+        setDisplayNames(body.displayNames || {})
+        setActiveFile((current) => body.files.includes(current) ? current : body.files[0] ?? null)
       })
       .catch((err) => {
         if (!cancelled) setError(err.message)
@@ -78,10 +77,9 @@ const Notepad = ({ devId }) => {
   }, [retry])
 
   useEffect(() => {
-    if (typeof cache.current[activeFile]?.text === 'string') return
+    if (!activeFile || typeof cache.current[activeFile]?.text === 'string') return
     let cancelled = false
-    writes.catch(() => {})
-      .then(() => api.getNote(activeFile))
+    queueNoteOperation(() => cancelled ? undefined : api.getNote(activeFile))
       .then((body) => {
         if (cancelled) return
         setNote(activeFile, { text: body.text || '', error: '' })
@@ -114,12 +112,12 @@ const Notepad = ({ devId }) => {
     setCreating(true)
     setError('')
     try {
-      const body = await api.createNoteFile()
+      const body = await queueNoteOperation(() => api.createNoteFile())
       if (!mounted.current) return
       // Edits can continue while the new file is being created.
       flush()
       setNote(body.file, { text: body.text, error: '' })
-      setFiles((current) => [...new Set([...current, body.file])])
+      setFiles((current) => [...new Set([...(current || []), body.file])])
       setActiveFile(body.file)
     } catch (err) {
       if (mounted.current) setError(err.message)
@@ -139,15 +137,44 @@ const Notepad = ({ devId }) => {
     setRenaming(true)
     setRenameError('')
     try {
-      const body = await api.renameNoteFile(rename.file, displayName)
+      const body = await queueNoteOperation(() => api.renameNoteFile(rename.file, displayName))
       if (!mounted.current) return
-      namesRevision.current += 1
       setDisplayNames((current) => ({ ...current, [body.file]: body.displayName }))
       setRename(null)
     } catch (err) {
       if (mounted.current) setRenameError(err.message)
     } finally {
       if (mounted.current) setRenaming(false)
+    }
+  }
+
+  const removeFile = async () => {
+    const file = activeFile
+    if (!window.confirm(`Delete note “${displayNames[file] || file}”?`)) return
+
+    flush()
+    setDeleting(true)
+    setRename(null)
+    setError('')
+    try {
+      await queueNoteOperation(() => api.deleteNoteFile(file))
+      if (!mounted.current) return
+      const index = files.indexOf(file)
+      setActiveFile(files[index + 1] ?? files[index - 1] ?? null)
+      setFiles((current) => current.filter((name) => name !== file))
+      setDisplayNames((current) => {
+        const next = { ...current }
+        delete next[file]
+        return next
+      })
+      const nextNotes = { ...cache.current }
+      delete nextNotes[file]
+      cache.current = nextNotes
+      setNotes(nextNotes)
+    } catch (err) {
+      if (mounted.current) setError(err.message)
+    } finally {
+      if (mounted.current) setDeleting(false)
     }
   }
 
@@ -177,7 +204,7 @@ const Notepad = ({ devId }) => {
         <h2 className="notepad__title">Notepad</h2>
         <div className="notepad__files">
           <div className="notepad__tabs" role="tablist" aria-label="Note files">
-            {files.map((file, index) => (
+            {files?.map((file, index) => (
               <button
                 key={file}
                 id={`${id}-tab-${index}`}
@@ -187,19 +214,23 @@ const Notepad = ({ devId }) => {
                 aria-controls={`${id}-panel`}
                 tabIndex={file === activeFile ? 0 : -1}
                 className="notepad__tab"
+                disabled={deleting}
                 title={file}
                 onClick={() => selectFile(file)}
                 onKeyDown={(event) => onTabKeyDown(event, index)}
               >{displayNames[file] || file}</button>
             ))}
           </div>
-          <button type="button" className="notepad__add" onClick={addFile} disabled={creating}>
+          <button type="button" className="notepad__add" onClick={addFile} disabled={creating || deleting}>
             {creating ? 'Adding…' : '+ Add file'}
           </button>
-          <button type="button" className="notepad__rename-button" disabled={renaming} onClick={() => {
+          {activeFile && <><button type="button" className="notepad__action" disabled={renaming || deleting} onClick={() => {
             setRename({ file: activeFile, name: displayNames[activeFile] || activeFile })
             setRenameError('')
           }}>Rename</button>
+          <button type="button" className="notepad__action notepad__delete" onClick={removeFile} disabled={creating || renaming || deleting}>
+            {deleting ? 'Deleting…' : 'Delete'}
+          </button></>}
         </div>
         {rename && <form className="notepad__rename" onSubmit={submitRename}>
           <label htmlFor={`${id}-name`}>Name for {displayNames[rename.file] || rename.file}</label>
@@ -222,25 +253,26 @@ const Notepad = ({ devId }) => {
               }
             }}
           />
-          <button type="submit" className="notepad__rename-button" disabled={renaming}>{renaming ? 'Saving…' : 'Save name'}</button>
-          <button type="button" className="notepad__rename-button" disabled={renaming} onClick={() => setRename(null)}>Cancel</button>
+          <button type="submit" className="notepad__action" disabled={renaming}>{renaming ? 'Saving…' : 'Save name'}</button>
+          <button type="button" className="notepad__action" disabled={renaming} onClick={() => setRename(null)}>Cancel</button>
           {renameError && <p id={`${id}-rename-error`} className="notepad__error" role="alert">{renameError}</p>}
         </form>}
-        <div className="notepad__body" role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-tab-${files.indexOf(activeFile)}`}>
+        {activeFile && <div className="notepad__body" role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-tab-${files.indexOf(activeFile)}`}>
           <DevScope id="5dty75y">
             <FormTextarea
               className="form__textarea notepad__text"
               aria-label={displayNames[activeFile] || activeFile}
               placeholder={loaded ? 'Write anything…' : note?.error ? 'Unable to load note' : 'Loading…'}
-              disabled={!loaded}
+              disabled={!loaded || deleting}
               field={{ value: text, onChange }}
             />
           </DevScope>
-          {markdown && <MarkdownPreview className="notepad__preview" text={text} onTextChange={loaded ? updateText : undefined} />}
-        </div>
+          {markdown && <MarkdownPreview className="notepad__preview" text={text} onTextChange={loaded && !deleting ? updateText : undefined} />}
+        </div>}
+        {files?.length === 0 && <p className="notepad__empty">No notes yet.</p>}
         {message && <DevScope id="2a8tbkp"><p className="notepad__error" role="alert">
           {message}{' '}
-          <button type="button" className="notepad__retry" onClick={() => {
+          <button type="button" className="notepad__retry" disabled={deleting} onClick={() => {
             setError('')
             if (loaded && note.error) {
               flush()

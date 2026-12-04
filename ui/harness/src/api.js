@@ -500,6 +500,7 @@ const api = {
   listNoteFiles: () => fetch(at(null, '/api/notepad/files')).then(json),
   createNoteFile: (name) => post(at(null, '/api/notepad/files'), { name }),
   renameNoteFile: (file, displayName) => send('PATCH', at(null, '/api/notepad/files'), { file, displayName }).then(json),
+  deleteNoteFile: (file) => send('DELETE', at(null, '/api/notepad/files'), { file }).then(empty),
   getNote: (file) => fetch(at(null, `/api/notepad${file === undefined ? '' : `?file=${encodeURIComponent(file)}`}`)).then(json),
   saveNote: (text, file) => send('PUT', at(null, `/api/notepad${file === undefined ? '' : `?file=${encodeURIComponent(file)}`}`), { text }).then(json),
   getCodeStats: (workspace, { signal } = {}) => {

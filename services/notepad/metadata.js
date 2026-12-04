@@ -26,22 +26,15 @@ const readMetadata = async (writeDir) => {
   return metadata
 }
 
-// Serialize metadata updates so simultaneous renames keep each other's changes.
-let writes = Promise.resolve()
-const renameNote = (writeDir, file, displayName) => {
-  writes = writes.catch(() => {}).then(async () => {
-    const metadata = await readMetadata(writeDir)
-    metadata.displayNames[file] = displayName
-    await fs.mkdir(writeDir, { recursive: true })
-    const temporary = path.join(writeDir, `.metadata-${randomBytes(12).toString('hex')}.tmp`)
-    try {
-      await fs.writeFile(temporary, `${JSON.stringify(metadata, null, 2)}\n`, { flag: 'wx' })
-      await fs.rename(temporary, path.join(writeDir, METADATA_FILE))
-    } finally {
-      await fs.unlink(temporary).catch(() => {})
-    }
-  })
-  return writes
+const writeMetadata = async (writeDir, metadata) => {
+  await fs.mkdir(writeDir, { recursive: true })
+  const temporary = path.join(writeDir, `.metadata-${randomBytes(12).toString('hex')}.tmp`)
+  try {
+    await fs.writeFile(temporary, `${JSON.stringify(metadata, null, 2)}\n`, { flag: 'wx' })
+    await fs.rename(temporary, path.join(writeDir, METADATA_FILE))
+  } finally {
+    await fs.unlink(temporary).catch(() => {})
+  }
 }
 
-module.exports = { isDisplayName, readMetadata, renameNote }
+module.exports = { isDisplayName, readMetadata, writeMetadata }
