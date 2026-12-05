@@ -85,6 +85,11 @@ const SummaryCard = ({ totals, perRun }) => {
             <Stat label="Tool calls" value={formatNumber(totals.calls)} />
             <Stat label="Runs" value={formatNumber(totals.runs)} sub={`${perRun.mean} calls / run`} />
             <Stat label="Sessions" value={formatNumber(totals.sessions)} />
+            <Stat
+              label="Avg current context"
+              value={formatAverage(totals.currentContext?.mean)}
+              sub={`tokens · ${formatNumber(totals.currentContext?.sessions ?? 0)} sessions with context`}
+            />
           </CardRow>
           <CardRow>
             <Stat label="First call" value={formatTs(totals.first)} />

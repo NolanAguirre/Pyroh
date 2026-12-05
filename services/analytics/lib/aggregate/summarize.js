@@ -197,6 +197,17 @@ const summarizeBreakdown = (calls, { by, top }) => {
   }
 }
 
+const summarizeCurrentContext = (calls, usageRuns) => {
+  const sessions = new Map()
+  for (const entry of [...calls, ...(usageRuns || [])]) {
+    if (Number.isFinite(entry.currentContext) && entry.currentContext >= 0) {
+      sessions.set(entry.sessionId, entry.currentContext)
+    }
+  }
+  const total = [...sessions.values()].reduce((sum, value) => sum + value, 0)
+  return { sessions: sessions.size, mean: sessions.size ? total / sessions.size : null }
+}
+
 // usageRuns (from loadRuns) adds token usage for runs without tool calls.
 const summarize = (calls, { bucket = 'day', by = null, top = 10, since = null, until = null, tool = null, usageRuns = null } = {}) => {
   const runKeys = new Set(calls.map(runKeyOf))
@@ -210,6 +221,7 @@ const summarize = (calls, { bucket = 'day', by = null, top = 10, since = null, u
       calls: calls.length,
       runs: runKeys.size,
       sessions: sessionIds.size,
+      currentContext: summarizeCurrentContext(calls, usageRuns),
       first: calls.length ? calls[0].ts : null,
       last: calls.length ? calls[calls.length - 1].ts : null,
     },

@@ -40,6 +40,7 @@ const loadCalls = async (options) => {
     `SELECT c.session_id, c.run_id, ${epochMs('c.ts')} AS ts, c.name, c.subagent_type, c.phase, c.step,
             c.target_kind, c.target, c.signature,
             s.name AS session_name, s.workspace_id, w.name AS workspace_name, s.provider, s.model,
+            s.meta->'context'->'usedTokens' AS current_context,
             r.mode, r.input, r.output, r.cache_read, r.cache_write, r.reasoning, r.total
      FROM tool_calls c
      JOIN sessions s ON s.id = c.session_id
@@ -54,6 +55,7 @@ const loadCalls = async (options) => {
     runId: row.run_id,
     sessionId: row.session_id,
     sessionName: row.session_name,
+    currentContext: row.current_context,
     workspaceId: row.workspace_id,
     workspaceName: row.workspace_name,
     provider: row.provider,
@@ -81,6 +83,7 @@ const loadRuns = async (options) => {
     `SELECT r.session_id, r.run_id, ${epochMs('r.started_at')} AS started_at, r.step, r.mode,
             r.input, r.output, r.cache_read, r.cache_write, r.reasoning, r.total,
             s.workspace_id, w.name AS workspace_name, s.provider, s.model, r.duration_ms,
+            s.meta->'context'->'usedTokens' AS current_context,
             s.meta->>'parentSessionId' AS parent_session_id, s.meta->>'parentRunId' AS parent_run_id,
             s.meta->>'rootSessionId' AS root_session_id, s.meta->>'childKind' AS child_kind,
             mr.result->'runMetadata'->r.run_id->>'status' AS status
@@ -96,6 +99,7 @@ const loadRuns = async (options) => {
     runId: row.run_id,
     sessionId: row.session_id,
     workspaceId: row.workspace_id,
+    currentContext: row.current_context,
     workspaceName: row.workspace_name,
     provider: row.provider,
     step: row.step,
