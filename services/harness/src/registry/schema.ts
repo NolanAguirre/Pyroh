@@ -69,7 +69,7 @@ export const modeDefaults = (raw: ModeInput): ModeEntry => {
     base: mode.base || 'agent',
     kind: mode.pipeline ? 'workflow' : mode.kind || 'plugin',
     tools: [...new Set([...(inherited.tools || []), ...(mode.tools || [])])],
-    surfaces: [...new Set(mode.surfaces || ['session' as const])],
+    surfaces: [...new Set<ModeSurface>(mode.surfaces || ['session'])],
     label,
   }
 }

@@ -668,7 +668,7 @@ const recover = ({ sessionIds } = {}) => {
 }
 
 const hasPendingChildren = (sessionId) => statesFor(sessionId).some(({ state }) =>
-  Object.values(state.children || {}).some(child => child.childKind !== 'workflow' && childPending(child)))
+  Object.values(state.children || {}).some(child => child.childKind !== 'workflow' && child.dontReturn !== true && childPending(child)))
 
 const workflowDescription = (session, run, pendingQuestions) => {
   const description = describeRecords({

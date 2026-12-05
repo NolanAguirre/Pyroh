@@ -73,6 +73,7 @@ const ModesCard = ({ modes, flags, onFlags }) => (
           { id: 'scope', title: 'Scope' },
           { id: 'kind', title: 'Kind' },
           { id: 'base', title: 'Base' },
+          { id: 'surfaces', title: 'Surfaces' },
           { id: 'tools', title: 'Tools' },
           { id: 'providerModes', title: 'Provider implementations' },
           { id: 'flags', title: 'Flags' },
@@ -86,6 +87,7 @@ const ModesCard = ({ modes, flags, onFlags }) => (
         renderCell={(row, column) => {
           if (column.id === 'decision') return <Decision decision={row.decision} />
           if (column.id === 'scope') return <span title={row.file || undefined}><Scope scope={row.scope} /> {row.source}</span>
+          if (column.id === 'surfaces') return (row.surfaces || ['session']).join(', ')
           if (column.id === 'tools') return row.tools?.length ? row.tools.join(', ') : <span className="hint">—</span>
           if (column.id === 'providerModes') return <ProviderModes providerModes={row.providerModes} />
           if (column.id === 'flags') {

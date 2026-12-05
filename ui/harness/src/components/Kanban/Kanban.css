@@ -214,6 +214,7 @@
 .kanban__epic-card { font-weight: 400; }
 .kanban__epic-card .kanban__card-footer { flex-wrap: wrap; }
 .kanban__epic-actions { display: inline-flex; align-items: center; flex-wrap: wrap; gap: .25rem; }
+.kanban__editor-actions > .kanban__epic-actions { flex: 0 1 auto; }
 .kanban__epic-notice { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; padding: .75rem 2rem; font-size: .875rem; }
 .kanban__editor .kanban__epic-notice { padding: 0; margin-top: 1rem; }
 .kanban__cards--titles { gap: 0.25rem; }
