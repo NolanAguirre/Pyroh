@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process'
 import { StringDecoder } from 'node:string_decoder'
 
 export const claudeError = (message, code = 'claude_runtime_error', status = 502) => {
-  return Object.assign(new Error(message), { code, status })
+  return Object.assign(new Error(message), { code, status, safe: true })
 }
 
 export const runClaudeProcess = async ({ command, args, env, cwd, input = '', signal, onMessage, timeout = 600000 }) => {

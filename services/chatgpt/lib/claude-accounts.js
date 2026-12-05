@@ -69,13 +69,14 @@ const assertUnmanaged = async accountDirectory => {
 }
 
 export const createClaudeAccounts = ({ stateDir }) => {
-  if (typeof stateDir !== 'string' || !path.isAbsolute(stateDir)) throw claudeError('Claude requires an absolute config.stateDir', 'claude_invalid_config', 500)
+  if (typeof stateDir !== 'string' || !stateDir.trim()) throw claudeError('Claude requires config.stateDir', 'claude_invalid_config', 500)
+  const stateDirectory = path.resolve(stateDir)
   const prepare = async accountId => {
     if (process.platform !== 'linux') throw claudeError('Isolated Claude subscription login is currently supported on Linux only', 'claude_unsupported_platform', 503)
     if (typeof accountId !== 'string' || !accountId.trim() || accountId.length > 256) throw claudeError('Claude requires an authenticated account', 'invalid_account', 401)
     const accountKey = createHash('sha256').update(accountId).digest('hex')
-    await mkdir(stateDir, { recursive: true, mode: 0o700 })
-    const stateRoot = await realpath(stateDir)
+    await mkdir(stateDirectory, { recursive: true, mode: 0o700 })
+    const stateRoot = await realpath(stateDirectory)
     const root = await privateDirectory(path.join(stateRoot, 'claude'))
     const accountsRoot = await privateDirectory(path.join(root, 'accounts'))
     const directory = await privateDirectory(path.join(accountsRoot, accountKey))
@@ -113,11 +114,11 @@ export const createClaudeAccounts = ({ stateDir }) => {
     login.shellCommand = `cd ${quote(cwd)} && env -i ${Object.entries(env).map(([key, value]) => quote(`${key}=${value}`)).join(' ')} ${quote(login.command)} ${login.args.map(quote).join(' ')}`
     return { command, env, cwd, configDirectory, baseArgs, login }
   }
-  const inspect = async accountId => {
+  const inspect = async (accountId, signal) => {
     const account = await prepare(accountId)
     if (!account.command) return { account, status: { provider: 'claude', installed: false, connected: false, login: account.login } }
     try {
-      const result = await runClaudeProcess({ ...account, args: [...account.baseArgs, 'auth', 'status'], timeout: 15000 })
+      const result = await runClaudeProcess({ ...account, args: [...account.baseArgs, 'auth', 'status'], timeout: 15000, signal })
       let auth
       try {
         auth = JSON.parse(result.stdout)
@@ -138,6 +139,7 @@ export const createClaudeAccounts = ({ stateDir }) => {
         }
       }
     } catch (error) {
+      if (signal?.aborted) throw claudeError('Claude request cancelled', 'aborted', 499)
       return { account, status: { provider: 'claude', installed: error.code !== 'claude_not_installed', connected: false, login: account.login, reason: 'Unable to read native Claude login status', error: error.code || 'claude_auth_status_failed' } }
     }
   }

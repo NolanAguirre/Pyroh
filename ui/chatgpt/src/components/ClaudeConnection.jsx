@@ -28,7 +28,7 @@ const ClaudeConnection = ({ accountId, connection, canManage, onRefresh }) => {
     setError('')
     try {
       if (action === 'disconnect') {
-        await api.post('/auth/claude/disconnect', {}, { signal })
+        await api.post('/auth/claude/disconnect', { account_id: accountId }, { signal })
         if (signal.aborted) return
       }
       await onRefresh()

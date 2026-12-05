@@ -12,7 +12,7 @@ export const createModelCatalog = (openai, claude) => {
       ...model,
       provider: index ? 'claude' : 'openai',
       reasoning_efforts: index ? ['low', 'medium', 'high'] : ['low', 'medium', 'high', 'xhigh'],
-      attachment_kinds: ['text', 'image', 'pdf']
+      attachment_kinds: ['text', 'image', 'file']
     })) : [])
     if (!catalog.length) {
       const failed = results.find(result => result.status === 'rejected')

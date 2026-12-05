@@ -95,7 +95,7 @@ export const createClaudeBridge = async ({ tools, execute, signal }) => {
         reject(-32602, 'Tool or arguments not allowed')
         return
       }
-      if (calls >= 64) {
+      if (calls >= 32) {
         reply({ isError: true, content: [{ type: 'text', text: 'Tool call limit reached' }] })
         return
       }
@@ -113,7 +113,7 @@ export const createClaudeBridge = async ({ tools, execute, signal }) => {
           reply({ isError: true, content: [{ type: 'text', text: 'Tool result exceeds 2 MiB' }] })
           return
         }
-        reply({ content: [{ type: 'text', text: text ?? 'null' }] })
+        reply({ ...(result?.ok === false ? { isError: true } : {}), content: [{ type: 'text', text: text ?? 'null' }] })
       } catch {
         reply({ isError: true, content: [{ type: 'text', text: 'Scoped tool execution failed' }] })
       } finally {
