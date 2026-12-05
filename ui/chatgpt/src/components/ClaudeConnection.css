@@ -1,0 +1,8 @@
+.claude-connection__command {
+  margin: 0;
+  padding: 0.5rem;
+  min-width: 0;
+  font-size: 0.8125rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import AttachmentList from './AttachmentList.jsx'
-import { ATTACHMENT_ACCEPT } from '../../../../services/chatgpt/lib/attachmentTypes.js'
+import { ATTACHMENT_ACCEPT, attachmentType } from '../../../../services/chatgpt/lib/attachmentTypes.js'
 import { Button, DevScope, TextArea } from 'component-library'
 
 const PlayIcon = () => {
@@ -31,6 +31,9 @@ const Composer = ({
   filesEnabled,
   attachments = [],
   attachmentsBlocked = false,
+  attachmentKinds,
+  attachmentError = '',
+  provider = 'openai',
   onAttach,
   onRemoveAttachment,
   accountId,
@@ -38,7 +41,10 @@ const Composer = ({
 }) => {
   const picker = useRef(null)
   const [dragging, setDragging] = useState(false)
-  const uploadDisabled = disabled || sending
+  const uploadDisabled = disabled || sending || attachmentKinds?.length === 0
+  const attachmentAccept = Array.isArray(attachmentKinds)
+    ? ATTACHMENT_ACCEPT.split(',').filter(extension => attachmentKinds.includes(attachmentType(extension)?.kind)).join(',')
+    : ATTACHMENT_ACCEPT
   const send = event => {
     event?.preventDefault()
     if (speechCommand?.active || !attachmentsBlocked) onSend(event)
@@ -76,7 +82,7 @@ const Composer = ({
           <span className="composer__shortcut">Enter to send · Shift+Enter for newline</span>
         </div>
         <DevScope id="cr6tudl">
-          <TextArea id="chat-message" className="composer__input" value={draft} highlights={speechCommand?.highlights} onChange={event => onDraft(event.target.value)} onSubmit={send} placeholder={planEnabled ? 'Ask anything or reference workspace files…' : 'Connect ChatGPT to chat, or dictate a new Harness session…'} rows={3} maxLength={100000} disabled={disabled || sending || speechCommand?.locked} />
+          <TextArea id="chat-message" className="composer__input" value={draft} highlights={speechCommand?.highlights} onChange={event => onDraft(event.target.value)} onSubmit={send} placeholder={planEnabled ? 'Ask anything or reference workspace files…' : 'Connect a model to chat, or dictate a new Harness session…'} rows={3} maxLength={100000} disabled={disabled || sending || speechCommand?.locked} />
         </DevScope>
         {speechCommand?.active && <div className="composer__command column">
           <p className="composer__command-status" role="status">{speechCommand.busy ? 'Starting Harness session…' : speechCommand.feedback || speechCommand.summary}</p>
@@ -87,9 +93,9 @@ const Composer = ({
           </div>
         </div>}
         <AttachmentList key={attachmentScope} attachments={attachments} accountId={accountId} onRemove={onRemoveAttachment} disabled={sending} />
-        {attachmentsBlocked && attachments.every(file => file.status === 'ready') && <p className="attachments__error" role="alert">Attachments exceed this chat’s 20 MiB limit. Remove attachments or start a new chat.</p>}
-        <p className="composer__attachment-hint">Drop files here or attach them below. Up to 10 per message, 8 MiB each, 20 MiB per chat. Images, documents, spreadsheets, text, and code.</p>
-        <input ref={picker} className="composer__file-picker" type="file" multiple accept={ATTACHMENT_ACCEPT} disabled={uploadDisabled} aria-label="Choose attachments" onChange={event => {
+        {attachmentsBlocked && attachments.every(file => file.status === 'ready') && <p className="attachments__error" role="alert">{attachmentError || 'Attachments exceed this chat’s 20 MiB limit. Remove attachments or start a new chat.'}</p>}
+        <p className="composer__attachment-hint">{attachmentKinds?.length === 0 ? 'This model does not support attachments.' : `Drop files here or attach them below. Up to 10 per message, 8 MiB each, 20 MiB per chat. ${Array.isArray(attachmentKinds) ? `Supported kinds: ${attachmentKinds.join(', ')}.` : 'Images, documents, spreadsheets, text, and code.'}`}</p>
+        <input ref={picker} className="composer__file-picker" type="file" multiple accept={attachmentAccept} disabled={uploadDisabled} aria-label="Choose attachments" onChange={event => {
           const files = Array.from(event.target.files || [])
           event.target.value = ''
           if (files.length) onAttach?.(files)
@@ -97,9 +103,11 @@ const Composer = ({
         <div className="row composer__footer">
           <div className="row composer__details">
             <span className={`composer__status-dot${planEnabled ? ' composer__status-dot--ready' : ''}`} aria-hidden="true" />
-            <span>{planEnabled ? `Connected${modelName ? ` · ${modelName}` : ''}${filesEnabled ? ' · Files on' : ''}` : 'Connect your ChatGPT plan to send messages'}</span>
-            <span className="composer__sep" aria-hidden="true">·</span>
-            <DevScope id="g0kk4su"><a href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer">Manage usage</a></DevScope>
+            <span>{planEnabled ? `Connected${modelName ? ` · ${modelName}` : ''}${filesEnabled ? ' · Files on' : ''}` : provider === 'claude' ? 'Reconnect Claude Code in Settings to send messages' : 'Connect your ChatGPT plan or Claude Code to send messages'}</span>
+            {provider === 'openai' && <>
+              <span className="composer__sep" aria-hidden="true">·</span>
+              <DevScope id="g0kk4su"><a href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer">Manage usage</a></DevScope>
+            </>}
           </div>
           <div className="row composer__actions">
             <Button type="button" variant="secondary" size="sm" disabled={uploadDisabled} onClick={() => picker.current?.click()}>Attach files</Button>

@@ -3,10 +3,11 @@ import { failure, logUnexpectedError, publicError } from './errors.js'
 import { conversationState, publicConversation, publicMessage, REASONING_EFFORTS } from './conversations.js'
 import { createResponses } from './responses.js'
 import { createTurnQueue } from './turnQueue.js'
+import { isClaudeModel } from './modelCatalog.js'
 import spellcheck from '../../spellcheck/lib/client.js'
 import { config } from './config.js'
 
-export const createTurns = (pool, conversations, oauth, provider, files, sessions, stateDir, attachments) => {
+export const createTurns = (pool, conversations, oauth, provider, files, sessions, stateDir, attachments, claude) => {
   const queue = createTurnQueue(stateDir)
   const jobs = new Map()
   const responses = createResponses(provider, files)
@@ -95,7 +96,9 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
       timeout = setTimeout(() => controller.abort(), 15 * 60 * 1000)
       timeout.unref()
       const account = await sessions.account(job.sessionId, job.accountId)
-      const token = await oauth.accessToken(account)
+      await provider.requireModel(account, job.settings.model, job.settings.reasoningEffort)
+      const useClaude = isClaudeModel(job.settings.model)
+      const token = useClaude ? null : await oauth.accessToken(account)
       controller.signal.throwIfAborted()
       connection = await pool.connect()
       const lock = await connection.query('SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS acquired', [`chatgpt.turn.${id}`])
@@ -127,10 +130,10 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
         user.content = corrected
       }
       const replay = history.slice(0, history.indexOf(user) + 1).filter(message => message.status === 'completed' && ['user', 'assistant', 'developer'].includes(message.role))
-      const input = await attachments.input(account.id, id, replay)
+      const input = await attachments.input(account.id, id, replay, job.settings.model)
       controller.signal.throwIfAborted()
       await connection.query("UPDATE chatgpt.messages SET status = 'streaming', updated_at = NOW() WHERE id = $1 AND status = 'pending'", [assistant.id])
-      await responses.run({
+      await (useClaude ? claude : responses).run({
         token,
         model: job.settings.model,
         input,
@@ -149,7 +152,7 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
           await persistPartial(true)
         },
         onState: async state => {
-          raw = state.raw
+          raw = { ...state.raw, provider: useClaude ? 'claude' : 'openai', model: job.settings.model }
           usage = state.usage
           terminalStatus = state.status
           await persistPartial(true)
@@ -230,7 +233,7 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
     if (stopping) throw failure(503, 'The service is stopping')
     await sessions.account(account.access_session_id, account.id)
     if (filesEnabled !== undefined && typeof filesEnabled !== 'boolean') throw failure(400, 'files_enabled must be a boolean')
-    if (model !== undefined && (typeof model !== 'string' || !model || model.length > 200)) throw failure(400, 'Choose a model from the ChatGPT model catalog')
+    if (model !== undefined && (typeof model !== 'string' || !model || model.length > 200)) throw failure(400, 'Choose a model from the model catalog')
     if (reasoningEffort !== undefined && (typeof reasoningEffort !== 'string' || !REASONING_EFFORTS.includes(reasoningEffort))) throw failure(400, 'Choose a reasoning effort')
     if (!Array.isArray(attachmentIds)) throw failure(400, 'attachment_ids must be an array')
     if (typeof content !== 'string' || (!content.trim() && !attachmentIds.length) || content.length > 200000) throw failure(400, 'Enter a message up to 200000 characters or attach a file')
@@ -242,14 +245,13 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
       connection = await pool.connect()
       await connection.query('BEGIN')
       await conversations.get(account.id, id, connection)
-      if (model !== undefined) {
-        const models = await provider.models(account)
-        if (!models.some(value => value.id === model)) throw failure(400, 'This model is not available for the selected ChatGPT account')
-      }
       const lock = await connection.query('SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0)) AS acquired', [`chatgpt.turn.${id}`])
       if (!lock.rows[0].acquired) throw failure(409, 'This conversation already has a queued or running response')
       if ([...jobs.values()].some(value => value.conversationId === id)) throw failure(409, 'This conversation already has a queued or running response')
       const conversation = await conversations.get(account.id, id, connection)
+      const selectedModel = model ?? conversation.model
+      const selectedEffort = reasoningEffort ?? conversation.reasoning_effort ?? 'medium'
+      await provider.requireModel(account, selectedModel, selectedEffort)
       const history = await conversations.messages(id, connection)
       if (history.some(message => ['pending', 'streaming'].includes(message.status))) throw failure(409, 'This conversation already has a queued or running response')
       const attached = await attachments.prepare(account.id, id, attachmentIds, history)
@@ -267,8 +269,8 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
         userId,
         assistantId,
         settings: {
-          model: model === undefined ? conversation.model : model,
-          reasoningEffort: reasoningEffort === undefined ? conversation.reasoning_effort || 'medium' : reasoningEffort,
+          model: selectedModel,
+          reasoningEffort: selectedEffort,
           workspaceId: conversation.workspace_id,
           filesEnabled: filesEnabled ?? providerState.files_enabled ?? true,
           providerState
@@ -329,8 +331,8 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
     timer.unref()
     kick()
   }
-  const cancel = (accountId, sessionId) => serialize(async () => {
-    const matches = job => job.accountId === accountId && (!sessionId || job.sessionId === sessionId)
+  const cancel = (accountId, sessionId, providerName) => serialize(async () => {
+    const matches = job => job.accountId === accountId && (!sessionId || job.sessionId === sessionId) && (!providerName || (isClaudeModel(job.settings.model) ? 'claude' : 'openai') === providerName)
     if (active && matches(active.job)) active.controller.abort()
     let cancellationError
     for (const job of jobs.values()) {
@@ -340,7 +342,7 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
         continue
       }
       job.state = 'interrupted'
-      job.error = sessionId ? 'This device was disconnected before the response started.' : 'This account was signed out before the response started.'
+      job.error = providerName ? 'The model connection was disconnected before the response started.' : sessionId ? 'This device was disconnected before the response started.' : 'This account was signed out before the response started.'
       // Keep the cancellation durable even if transcript persistence is unavailable.
       let durable = false
       try {
@@ -360,6 +362,7 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
   })
   const cancelAccount = accountId => cancel(accountId)
   const cancelSession = (accountId, sessionId) => cancel(accountId, sessionId)
+  const cancelProvider = (accountId, providerName) => cancel(accountId, null, providerName)
   const stop = async () => {
     stopping = true
     clearInterval(timer)
@@ -367,5 +370,5 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
     await serial
     await worker
   }
-  return { send, initialize, start, cancelAccount, cancelSession, stop }
+  return { send, initialize, start, cancelAccount, cancelSession, cancelProvider, stop }
 }

@@ -28,15 +28,12 @@ export const createSettings = (pool, workspaces, provider) => {
 
     let defaultModel = payload?.default_model
     if (defaultModel === undefined || defaultModel === '' || defaultModel === null) defaultModel = null
-    else if (typeof defaultModel !== 'string' || defaultModel.length > 200) throw failure(400, 'Choose a model from the ChatGPT model catalog')
-    if (defaultModel !== null) {
-      const models = await provider.models(account)
-      if (!models.some(value => value.id === defaultModel)) throw failure(400, 'This model is not available for the selected ChatGPT account')
-    }
+    else if (typeof defaultModel !== 'string' || defaultModel.length > 200) throw failure(400, 'Choose a model from the model catalog')
 
     let defaultReasoningEffort = payload?.default_reasoning_effort
     if (defaultReasoningEffort === undefined || defaultReasoningEffort === null || defaultReasoningEffort === '') defaultReasoningEffort = 'medium'
     if (typeof defaultReasoningEffort !== 'string' || !REASONING_EFFORTS.includes(defaultReasoningEffort)) throw failure(400, 'Choose a reasoning effort')
+    if (defaultModel !== null) await provider.requireModel(account, defaultModel, defaultReasoningEffort)
 
     await pool.query(`
       INSERT INTO chatgpt.account_settings (account_id, default_workspace_id, default_model, default_reasoning_effort)
@@ -81,12 +78,14 @@ export const createSettings = (pool, workspaces, provider) => {
     const resolved = await workspaces.resolve(account.id, workspaceId)
     const defaultModel = payload.default_model === '' ? null : payload.default_model ?? null
     if (defaultModel !== null) {
-      if (typeof defaultModel !== 'string' || defaultModel.length > 200) throw failure(400, 'Choose a model from the ChatGPT model catalog')
-      const models = await provider.models(account)
-      if (!models.some(value => value.id === defaultModel)) throw failure(400, 'This model is not available for the selected ChatGPT account')
+      if (typeof defaultModel !== 'string' || defaultModel.length > 200) throw failure(400, 'Choose a model from the model catalog')
     }
     const defaultReasoningEffort = payload.default_reasoning_effort === '' ? null : payload.default_reasoning_effort ?? null
     if (defaultReasoningEffort !== null && (typeof defaultReasoningEffort !== 'string' || !REASONING_EFFORTS.includes(defaultReasoningEffort))) throw failure(400, 'Choose a reasoning effort or inherit global')
+    const current = await readWorkspace(account.id, resolved)
+    const effectiveModel = payload.default_model === undefined ? current.effective_settings.default_model : defaultModel ?? current.settings.default_model
+    const effectiveEffort = payload.default_reasoning_effort === undefined ? current.effective_settings.default_reasoning_effort : defaultReasoningEffort ?? current.settings.default_reasoning_effort
+    if (effectiveModel) await provider.requireModel(account, effectiveModel, effectiveEffort)
     await pool.query(`
       INSERT INTO chatgpt.workspace_settings AS settings (account_id, workspace_id, default_model, default_reasoning_effort)
       VALUES ($1, $2, $3, $4)

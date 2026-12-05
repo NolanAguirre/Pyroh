@@ -34,8 +34,34 @@ const AccountWorkspace = ({ auth, setAuth }) => {
   const [ready, setReady] = useState(!accountId)
   const [error, setError] = useState('')
   const [reload, setReload] = useState(0)
+  const [modelCatalog, setModelCatalog] = useState(null)
+  const connectionRequests = useRef(null)
   const fileNavigationGuard = useRef(null)
   const beforeAccountChange = useCallback(() => fileNavigationGuard.current?.() ?? true, [])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    connectionRequests.current = controller
+    return () => controller.abort()
+  }, [accountId])
+
+  const refreshConnection = async () => {
+    const signal = connectionRequests.current.signal
+    const [session, catalog] = await Promise.allSettled([
+      api.get('/auth', { signal }),
+      api.get('/models', { signal }),
+    ])
+    if (signal.aborted) throw new Error('The selected account changed. Refresh again.')
+    if (session.status === 'rejected') throw session.reason
+    if (session.value.account?.id !== accountId) throw new Error('The selected account changed. Reload the page.')
+    setAuth(session.value)
+    if (catalog.status === 'rejected') {
+      setModelCatalog([])
+      throw catalog.reason
+    }
+    setModelCatalog(catalog.value.models)
+    return catalog.value.models
+  }
 
   const selectWorkspace = next => {
     if (next === workspaceId || !beforeAccountChange()) return
@@ -106,13 +132,13 @@ const AccountWorkspace = ({ auth, setAuth }) => {
       )}
       {ready && <>
         <div className="chatgpt__pane" hidden={tab !== 'chat'}>
-          <ChatPage auth={auth} setAuth={setAuth} workspaceId={workspaceId} defaultsVersion={defaultsVersion} onBusy={setChatBusy} beforeAccountChange={beforeAccountChange} />
+          <ChatPage auth={auth} setAuth={setAuth} modelCatalog={modelCatalog} workspaceId={workspaceId} defaultsVersion={defaultsVersion} onBusy={setChatBusy} beforeAccountChange={beforeAccountChange} />
         </div>
         <div className="chatgpt__pane" hidden={tab !== 'files'}>
           <FilesPage active={tab === 'files'} accountId={accountId} workspaceId={workspaceId} navigationGuard={fileNavigationGuard} />
         </div>
       </>}
-      {tab === 'settings' && <div className="chatgpt__pane chatgpt__pane--settings"><SettingsPage accountId={accountId} workspaceId={workspaceId} onDefaultsSaved={() => setDefaultsVersion(current => current + 1)} /></div>}
+      {tab === 'settings' && <div className="chatgpt__pane chatgpt__pane--settings"><SettingsPage accountId={accountId} auth={auth} modelCatalog={modelCatalog} onRefreshConnection={refreshConnection} workspaceId={workspaceId} onDefaultsSaved={() => setDefaultsVersion(current => current + 1)} /></div>}
     </div>
   )
 }

@@ -5,11 +5,12 @@ import TextSize from '../components/TextSize.jsx'
 import SpeechSpeed from '../components/SpeechSpeed.jsx'
 import AudioAutoSend from '../components/AudioAutoSend.jsx'
 import WorkspaceDefaults from '../components/WorkspaceDefaults.jsx'
-import { REASONING_EFFORTS } from '../common/chatDefaults.js'
+import ClaudeConnection from '../components/ClaudeConnection.jsx'
+import { REASONING_EFFORTS, getReasoningEfforts, modelOptions } from '../common/chatDefaults.js'
 
 const api = createChatApi()
 
-const SettingsPage = ({ accountId, workspaceId: selectedWorkspaceId, onDefaultsSaved }) => {
+const SettingsPage = ({ accountId, workspaceId: selectedWorkspaceId, onDefaultsSaved, auth, onRefreshConnection, modelCatalog }) => {
   const [workspaceId, setWorkspaceId] = useState(null)
   const [workspaces, setWorkspaces] = useState([])
   const [models, setModels] = useState([])
@@ -28,11 +29,14 @@ const SettingsPage = ({ accountId, workspaceId: selectedWorkspaceId, onDefaultsS
   const [fontSize, setFontSize] = useState(15)
   const fontTouched = useRef(false)
   const requests = useRef(null)
+  const catalogVersion = useRef(0)
+  const latestCatalog = useRef(modelCatalog)
 
   useEffect(() => {
     if (!accountId) return
     const controller = new AbortController()
     requests.current = controller
+    const version = catalogVersion.current
     const load = async () => {
       setLoading(true)
       setSaving(false)
@@ -52,11 +56,11 @@ const SettingsPage = ({ accountId, workspaceId: selectedWorkspaceId, onDefaultsS
         setGlobalSettings(preferences.settings)
         setWorkspaces(available.workspaces)
         setWorkspaceId(available.workspaces.some(workspace => workspace.id === preferences.settings.default_workspace_id) ? preferences.settings.default_workspace_id : null)
-        setModels(catalog.models)
+        if (version === catalogVersion.current) setModels(catalog.models)
         const preferredModel = preferences.settings.default_model
-        setDefaultModel(catalog.models.some(item => item.id === preferredModel) ? preferredModel : '')
+        setDefaultModel(preferredModel || '')
         const preferredEffort = preferences.settings.default_reasoning_effort
-        setDefaultReasoningEffort(REASONING_EFFORTS.some(item => item.id === preferredEffort) ? preferredEffort : 'medium')
+        setDefaultReasoningEffort(preferredEffort ?? 'medium')
         setReady(true)
       } catch (failure) {
         if (!controller.signal.aborted) setError(failure.message)
@@ -67,6 +71,23 @@ const SettingsPage = ({ accountId, workspaceId: selectedWorkspaceId, onDefaultsS
     load()
     return () => controller.abort()
   }, [accountId, reload])
+
+  useEffect(() => {
+    if (!Array.isArray(modelCatalog)) return
+    if (latestCatalog.current !== modelCatalog) catalogVersion.current += 1
+    latestCatalog.current = modelCatalog
+    setModels(modelCatalog)
+  }, [modelCatalog])
+
+  const refreshConnection = async () => {
+    const controller = requests.current
+    const catalog = await onRefreshConnection()
+    if (controller !== requests.current || controller?.signal.aborted) return
+    if (Array.isArray(catalog)) {
+      catalogVersion.current += 1
+      setModels(catalog)
+    }
+  }
 
   useEffect(() => {
     const controller = new AbortController()
@@ -113,7 +134,7 @@ const SettingsPage = ({ accountId, workspaceId: selectedWorkspaceId, onDefaultsS
 
   const save = async event => {
     event.preventDefault()
-    if (!ready || loading || saving) return
+    if (!ready || loading || saving || !modelAvailable || !effortAvailable) return
     const signal = requests.current.signal
     setSaving(true)
     setError('')
@@ -129,8 +150,8 @@ const SettingsPage = ({ accountId, workspaceId: selectedWorkspaceId, onDefaultsS
       if (result.account_id !== accountId) throw new Error('The selected account changed. Reload settings.')
       setGlobalSettings(result.settings)
       setWorkspaceId(result.settings.default_workspace_id)
-      setDefaultModel(models.some(item => item.id === result.settings.default_model) ? result.settings.default_model : '')
-      setDefaultReasoningEffort(REASONING_EFFORTS.some(item => item.id === result.settings.default_reasoning_effort) ? result.settings.default_reasoning_effort : 'medium')
+      setDefaultModel(result.settings.default_model || '')
+      setDefaultReasoningEffort(result.settings.default_reasoning_effort ?? 'medium')
       setSaved(true)
       onDefaultsSaved()
     } catch (failure) {
@@ -139,6 +160,12 @@ const SettingsPage = ({ accountId, workspaceId: selectedWorkspaceId, onDefaultsS
       if (!signal.aborted) setSaving(false)
     }
   }
+
+  const effectiveModel = defaultModel || models[0]?.id || ''
+  const modelAvailable = models.some(item => item.id === effectiveModel)
+  const reasoningEfforts = getReasoningEfforts(models, effectiveModel)
+  const effortAvailable = reasoningEfforts.some(item => item.id === defaultReasoningEffort)
+  const effortLabel = REASONING_EFFORTS.find(item => item.id === defaultReasoningEffort)?.name || defaultReasoningEffort || 'Choose an effort'
 
   return (
     <DevScope id="ihbq51d" state={{ accountId: accountId || '', loading, saving, saved, ready }}>
@@ -168,6 +195,9 @@ const SettingsPage = ({ accountId, workspaceId: selectedWorkspaceId, onDefaultsS
         </DevScope>
         {!accountId ? <DevScope id="j2ygkzl"><p>Choose an account in Chat to manage settings.</p></DevScope> : (
           <>
+          <div id="claude-connection">
+            <ClaudeConnection accountId={accountId} connection={auth?.connections?.claude} canManage={Boolean(auth?.authenticated && auth.account?.linked === false)} onRefresh={refreshConnection} />
+          </div>
           <DevScope id="4hvzhna" state={{ creating, ready }}>
             <Card>
               <CardHeader>Workspaces</CardHeader>
@@ -208,22 +238,27 @@ const SettingsPage = ({ accountId, workspaceId: selectedWorkspaceId, onDefaultsS
                         <SelectDisplay selected={defaultModel} select={value => {
                           setDefaultModel(value || '')
                           setSaved(false)
-                        }} options={[{ value: '', displayValue: models.length ? 'First available model' : 'No models available' }, ...models.map(item => ({ value: item.id, displayValue: item.name }))]} disabled={!ready || loading || saving || !models.length} />
+                        }} options={[{ value: '', displayValue: models.length ? 'First available model' : 'No models available' }, ...modelOptions(models, defaultModel)]} disabled={!ready || loading || saving} />
                       </label>
                     </DevScope>
+                    {ready && !modelAvailable && <p className="chatgpt-settings__error" role="alert">{effectiveModel ? `Model "${effectiveModel}" is unavailable.` : 'No models are available.'} Choose an available model or reconnect its account in Settings. For Claude, follow the <a href="#claude-connection">Claude connection</a> instructions, then refresh the connection.</p>}
                     <DevScope id="n7p3w1q" state={{ defaultReasoningEffort }}>
                       <label className="chatgpt-settings__field column">
                         <span>Default reasoning effort</span>
                         <SelectDisplay selected={defaultReasoningEffort} select={value => {
-                          setDefaultReasoningEffort(value || 'medium')
+                          setDefaultReasoningEffort(value || '')
                           setSaved(false)
-                        }} options={REASONING_EFFORTS.map(item => ({ value: item.id, displayValue: item.name }))} disabled={!ready || loading || saving} />
+                        }} options={[
+                          ...(!effortAvailable ? [{ value: defaultReasoningEffort, displayValue: `${effortLabel} (unsupported)` }] : []),
+                          ...reasoningEfforts.map(item => ({ value: item.id, displayValue: item.name })),
+                        ]} disabled={!ready || loading || saving} />
                       </label>
                     </DevScope>
+                    {ready && !effortAvailable && <p className="chatgpt-settings__error" role="alert">The selected reasoning effort is unsupported for the effective model. Choose an available model and a supported effort before saving.</p>}
                     <p className="chatgpt-settings__hint">Model and reasoning effort apply only to newly created chats. Existing conversations keep their stored values.</p>
                     <DevScope id="fl8zf4s" state={{ ready, loading, saving }}>
                       <div className="chatgpt-settings__actions row">
-                        <Button devId="zkt4yfc" type="submit" variant="primary" size="sm" disabled={!ready || loading || saving} loading={saving}>Save global defaults</Button>
+                        <Button devId="zkt4yfc" type="submit" variant="primary" size="sm" disabled={!ready || loading || saving || !modelAvailable || !effortAvailable} loading={saving}>Save global defaults</Button>
                         <Button devId="3y4uu5o" type="button" variant="ghost" size="sm" disabled={loading || saving} onClick={() => setReload(current => current + 1)}>Reload</Button>
                       </div>
                     </DevScope>

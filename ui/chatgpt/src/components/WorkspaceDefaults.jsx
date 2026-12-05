@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button, Card, CardHeader, CardSection, SelectDisplay } from 'component-library'
 import createChatApi from '../common/chatApi.js'
-import { REASONING_EFFORTS, settingsPath } from '../common/chatDefaults.js'
+import { REASONING_EFFORTS, getReasoningEfforts, modelOptions, settingsPath } from '../common/chatDefaults.js'
 
 const api = createChatApi()
 
@@ -45,7 +45,7 @@ const WorkspaceDefaults = ({ accountId, workspaceId, workspaceName, models, glob
 
   const save = async event => {
     event.preventDefault()
-    if (!globalReady || !ready || loading || saving) return
+    if (!globalReady || !ready || loading || saving || !modelAvailable || !effortAvailable) return
     const signal = requests.current.signal
     setSaving(true)
     setSaved(false)
@@ -70,10 +70,18 @@ const WorkspaceDefaults = ({ accountId, workspaceId, workspaceName, models, glob
     }
   }
 
-  const globalModel = models.find(item => item.id === globalSettings?.default_model)?.name || models[0]?.name || 'First available model'
-  const globalEffort = REASONING_EFFORTS.find(item => item.id === globalSettings?.default_reasoning_effort)?.name || 'Medium'
+  const globalModelId = globalSettings?.default_model || models[0]?.id || ''
+  const globalModel = models.find(item => item.id === globalModelId)?.name || (globalModelId ? `${globalModelId} (unavailable)` : 'No models available')
+  const globalEffortId = globalSettings?.default_reasoning_effort ?? 'medium'
+  const globalEffort = REASONING_EFFORTS.find(item => item.id === globalEffortId)?.name || globalEffortId
+  const effectiveModel = defaultModel || globalModelId
+  const effectiveEffort = defaultReasoningEffort || globalEffortId
+  const modelAvailable = models.some(item => item.id === effectiveModel)
+  const reasoningEfforts = getReasoningEfforts(models, effectiveModel)
+  const effortAvailable = reasoningEfforts.some(item => item.id === effectiveEffort)
+  const globalEffortAvailable = reasoningEfforts.some(item => item.id === globalEffortId)
+  const effortLabel = REASONING_EFFORTS.find(item => item.id === defaultReasoningEffort)?.name || defaultReasoningEffort
   const disabled = !globalReady || !ready || loading || saving
-  const unavailableModel = defaultModel && !models.some(item => item.id === defaultModel)
 
   return (
     <Card>
@@ -89,22 +97,24 @@ const WorkspaceDefaults = ({ accountId, workspaceId, workspaceName, models, glob
                 setSaved(false)
               }} options={[
                 { value: '', displayValue: `Inherit global (${globalModel})` },
-                ...(unavailableModel ? [{ value: defaultModel, displayValue: `${defaultModel} (unavailable)` }] : []),
-                ...models.map(item => ({ value: item.id, displayValue: item.name })),
+                ...modelOptions(models, defaultModel),
               ]} disabled={disabled} />
             </label>
+            {ready && globalReady && !modelAvailable && <p className="chatgpt-settings__error" role="alert">{effectiveModel ? `Model "${effectiveModel}" is unavailable.` : 'No models are available.'} Choose an available override or reconnect its account in Settings. For Claude, follow the <a href="#claude-connection">Claude connection</a> instructions, then refresh the connection.</p>}
             <label className="chatgpt-settings__field column">
               <span>Default reasoning effort</span>
               <SelectDisplay selected={defaultReasoningEffort} select={value => {
                 setDefaultReasoningEffort(value || '')
                 setSaved(false)
               }} options={[
-                { value: '', displayValue: `Inherit global (${globalEffort})` },
-                ...REASONING_EFFORTS.map(item => ({ value: item.id, displayValue: item.name })),
+                { value: '', displayValue: `Inherit global (${globalEffort})${globalEffortAvailable ? '' : ' (unsupported)'}` },
+                ...(defaultReasoningEffort && !effortAvailable ? [{ value: defaultReasoningEffort, displayValue: `${effortLabel} (unsupported)` }] : []),
+                ...reasoningEfforts.map(item => ({ value: item.id, displayValue: item.name })),
               ]} disabled={disabled} />
             </label>
+            {ready && globalReady && !effortAvailable && <p className="chatgpt-settings__error" role="alert">The {defaultReasoningEffort ? 'selected' : 'inherited global'} reasoning effort is unsupported for the effective model. Choose a supported effort override or change the model before saving.</p>}
             <div className="chatgpt-settings__actions row">
-              <Button type="submit" variant="primary" size="sm" disabled={disabled} loading={saving}>Save workspace defaults</Button>
+              <Button type="submit" variant="primary" size="sm" disabled={disabled || !modelAvailable || !effortAvailable} loading={saving}>Save workspace defaults</Button>
               <Button type="button" variant="ghost" size="sm" disabled={loading || saving} onClick={() => setReload(current => current + 1)}>Reload</Button>
             </div>
             <p className="chatgpt-settings__hint" role="status">{loading ? 'Loading workspace defaults…' : saving ? 'Saving…' : saved ? 'Saved. These defaults apply to new chats in this workspace.' : ''}</p>
