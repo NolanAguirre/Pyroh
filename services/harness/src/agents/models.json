@@ -279,9 +279,9 @@
       ]
     },
     {
-      "id": "fable",
-      "displayName": "Fable 5.2",
-      "description": "For your toughest challenges",
+      "id": "sonnet",
+      "displayName": "Sonnet 5.5",
+      "description": "Most efficient for simpler tasks",
       "isDefault": false,
       "defaultReasoningEffort": null,
       "supportedReasoningEfforts": [
@@ -303,9 +303,9 @@
       ]
     },
     {
-      "id": "sonnet",
-      "displayName": "Sonnet 5.5",
-      "description": "Most efficient for simpler tasks",
+      "id": "fable",
+      "displayName": "Fable 5.2",
+      "description": "For your toughest challenges",
       "isDefault": false,
       "defaultReasoningEffort": null,
       "supportedReasoningEfforts": [
@@ -547,8 +547,8 @@
   ],
   "codex": [
     {
-      "id": "gpt-6.2-sol",
-      "displayName": "GPT-6.2-Sol",
+      "id": "gpt-6-astra",
+      "displayName": "GPT-6-Astra",
       "isDefault": true,
       "defaultReasoningEffort": "medium",
       "supportedReasoningEfforts": [
@@ -575,194 +575,6 @@
         {
           "reasoningEffort": "ultra",
           "description": "Maximum reasoning with automatic task delegation"
-        }
-      ]
-    },
-    {
-      "id": "gpt-6.2-astra",
-      "displayName": "GPT-6.2-Astra",
-      "isDefault": false,
-      "defaultReasoningEffort": "low",
-      "supportedReasoningEfforts": [
-        {
-          "reasoningEffort": "low",
-          "description": "Fast responses with lighter reasoning"
-        },
-        {
-          "reasoningEffort": "medium",
-          "description": "Balances speed and reasoning depth for everyday tasks"
-        },
-        {
-          "reasoningEffort": "high",
-          "description": "Greater reasoning depth for complex problems"
-        },
-        {
-          "reasoningEffort": "xhigh",
-          "description": "Extra high reasoning depth for complex problems"
-        },
-        {
-          "reasoningEffort": "max",
-          "description": "Maximum reasoning depth for the hardest problems"
-        },
-        {
-          "reasoningEffort": "ultra",
-          "description": "Maximum reasoning with automatic task delegation"
-        }
-      ]
-    },
-    {
-      "id": "gpt-6.1-terra",
-      "displayName": "GPT-6.1 Terra",
-      "isDefault": false,
-      "defaultReasoningEffort": "low",
-      "supportedReasoningEfforts": [
-        {
-          "reasoningEffort": "low",
-          "description": "Fast responses with lighter reasoning"
-        },
-        {
-          "reasoningEffort": "medium",
-          "description": "Balances speed and reasoning depth for everyday tasks"
-        },
-        {
-          "reasoningEffort": "high",
-          "description": "Greater reasoning depth for complex problems"
-        },
-        {
-          "reasoningEffort": "xhigh",
-          "description": "Extra high reasoning depth for complex problems"
-        },
-        {
-          "reasoningEffort": "max",
-          "description": "Maximum reasoning depth for the hardest problems"
-        },
-        {
-          "reasoningEffort": "ultra",
-          "description": "Maximum reasoning with automatic task delegation"
-        }
-      ]
-    },
-    {
-      "id": "gpt-6.1-sol",
-      "displayName": "GPT-6.1-Sol",
-      "isDefault": false,
-      "defaultReasoningEffort": "medium",
-      "supportedReasoningEfforts": [
-        {
-          "reasoningEffort": "low",
-          "description": "Fast responses with lighter reasoning"
-        },
-        {
-          "reasoningEffort": "medium",
-          "description": "Balances speed and reasoning depth for everyday tasks"
-        },
-        {
-          "reasoningEffort": "high",
-          "description": "Greater reasoning depth for complex problems"
-        },
-        {
-          "reasoningEffort": "xhigh",
-          "description": "Extra high reasoning depth for complex problems"
-        },
-        {
-          "reasoningEffort": "max",
-          "description": "Maximum reasoning depth for the hardest problems"
-        },
-        {
-          "reasoningEffort": "ultra",
-          "description": "Maximum reasoning with automatic task delegation"
-        }
-      ]
-    },
-    {
-      "id": "gpt-6-astra",
-      "displayName": "GPT-6-Astra",
-      "isDefault": false,
-      "defaultReasoningEffort": "medium",
-      "supportedReasoningEfforts": [
-        {
-          "reasoningEffort": "low",
-          "description": "Fast responses with lighter reasoning"
-        },
-        {
-          "reasoningEffort": "medium",
-          "description": "Balances speed and reasoning depth for everyday tasks"
-        },
-        {
-          "reasoningEffort": "high",
-          "description": "Greater reasoning depth for complex problems"
-        },
-        {
-          "reasoningEffort": "xhigh",
-          "description": "Extra high reasoning depth for complex problems"
-        },
-        {
-          "reasoningEffort": "max",
-          "description": "Maximum reasoning depth for the hardest problems"
-        },
-        {
-          "reasoningEffort": "ultra",
-          "description": "Maximum reasoning with automatic task delegation"
-        }
-      ]
-    },
-    {
-      "id": "gpt-6-sol",
-      "displayName": "GPT-6-Sol",
-      "isDefault": false,
-      "defaultReasoningEffort": "medium",
-      "supportedReasoningEfforts": [
-        {
-          "reasoningEffort": "low",
-          "description": "Fast responses with lighter reasoning"
-        },
-        {
-          "reasoningEffort": "medium",
-          "description": "Balances speed and reasoning depth for everyday tasks"
-        },
-        {
-          "reasoningEffort": "high",
-          "description": "Greater reasoning depth for complex problems"
-        },
-        {
-          "reasoningEffort": "xhigh",
-          "description": "Extra high reasoning depth for complex problems"
-        },
-        {
-          "reasoningEffort": "max",
-          "description": "Maximum reasoning depth for the hardest problems"
-        },
-        {
-          "reasoningEffort": "ultra",
-          "description": "Maximum reasoning with automatic task delegation"
-        }
-      ]
-    },
-    {
-      "id": "gpt-6-luna",
-      "displayName": "GPT-6-Luna",
-      "isDefault": false,
-      "defaultReasoningEffort": "medium",
-      "supportedReasoningEfforts": [
-        {
-          "reasoningEffort": "low",
-          "description": "Fast responses with lighter reasoning"
-        },
-        {
-          "reasoningEffort": "medium",
-          "description": "Balances speed and reasoning depth for everyday tasks"
-        },
-        {
-          "reasoningEffort": "high",
-          "description": "Greater reasoning depth for complex problems"
-        },
-        {
-          "reasoningEffort": "xhigh",
-          "description": "Extra high reasoning depth for complex problems"
-        },
-        {
-          "reasoningEffort": "max",
-          "description": "Maximum reasoning depth for the hardest problems"
         }
       ]
     },
@@ -797,9 +609,57 @@
   ],
   "grok": [
     {
+      "id": "grok-4.7",
+      "displayName": "Grok 4.7",
+      "isDefault": true,
+      "defaultReasoningEffort": "high",
+      "supportedReasoningEfforts": [
+        {
+          "reasoningEffort": "xhigh",
+          "description": "Maximum reasoning for the hardest tasks."
+        },
+        {
+          "reasoningEffort": "high",
+          "description": "Thorough reasoning and quality. Recommended."
+        },
+        {
+          "reasoningEffort": "medium",
+          "description": "Strong quality with a faster turnaround."
+        },
+        {
+          "reasoningEffort": "low",
+          "description": "Fastest responses. Best for simple tasks."
+        }
+      ]
+    },
+    {
+      "id": "grok-4.7-build-fast",
+      "displayName": "Grok 4.7 Fast",
+      "isDefault": false,
+      "defaultReasoningEffort": "high",
+      "supportedReasoningEfforts": [
+        {
+          "reasoningEffort": "xhigh",
+          "description": "Maximum reasoning for the hardest tasks."
+        },
+        {
+          "reasoningEffort": "high",
+          "description": "Thorough reasoning and quality. Recommended."
+        },
+        {
+          "reasoningEffort": "medium",
+          "description": "Strong quality with a faster turnaround."
+        },
+        {
+          "reasoningEffort": "low",
+          "description": "Fastest responses. Best for simple tasks."
+        }
+      ]
+    },
+    {
       "id": "grok-4.6",
       "displayName": "Grok 4.6",
-      "isDefault": true,
+      "isDefault": false,
       "defaultReasoningEffort": "high",
       "supportedReasoningEfforts": [
         {
