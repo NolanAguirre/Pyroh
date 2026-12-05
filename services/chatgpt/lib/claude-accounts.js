@@ -126,8 +126,7 @@ export const createClaudeAccounts = ({ stateDir }) => {
         throw claudeError('Claude auth status did not return valid JSON', 'claude_auth_status_failed')
       }
       const isolated = typeof auth.configDirectory === 'string' && path.resolve(auth.configDirectory) === account.configDirectory
-      const subscription = ['pro', 'max'].includes(String(auth.subscriptionType || '').toLowerCase())
-      const connected = result.code === 0 && auth.loggedIn === true && auth.authMethod === 'claude.ai' && isolated && subscription
+      const connected = result.code === 0 && auth.authMethod === 'claude.ai' && isolated
       return {
         account,
         status: {
@@ -135,7 +134,7 @@ export const createClaudeAccounts = ({ stateDir }) => {
           installed: true,
           connected,
           login: account.login,
-          ...(connected ? {} : { reason: !isolated ? 'Claude CLI must report the isolated configDirectory. Use a current native CLI' : !subscription && auth.loggedIn ? 'A personal Pro or Max subscription login is required' : 'Run the native Claude login command for this app account' })
+          ...(connected ? {} : { reason: !isolated ? 'Claude CLI must report the isolated configDirectory. Use a current native CLI' : 'Run the native Claude login command for this app account' })
         }
       }
     } catch (error) {
