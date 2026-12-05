@@ -11,8 +11,8 @@ export const createModelCatalog = (openai, claude) => {
     const catalog = results.flatMap((result, index) => result.status === 'fulfilled' ? result.value.map(model => ({
       ...model,
       provider: index ? 'claude' : 'openai',
-      reasoning_efforts: index ? ['low', 'medium', 'high'] : ['low', 'medium', 'high', 'xhigh'],
-      attachment_kinds: ['text', 'image', 'file']
+      reasoning_efforts: model.reasoning_efforts ?? (index ? ['low', 'medium', 'high'] : ['low', 'medium', 'high', 'xhigh']),
+      attachment_kinds: model.attachment_kinds ?? ['text', 'image', 'file']
     })) : [])
     if (!catalog.length) {
       const failed = results.find(result => result.status === 'rejected')

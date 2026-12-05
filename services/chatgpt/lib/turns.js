@@ -251,10 +251,12 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
       const conversation = await conversations.get(account.id, id, connection)
       const selectedModel = model ?? conversation.model
       const selectedEffort = reasoningEffort ?? conversation.reasoning_effort ?? 'medium'
-      await provider.requireModel(account, selectedModel, selectedEffort)
+      const selectedCapabilities = await provider.requireModel(account, selectedModel, selectedEffort)
       const history = await conversations.messages(id, connection)
       if (history.some(message => ['pending', 'streaming'].includes(message.status))) throw failure(409, 'This conversation already has a queued or running response')
       const attached = await attachments.prepare(account.id, id, attachmentIds, history)
+      const replayAttachments = history.filter(message => message.role === 'user' && message.status === 'completed').flatMap(message => message.provider_response?.attachments || [])
+      if ([...replayAttachments, ...attached].some(file => !selectedCapabilities.attachment_kinds.includes(file.kind))) throw failure(400, 'This model does not support an attachment in this chat. Choose a compatible model or start a new chat with supported attachments.', 'unsupported_attachment')
       const providerState = conversationState(conversation, history)
       const userId = randomUUID()
       const assistantId = randomUUID()

@@ -143,5 +143,11 @@ export const createClaudeAccounts = ({ stateDir }) => {
       return { account, status: { provider: 'claude', installed: error.code !== 'claude_not_installed', connected: false, login: account.login, reason: 'Unable to read native Claude login status', error: error.code || 'claude_auth_status_failed' } }
     }
   }
-  return { prepare, inspect }
+  const disconnect = async accountId => {
+    const account = await prepare(accountId)
+    if (!account.command) return
+    const result = await runClaudeProcess({ ...account, args: [...account.baseArgs, 'auth', 'logout'], timeout: 15000 })
+    if (result.code !== 0) throw claudeError('Claude could not sign out. Try again from Settings.', 'claude_logout_failed')
+  }
+  return { prepare, inspect, disconnect }
 }

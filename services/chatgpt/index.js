@@ -6,6 +6,9 @@ import { createSessions } from './lib/sessions.js'
 import { createOAuth } from './lib/oauth.js'
 import { createPairing } from './lib/pairing.js'
 import { createProvider } from './lib/provider.js'
+import { createClaude } from './lib/claude.js'
+import { createConnections } from './lib/connections.js'
+import { createModelCatalog } from './lib/modelCatalog.js'
 import { createConversations } from './lib/conversations.js'
 import { createSettings } from './lib/settings.js'
 import settings from './routes/settings.js'
@@ -23,6 +26,8 @@ import attachmentRead from './routes/attachmentRead.js'
 import { failure, logUnexpectedError, publicError } from './lib/errors.js'
 import health from './routes/health.js'
 import auth from './routes/auth.js'
+import authClaude from './routes/authClaude.js'
+import authClaudeDisconnect from './routes/authClaudeDisconnect.js'
 import authStart from './routes/authStart.js'
 import authSelect from './routes/authSelect.js'
 import authLogout from './routes/authLogout.js'
@@ -63,9 +68,12 @@ pool.on('error', () => console.error('Database connection unavailable'))
 
 const credentials = createCredentials(config.stateDir)
 const sessions = createSessions(pool, config)
-const oauth = createOAuth(pool, credentials, sessions, config)
+const files = createFiles(config.filesDir)
+const claude = createClaude({ config, files })
+const connections = createConnections(claude)
+const oauth = createOAuth(pool, credentials, sessions, config, connections)
 const pairing = createPairing(pool, sessions, oauth)
-const provider = createProvider(oauth, config)
+const provider = createModelCatalog(createProvider(oauth, config), claude)
 const workspaceStore = createWorkspaces(pool)
 const settingsStore = createSettings(pool, workspaceStore, provider)
 const store = createConversations(pool, workspaceStore)
@@ -76,11 +84,10 @@ const usage = createUsage(pool, {
   }])),
   getModelMetadata: async (accountId, conversations) => new Map(conversations.map(conversation => [conversation.id, provider.modelMetadata(accountId, conversation.model)]))
 })
-const files = createFiles(config.filesDir)
 const uploads = createUploads(files)
 const attachments = createAttachments(config.writeDir)
-const turns = createTurns(pool, store, oauth, provider, files, sessions, config.stateDir, attachments)
-oauth.setOnLogout(turns.cancelAccount)
+const turns = createTurns(pool, store, oauth, provider, files, sessions, config.stateDir, attachments, claude)
+oauth.setOnLogout(accountId => claude.disconnect(accountId, () => turns.cancelAccount(accountId)))
 const app = express()
 const callbackApp = express()
 let runtimeConnection
@@ -101,6 +108,8 @@ app.use((request, response, next) => {
 app.use(sessions.load)
 app.all('/mcp', mcp(sessions))
 app.get('/auth', auth(oauth))
+app.get('/auth/claude', authClaude(sessions, connections))
+app.post('/auth/claude/disconnect', authClaudeDisconnect(sessions, claude, connections, turns))
 app.post('/auth/start', authStart(oauth))
 app.post('/auth/select', authSelect(oauth))
 app.post('/auth/logout', authLogout(oauth))

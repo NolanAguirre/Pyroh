@@ -41,7 +41,23 @@ const signature = (name, args) => {
 
 export const createClaude = ({ config, files }) => {
   const accounts = createClaudeAccounts({ stateDir: config.stateDir })
-  const status = async accountId => (await accounts.inspect(accountId)).status
+  const disconnecting = new Set()
+  const running = new Map()
+  const status = async accountId => {
+    const connection = (await accounts.inspect(accountId)).status
+    return disconnecting.has(accountId) ? { ...connection, connected: false } : connection
+  }
+  const disconnect = async (accountId, beforeDisconnect = async () => {}) => {
+    if (disconnecting.has(accountId)) throw claudeError('Claude is already disconnecting.', 'claude_disconnecting', 409)
+    disconnecting.add(accountId)
+    try {
+      for (const controller of running.get(accountId) || []) controller.abort()
+      await beforeDisconnect()
+      await accounts.disconnect(accountId)
+    } finally {
+      disconnecting.delete(accountId)
+    }
+  }
   const models = async accountId => {
     const connection = await status(accountId)
     return connection.connected ? catalog.map(item => ({ ...item, reasoning_efforts: [...item.reasoning_efforts], attachment_kinds: [...item.attachment_kinds] })) : []
@@ -52,6 +68,7 @@ export const createClaude = ({ config, files }) => {
   const loginInstructions = async accountId => (await accounts.prepare(accountId)).login
 
   const run = async ({ model, input, signal, accountId, workspaceId = null, filesEnabled = false, instructions = null, reasoningEffort = null, onDelta, onText, onState, onTool }) => {
+    if (disconnecting.has(accountId)) throw claudeError('Claude is disconnecting.', 'claude_disconnecting', 409)
     const alias = modelAlias(model)
     if (reasoningEffort && !['low', 'medium', 'high'].includes(reasoningEffort)) throw claudeError('Claude reasoning effort must be low, medium, or high', 'claude_invalid_effort', 400)
     if (instructions !== null && typeof instructions !== 'string') throw claudeError('Claude instructions must be text', 'invalid_input', 400)
@@ -60,19 +77,22 @@ export const createClaude = ({ config, files }) => {
     const payload = prepareClaudeInput(input)
     if (signal?.aborted) throw claudeError('Claude request cancelled', 'aborted', 499)
     const controller = new AbortController()
+    if (!running.has(accountId)) running.set(accountId, new Set())
+    running.get(accountId).add(controller)
     const abort = () => controller.abort()
     signal?.addEventListener('abort', abort, { once: true })
     if (signal?.aborted) abort()
     const runId = `claude_${randomUUID()}`
     const definitions = [...(filesEnabled ? fileTools : []), ...webTools]
     const allowed = new Set(definitions.map(tool => tool.name))
-    const currentInstructions = [claudeReplayInstructions, instructions, filesEnabled ? fileInstructions : null, webInstructions].filter(Boolean).join('\n\n')
+    const sharedInstructions = [filesEnabled ? fileInstructions : null, webInstructions].filter(Boolean).reduce((value, instruction) => value.includes(instruction) ? value : [value, instruction].filter(Boolean).join('\n\n'), instructions ?? '')
+    const currentInstructions = [claudeReplayInstructions, sharedInstructions].filter(Boolean).join('\n\n')
     const requestContext = {
       model,
       reasoning: reasoningEffort ? { effort: reasoningEffort } : null,
       mode: 'replay',
       previous_response_id: null,
-      instructions: currentInstructions,
+      instructions: sharedInstructions,
       files_enabled: Boolean(filesEnabled),
       tools: definitions
     }
@@ -315,10 +335,12 @@ export const createClaude = ({ config, files }) => {
       throw cancelled ? claudeError('Claude request cancelled', 'aborted', 499) : error
     } finally {
       controller.abort()
+      running.get(accountId)?.delete(controller)
+      if (!running.get(accountId)?.size) running.delete(accountId)
       signal?.removeEventListener('abort', abort)
       await bridge?.close()
       if (directory) await rm(directory, { recursive: true, force: true })
     }
   }
-  return { status, models, modelMetadata, run, loginInstructions }
+  return { status, models, modelMetadata, run, loginInstructions, disconnect }
 }

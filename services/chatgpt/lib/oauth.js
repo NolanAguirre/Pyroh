@@ -5,7 +5,7 @@ import { createSerial, failure, requireUuid } from './errors.js'
 const TRANSACTION_MS = 10 * 60 * 1000
 const TERMINAL_REFRESH_ERRORS = new Set(['invalid_grant', 'invalid_refresh_token', 'token_expired', 'refresh_token_expired', 'refresh_token_invalidated', 'refresh_token_reused'])
 
-export const createOAuth = (pool, credentials, sessions, config) => {
+export const createOAuth = (pool, credentials, sessions, config, connections) => {
   const jwks = createRemoteJWKSet(new URL('https://auth.openai.com/.well-known/jwks.json'))
   const accountSerial = createSerial()
   const sessionSerial = createSerial()
@@ -126,9 +126,10 @@ export const createOAuth = (pool, credentials, sessions, config) => {
     const account = accounts.find(value => value.id === selectedId) || null
     const selected = available.find(value => value.id === selectedId)
     const saved = selected ? await savedTokens(selected) : null
-    const authenticated = Boolean(saved?.access_token && (saved.expires_at > Date.now() || saved.refresh_token))
+    const connectionStatus = await connections.status(selected)
+    const authenticated = Boolean(saved?.access_token && (saved.expires_at > Date.now() || saved.refresh_token) || connectionStatus.claude?.connected)
     const error = problems.get(session.id) || (!authenticated && !account?.linked && !callbackAvailable ? 'OAuth callback listener is unavailable. Check CHATGPT_CALLBACK_PORT and restart the service.' : authenticated && !account.plan_enabled ? 'Signed in, but permission to use your ChatGPT plan was not granted. Connect this account again to enable it.' : undefined)
-    return { authenticated, account, accounts, pending: pending.has(session.id), ...(error ? { error } : {}) }
+    return { authenticated, account, accounts, connections: connectionStatus, pending: pending.has(session.id), ...(error && !connectionStatus.claude?.connected ? { error } : {}) }
   }
 
   const start = (session, accountId) => sessionSerial.run(session.id, async () => {
