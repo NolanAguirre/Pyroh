@@ -300,6 +300,10 @@ const preparePluginTurn = async (source, plugin, harness, options = {}) => {
       mode: plugin.id, sourceSessionId: source.id,
       ...(plugin.sessionName ? { name: plugin.sessionName } : {}),
     }, config.writeDir)
+  } else if (!source.mode && !registry.onSurface(plugin, 'session')) {
+    // The composer never offers this mode, so the fresh session it starts in
+    // records it. Replies then stay in the mode through replyMode.
+    session = sessionStore.updateSession(source.id, { mode: plugin.id }, config.writeDir)
   }
   const ctx = pluginContext(source, session, harness, options)
   const built = await plugin.buildPrompt(ctx, harness)

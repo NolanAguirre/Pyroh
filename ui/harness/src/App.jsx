@@ -25,6 +25,7 @@ import useWorkspaces from './useWorkspaces'
 import useWorkspaceSessions from './useWorkspaceSessions'
 import useRunningJobs, { ACTIVE_JOB } from './useRunningJobs'
 import useRegistry from './useRegistry'
+import { onSurface, SESSION_SURFACE } from './common/modeSurfaces'
 import useTranscriptFontSize from './useTranscriptFontSize'
 import useHotkeys from './useHotkeys'
 import useNewChatHotkey from './useNewChatHotkey'
@@ -361,7 +362,7 @@ const App = () => {
           workspaces={workspaces}
           sessions={workspaceSessions}
           providers={providers}
-          modes={registry.modes}
+          modes={registry.modes.filter((mode) => onSurface(mode, SESSION_SURFACE))}
           onCreated={onCreated}
           onWorkspaceCreated={onWorkspaceCreated}
           onOpenEditor={openEditor && (() => openEditor())}
@@ -412,7 +413,7 @@ const App = () => {
         </PopupDisplay>
         <PopupDisplay isOpen={kanbanOpen} close={() => setKanbanOpen(false)} closeOnEscape={false} showClose={false} lockScroll panelClassName="kanban__popup sidebar__toolbar-popup">
           <DevScope id="8rkeenj">
-            <KanbanView key={activeWorkspaceId || 'no-workspace'} devId="wkboard" scoped workspace={workspace} providers={providers} onCreated={onCreated} onBack={() => setKanbanOpen(false)} />
+            <KanbanView key={activeWorkspaceId || 'no-workspace'} devId="wkboard" scoped workspace={workspace} workspaces={workspaces} providers={providers} onCreated={onCreated} onOpenSession={openSession} onBack={() => setKanbanOpen(false)} />
           </DevScope>
         </PopupDisplay>
       </DevScope>

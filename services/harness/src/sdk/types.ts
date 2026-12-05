@@ -1,4 +1,6 @@
 export type CoreMode = 'agent' | 'ask' | 'plan'
+// Where a mode is offered: the composer mode list, or the action on a Kanban epic card.
+export type ModeSurface = 'session' | 'kanban-epic'
 export type MaybePromise<T> = T | Promise<T>
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue }
 export type ModelSettingValue = {
@@ -145,6 +147,8 @@ export interface PluginMode extends ModeBehavior {
   sessionName?: string | null
   sendLabel?: string
   placeholder?: string
+  // Omitted means ['session']. Running a mode by id works whatever its surfaces.
+  surfaces?: ModeSurface[]
   buildPrompt?: ((ctx: PluginContext, api: HarnessApi) => MaybePromise<string | PromptDocument>) | null
   onComplete?: ((ctx: PluginContext, result: RunResult, api: HarnessApi) => MaybePromise<void | { continuation: SessionRun }>) | null
   launch?: ((ctx: PluginContext, api: HarnessApi) => MaybePromise<RunHandle>) | null

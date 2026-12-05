@@ -24,6 +24,7 @@ import SessionInspector from './Session/SessionInspector'
 import ChildRuns from './Session/ChildRuns'
 import { urlWithSelection } from '../appUrl'
 import MODE_PANELS from './Session/modePanels'
+import { composerModes } from '../common/modeSurfaces'
 
 // Shown until the registry loads.
 const FALLBACK_MODES = [{
@@ -147,7 +148,10 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
     }
   }, [sessionId, prompt])
 
-  const modes = registryModes?.length ? registryModes : FALLBACK_MODES
+  // Modes mounted elsewhere, such as on Kanban epics, stay out of the toggle
+  // unless this session was started in one.
+  const offeredModes = useMemo(() => composerModes(registryModes || [], session), [registryModes, session?.mode])
+  const modes = offeredModes.length ? offeredModes : FALLBACK_MODES
   const registryActive = modes.find((item) => item.id === mode) || null
   // Sending a sibling mode to a session already in it replies here instead of spawning.
   const replyInPlace = Boolean(registryActive?.newSession) && registryActive.kind !== 'fork'
@@ -184,11 +188,13 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
     setSpawnModel(session?.model || '')
   }, [sessionId, session?.workspaceId, mode, session?.provider, session?.model])
 
-  // A saved mode that this workspace no longer has falls back to the session's mode, then agent.
+  // A saved mode that this session no longer offers falls back to the session's mode, then agent.
+  // The session's own mode is only offered once the session has loaded, so wait for it.
+  const sessionLoaded = Boolean(session)
   useEffect(() => {
-    if (promptLocked.current || !registryModes?.length || registryModes.some((item) => item.id === mode)) return
-    setMode(registryModes.some((item) => item.id === defaultMode) ? defaultMode : 'agent')
-  }, [registryModes, mode, defaultMode])
+    if (promptLocked.current || !sessionLoaded || !offeredModes.length || offeredModes.some((item) => item.id === mode)) return
+    setMode(offeredModes.some((item) => item.id === defaultMode) ? defaultMode : 'agent')
+  }, [offeredModes, sessionLoaded, mode, defaultMode])
 
   const status = session?.status || 'idle'
   const queued = status === 'queued'

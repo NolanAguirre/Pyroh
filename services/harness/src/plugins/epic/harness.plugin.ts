@@ -47,6 +47,8 @@ export default definePlugin({
     snapshot: true,
     sendLabel: 'Run epic',
     placeholder: 'Epic card title or ID, plus any pause points or limits…',
+    // Started from a Kanban epic card, so it stays out of the composer mode list.
+    surfaces: ['kanban-epic'],
     instructions,
   }],
 } satisfies PluginDefinition)

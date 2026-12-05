@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Button, DevScope, Fold, FoldContent, FoldTrigger, OrderDisplay } from 'component-library'
 import CardRelationships from './CardRelationships'
 import { SpawnAgentButton } from './CardAgentForm'
+import EpicModeActions from './EpicModeActions'
 import useCardDrag from './useCardDrag'
 import AttachmentDropCard, { rejectFileDrop } from './AttachmentDropCard'
 
@@ -41,7 +42,7 @@ const TaskCard = ({ card, hierarchy, busy, dragging, dropBefore, order, totalCou
   </AttachmentDropCard>
 }
 
-const KanbanRows = ({ board, hierarchy, busy, searching, matchesCard, onOpenCard, onSpawn, onNewCard, onEditColumn, onNewColumn, onMoveColumn, onArchive, onMoveCard, onMoveTask, onMoveEpic }) => {
+const KanbanRows = ({ board, hierarchy, busy, searching, matchesCard, getEpicModes, onRunEpic, onOpenCard, onSpawn, onNewCard, onEditColumn, onNewColumn, onMoveColumn, onArchive, onMoveCard, onMoveTask, onMoveEpic }) => {
   const [collapsedIds, setCollapsedIds] = useState([])
   const [collapsedEpicIds, setCollapsedEpicIds] = useState(readCollapsedEpics)
   const [dropTarget, setDropTarget] = useState(null)
@@ -119,7 +120,7 @@ const KanbanRows = ({ board, hierarchy, busy, searching, matchesCard, onOpenCard
               <button className="kanban__card-content" draggable={!busy} disabled={busy} onClick={() => onOpenCard(epic.boardId, epic)}><small>Epic{epic.boardId !== board.id ? ` · ${epic.boardTitle}` : ''}{epic.archivedAt ? ' · Archived' : ''}</small><span>{epic.title}</span>{epic.description && <small>{epic.description}</small>}</button>
               {epic.boardId === board.id && !epic.archivedAt && <label className="kanban__epic-status">Status<select aria-label={`Status of ${epic.title}`} value={epic.columnId} disabled={busy} onChange={(event) => onMoveCard(epic.id, event.target.value, null)}>{columns.map((column) => <option key={column.id} value={column.id}>{column.title}</option>)}</select></label>}
               <CardRelationships card={epic} hierarchy={hierarchy} busy={busy} onOpenCard={onOpenCard} />
-              <div className="kanban__card-footer"><span className="kanban__card-hint">Drag to order epics</span><span className="kanban__card-actions">{childCount > 0 && <button className="kanban__icon-button" disabled={busy} aria-expanded={!childrenCollapsed} aria-label={`${childrenCollapsed ? 'Expand' : 'Collapse'} tasks under ${epic.title}`} onClick={() => toggleEpic(epic.id)}>{childrenCollapsed ? 'Expand' : 'Collapse'}</button>}{epic.boardId === board.id && <button className="kanban__icon-button" disabled={busy} aria-label={`${epic.archivedAt ? 'Restore' : 'Archive'} ${epic.title}`} onClick={() => onArchive(epic)}>{epic.archivedAt ? 'Restore' : 'Archive'}</button>}<OrderDisplay id={epic.id} order={epics.findIndex((item) => item.id === epic.id) + 1} totalCount={epics.length} updating={busy} move={reorderEpic} /></span></div>
+              <div className="kanban__card-footer"><span className="kanban__card-hint">Drag to order epics</span><span className="kanban__card-actions"><EpicModeActions devId="dzs2yn1" card={epic} modes={getEpicModes(epic)} busy={busy} onRun={onRunEpic} />{childCount > 0 && <button className="kanban__icon-button" disabled={busy} aria-expanded={!childrenCollapsed} aria-label={`${childrenCollapsed ? 'Expand' : 'Collapse'} tasks under ${epic.title}`} onClick={() => toggleEpic(epic.id)}>{childrenCollapsed ? 'Expand' : 'Collapse'}</button>}{epic.boardId === board.id && <button className="kanban__icon-button" disabled={busy} aria-label={`${epic.archivedAt ? 'Restore' : 'Archive'} ${epic.title}`} onClick={() => onArchive(epic)}>{epic.archivedAt ? 'Restore' : 'Archive'}</button>}<OrderDisplay id={epic.id} order={epics.findIndex((item) => item.id === epic.id) + 1} totalCount={epics.length} updating={busy} move={reorderEpic} /></span></div>
             </AttachmentDropCard></DevScope> : <span>Standalone tasks</span>}
           </th>
           {columns.map((column) => {

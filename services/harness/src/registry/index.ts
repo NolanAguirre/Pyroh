@@ -1,5 +1,5 @@
-import type { Decision, HarnessApi, PluginDefinition, RegistryKind, SavedModeDescriptor, Session, Workspace } from '../sdk'
-import { validateSavedDescriptor, validationError } from '../sdk'
+import type { Decision, HarnessApi, ModeSurface, PluginDefinition, RegistryKind, SavedModeDescriptor, Session, Workspace } from '../sdk'
+import { MODE_SURFACES, validateSavedDescriptor, validationError } from '../sdk'
 import * as builtins from './builtins'
 import { modeDefaults, normalizeMode, normalizeModelSettings } from './schema'
 import type { ModelSettingDescriptor, ModeEntry, ModeInput, Rule, Scope } from './schema'
@@ -201,10 +201,18 @@ export const describeMode = (entry: ModeEntry): unknown => {
   const { buildPrompt: _build, instructions, onComplete: _complete, launch: _launch, turnOverrides: _overrides, ...mode } = entry
   return withoutFunctions({ ...mode, instructions: typeof instructions === 'string' ? instructions : instructions ? '(function)' : null })
 }
-export const listAllowed = (workspace: Workspace | null, { provider }: ResolveOptions = {}) => {
+export const onSurface = (entry: { surfaces?: readonly string[] } | null | undefined, surface: ModeSurface): boolean =>
+  (entry?.surfaces || ['session']).includes(surface)
+// Without a surface every allowed mode is listed; each entry carries its surfaces.
+// A surface only narrows what is offered. Rules and policies decide what may run.
+export const listAllowed = (workspace: Workspace | null, { provider, surface }: ResolveOptions & { surface?: string } = {}) => {
+  if (surface !== undefined && !(MODE_SURFACES as readonly string[]).includes(surface)) {
+    throw validationError(`surface must be one of ${MODE_SURFACES.join(', ')}`)
+  }
   const resolved = resolve(workspace)
   return {
-    modes: resolved.modes.map(withDecision(resolved, 'mode', provider)).filter(mode => mode.decision.effect === 'allow').map(describeMode),
+    modes: resolved.modes.filter(mode => surface === undefined || onSurface(mode, surface as ModeSurface))
+      .map(withDecision(resolved, 'mode', provider)).filter(mode => mode.decision.effect === 'allow').map(describeMode),
     panels: resolved.panels.map(withDecision(resolved, 'panel', provider)).filter(panel => panel.decision.effect === 'allow'),
   }
 }

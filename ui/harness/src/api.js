@@ -367,6 +367,12 @@ const api = {
     const { id, machine } = splitId(workspaceId)
     return fetch(at(machine, `/api/workspaces/${encodeURIComponent(id)}/registry`)).then(json)
   },
+  // Allowed modes offered on one surface, such as kanban-epic.
+  getModes: (workspaceId, { surface, signal } = {}) => {
+    const { id, machine } = splitId(workspaceId)
+    const query = surface ? `?${new URLSearchParams({ surface })}` : ''
+    return fetch(at(machine, `/api/workspaces/${encodeURIComponent(id)}/modes${query}`), { signal }).then(json)
+  },
   listPromptAutomations: ({ signal } = {}) => fetch(at(null, '/api/prompt-automations'), { signal, cache: 'no-store' }).then(json),
   savePromptAutomation: (rule) => send('PUT', at(null, `/api/prompt-automations/${encodeURIComponent(rule.id)}`), rule).then(json),
   deletePromptAutomation: (id) => fetch(at(null, `/api/prompt-automations/${encodeURIComponent(id)}`), { method: 'DELETE' }).then(json),

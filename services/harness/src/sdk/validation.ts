@@ -1,7 +1,8 @@
-import type { CoreMode, ModelSettingDefinition, ModelSettingValue, PhasePipeline, PluginDefinition, PluginManifest, PluginMode, PromptDocument, PromptOverlay, PromptProvenance, RunOptions, SavedModeDescriptor } from './types'
+import type { CoreMode, ModeSurface, ModelSettingDefinition, ModelSettingValue, PhasePipeline, PluginDefinition, PluginManifest, PluginMode, PromptDocument, PromptOverlay, PromptProvenance, RunOptions, SavedModeDescriptor } from './types'
 
 export const SDK_VERSION = 1 as const
 export const CORE_MODES: readonly CoreMode[] = ['agent', 'ask', 'plan']
+export const MODE_SURFACES: readonly ModeSurface[] = ['session', 'kanban-epic']
 export const BOOLEAN_MODE_FIELDS = ['terse', 'delegationEligible', 'promptOptional', 'newSession', 'autoName', 'snapshot', 'savePlan', 'steerable'] as const
 const ID = /^[a-z0-9][a-z0-9-]*$/
 const UNSAFE_KEYS = new Set(['__proto__', 'prototype', 'constructor'])
@@ -178,6 +179,9 @@ export const validateMode = (value: unknown): PluginMode => {
   if (input.interaction !== undefined && !['turn', 'continuation', 'fork'].includes(String(input.interaction))) throw validationError(`${input.id}: invalid interaction`)
   for (const key of ['label', 'hint', 'sessionName', 'sendLabel', 'placeholder']) {
     if (input[key] != null) string(input[key], `${input.id}.${key}`)
+  }
+  if (input.surfaces !== undefined && (!Array.isArray(input.surfaces) || !input.surfaces.length || input.surfaces.some(surface => !MODE_SURFACES.includes(surface as ModeSurface)))) {
+    throw validationError(`${input.id}: surfaces must be a nonempty array of ${MODE_SURFACES.join(', ')}`)
   }
   if (input.instructions != null && typeof input.instructions !== 'string' && typeof input.instructions !== 'function') throw validationError(`${input.id}: instructions must be a string or function`)
   for (const key of ['buildPrompt', 'onComplete', 'launch']) {

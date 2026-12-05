@@ -189,19 +189,29 @@ router.patch('/workspaces/:id', async (req, res) => {
   }
 })
 
-// Allowed modes for the workspace, built-ins included.
-router.get('/workspaces/:id/modes', async (req, res) => {
-  const workspace = await Harness.getWorkspace(req.params.id)
-  if (!workspace) return res.status(404).json({ error: 'workspace not found' })
-  res.json({ modes: registry.listAllowed(workspace, { provider: req.query.provider }).modes })
-})
-
 // Registry: `GET` lists allowed modes and panels; `/explain` returns every
 // entry with its decision and the mode × tool matrix; `/rules` reads or
 // replaces the rule list. Without a workspace these use global scope.
 const providerQuery = (req) => (typeof req.query.provider === 'string' && req.query.provider) || undefined
 
+// `?surface=` narrows mode lists to one surface, such as session or kanban-epic.
+const listQuery = (req) => ({
+  provider: providerQuery(req),
+  surface: req.query.surface === undefined ? undefined : String(req.query.surface),
+})
+
 const sendError = (res, err) => res.status(err.status || 400).json({ error: err && err.message ? err.message : String(err) })
+
+// Allowed modes for the workspace, built-ins included.
+router.get('/workspaces/:id/modes', async (req, res) => {
+  const workspace = await Harness.getWorkspace(req.params.id)
+  if (!workspace) return res.status(404).json({ error: 'workspace not found' })
+  try {
+    res.json({ modes: registry.listAllowed(workspace, listQuery(req)).modes })
+  } catch (err) {
+    sendError(res, err)
+  }
+})
 
 router.get('/registry/mcp', require('../routes/getMcpRegistry'))
 router.put('/registry/mcp/services/:serviceId', require('../routes/putMcpService'))
@@ -213,7 +223,11 @@ router.delete('/workspaces/:id/registry/mcp/services/:serviceId', require('../ro
 router.patch('/workspaces/:id/registry/mcp/settings', require('../routes/patchMcpSettings'))
 
 router.get('/registry', (req, res) => {
-  res.json(registry.listAllowed(null, { provider: providerQuery(req) }))
+  try {
+    res.json(registry.listAllowed(null, listQuery(req)))
+  } catch (err) {
+    sendError(res, err)
+  }
 })
 
 router.get('/registry/explain', (req, res) => {
@@ -304,7 +318,11 @@ router.put('/registry/rules', (req, res) => {
 router.get('/workspaces/:id/registry', async (req, res) => {
   const workspace = await Harness.getWorkspace(req.params.id)
   if (!workspace) return res.status(404).json({ error: 'workspace not found' })
-  res.json(registry.listAllowed(workspace, { provider: providerQuery(req) }))
+  try {
+    res.json(registry.listAllowed(workspace, listQuery(req)))
+  } catch (err) {
+    sendError(res, err)
+  }
 })
 
 router.get('/workspaces/:id/registry/explain', async (req, res) => {

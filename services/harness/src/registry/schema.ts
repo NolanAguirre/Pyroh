@@ -1,4 +1,4 @@
-import type { CoreMode, Effect, ModelSettingDefinition, ModeBehavior, PluginDefinition, PluginManifest, PluginMode, RegistryKind } from '../sdk'
+import type { CoreMode, Effect, ModelSettingDefinition, ModeBehavior, ModeSurface, PluginDefinition, PluginManifest, PluginMode, RegistryKind } from '../sdk'
 import { BOOLEAN_MODE_FIELDS, record, validateMode, validatePlugin, validationError } from '../sdk'
 import { MODES } from './builtins'
 
@@ -22,6 +22,7 @@ export interface ModeEntry extends PluginMode {
   kind: 'turn' | 'plugin' | 'workflow'
   label: string
   tools: string[]
+  surfaces: ModeSurface[]
   turnOverrides?: ModeBehavior
   manifest?: PluginManifest
   scope?: Scope
@@ -68,6 +69,7 @@ export const modeDefaults = (raw: ModeInput): ModeEntry => {
     base: mode.base || 'agent',
     kind: mode.pipeline ? 'workflow' : mode.kind || 'plugin',
     tools: [...new Set([...(inherited.tools || []), ...(mode.tools || [])])],
+    surfaces: [...new Set(mode.surfaces || ['session' as const])],
     label,
   }
 }

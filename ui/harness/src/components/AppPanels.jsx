@@ -40,7 +40,7 @@ export const createPanelComponents = ({
     return <UsageView onBack={() => closePanel('usage')} />
   },
   kanban: () => {
-    return <KanbanView devId="c2yy0pk" workspace={workspace} providers={providers} onCreated={onCreated} onBack={() => closePanel('kanban')} />
+    return <KanbanView devId="c2yy0pk" workspace={workspace} workspaces={workspaces} providers={providers} onCreated={onCreated} onOpenSession={onOpenSession} onBack={() => closePanel('kanban')} />
   },
   analytics: () => (
     <AnalyticsView

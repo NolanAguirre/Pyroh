@@ -31,7 +31,8 @@ const createSpeechSessionApi = () => {
 
   const getModes = async (workspace, { signal } = {}) => {
     const { harness } = await request('/api/session-defaults', { machine: workspace.machine, signal })
-    const query = new URLSearchParams({ provider: harness.provider })
+    // Speech commands start ordinary sessions, so only composer modes apply.
+    const query = new URLSearchParams({ provider: harness.provider, surface: 'session' })
     const { modes } = await request(`/api/workspaces/${encodeURIComponent(workspace.id)}/modes?${query}`, { machine: workspace.machine, signal })
     return modes
   }

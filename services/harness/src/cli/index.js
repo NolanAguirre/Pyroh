@@ -16,7 +16,8 @@ Commands:
   workspace create [--name n] [--cwd dir]                 Create a workspace
   workspace list                                          List workspaces
   workspace show <wid>                                    Show a workspace
-  workspace modes <wid>                                   List the workspace's allowed modes
+  workspace modes <wid> [--surface s]                     List the workspace's allowed modes
+                                                          Surfaces: session | kanban-epic (default: all)
   session create --workspace <wid> [--provider p] [--model m]
                                                           Create a session in a workspace
                                                           Unspecified settings use external session defaults
@@ -278,10 +279,14 @@ const main = async (argv) => {
       }
       if (sub === 'modes') {
         const id = positionals[1]
-        if (!id) return fail('usage: harness workspace modes <wid>')
+        if (!id) return fail('usage: harness workspace modes <wid> [--surface s]')
         const workspace = await Harness.getWorkspace(id)
         if (!workspace) return fail(`workspace not found: ${id}`)
-        return print(registry.listAllowed(workspace).modes)
+        try {
+          return print(registry.listAllowed(workspace, { surface: flags.surface === undefined ? undefined : String(flags.surface) }).modes)
+        } catch (err) {
+          return fail(`workspace modes: ${err.message}`)
+        }
       }
       if (sub !== 'create') {
         return fail('usage: harness workspace create [--name n] [--cwd dir]')
