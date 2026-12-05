@@ -231,6 +231,7 @@ const NewSessionForm = ({
             <span className="field__label">Model</span>
             <DropdownTypeahead
               key={`${provider}:${model || ''}`}
+              filter
               defaultValue={model || ''}
               options={modelOptions.length ? modelOptions : [{ value: '', displayValue: 'default' }]}
               change={(value) => {
