@@ -21,7 +21,10 @@ const localHosts = new Set(['localhost', 'www.localhost', '127.0.0.1', '[::1]', 
 for (const { address } of Object.values(networkInterfaces()).flat().filter(Boolean)) {
   if (!address.includes('%')) localHosts.add(address.includes(':') ? `[${address}]` : address)
 }
-const defaultOrigins = [...localHosts].flatMap(host => [6060, 6015].map(port => `http://${host}:${port}`))
+const defaultOrigins = [
+  ...[...localHosts].flatMap(host => [6060, 6015].map(port => `http://${host}:${port}`)),
+  ...['app.home', 'localhost', '127.0.0.1', '[::1]'].flatMap(host => [`https://${host}:6443`, `https://${host}`])
+]
 const allowedOrigins = CHATGPT_ALLOWED_ORIGINS ? CHATGPT_ALLOWED_ORIGINS.split(',') : defaultOrigins
 
 export const config = {

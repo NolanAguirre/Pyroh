@@ -13,6 +13,7 @@ export default defineConfig({
   plugins: [componentLibrary(), react()],
   server: {
     host: HOST,
+    allowedHosts: ['app.home'],
     port: Number(PORT),
     strictPort: true,
     proxy: { '/analytics/api': { target: 'http://localhost:6006', changeOrigin: true } },

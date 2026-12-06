@@ -1,5 +1,6 @@
 .PHONY: services.terminal.install services.terminal.build services.terminal.start services.terminal.stop-host services.terminal.host services.terminal.help services.editor.install services.editor.build services.editor.start services.editor.help services.git.install services.git.build services.git.start services.git.help
 .PHONY: services.nats.start services.nats.help services.agent-spawn.install services.agent-spawn.build services.agent-spawn.start services.agent-spawn.help
+.PHONY: infrastructure.nginx.https infrastructure.nginx.https.disable infrastructure.nginx.help
 
 .PHONY: help install install.system install.js install.py start \
 	services.harness.install services.harness.start services.harness.cli services.harness.models services.harness.models.refresh services.harness.tool-stats services.harness.index.rebuild \
@@ -134,6 +135,9 @@ help: ## Show this help
 	@printf '%s\n' '  services.nginx.start             Start nginx in front of the harness stack'
 	@printf '%s\n' '  services.nginx.stop              Stop the harness nginx'
 	@printf '%s\n' '  services.nginx.reload            Reload the nginx config'
+	@printf '%s\n' '  infrastructure.nginx.https       Set up trusted local HTTPS (HTTPS_PORT=6443; no reload)'
+	@printf '%s\n' '  infrastructure.nginx.https.disable Remove generated HTTPS listener (no reload)'
+	@printf '%s\n' '  infrastructure.nginx.help        Show HTTPS prerequisites, trust and setup commands'
 	@printf '%s\n' '  services.nginx.status            Show whether nginx is running'
 	@printf '%s\n' '  services.nginx.test              Validate the nginx config'
 	@printf '%s\n' '  services.nginx.render            Render machines.json into nginx machine routing'
@@ -424,6 +428,15 @@ ui.analytics.build: ## Build the analytics UI
 
 services.nginx.start: ## Start nginx in front of the harness stack
 	$(MAKE) -C services/nginx start
+
+infrastructure.nginx.https: ## Generate local HTTPS certificates and nginx settings
+	$(MAKE) -C infrastructure/nginx https
+
+infrastructure.nginx.https.disable: ## Remove generated HTTPS settings without reloading nginx
+	$(MAKE) -C infrastructure/nginx https.disable
+
+infrastructure.nginx.help: ## Show local HTTPS setup help
+	$(MAKE) -C infrastructure/nginx help
 
 services.nginx.stop: ## Stop the harness nginx
 	$(MAKE) -C services/nginx stop
