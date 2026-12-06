@@ -77,7 +77,7 @@
   flex-wrap: wrap;
   gap: 0.5rem;
   padding: 0.375rem 0.5rem;
-  max-height: 35%;
+  max-height: 16rem;
   overflow-y: auto;
 }
 
@@ -98,6 +98,25 @@
 
 .editor-view--embedded .editor-status__root {
   display: none;
+}
+
+.editor-view--embedded .editor-view__main .split-pane--vertical > .split-pane__pane--first {
+  max-height: 55%;
+}
+
+.editor-view--embedded .editor-empty {
+  justify-content: flex-start;
+  padding: 0.75rem;
+  overflow-y: auto;
+}
+
+.editor-view--embedded .editor-empty__key {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.25rem;
+}
+
+.editor-view--embedded .editor-empty__key dt {
+  text-align: left;
 }
 
 .editor-status__error {

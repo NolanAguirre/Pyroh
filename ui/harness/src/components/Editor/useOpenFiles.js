@@ -42,7 +42,10 @@ const makeTab = (path, restored = false) => ({
 })
 
 const initialState = (workspaceId) => {
-  if (drafts.has(workspaceId)) return drafts.get(workspaceId)
+  if (drafts.has(workspaceId)) {
+    const draft = drafts.get(workspaceId)
+    return { ...draft, tabs: draft.tabs.map((tab) => ({ ...tab, saving: false })) }
+  }
   const { paths, active } = readSession(workspaceId)
   return {
     tabs: paths.map((path) => makeTab(path, true)),
