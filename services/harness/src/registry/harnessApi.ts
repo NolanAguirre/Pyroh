@@ -87,9 +87,9 @@ export const makeHarnessApi = (workspace: Workspace, source?: Session): HarnessA
       create: createSession,
       inspect: loadSession,
       resolveTarget: (sessionId, target) => harnessModule().resolveNewChatTarget(loadSession(sessionId), target),
-      continue: (sessionId, prompt, target, images) => {
+      continue: (sessionId, prompt, target, images, completion) => {
         loadSession(sessionId)
-        return harnessModule().continueInNewChat(sessionId, prompt, target, images)
+        return harnessModule().continueInNewChat(sessionId, prompt, target, images, completion)
       },
       fork: (sessionId, { prompt, forkRetryKey, promptProvenance, images, ...target } = {}) => {
         loadSession(sessionId)

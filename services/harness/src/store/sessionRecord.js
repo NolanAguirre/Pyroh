@@ -47,7 +47,7 @@ const writeSession = (next, writeDir) => {
   return next
 }
 
-const createSession = ({ workspaceId, provider, model, codex, grok, claude, summarySource, briefing = false, briefingPrune = false, briefingSource, kanbanTarget }, writeDir) => {
+const createSession = ({ workspaceId, provider, model, codex, grok, claude, summarySource, briefing = false, briefingPrune = false, briefingSource, kanbanTarget, continuationSource }, writeDir) => {
   if (!listProviders().includes(provider)) throw new Error(`unknown provider: ${provider}`)
   const providerOptions = provider === 'codex' ? { codex: normalizeCodexOptions(codex) }
     : provider === 'grok' ? { grok: normalizeGrokOptions(grok) }
@@ -72,9 +72,24 @@ const createSession = ({ workspaceId, provider, model, codex, grok, claude, summ
   if (kanbanTarget && (workspaceId !== workspaceStore.KANBAN_WORKSPACE_ID || summarySource || briefing || !kanbanTarget.boardId)) {
     throw new Error('Kanban requests require their internal session and target board')
   }
-  const id = summarySource
+  if (continuationSource && (!continuationSource.sessionId || !continuationSource.retryKey ||
+      summarySource || briefing || briefingPrune || kanbanTarget)) throw new Error('Invalid continuation source')
+  const id = continuationSource
+    ? `s_${crypto.createHash('sha256').update(JSON.stringify(['continuation', continuationSource.sessionId, continuationSource.retryKey])).digest('hex').slice(0, 32)}`
+    : summarySource
     ? `s_${crypto.createHash('sha256').update(`summary:${summarySource.sessionId}`).digest('hex').slice(0, 32)}`
     : briefing ? `s_${crypto.createHash('sha256').update(briefingSource ? `briefing:${briefingSource.jobId}` : 'harness-briefing').digest('hex').slice(0, 32)}` : genId('s')
+  // Completion retries reuse this identity even if the caller died before
+  // saving the newly created session in its handoff receipt.
+  if (continuationSource) {
+    const existing = loadSession(id, writeDir)
+    if (existing) {
+      if (existing.workspaceId !== workspaceId ||
+          existing.continuationSource?.sessionId !== continuationSource.sessionId ||
+          existing.continuationSource?.retryKey !== continuationSource.retryKey) throw new Error('Continuation session identity conflict')
+      return existing
+    }
+  }
   const now = Date.now()
   paths.rememberSession(id, workspaceId, writeDir)
   const session = {
@@ -93,6 +108,7 @@ const createSession = ({ workspaceId, provider, model, codex, grok, claude, summ
     ...(kanbanTarget ? { internalRole: 'kanban-assistant', kanbanTarget } : {}),
     ...providerOptions,
     cwd: workspace.cwd,
+    ...(continuationSource ? { continuationSource, sourceSessionId: continuationSource.sessionId } : {}),
     providerAgentId: null,
     name: null,
     status: 'idle',

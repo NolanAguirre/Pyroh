@@ -104,6 +104,10 @@ export interface RunResult {
   [key: string]: unknown
 }
 export interface SessionRun { session: Session; run: RunHandle }
+export interface CompletionContinuationOptions {
+  retryKey: string
+  runId: string
+}
 export interface PluginContext {
   workspace: Workspace
   session: Session
@@ -253,7 +257,7 @@ export interface HarnessApi {
     create(options?: SessionOptions): Session
     inspect(sessionId: string): Session
     resolveTarget(sourceSessionId: string, options?: SessionOptions): SessionTarget
-    continue(sourceSessionId: string, prompt: string, target?: SessionOptions, images?: ImageAttachment[]): MaybePromise<SessionRun>
+    continue(sourceSessionId: string, prompt: string, target?: SessionOptions, images?: ImageAttachment[], completion?: CompletionContinuationOptions): MaybePromise<SessionRun>
     fork(sourceSessionId: string, options?: Pick<RunOptions, 'prompt' | 'forkRetryKey' | 'promptProvenance' | 'images' | 'provider' | 'model' | 'codex' | 'grok' | 'claude'>): MaybePromise<RunHandle>
   }
   prompts: {

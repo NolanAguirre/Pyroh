@@ -214,7 +214,8 @@ const preparePluginSession = (sessionId, mode, options = {}) => {
   return preparePluginTurn(source, registry.requireMode(workspace, mode, { harness, provider: source.provider }), harness, options)
 }
 
-const continueInNewChat = (sourceSessionId, prompt, target, images) => {
+const continueInNewChat = (sourceSessionId, prompt, target, images, completion) => {
+  if (completion) return require('./completionContinuation').continueOnce(sourceSessionId, prompt, target, images, completion)
   const source = sessionStore.loadSession(sourceSessionId, config.writeDir)
   if (!source) throw Object.assign(new Error(`session not found: ${sourceSessionId}`), { status: 404 })
   images = imageStore.normalizeImages(sourceSessionId, images, config.writeDir)
