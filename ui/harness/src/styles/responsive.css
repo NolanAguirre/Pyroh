@@ -78,6 +78,13 @@
   .session-view__controls .button {
     width: 34px;
     height: 34px;
+    padding: 0;
+  }
+
+  .composer__actions .button,
+  .composer__queue-item .button {
+    padding-inline: 0.5rem;
+    min-width: 2.125rem;
   }
 
   .session-view__body,

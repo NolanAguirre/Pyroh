@@ -248,7 +248,7 @@ const api = {
   // Tags a record streamed from `sessionId`'s machine (SSE payloads).
   adoptSession: (sessionId, session) => tagSession(session, splitId(sessionId).machine),
   adoptSubmission: (sessionId, submission) => tagSubmission(submission, splitId(sessionId).machine),
-  getProviders: (workspaceId) => fetch(at(splitId(workspaceId).machine, '/api/providers')).then(json),
+  getProviders: (workspaceId) => fetch(at(splitId(workspaceId).machine, '/api/providers'), { cache: 'no-store' }).then(json),
   getSessionDefaults: (workspaceId) =>
     fetch(at(splitId(workspaceId).machine, '/api/session-defaults'), { cache: 'no-store' }).then(json),
   saveSessionDefaults: (config, workspaceId) =>

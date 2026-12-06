@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AudioDictationRecovery, Button, DevScope, ImageAttachments, Popup, SplitPane, useSubmitShortcut } from 'component-library'
 import { INPUT_COMMANDS, parseInputCommand } from 'prompt-triggers'
 import PromptInput from '../common/PromptInput'
+import ChatAction from '../common/ChatAction'
 import useSessionEvents from '../useSessionEvents'
 import api from '../api'
 import Transcript from './Transcript'
@@ -394,8 +395,8 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
         afterCreate={(created) => api.run(created.id, { prompt: `Implement this: \n${plan}`, mode: 'agent' })}
         onCreated={onCreated}
       />
-      <Button variant="primary" size="sm" devId="p6r2c9t">
-        Build plan in new session
+      <Button variant="primary" size="sm" devId="p6r2c9t" title="Build plan in new session">
+        <ChatAction icon={<Icon d={ICONS.resume} />}>Build plan in new session</ChatAction>
       </Button>
     </Popup>
   )
@@ -537,7 +538,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
                             aria-label={`Send queued message now: ${message.text}`}
                             devId="hqu9n3s"
                           >
-                            Send now
+                            <ChatAction icon={<Icon d={ICONS.send} />}>Send now</ChatAction>
                           </Button>
                           <Button
                             variant="ghost"
@@ -545,9 +546,10 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
                             disabled={busy}
                             onClick={act(() => api.removeQueuedMessage(sessionId, message.id))}
                             aria-label={`Remove queued message: ${message.text}`}
+                            title="Remove queued message"
                             devId="hqu7r2m"
                           >
-                            Remove
+                            <ChatAction icon={<Icon d={ICONS.remove} />}>Remove</ChatAction>
                           </Button>
                         </li>
                       </DevScope>
@@ -639,7 +641,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
                       title="PNG, JPEG, GIF or WebP · up to 5 images · 10 MiB each · paste or drop here"
                       aria-label="Attach images"
                     >
-                      <Icon d={ICONS.image} />
+                      <ChatAction icon={<Icon d={ICONS.image} />}>Attach images</ChatAction>
                     </button>
                     </DevScope>
                   )}
@@ -657,7 +659,9 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
                   title={readAloud.active && readAloud.mode === 'latest' ? readAloud.paused ? 'Resume reading the latest message' : 'Pause reading the latest message' : 'Read the latest chat message aloud'}
                   devId="hr7p3t9"
                 >
-                  {readAloud.active && readAloud.mode === 'latest' ? readAloud.paused ? 'Resume reading' : 'Pause reading' : 'Read aloud'}
+                  <ChatAction icon={<Icon d={readAloud.active && readAloud.mode === 'latest' ? readAloud.paused ? ICONS.resume : ICONS.pause : ICONS.read} />}>
+                    {readAloud.active && readAloud.mode === 'latest' ? readAloud.paused ? 'Resume reading' : 'Pause reading' : 'Read aloud'}
+                  </ChatAction>
                 </Button>
                 <Button
                   type="button"
@@ -669,11 +673,13 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
                   title={readAloud.active && readAloud.mode === 'full' ? readAloud.paused ? 'Resume reading the prompt and latest message' : 'Pause reading the prompt and latest message' : 'Read the first user prompt after rewriting, then the latest chat message aloud'}
                   devId="hr8f4r2"
                 >
-                  {readAloud.active && readAloud.mode === 'full' ? readAloud.paused ? 'Resume full' : 'Pause full' : 'Read full'}
+                  <ChatAction icon={<Icon d={readAloud.active && readAloud.mode === 'full' ? readAloud.paused ? ICONS.resume : ICONS.pause : ICONS.readFull} />}>
+                    {readAloud.active && readAloud.mode === 'full' ? readAloud.paused ? 'Resume full' : 'Pause full' : 'Read full'}
+                  </ChatAction>
                 </Button>
                 {readAloud.active && (
-                  <Button type="button" variant="danger" size="sm" onClick={readAloud.stop} aria-label="Stop reading and discard playback">
-                    Stop reading
+                  <Button type="button" variant="danger" size="sm" onClick={readAloud.stop} aria-label="Stop reading and discard playback" title="Stop reading and discard playback">
+                    <ChatAction icon={<Icon d={ICONS.stop} />}>Stop reading</ChatAction>
                   </Button>
                 )}
                 {canQueue && (
@@ -684,7 +690,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
                     title="Send after the current turn ends, without interrupting"
                     devId="hqu4s8n"
                   >
-                    Queue
+                    <ChatAction icon={<Icon d={ICONS.queue} />}>Queue</ChatAction>
                   </Button>
                 )}
                 <Button
@@ -692,10 +698,12 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
                   onClick={send}
                   loading={composerBusy}
                   disabled={composerBusy || sendDisabled || submission.requestBusy}
-                  title={inputCommand ? commandEntry?.description : nativeForkUnavailable ? modeHint : steering ? 'Interrupt the current turn and send' : undefined}
+                  title={inputCommand ? commandEntry?.description || commandEntry?.label || 'Run command' : nativeForkUnavailable ? modeHint : steering ? 'Interrupt the current turn and send' : active?.sendLabel || 'Send'}
                   devId="hr2t9h5"
                 >
-                  {inputCommand ? commandEntry?.label || 'Run command' : steering ? 'Send' : active?.sendLabel || 'Send'}
+                  <ChatAction icon={<Icon d={inputCommand ? ICONS.resume : ICONS.send} />}>
+                    {inputCommand ? commandEntry?.label || 'Run command' : steering ? 'Send' : active?.sendLabel || 'Send'}
+                  </ChatAction>
                 </Button>
                   <Button
                     type="button"
@@ -710,9 +718,13 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
                     aria-label={dictation.pending ? dictation.status : dictation.recording ? 'Stop and transcribe' : 'Start dictation'}
                     aria-busy={dictation.pending}
                   >
-                    <span className={`composer__mic${dictation.recording ? ' composer__mic--listening' : ''}`}>
-                      <Icon d={ICONS.mic} />
-                    </span>
+                    <ChatAction icon={(
+                      <span className={`composer__mic${dictation.recording ? ' composer__mic--listening' : ''}`}>
+                        <Icon d={ICONS.mic} />
+                      </span>
+                    )}>
+                      {dictation.pending ? dictation.status : dictation.recording ? 'Stop and transcribe' : 'Start dictation'}
+                    </ChatAction>
                   </Button>
               </div>
               </DevScope>
@@ -745,8 +757,8 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
               </DevScope>
             ) : null}
             {submission.pending && submission.error && (
-              <Button variant="secondary" size="sm" onClick={submission.retry} disabled={submission.requestBusy} devId="hr8s4r2">
-                Retry confirmation
+              <Button variant="secondary" size="sm" onClick={submission.retry} disabled={submission.requestBusy} devId="hr8s4r2" title="Retry confirmation">
+                <ChatAction icon={<Icon d={ICONS.retry} />}>Retry confirmation</ChatAction>
               </Button>
             )}
             {commandNotice ? <p className="hint" role="status">{commandNotice}</p> : null}

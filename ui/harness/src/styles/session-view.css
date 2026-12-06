@@ -112,14 +112,15 @@
 .session-view__controls {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 4px;
   flex-shrink: 0;
 }
 
 .session-view__controls .button {
-  width: 28px;
-  height: 28px;
-  padding: 0;
+  min-width: 1.75rem;
+  min-height: 1.75rem;
+  padding: 0.25rem 0.5rem;
 }
 
 .session-view__controls .button__label {

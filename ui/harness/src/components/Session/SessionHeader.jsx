@@ -1,5 +1,6 @@
 import { Badge, Button, DevScope, FolderIcon } from 'component-library'
 import { Icon, ICONS } from './icons'
+import ChatAction from '../../common/ChatAction'
 
 const STATUS_VARIANT = {
   idle: 'neutral',
@@ -61,7 +62,7 @@ const SessionHeader = ({ devId, session, status, isBusy, disconnected, busy, sid
         title="Pause"
         aria-label="Pause"
       >
-        <Icon d={ICONS.pause} />
+        <ChatAction icon={<Icon d={ICONS.pause} />}>Pause</ChatAction>
       </Button>
       <Button
         variant="secondary"
@@ -72,7 +73,7 @@ const SessionHeader = ({ devId, session, status, isBusy, disconnected, busy, sid
         title={disconnected ? 'Reconnect and resume' : 'Resume'}
         aria-label={disconnected ? 'Reconnect and resume' : 'Resume'}
       >
-        <Icon d={ICONS.resume} />
+        <ChatAction icon={<Icon d={ICONS.resume} />}>{disconnected ? 'Reconnect and resume' : 'Resume'}</ChatAction>
       </Button>
       <Button
         variant="danger"
@@ -83,7 +84,7 @@ const SessionHeader = ({ devId, session, status, isBusy, disconnected, busy, sid
         title="Stop"
         aria-label="Stop"
       >
-        <Icon d={ICONS.stop} />
+        <ChatAction icon={<Icon d={ICONS.stop} />}>Stop</ChatAction>
       </Button>
       <Button
         variant={sideOpen ? 'secondary' : 'ghost'}
@@ -93,7 +94,7 @@ const SessionHeader = ({ devId, session, status, isBusy, disconnected, busy, sid
         title={sideOpen ? 'Collapse inspector' : 'Expand inspector'}
         aria-label={sideOpen ? 'Collapse inspector' : 'Expand inspector'}
       >
-        <Icon d={ICONS.panel} />
+        <ChatAction icon={<Icon d={ICONS.panel} />}>{sideOpen ? 'Collapse inspector' : 'Expand inspector'}</ChatAction>
       </Button>
     </div>
   </header>
