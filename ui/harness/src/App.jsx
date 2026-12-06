@@ -102,6 +102,20 @@ const App = () => {
     go(activeWorkspaceId, activeId, { replace: true, file: nextFile || null })
   }, [go, activeWorkspaceId, activeId])
 
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return
+    const openNotification = event => {
+      if (event.data?.type !== 'harness-open-session') return
+      let target
+      try { target = new URL(event.data.url) } catch { return }
+      if (target.origin !== window.location.origin || target.pathname !== window.location.pathname) return
+      const selection = selectionFromUrl(target)
+      if (go(selection.workspaceId, selection.sessionId, { view: null, file: null, term: null })) showChat()
+    }
+    navigator.serviceWorker.addEventListener('message', openNotification)
+    return () => navigator.serviceWorker.removeEventListener('message', openNotification)
+  }, [go])
+
   const onTermChange = useCallback((nextTerm) => {
     go(activeWorkspaceId, activeId, { replace: true, term: nextTerm || null })
   }, [go, activeWorkspaceId, activeId])

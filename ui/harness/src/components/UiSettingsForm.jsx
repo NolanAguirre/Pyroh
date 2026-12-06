@@ -4,6 +4,7 @@ import api from '../api'
 import TtsVoiceSettings from '../common/TtsVoiceSettings'
 import { getTtsMode, getTtsSelection } from '../common/ttsMode'
 import WavenetSettings from './WavenetSettings'
+import PushNotificationSettings from './PushNotificationSettings'
 
 const MIN_TRANSCRIPT_FONT_SIZE = 12
 const MAX_TRANSCRIPT_FONT_SIZE = 24
@@ -131,6 +132,7 @@ const UiSettingsForm = ({ devId, transcriptFontSize, onTranscriptFontSize, maxSu
         </div>
         <div className="ui-settings__body">
         <div className="ui-settings__general">
+        <PushNotificationSettings />
         {toolSettings && <label className="field ui-settings__card">
           <span className="field__label">Open tools in the right sidebar</span>
           <FormToggle

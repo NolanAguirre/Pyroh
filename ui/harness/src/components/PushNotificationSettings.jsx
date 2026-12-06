@@ -1,0 +1,104 @@
+import { useEffect, useRef, useState } from 'react'
+import { Button } from 'component-library'
+import api from '../api'
+import { applicationServerKey, keyMatches, pushUnavailableReason, registerPushWorker } from '../common/pushNotifications'
+
+const PushNotificationSettings = () => {
+  const [device, setDevice] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [reload, setReload] = useState(0)
+  const active = useRef(false)
+  const unavailable = pushUnavailableReason()
+  const denied = 'Notification' in window && Notification.permission === 'denied'
+
+  useEffect(() => {
+    if (unavailable) return
+    let cancelled = false
+    setDevice(null)
+    setError('')
+    Promise.all([registerPushWorker(), api.getPushConfig()])
+      .then(async ([registration, config]) => {
+        const subscription = await registration.pushManager.getSubscription()
+        const status = subscription ? await api.getPushSubscription(subscription.endpoint) : { enabled: false }
+        if (!cancelled) setDevice({ registration, config, subscription, enabled: status.enabled })
+      })
+      .catch(err => { if (!cancelled) setError(err.message || 'Could not load notification settings.') })
+    return () => { cancelled = true }
+  }, [unavailable, reload])
+
+  const enable = async () => {
+    if (!device || active.current) return
+    active.current = true
+    setBusy(true)
+    setError('')
+    let subscription = device.subscription
+    let created = false
+    try {
+      // Keep the permission request in the user's click, before any network work.
+      const permission = await Notification.requestPermission()
+      if (permission !== 'granted') throw new Error('Notifications were not allowed. You can change this in browser settings.')
+      if (subscription && !keyMatches(subscription, device.config.publicKey)) {
+        await api.deletePushSubscription(subscription.endpoint)
+        if (!(await subscription.unsubscribe())) throw new Error('Could not replace the old subscription. Reload and try again.')
+        subscription = null
+      }
+      if (!subscription) {
+        subscription = await device.registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: applicationServerKey(device.config.publicKey),
+        })
+        created = true
+      }
+      await api.savePushSubscription(subscription.toJSON(), device.config.machine)
+      setDevice(current => ({ ...current, subscription, enabled: true }))
+    } catch (err) {
+      if (created) await subscription.unsubscribe().catch(() => {})
+      setDevice(current => ({ ...current, subscription: created ? null : subscription, enabled: false }))
+      setError(err.message || 'Could not enable notifications.')
+    } finally {
+      active.current = false
+      setBusy(false)
+    }
+  }
+
+  const disable = async () => {
+    if (!device?.subscription || active.current) return
+    active.current = true
+    setBusy(true)
+    setError('')
+    try {
+      await api.deletePushSubscription(device.subscription.endpoint)
+      setDevice(current => ({ ...current, enabled: false }))
+      if (!(await device.subscription.unsubscribe())) throw new Error('Alerts are disabled. Reload to clear the browser subscription.')
+      setDevice(current => ({ ...current, subscription: null }))
+    } catch (err) {
+      setError(err.message || 'Could not disable notifications.')
+    } finally {
+      active.current = false
+      setBusy(false)
+    }
+  }
+
+  const enabled = device?.enabled && !denied && keyMatches(device.subscription, device.config.publicKey)
+  return (
+    <div className="field ui-settings__card">
+      <span className="field__label">Agent notifications on this device</span>
+      <span className="hint">Notify when an agent on this server finishes and becomes idle, including while Harness is closed. Session names appear in alerts.</span>
+      {unavailable ? <span className="hint">{unavailable}</span> : <>
+        <span className="hint" role="status">{busy ? 'Saving…' : enabled ? 'Enabled for this browser.' : device ? 'Disabled for this browser.' : 'Loading…'}</span>
+        {denied && <span className="hint">Notifications are blocked. Allow them in browser or system settings, then reload.</span>}
+        <div className="row">
+          <Button type="button" variant="secondary" size="sm" disabled={busy || !device || (!device.enabled && denied)} onClick={device?.enabled ? disable : enable}>
+            {device?.enabled ? 'Disable notifications' : 'Enable notifications'}
+          </Button>
+          {error && <Button type="button" variant="secondary" size="sm" disabled={busy} onClick={() => setReload(value => value + 1)}>Reload settings</Button>}
+        </div>
+        {device?.enabled && !enabled && !denied && <span className="hint">The server key changed. Disable notifications, then enable them again.</span>}
+      </>}
+      {error && <span className="hint hint--error" role="alert">{error}</span>}
+    </div>
+  )
+}
+
+export default PushNotificationSettings

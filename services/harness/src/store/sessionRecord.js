@@ -42,6 +42,12 @@ const withResolvedCwdAsync = async (session, writeDir, workspaces) => {
 const writeSession = (next, writeDir) => {
   next = withAncestry(next, writeDir)
   const file = paths.sessionFile(next.id, writeDir)
+  // The idle event and session state share one atomic write. Delivery is separate.
+  try {
+    next = require('./idleNotifications').capture(readJson(file, null), next)
+  } catch (err) {
+    process.stderr.write(`idle notification capture: ${err.code || 'unavailable'}\n`)
+  }
   writeJson(file, next)
   sessionIndex.upsert(next, fs.statSync(file).mtimeMs, writeDir)
   return next

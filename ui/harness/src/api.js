@@ -205,6 +205,16 @@ const mcpUrl = (workspaceId, suffix = '') => {
 }
 
 const api = {
+  getPushConfig: async () => {
+    const [push, machines] = await Promise.all([
+      fetch(at(null, '/api/push/config'), { cache: 'no-store' }).then(json),
+      loadMachines(),
+    ])
+    return { ...push, machine: machines.self && machines.machines.includes(machines.self) ? machines.self : null }
+  },
+  getPushSubscription: endpoint => post(at(null, '/api/push/subscriptions/status'), { endpoint }),
+  savePushSubscription: (subscription, machine, { refreshOnly = false } = {}) => send('PUT', at(null, '/api/push/subscriptions'), { subscription, machine, refreshOnly }).then(json),
+  deletePushSubscription: endpoint => send('DELETE', at(null, '/api/push/subscriptions'), { endpoint }).then(json),
   ...createVoiceClient({ voiceBaseUrl: at(null, '/api/voice'), getUiSettings: options => api.getUiSettings(options) }),
   getSetup: ({ signal } = {}) =>
     fetch(at(null, '/api/setup'), { signal, cache: 'no-store' }).then(json),

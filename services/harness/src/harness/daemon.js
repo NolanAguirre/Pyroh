@@ -158,7 +158,11 @@ const runDaemon = async ({ sessionId, runId, action, mode }) => {
       sessionStore.updateRun(sessionId, runId, { endedAt: Date.now(), ...patch }, writeDir)
       questionStore.cancelPending(sessionId, runId, writeDir)
       if (sessionStatus) {
-        sessionStore.updateSession(sessionId, { status: sessionStatus, ...sessionExtra }, writeDir)
+        sessionStore.updateSession(sessionId, {
+          status: sessionStatus,
+          pushCompletionRunId: patch.status === 'completed' ? runId : null,
+          ...sessionExtra,
+        }, writeDir)
       }
       clearControl(sessionId, writeDir)
       removePid(sessionId, writeDir)

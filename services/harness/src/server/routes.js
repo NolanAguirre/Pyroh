@@ -27,6 +27,11 @@ const remotes = require('./remotes')
 
 const router = express.Router()
 
+router.get('/push/config', require('../routes/getPushConfig'))
+router.post('/push/subscriptions/status', require('../routes/getPushSubscription'))
+router.put('/push/subscriptions', require('../routes/savePushSubscription'))
+router.delete('/push/subscriptions', require('../routes/deletePushSubscription'))
+
 router.get('/usage', require('../routes/getUsage'))
 
 router.get('/briefing', require('../routes/getBriefing'))

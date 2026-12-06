@@ -101,6 +101,10 @@ const runMaintenance = () => {
     await require('../harness/delegation').recover()
   })
   schedule('run after', 1000, () => require('../harness/runAfter').pump())
+  schedule('idle notifications', 5000, async () => {
+    await initiallyReconciled
+    await require('../store/pushNotifications').pump(config.writeDir)
+  })
   schedule('queued messages', 1000, () => require('../harness/queuedMessages').pump())
   schedule('session summaries', 30000, async () => {
     await initiallyReconciled

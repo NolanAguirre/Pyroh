@@ -23,7 +23,8 @@
     "@cursor/sdk": "1.0.30",
     "express": "5.2.1",
     "nats": "2.29.3",
-    "tsx": "^4.20.6"
+    "tsx": "^4.20.6",
+    "web-push": "^4.0.0"
   },
   "exports": {
     ".": "./index.js",
