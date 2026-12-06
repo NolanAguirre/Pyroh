@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { randomUUID } from 'component-library'
 import api from '../../api'
 
 const storageKey = (sessionId) => `harness.promptSubmission.${sessionId}`
@@ -102,7 +103,7 @@ const usePromptSubmission = ({ sessionId, submissions, connected, onSuccess }) =
 
   const submit = (request, context) => {
     if (pendingRef.current || sending.current) return
-    const next = { request: { ...request, id: crypto.randomUUID() }, context, received: false }
+    const next = { request: { ...request, id: randomUUID() }, context, received: false }
     updatePending(next)
     void transmit(next)
   }

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { AudioDictationRecovery, Button, DevScope, ImageAttachments, Popup, SplitPane, useSubmitShortcut } from 'component-library'
+import { AudioDictationRecovery, Button, DevScope, ImageAttachments, Popup, SplitPane, randomUUID, useSubmitShortcut } from 'component-library'
 import { INPUT_COMMANDS, parseInputCommand } from 'prompt-triggers'
 import PromptInput from '../common/PromptInput'
 import ChatAction from '../common/ChatAction'
@@ -350,7 +350,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
         const imagesKey = attachments.images.map((image) => `${image.sessionId}:${image.id}`).join(',')
         const targetKey = JSON.stringify(spawnTarget)
         const retry = saved?.prompt === prompt && (saved.imagesKey || '') === imagesKey && saved.targetKey === targetKey
-          ? saved : { prompt, imagesKey, targetKey, key: crypto.randomUUID() }
+          ? saved : { prompt, imagesKey, targetKey, key: randomUUID() }
         forkRetry.current = { sessionId, retry }
         saveForkRetry(sessionId, retry)
         request.forkRetryKey = retry.key
