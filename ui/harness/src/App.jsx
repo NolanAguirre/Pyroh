@@ -37,7 +37,7 @@ import api from './api'
 import './App.css'
 
 const HARNESS_WORKSPACE = { name: 'harness', cwdPatterns: [/\/harness\/?$/], label: 'harness' }
-const harnessPlugin = createHarnessPlugin({ speech: { tts: true }, client: api, workspace: HARNESS_WORKSPACE })
+const harnessPlugin = createHarnessPlugin({ client: api, workspace: HARNESS_WORKSPACE })
 const MOBILE_QUERY = '(max-width: 768px)'
 
 // Saved composer state is replayed when a session loads, so a bad entry can break every load.
