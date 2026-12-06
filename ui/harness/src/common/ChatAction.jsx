@@ -4,7 +4,7 @@ const ChatAction = ({ icon, children }) => {
   return (
     <span className="chat-action">
       {icon}
-      <span className="chat-action__label">{children}</span>
+      {children ? <span className="chat-action__label">{children}</span> : null}
     </span>
   )
 }

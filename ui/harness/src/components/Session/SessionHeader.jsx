@@ -62,7 +62,7 @@ const SessionHeader = ({ devId, session, status, isBusy, disconnected, busy, sid
         title="Pause"
         aria-label="Pause"
       >
-        <ChatAction icon={<Icon d={ICONS.pause} />}>Pause</ChatAction>
+        <ChatAction icon={<Icon d={ICONS.pause} />} />
       </Button>
       <Button
         variant="secondary"
@@ -73,7 +73,7 @@ const SessionHeader = ({ devId, session, status, isBusy, disconnected, busy, sid
         title={disconnected ? 'Reconnect and resume' : 'Resume'}
         aria-label={disconnected ? 'Reconnect and resume' : 'Resume'}
       >
-        <ChatAction icon={<Icon d={ICONS.resume} />}>{disconnected ? 'Reconnect and resume' : 'Resume'}</ChatAction>
+        <ChatAction icon={<Icon d={ICONS.resume} />} />
       </Button>
       <Button
         variant="danger"
@@ -84,7 +84,7 @@ const SessionHeader = ({ devId, session, status, isBusy, disconnected, busy, sid
         title="Stop"
         aria-label="Stop"
       >
-        <ChatAction icon={<Icon d={ICONS.stop} />}>Stop</ChatAction>
+        <ChatAction icon={<Icon d={ICONS.stop} />} />
       </Button>
       <Button
         variant={sideOpen ? 'secondary' : 'ghost'}
@@ -94,7 +94,7 @@ const SessionHeader = ({ devId, session, status, isBusy, disconnected, busy, sid
         title={sideOpen ? 'Collapse inspector' : 'Expand inspector'}
         aria-label={sideOpen ? 'Collapse inspector' : 'Expand inspector'}
       >
-        <ChatAction icon={<Icon d={ICONS.panel} />}>{sideOpen ? 'Collapse inspector' : 'Expand inspector'}</ChatAction>
+        <ChatAction icon={<Icon d={ICONS.panel} />} />
       </Button>
     </div>
   </header>
