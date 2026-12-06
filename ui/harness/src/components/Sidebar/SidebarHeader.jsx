@@ -21,10 +21,11 @@ const PANEL_DEV_IDS = {
   memories: 'm7e4q2z',
 }
 
-// Workspace create, settings panels, setup, file breakdown, memories, and registry live in the more menu.
-const MENU_PANEL_IDS = ['code-stats', 'memories', 'registry']
+// Workspace create, settings panels, setup, council, file breakdown, memories, and registry live in the more menu.
+const MENU_PANEL_IDS = ['council', 'code-stats', 'memories', 'registry']
 
 const MENU_PANEL_DESCRIPTIONS = {
+  council: 'Configure and run a council',
   'code-stats': 'Inspect file sizes, line counts, and split candidates',
   memories: 'Browse and manage stored agent memories',
   registry: 'Configure modes, panels, and prompt automations',
