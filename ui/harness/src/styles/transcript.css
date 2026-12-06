@@ -407,6 +407,39 @@
   box-shadow: inset 0 -1px rgba(63, 185, 80, 0.45);
 }
 
+.tx__prompt-group {
+  border: 1px solid var(--border);
+  border-radius: 0.25rem;
+  overflow: hidden;
+}
+
+.tx__prompt-group > .fold {
+  border: none;
+  border-radius: 0;
+}
+
+.tx__prompt-group > .fold > .fold__trigger {
+  padding: 0.375rem 0.5rem;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: 0.6875rem;
+}
+
+.tx__prompt-group > .fold > .fold__trigger:hover {
+  background: rgba(127, 127, 127, 0.12);
+}
+
+.tx__prompt-group > .fold > .fold__content--open {
+  max-height: none;
+}
+
+.tx__prompt-group-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+}
+
 .tx__prompt-text {
   font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
   tab-size: 4;

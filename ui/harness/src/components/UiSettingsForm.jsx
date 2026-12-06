@@ -5,6 +5,7 @@ import TtsVoiceSettings from '../common/TtsVoiceSettings'
 import { getTtsMode, getTtsSelection } from '../common/ttsMode'
 import WavenetSettings from './WavenetSettings'
 import PushNotificationSettings from './PushNotificationSettings'
+import { promptGrouping, usePromptGrouping } from '../common/promptGrouping'
 
 const MIN_TRANSCRIPT_FONT_SIZE = 12
 const MAX_TRANSCRIPT_FONT_SIZE = 24
@@ -27,6 +28,9 @@ const UiSettingsForm = ({ devId, transcriptFontSize, onTranscriptFontSize, maxSu
   const [briefingSettingsLoading, setBriefingSettingsLoading] = useState(true)
   const [briefingSettingsSaving, setBriefingSettingsSaving] = useState(false)
   const [briefingSettingsError, setBriefingSettingsError] = useState('')
+  const groupIncludedPrompts = usePromptGrouping()
+  const [groupingSaving, setGroupingSaving] = useState(false)
+  const [groupingError, setGroupingError] = useState('')
 
   useEffect(() => {
     let cancelled = false
@@ -123,6 +127,19 @@ const UiSettingsForm = ({ devId, transcriptFontSize, onTranscriptFontSize, maxSu
     }
   }
 
+  const changeGroupIncludedPrompts = async (next) => {
+    if (groupingSaving) return
+    setGroupingSaving(true)
+    setGroupingError('')
+    try {
+      await promptGrouping.set(next)
+    } catch (err) {
+      setGroupingError(err.message || String(err))
+    } finally {
+      setGroupingSaving(false)
+    }
+  }
+
   return (
     <DevScope id={devId} state={{ transcriptFontSize, maxSubagentDepth, ttsSpeed, ttsMode, ttsVoice, ttsSpeakerId, audioAutoSubmit, spellcheckAvailable, spellcheckEnabled, namingAvailable, sessionNaming, briefingSystemPrompts }}>
       <form className="ui-settings" onSubmit={(event) => event.preventDefault()}>
@@ -176,6 +193,18 @@ const UiSettingsForm = ({ devId, transcriptFontSize, onTranscriptFontSize, maxSu
           <span className="hint">Include detailed briefing instructions for format, comparisons, and coverage. Applies to the next requested briefing. Earlier instructions remain in its conversation history.</span>
           {briefingSettingsError ? <span className="hint hint--error" role="alert">{briefingSettingsError}</span> : null}
         </label>
+        <DevScope id="g7p2k4r" state={{ groupIncludedPrompts }}>
+          <label className="field ui-settings__card">
+            <span className="field__label">Group included prompts</span>
+            <FormToggle
+              aria-label="Group included prompts"
+              disabled={groupingSaving}
+              field={{ value: groupIncludedPrompts, onChange: (event) => changeGroupIncludedPrompts(event.target.checked) }}
+            />
+            <span className="hint">Show harness instructions, added context, and rewrites in one drop-down under your message.</span>
+            {groupingError ? <span className="hint hint--error" role="alert">{groupingError}</span> : null}
+          </label>
+        </DevScope>
         <label className="field ui-settings__card">
           <span className="field__label">Audio auto-submit</span>
           <FormToggle
