@@ -9,7 +9,7 @@ import createChatApi from './common/chatApi.js'
 import { ICONS } from '../../harness/src/components/Sidebar/icons.jsx'
 
 const HARNESS_WORKSPACE = { name: 'harness', cwdPatterns: [/\/harness\/?$/], label: 'harness' }
-const harnessPlugin = createHarnessPlugin({ speech: true, baseUrl: '/harness/api', workspace: HARNESS_WORKSPACE })
+const harnessPlugin = createHarnessPlugin({ speech: { tts: true }, baseUrl: '/harness/api', workspace: HARNESS_WORKSPACE })
 const api = createChatApi()
 const ROUTE_BASE = '/chatgpt'
 const TABS = ['chat', 'files', 'settings']

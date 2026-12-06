@@ -1,5 +1,4 @@
-import { getTtsMode, getTtsPath, getTtsSelection, getWavenetOptions } from './common/ttsMode'
-import { decodeSpeech } from 'component-library'
+import { createVoiceClient } from 'component-library'
 
 const fail = async (res) => {
   let body = null
@@ -206,6 +205,7 @@ const mcpUrl = (workspaceId, suffix = '') => {
 }
 
 const api = {
+  ...createVoiceClient({ voiceBaseUrl: at(null, '/api/voice'), getUiSettings: options => api.getUiSettings(options) }),
   getSetup: ({ signal } = {}) =>
     fetch(at(null, '/api/setup'), { signal, cache: 'no-store' }).then(json),
   initializeSetup: () => post(at(null, '/api/setup/initialize')),
@@ -287,45 +287,11 @@ const api = {
       signal,
     }).then(json)
   },
-  getUiSettings: async () => {
+  getUiSettings: async ({ signal } = {}) => {
     await uiSettingsSave.catch(() => {})
-    return fetch(at(null, '/api/ui'), { cache: 'no-store' }).then(json)
+    return fetch(at(null, '/api/ui'), { signal, cache: 'no-store' }).then(json)
   },
   getConfig: () => fetch(at(null, '/api/config')).then(json),
-  getVoiceConfig: ({ signal } = {}) => fetch(at(null, '/api/voice/config'), { signal, cache: 'no-store' }).then(json),
-  getTtsVoices: async ({ signal } = {}) => {
-    await uiSettingsSave
-    const [{ settings }, config] = await Promise.all([
-      fetch(at(null, '/api/ui'), { signal, cache: 'no-store' }).then(json),
-      fetch(at(null, '/api/voice/config'), { signal, cache: 'no-store' }).then(json),
-    ])
-    const mode = getTtsMode(settings, config)
-    return fetch(at(null, getTtsPath(mode, 'voices')), { signal, cache: 'no-store' }).then(json)
-  },
-  synthesizeSpeech: async (text, { signal, cursor } = {}) => {
-    await uiSettingsSave
-    const [{ settings }, config] = await Promise.all([
-      fetch(at(null, '/api/ui'), { signal, cache: 'no-store' }).then(json),
-      fetch(at(null, '/api/voice/config'), { signal, cache: 'no-store' }).then(json),
-    ])
-    const mode = getTtsMode(settings, config)
-    const savedSpeed = settings?.ttsSpeed
-    const speed = Number.isFinite(savedSpeed) && savedSpeed >= 0.5 && savedSpeed <= 2 ? savedSpeed : 1
-    return fetch(at(null, getTtsPath(mode, 'speech/aligned')), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, cursor, speed, ...getTtsSelection(settings, mode), ...getWavenetOptions(settings, mode) }),
-      signal,
-    }).then(json).then(result => decodeSpeech(result, text))
-  },
-  transcribeAudio: async (audio, { signal } = {}) => {
-    return fetch(at(null, '/api/voice/transcriptions'), {
-      method: 'POST',
-      headers: { 'Content-Type': audio.type },
-      body: audio,
-      signal,
-    }).then(json)
-  },
   setUiSettings: (patch) => {
     uiSettingsSave = uiSettingsSave
       .catch(() => {})

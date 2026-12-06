@@ -1,5 +1,4 @@
-import { getTtsMode, getTtsPath, getTtsSelection, getWavenetOptions } from '../../../harness/src/common/ttsMode'
-import { decodeSpeech } from 'component-library'
+import { createVoiceClient } from 'component-library'
 
 const CHATGPT_FONT_SIZE_EVENT = 'chatgpt-transcript-font-size'
 const CHATGPT_AUDIO_AUTO_SUBMIT_EVENT = 'chatgpt-audio-auto-submit'
@@ -53,24 +52,6 @@ const createChatApi = () => {
 
   const exportUrl = id => `${base}/conversations/${encodeURIComponent(id)}/export`
 
-  const transcribeAudio = async (audio, { signal } = {}) => {
-    const response = await fetch('/api/voice/transcriptions', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'Content-Type': audio.type },
-      body: audio,
-      signal,
-    })
-    const result = await response.json().catch(() => ({}))
-    if (!response.ok) {
-      const error = new Error(typeof result.error === 'string' ? result.error : 'Audio transcription failed.')
-      error.status = response.status
-      error.body = result
-      throw error
-    }
-    return result
-  }
-
   const requestUiSettings = async (options = {}) => {
     const response = await fetch('/harness/api/ui', {
       cache: 'no-store',
@@ -108,19 +89,7 @@ const createChatApi = () => {
     return settings
   }
 
-  const getVoiceResource = async (path, { signal } = {}) => {
-    const response = await fetch(path, { signal, cache: 'no-store', credentials: 'same-origin' })
-    const result = await response.json().catch(() => ({}))
-    if (!response.ok) throw new Error(typeof result.error === 'string' ? result.error : 'Could not load speech configuration.')
-    return result
-  }
-
-  const getVoiceConfig = options => getVoiceResource('/api/voice/config', options)
-
-  const getTtsVoices = async (options = {}) => {
-    const [settings, config] = await Promise.all([getUiSettings(options), getVoiceConfig(options)])
-    return getVoiceResource(getTtsPath(getTtsMode(settings, config), 'voices'), options)
-  }
+  const voice = createVoiceClient({ getUiSettings, speedSetting: 'chatgptTtsSpeed', playbackSpeed: true })
 
   const saveChatgptTranscriptFontSize = (size, options = {}) => {
     uiSettingsSave = uiSettingsSave.catch(() => {}).then(() => requestUiSettings({
@@ -135,33 +104,7 @@ const createChatApi = () => {
     return uiSettingsSave
   }
 
-  const synthesizeSpeech = async (text, { signal, cursor } = {}) => {
-    const [settings, config] = await Promise.all([
-      getUiSettings({ signal }),
-      fetch('/api/voice/config', { signal, cache: 'no-store', credentials: 'same-origin' }).then(async response => {
-        const result = await response.json().catch(() => ({}))
-        if (!response.ok) throw new Error(typeof result.error === 'string' ? result.error : 'Could not load speech configuration.')
-        return result
-      }),
-    ])
-    const mode = getTtsMode(settings, config)
-    const savedSpeed = settings?.chatgptTtsSpeed
-    const playbackRate = Number.isFinite(savedSpeed) && savedSpeed >= 0.5 && savedSpeed <= 2 ? savedSpeed : 1
-    const response = await fetch(getTtsPath(mode, 'speech/aligned'), {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, cursor, speed: 1, ...getTtsSelection(settings, mode), ...getWavenetOptions(settings, mode) }),
-      signal,
-    })
-    if (!response.ok) {
-      const result = await response.json().catch(() => ({}))
-      throw new Error(typeof result.error === 'string' ? result.error : 'Could not prepare speech.')
-    }
-    return { ...decodeSpeech(await response.json(), text), playbackRate }
-  }
-
-  return { get, post, sendMessage, uploadAttachment, downloadAttachment, exportUrl, transcribeAudio, synthesizeSpeech, getUiSettings, setUiSettings, getVoiceConfig, getTtsVoices, saveChatgptTtsSpeed, saveChatgptTranscriptFontSize, saveChatgptAudioAutoSubmit }
+  return { ...voice, get, post, sendMessage, uploadAttachment, downloadAttachment, exportUrl, getUiSettings, setUiSettings, saveChatgptTtsSpeed, saveChatgptTranscriptFontSize, saveChatgptAudioAutoSubmit }
 }
 
 export default createChatApi
