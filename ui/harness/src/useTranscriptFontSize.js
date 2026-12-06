@@ -12,6 +12,10 @@ const useTranscriptFontSize = () => {
   const [ttsSelectionSaving, setTtsSelectionSaving] = useState(false)
   const [audioAutoSubmit, setAudioAutoSubmit] = useState(false)
   const [audioAutoSubmitSaving, setAudioAutoSubmitSaving] = useState(false)
+  const [inPageTools, setInPageTools] = useState(true)
+  const [inPageToolsSaving, setInPageToolsSaving] = useState(false)
+  const inPageToolsTouched = useRef(false)
+  const inPageToolsBusy = useRef(false)
   const [settingsError, setSettingsError] = useState('')
   const transcriptFontTouched = useRef(false)
   const maxSubagentDepthTouched = useRef(false)
@@ -28,6 +32,7 @@ const useTranscriptFontSize = () => {
       .getUiSettings()
       .then(({ settings }) => {
         if (cancelled || !settings) return
+        if (!inPageToolsTouched.current) setInPageTools(settings.inPageTools ?? true)
         if (!transcriptFontTouched.current && Number.isInteger(settings.transcriptFontSize)) {
           setTranscriptFontSize(settings.transcriptFontSize)
         }
@@ -56,6 +61,23 @@ const useTranscriptFontSize = () => {
       cancelled = true
     }
   }, [])
+
+  const changeInPageTools = async (next) => {
+    if (typeof next !== 'boolean' || inPageToolsBusy.current) return
+    inPageToolsTouched.current = true
+    inPageToolsBusy.current = true
+    setInPageToolsSaving(true)
+    setSettingsError('')
+    try {
+      const { settings } = await api.setUiSettings({ inPageTools: next })
+      setInPageTools(settings.inPageTools ?? true)
+    } catch (err) {
+      setSettingsError(err.message || String(err))
+    } finally {
+      inPageToolsBusy.current = false
+      setInPageToolsSaving(false)
+    }
+  }
 
   const saveSetting = (patch) => {
     const field = Object.keys(patch)[0]
@@ -156,7 +178,7 @@ const useTranscriptFontSize = () => {
     }
   }
 
-  return { transcriptFontSize, changeTranscriptFontSize, maxSubagentDepth, changeMaxSubagentDepth, ttsSpeed, changeTtsSpeed, ttsMode, changeTtsMode, ttsVoice, ttsSpeakerId, changeTtsSelection, ttsSelectionSaving, audioAutoSubmit, changeAudioAutoSubmit, audioAutoSubmitSaving, settingsError }
+  return { toolSettings: { inPageTools, onInPageTools: changeInPageTools, inPageToolsSaving }, transcriptFontSize, changeTranscriptFontSize, maxSubagentDepth, changeMaxSubagentDepth, ttsSpeed, changeTtsSpeed, ttsMode, changeTtsMode, ttsVoice, ttsSpeakerId, changeTtsSelection, ttsSelectionSaving, audioAutoSubmit, changeAudioAutoSubmit, audioAutoSubmitSaving, settingsError }
 }
 
 export default useTranscriptFontSize

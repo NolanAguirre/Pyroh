@@ -104,6 +104,7 @@ const MoreMenu = ({
   audioAutoSubmit,
   onAudioAutoSubmit,
   audioAutoSubmitSaving,
+  toolSettings,
   settingsError,
   hotkeySettings,
 }) => {
@@ -146,6 +147,7 @@ const MoreMenu = ({
             audioAutoSubmit={audioAutoSubmit}
             onAudioAutoSubmit={onAudioAutoSubmit}
             audioAutoSubmitSaving={audioAutoSubmitSaving}
+            toolSettings={toolSettings}
             error={settingsError}
           />
         </MenuPopup>
@@ -216,6 +218,7 @@ const SidebarHeader = ({
   audioAutoSubmit,
   onAudioAutoSubmit,
   audioAutoSubmitSaving,
+  toolSettings,
   settingsError,
   hotkeySettings,
   onOpenNotes,
@@ -278,6 +281,7 @@ const SidebarHeader = ({
             audioAutoSubmit={audioAutoSubmit}
             onAudioAutoSubmit={onAudioAutoSubmit}
             audioAutoSubmitSaving={audioAutoSubmitSaving}
+            toolSettings={toolSettings}
             settingsError={settingsError}
             hotkeySettings={hotkeySettings}
           />

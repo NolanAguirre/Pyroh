@@ -76,6 +76,7 @@ const SessionsSidebar = ({
   audioAutoSubmit = false,
   onAudioAutoSubmit,
   audioAutoSubmitSaving,
+  toolSettings,
   settingsError = '',
   hotkeySettings,
   workspaceShortcutRequest,
@@ -210,6 +211,7 @@ const SessionsSidebar = ({
           audioAutoSubmit={audioAutoSubmit}
           onAudioAutoSubmit={onAudioAutoSubmit}
           audioAutoSubmitSaving={audioAutoSubmitSaving}
+            toolSettings={toolSettings}
           settingsError={settingsError}
           hotkeySettings={hotkeySettings}
           onOpenNotes={onOpenNotes}

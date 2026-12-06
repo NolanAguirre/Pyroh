@@ -8,7 +8,7 @@ import WavenetSettings from './WavenetSettings'
 const MIN_TRANSCRIPT_FONT_SIZE = 12
 const MAX_TRANSCRIPT_FONT_SIZE = 24
 
-const UiSettingsForm = ({ devId, transcriptFontSize, onTranscriptFontSize, maxSubagentDepth, onMaxSubagentDepth, ttsSpeed = 1, onTtsSpeed, ttsMode = 'cloud', onTtsMode, ttsVoice = '', ttsSpeakerId = '', onTtsSelection, ttsSelectionSaving, audioAutoSubmit = false, onAudioAutoSubmit, audioAutoSubmitSaving, error }) => {
+const UiSettingsForm = ({ devId, transcriptFontSize, onTranscriptFontSize, maxSubagentDepth, onMaxSubagentDepth, ttsSpeed = 1, onTtsSpeed, ttsMode = 'cloud', onTtsMode, ttsVoice = '', ttsSpeakerId = '', onTtsSelection, ttsSelectionSaving, audioAutoSubmit = false, onAudioAutoSubmit, audioAutoSubmitSaving, toolSettings, error }) => {
   const [spellcheckAvailable, setSpellcheckAvailable] = useState(null)
   const [spellcheckEnabled, setSpellcheckEnabled] = useState(null)
   const [spellcheckSaving, setSpellcheckSaving] = useState(false)
@@ -131,6 +131,15 @@ const UiSettingsForm = ({ devId, transcriptFontSize, onTranscriptFontSize, maxSu
         </div>
         <div className="ui-settings__body">
         <div className="ui-settings__general">
+        {toolSettings && <label className="field ui-settings__card">
+          <span className="field__label">Open tools in the right sidebar</span>
+          <FormToggle
+            aria-label="Open tools in the right sidebar"
+            disabled={toolSettings.inPageToolsSaving}
+            field={{ value: toolSettings.inPageTools, onChange: (event) => toolSettings.onInPageTools(event.target.checked) }}
+          />
+          <span className="hint">Open terminal, editor, and Git beside chat. Turn off to open them as full pages.</span>
+        </label>}
         <DevScope id="p4c8n2s" state={{ spellcheckAvailable, spellcheckEnabled }}>
           <label className="field ui-settings__card">
             <span className="field__label">Spellcheck</span>
