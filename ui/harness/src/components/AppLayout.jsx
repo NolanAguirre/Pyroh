@@ -13,7 +13,8 @@ export const MOBILE_JOBS = 2
 
 const mobilePaneClass = (pane, current) => `app__mobile-pane${current === pane ? '' : ' app__mobile-pane--hidden'}`
 
-export const MobileLayout = ({ pane, onPane, sidebar, main, jobs, runningCount }) => (
+export const MobileLayout = ({ pane, onPane, sidebar, main, jobs, runningCount, jobsLabel = 'Jobs' }) => {
+  return (
   <DevScope id="m4q8z2t" state={{ pane }}>
     <div className="app app--mobile">
       <div className={mobilePaneClass(MOBILE_SESSIONS, pane)}>
@@ -31,7 +32,7 @@ export const MobileLayout = ({ pane, onPane, sidebar, main, jobs, runningCount }
             <Tab>Sessions</Tab>
             <Tab>Chat</Tab>
             <Tab>
-              Jobs
+              {jobsLabel}
               {runningCount > 0 && <Badge size="small" variant="info" count={runningCount} />}
             </Tab>
           </TabList>
@@ -39,9 +40,11 @@ export const MobileLayout = ({ pane, onPane, sidebar, main, jobs, runningCount }
       </nav>
     </div>
   </DevScope>
-)
+  )
+}
 
-export const DesktopLayout = ({ sidebar, main, jobs, jobsCollapsed }) => (
+export const DesktopLayout = ({ sidebar, main, jobs, jobsCollapsed }) => {
+  return (
   <div className="app">
     <SplitPane
       direction="horizontal"
@@ -70,4 +73,5 @@ export const DesktopLayout = ({ sidebar, main, jobs, jobsCollapsed }) => (
       </div>
     </SplitPane>
   </div>
-)
+  )
+}

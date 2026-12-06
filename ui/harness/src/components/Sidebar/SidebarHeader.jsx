@@ -234,9 +234,11 @@ const SidebarHeader = ({
         <Button variant="secondary" size="sm" devId="b4r7f2g" title="Briefing" aria-label="Briefing" aria-haspopup="dialog" onClick={onOpenBriefing}>
           <Icon d="M2 2h12v12H2zM4.5 4.5h7M4.5 7h7M4.5 9.5h3M4.5 12h5" />
         </Button>
-        <Button variant="secondary" size="sm" devId="c9h2p4m" title="ChatGPT" aria-label="ChatGPT" onClick={() => { window.open('/chatgpt/chat', '_blank', 'noopener,noreferrer') }}>
-          <Icon d={ICONS.chat} />
-        </Button>
+        <DevScope id="c9h2p4m">
+          <a className="button button--secondary button--sm" href="/chatgpt/chat" target="_blank" rel="noopener noreferrer" title="ChatGPT" aria-label="ChatGPT">
+            <span className="button__label"><Icon d={ICONS.chat} /></span>
+          </a>
+        </DevScope>
         <Button variant="secondary" size="sm" devId="speech-command-nav" title="Speech commands" aria-label="Speech commands" onClick={() => { window.open('/chatgpt/chat?speech=commands', '_blank', 'noopener,noreferrer') }}>
           <Icon d={ICONS.microphone} />
         </Button>

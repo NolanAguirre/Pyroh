@@ -2,6 +2,10 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import api from '../../api'
 import { baseName, isWithin, replacePrefix } from './paths'
 
+const drafts = new Map()
+
+export const hasUnsavedEditorDrafts = () => drafts.size > 0
+
 const storageKey = (workspaceId) => `harness.editor.${workspaceId || 'base'}.open`
 
 const readSession = (workspaceId) => {
@@ -38,6 +42,7 @@ const makeTab = (path, restored = false) => ({
 })
 
 const initialState = (workspaceId) => {
+  if (drafts.has(workspaceId)) return drafts.get(workspaceId)
   const { paths, active } = readSession(workspaceId)
   return {
     tabs: paths.map((path) => makeTab(path, true)),
@@ -80,6 +85,8 @@ const useOpenFiles = (workspaceId) => {
   useLayoutEffect(() => {
     workspaceRef.current = workspaceId
     stateRef.current = state
+    if (state.tabs.some(isDirty)) drafts.set(workspaceId, state)
+    else drafts.delete(workspaceId)
   })
 
   const patchTab = useCallback((path, patch) => {
@@ -263,6 +270,7 @@ const useOpenFiles = (workspaceId) => {
     activePath,
     activeTab,
     anyDirty: tabs.some(isDirty),
+    discardDraft: () => drafts.delete(workspaceId),
     open,
     activate,
     cycle,

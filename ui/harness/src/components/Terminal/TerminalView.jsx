@@ -17,7 +17,7 @@ import PreparedTerminalCommand from './PreparedTerminalCommand'
 import { DEFAULT_SIZE, connectionLabel, errorText } from './terminalUtils'
 import './Terminal.css'
 
-const TerminalView = ({ devId, workspaces = [], workspace, workspaceId, term = null, onTermChange, onSelectWorkspace, onBack }) => {
+const TerminalView = ({ devId, workspaces = [], workspace, workspaceId, term = null, onTermChange, onSelectWorkspace, onBack, embedded = false, onFullPage }) => {
   const [terminals, setTerminals] = useState([])
   const [groups, setGroups] = useState([])
   const [loaded, setLoaded] = useState(false)
@@ -322,12 +322,13 @@ const TerminalView = ({ devId, workspaces = [], workspace, workspaceId, term = n
 
   return (
     <DevScope id={devId} state={{ workspace: workspaceId, active: activeId, tabs: terminals.length, loaded }}>
-      <div className="terminal-view">
+      <div className={`terminal-view${embedded ? ' terminal-view--embedded' : ''}`}>
         <DevScope id="go6dx34" state={{ workspace: workspaceId }}>
           <header className="terminal-topbar">
             <Button devId="27bgrvy" variant="secondary" size="sm" onClick={onBack}>
-              ← Sessions
+              {embedded ? 'Close' : '← Sessions'}
             </Button>
+            {embedded && <Button variant="secondary" size="sm" onClick={onFullPage}>Full page</Button>}
             <div className="terminal-topbar__title">
               <strong>{workspace?.name || 'Base directory'}</strong>
               <span className="terminal-topbar__root" title={root}>{root}</span>
@@ -363,6 +364,7 @@ const TerminalView = ({ devId, workspaces = [], workspace, workspaceId, term = n
               <TabStrip
                 devId="abtd639"
                 className="terminal-tabs__strip"
+                orientation={embedded ? 'horizontal' : 'vertical'}
                 items={tabItems}
                 activeId={activeId}
                 select={selectTerminal}

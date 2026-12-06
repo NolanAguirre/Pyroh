@@ -13,6 +13,8 @@ const GitTopbar = ({
   ahead,
   behind,
   onBack,
+  embedded,
+  onFullPage,
   onSelectWorkspace,
   repo,
 }) => {
@@ -48,8 +50,9 @@ const GitTopbar = ({
     <DevScope id="9f1uqju" state={{ workspace: workspaceId, branch: status?.branch || null, busy: busy || null }}>
       <header className="editor-topbar git-topbar">
         <Button devId="g3xfcks" variant="secondary" size="sm" onClick={onBack}>
-          ← Sessions
+          {embedded ? 'Close' : '← Sessions'}
         </Button>
+        {embedded && <Button variant="secondary" size="sm" onClick={onFullPage}>Full page</Button>}
         <div className="editor-topbar__title">
           <strong>{workspace?.name || 'Base directory'}</strong>
           <span className="editor-topbar__root" title={root}>{root}</span>

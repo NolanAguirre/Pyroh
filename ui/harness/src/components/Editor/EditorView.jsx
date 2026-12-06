@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   Button,
   CodeEditor,
@@ -123,7 +123,8 @@ const EmptyState = () => (
   </DevScope>
 )
 
-const EditorView = ({ devId, workspaces = [], workspace, workspaceId, file = null, onFileChange, onSelectWorkspace, onBack }) => {
+const EditorView = ({ devId, workspaces = [], workspace, workspaceId, file = null, onFileChange, onSelectWorkspace, onBack, embedded = false, onFullPage, navigationGuard }) => {
+  const viewRef = useRef(null)
   const tree = useFileTree(workspaceId)
   const files = useOpenFiles(workspaceId)
   const explorer = useExplorer({ workspaceId, tree, files })
@@ -145,13 +146,20 @@ const EditorView = ({ devId, workspaces = [], workspace, workspaceId, file = nul
   })
 
   const keys = useMemo(() => [
-    { key: 'Mod-s', run: () => { actions.current?.save(); return true } },
-    { key: 'Mod-Alt-s', run: () => { actions.current?.saveAll(); return true } },
+    { key: 'Mod-s', run: () => {
+      actions.current?.save()
+      return true
+    } },
+    { key: 'Mod-Alt-s', run: () => {
+      actions.current?.saveAll()
+      return true
+    } },
   ], [])
 
   useEffect(() => {
     const onKeyDown = (event) => {
       if (event.defaultPrevented || !actions.current) return
+      if (embedded && !viewRef.current?.contains(event.target)) return
       const mod = IS_MAC ? event.metaKey : event.ctrlKey
       if (mod && event.code === 'KeyS') {
         event.preventDefault()
@@ -167,7 +175,7 @@ const EditorView = ({ devId, workspaces = [], workspace, workspaceId, file = nul
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [])
+  }, [embedded])
 
   useEffect(() => {
     if (activePath) setSelectedId(activePath)
@@ -204,10 +212,20 @@ const EditorView = ({ devId, workspaces = [], workspace, workspaceId, file = nul
   const docIds = useMemo(() => (docIdsKey ? docIdsKey.split('\n') : []), [docIdsKey])
   const activeDirty = Boolean(activeTab) && isDirty(activeTab)
 
-  const confirmDiscard = (message) => !files.anyDirty || window.confirm(message)
+  const confirmDiscard = (message) => {
+    if (files.anyDirty && !window.confirm(message)) return false
+    files.discardDraft()
+    return true
+  }
+
+  useLayoutEffect(() => {
+    if (!navigationGuard) return
+    navigationGuard.current = () => confirmDiscard('You have unsaved changes. Leave the editor and discard them?')
+    return () => { navigationGuard.current = null }
+  })
 
   const leave = () => {
-    if (confirmDiscard('You have unsaved changes. Leave the editor and discard them?')) onBack()
+    if (navigationGuard || confirmDiscard('You have unsaved changes. Leave the editor and discard them?')) onBack()
   }
 
   const workspaceOptions = workspaces.length
@@ -217,7 +235,7 @@ const EditorView = ({ devId, workspaces = [], workspace, workspaceId, file = nul
   const switchWorkspace = (value) => {
     const next = workspaces.find((item) => item.id.toLowerCase() === value)
     if (!next || next.id === workspaceId) return
-    if (confirmDiscard('You have unsaved changes. Switch workspace and discard them?')) onSelectWorkspace(next.id)
+    if (navigationGuard || confirmDiscard('You have unsaved changes. Switch workspace and discard them?')) onSelectWorkspace(next.id)
   }
 
   const sidebar = (
@@ -301,12 +319,13 @@ const EditorView = ({ devId, workspaces = [], workspace, workspaceId, file = nul
 
   return (
     <DevScope id={devId} state={{ workspace: workspaceId, active: activePath, tabs: tabs.length, dirty: files.anyDirty }}>
-      <div className="editor-view">
+      <div ref={viewRef} className={`editor-view${embedded ? ' editor-view--embedded' : ''}`}>
         <DevScope id="kir1dhp" state={{ workspace: workspaceId, dirty: files.anyDirty }}>
           <header className="editor-topbar">
             <Button devId="9owgsdb" variant="secondary" size="sm" onClick={leave}>
-              ← Sessions
+              {embedded ? 'Close' : '← Sessions'}
             </Button>
+            {embedded && <Button variant="secondary" size="sm" onClick={onFullPage}>Full page</Button>}
             <div className="editor-topbar__title">
               <strong>{workspace?.name || 'Base directory'}</strong>
               <span className="editor-topbar__root" title={root}>{root}</span>
@@ -326,12 +345,12 @@ const EditorView = ({ devId, workspaces = [], workspace, workspaceId, file = nul
         <div className="editor-view__main">
           <SplitPane
             devId="tsmyejb"
-            direction="horizontal"
-            defaultSize={260}
-            minSize={170}
+            direction={embedded ? 'vertical' : 'horizontal'}
+            defaultSize={embedded ? 180 : 260}
+            minSize={embedded ? 80 : 170}
             maxSize={640}
-            storageKey="harness.editor.sidebarWidth"
-            stackBelow={768}
+            storageKey={embedded ? 'harness.editor.sidebarHeight' : 'harness.editor.sidebarWidth'}
+            stackBelow={embedded ? 0 : 768}
             stackedSize="35%"
           >
             {sidebar}

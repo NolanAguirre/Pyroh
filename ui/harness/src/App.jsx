@@ -1,4 +1,7 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import PanelSlot from './common/PanelSlot'
+import { hasUnsavedEditorDrafts } from './components/Editor/useOpenFiles'
 import {
   Button,
   createHarnessPlugin,
@@ -18,7 +21,7 @@ import RunningJobsNav from './components/RunningJobsNav'
 import WorkspaceTerminal from './components/Terminal/WorkspaceTerminal'
 import AppPlaceholder from './components/AppPlaceholder'
 import KanbanView from './pages/KanbanView'
-import { DesktopLayout, MobileLayout, MOBILE_CHAT, MOBILE_SESSIONS } from './components/AppLayout'
+import { DesktopLayout, MobileLayout, MOBILE_CHAT, MOBILE_JOBS, MOBILE_SESSIONS } from './components/AppLayout'
 import { createPanelComponents, EDITOR_PANEL, PANEL_CLOSE_PARAMS, PANEL_OPEN_PARAMS } from './components/AppPanels'
 import { restoreStoredWorkspace, selectionFromUrl, storeWorkspace, urlWithSelection } from './appUrl'
 import useWorkspaces from './useWorkspaces'
@@ -38,6 +41,7 @@ import './App.css'
 
 const HARNESS_WORKSPACE = { name: 'harness', cwdPatterns: [/\/harness\/?$/], label: 'harness' }
 const harnessPlugin = createHarnessPlugin({ client: api, workspace: HARNESS_WORKSPACE })
+const SIDEBAR_TOOLS = ['editor', 'terminal', 'git']
 const MOBILE_QUERY = '(max-width: 768px)'
 
 // Saved composer state is replayed when a session loads, so a bad entry can break every load.
@@ -52,6 +56,12 @@ restoreStoredWorkspace()
 const App = () => {
   const { url, navigate } = useBrowserLocation()
   const { workspaceId: activeWorkspaceId, sessionId: activeId, view, file, term } = selectionFromUrl(url)
+  const editorNavigationGuard = useRef(null)
+  const [toolHost] = useState(() => {
+    const host = document.createElement('div')
+    host.className = 'app__tool-host'
+    return host
+  })
   const mobile = useMediaQuery(MOBILE_QUERY)
   const [mobilePane, setMobilePane] = useState(() => (activeId ? MOBILE_CHAT : MOBILE_SESSIONS))
   const showChat = () => setMobilePane(MOBILE_CHAT)
@@ -64,14 +74,29 @@ const App = () => {
   const [workspaceShortcutRequest, setWorkspaceShortcutRequest] = useState(0)
   const searchingSessionId = sessionSearchQuery.trim().toLowerCase().startsWith('s_')
 
+  useEffect(() => {
+    const warnUnsaved = (event) => {
+      if (!hasUnsavedEditorDrafts()) return
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', warnUnsaved)
+    return () => window.removeEventListener('beforeunload', warnUnsaved)
+  }, [])
+
   useEffect(() => { setKanbanOpen(false) }, [activeWorkspaceId, url.href])
 
-  const go = useCallback((workspaceId, sessionId, { replace = false, view: nextView, file: nextFile, term: nextTerm } = {}) => {
+  const go = useCallback((workspaceId, sessionId, { replace = false, view: nextView, file: nextFile, term: nextTerm, sidebar: nextSidebar } = {}) => {
     const workspaceChanged = workspaceId !== activeWorkspaceId
+    if ((workspaceChanged || (nextView !== undefined && nextView !== view)) && editorNavigationGuard.current && !editorNavigationGuard.current()) return false
     const fileParam = nextFile === undefined && workspaceChanged ? null : nextFile
     const termParam = nextTerm === undefined && workspaceChanged ? null : nextTerm
-    navigate(urlWithSelection(new URL(window.location.href), workspaceId, sessionId, nextView, fileParam, termParam).href, { replace })
-  }, [navigate, activeWorkspaceId])
+    const next = urlWithSelection(new URL(window.location.href), workspaceId, sessionId, nextView, fileParam, termParam)
+    if (nextSidebar === true) next.searchParams.set('sidebar', '1')
+    else if (nextSidebar === false || (nextView !== undefined && nextView !== view)) next.searchParams.delete('sidebar')
+    navigate(next.href, { replace })
+    return true
+  }, [navigate, activeWorkspaceId, view])
 
   const onFileChange = useCallback((nextFile) => {
     go(activeWorkspaceId, activeId, { replace: true, file: nextFile || null })
@@ -108,7 +133,7 @@ const App = () => {
     }
   }, [])
 
-  const { transcriptFontSize, changeTranscriptFontSize, maxSubagentDepth, changeMaxSubagentDepth, ttsSpeed, changeTtsSpeed, ttsMode, changeTtsMode, ttsVoice, ttsSpeakerId, changeTtsSelection, ttsSelectionSaving, audioAutoSubmit, changeAudioAutoSubmit, audioAutoSubmitSaving, settingsError } = useTranscriptFontSize()
+  const { toolSettings, transcriptFontSize, changeTranscriptFontSize, maxSubagentDepth, changeMaxSubagentDepth, ttsSpeed, changeTtsSpeed, ttsMode, changeTtsMode, ttsVoice, ttsSpeakerId, changeTtsSelection, ttsSelectionSaving, audioAutoSubmit, changeAudioAutoSubmit, audioAutoSubmitSaving, settingsError } = useTranscriptFontSize()
   const hotkeySettings = useHotkeys()
   const leaveSession = () => go(activeWorkspaceId, null, { replace: true })
   const {
@@ -171,8 +196,7 @@ const App = () => {
   const onCreated = (session, { stay = false } = {}) => {
     addSession(session)
     if (stay) return
-    go(session.workspaceId || activeWorkspaceId, session.id, { view: null })
-    showChat()
+    if (go(session.workspaceId || activeWorkspaceId, session.id, { view: null })) showChat()
   }
 
   const onSelectWorkspace = (id) => {
@@ -180,8 +204,7 @@ const App = () => {
   }
 
   const openSession = (workspaceId, sessionId) => {
-    go(workspaceId, sessionId, { view: null })
-    showChat()
+    if (go(workspaceId, sessionId, { view: null })) showChat()
   }
 
   const onSelectJob = (job) => openSession(job.workspaceId || activeWorkspaceId, job.id)
@@ -190,14 +213,10 @@ const App = () => {
   const workspaceSessions = sessionsReadyFor === activeWorkspaceId ? sessions : []
   const activeSession = workspaceSessions.find((s) => s.id === activeId) || null
   const runningCount = runningJobs.filter(ACTIVE_JOB).length
-  const panelAllowed = (id) => registry.panels.some((panel) => panel.id === id)
-  const openEditor = panelAllowed(EDITOR_PANEL)
-    ? (path) => go(activeWorkspaceId, activeId, { view: EDITOR_PANEL, ...(path ? { file: path } : {}) })
-    : undefined
-
+  const panelAllowed = (id) => registry.panels.some((panel) => panel.id === id && (!panel.needsWorkspace || workspace))
   const closePanel = (id) => go(activeWorkspaceId, activeId, { view: null, ...(PANEL_CLOSE_PARAMS[id] || {}) })
 
-  const openPanel = (id) => {
+  const openPanel = (id, params = {}) => {
     const panel = registry.panels.find((item) => item.id === id)
     if (!panel || (panel.needsWorkspace && !workspace)) return
     if (id === 'kanban') {
@@ -206,12 +225,22 @@ const App = () => {
     }
     if (panel.placement === 'main') {
       const open = view === id
-      go(activeWorkspaceId, activeId, { view: open ? null : id })
-      if (!open) showChat()
+      if (go(activeWorkspaceId, activeId, { view: open ? null : id }) && !open) showChat()
       return
     }
-    go(activeWorkspaceId, activeId, { view: id, ...(PANEL_OPEN_PARAMS[id] || {}) })
+    const sidebar = toolSettings.inPageTools && SIDEBAR_TOOLS.includes(id)
+    if (!go(activeWorkspaceId, activeId, { view: id, sidebar, ...(PANEL_OPEN_PARAMS[id] || {}), ...params })) return
+    if (sidebar) {
+      setJobsCollapsed(false)
+      setMobilePane(MOBILE_JOBS)
+    }
   }
+
+  const openEditor = panelAllowed(EDITOR_PANEL)
+    ? (path) => openPanel(EDITOR_PANEL, path ? { file: path } : {})
+    : undefined
+  const embedded = toolSettings.inPageTools && url.searchParams.get('sidebar') === '1' && SIDEBAR_TOOLS.includes(view)
+  const expandPanel = () => go(activeWorkspaceId, activeId, { view, sidebar: false })
 
   const PANEL_COMPONENTS = createPanelComponents({
     workspaces,
@@ -228,8 +257,19 @@ const App = () => {
     onOpenFile: openEditor,
     onCreated,
     closePanel,
+    embedded,
+    expandPanel,
+    editorNavigationGuard,
   })
-  const activePanel = registry.panels.find((panel) => panel.id === view && PANEL_COMPONENTS[panel.id]) || null
+  const activePanel = registry.panels.find((panel) => panel.id === view && (!panel.needsWorkspace || workspace) && PANEL_COMPONENTS[panel.id]) || null
+  const activeTool = activePanel && SIDEBAR_TOOLS.includes(activePanel.id) ? activePanel : null
+  const sidebarTool = activeTool && embedded
+  useEffect(() => {
+    if (!sidebarTool) return
+    setJobsCollapsed(false)
+    setMobilePane(MOBILE_JOBS)
+  }, [sidebarTool, view])
+
   const hotkeyError = useNewChatHotkey({
     enabled: hotkeySettings.ready,
     binding: hotkeySettings.hotkeys.newChat,
@@ -249,7 +289,7 @@ const App = () => {
       ...navigationActions,
       notes: () => setNotesOpen(true),
       workspace: workspaces.length ? () => {
-        if (activePanel?.placement === 'page') go(activeWorkspaceId, activeId, { view: null })
+        if (activePanel?.placement === 'page' && !go(activeWorkspaceId, activeId, { view: null })) return
         setMobilePane(MOBILE_SESSIONS)
         setWorkspaceShortcutRequest((request) => request + 1)
       } : undefined,
@@ -304,6 +344,7 @@ const App = () => {
       onAudioAutoSubmit={changeAudioAutoSubmit}
       audioAutoSubmitSaving={audioAutoSubmitSaving}
       settingsError={settingsError}
+      toolSettings={toolSettings}
       hotkeySettings={hotkeySettings}
       workspaceShortcutRequest={workspaceShortcutRequest}
       onWorkspaceShortcutOpened={() => setWorkspaceShortcutRequest(0)}
@@ -371,7 +412,7 @@ const App = () => {
     </main>
   )
 
-  const jobsNav = (
+  const jobsNav = sidebarTool ? <PanelSlot host={toolHost} /> : (
     <RunningJobsNav
       devId="hr3v8p2"
       jobs={runningJobs}
@@ -380,7 +421,7 @@ const App = () => {
       onSelect={onSelectJob}
       collapsed={mobile ? false : jobsCollapsed}
       onCollapsedChange={setJobsCollapsed}
-      terminal={workspace ? <WorkspaceTerminal key={`${workspace.id}:${workspace.cwd}`} workspace={workspace} /> : null}
+      terminal={!activeTool && workspace ? <WorkspaceTerminal key={`${workspace.id}:${workspace.cwd}`} workspace={workspace} /> : null}
     />
   )
 
@@ -388,7 +429,9 @@ const App = () => {
     <DevInspector enabled={import.meta.env.DEV} forms={harnessPlugin.forms} views={harnessPlugin.views}>
       <DevScope id="hr7k2m9" state={{ workspace: activeWorkspaceId, session: activeId, view: activePanel ? view : 'sessions', file, term, running: runningCount, mobile }}>
         {hotkeyError && <p className="hint hint--error" role="alert">{hotkeyError}</p>}
-        {activePanel?.placement === 'page' ? (
+        {activeTool && !sidebarTool ? (
+          <PanelSlot host={toolHost} fullPage />
+        ) : activePanel?.placement === 'page' && !sidebarTool ? (
           PANEL_COMPONENTS[activePanel.id]()
         ) : mobile ? (
           <MobileLayout
@@ -398,10 +441,12 @@ const App = () => {
             main={mainPane}
             jobs={jobsNav}
             runningCount={runningCount}
+            jobsLabel={sidebarTool ? { editor: 'Editor', terminal: 'Terminal', git: 'Git' }[view] : 'Jobs'}
           />
         ) : (
-          <DesktopLayout sidebar={sidebar} main={mainPane} jobs={jobsNav} jobsCollapsed={jobsCollapsed} />
+          <DesktopLayout sidebar={sidebar} main={mainPane} jobs={jobsNav} jobsCollapsed={!sidebarTool && jobsCollapsed} />
         )}
+        {activeTool && createPortal(PANEL_COMPONENTS[activeTool.id](), toolHost)}
         <PopupDisplay devId="yxkyepe" isOpen={notesOpen} close={() => setNotesOpen(false)} panelClassName="notepad-panel sidebar__toolbar-popup">
           <Notepad devId="x72v4pe" />
         </PopupDisplay>

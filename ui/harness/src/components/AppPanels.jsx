@@ -32,6 +32,9 @@ export const createPanelComponents = ({
   onOpenFile,
   onCreated,
   closePanel,
+  embedded,
+  expandPanel,
+  editorNavigationGuard,
 }) => ({
   council: () => {
     return <CouncilView workspace={workspace} onOpenSession={onOpenSession} onBack={() => closePanel('council')} />
@@ -51,9 +54,13 @@ export const createPanelComponents = ({
       onOpenSession={(run) => onOpenSession(run.workspaceId || workspaceId, run.sessionId)}
     />
   ),
-  editor: () => (
+  editor: () => {
+    return (
     <EditorView
       devId="7ix0b98"
+      embedded={embedded}
+      onFullPage={expandPanel}
+      navigationGuard={editorNavigationGuard}
       workspaces={workspaces}
       workspace={workspace}
       workspaceId={workspaceId}
@@ -62,10 +69,14 @@ export const createPanelComponents = ({
       onSelectWorkspace={onSelectWorkspace}
       onBack={() => closePanel('editor')}
     />
-  ),
-  terminal: () => (
+    )
+  },
+  terminal: () => {
+    return (
     <TerminalView
       devId="5vznodc"
+      embedded={embedded}
+      onFullPage={expandPanel}
       workspaces={workspaces}
       workspace={workspace}
       workspaceId={workspaceId}
@@ -74,10 +85,14 @@ export const createPanelComponents = ({
       onSelectWorkspace={onTerminalWorkspace}
       onBack={() => closePanel('terminal')}
     />
-  ),
-  git: () => (
+    )
+  },
+  git: () => {
+    return (
     <GitView
       devId="6v4w7zs"
+      embedded={embedded}
+      onFullPage={expandPanel}
       workspaces={workspaces}
       workspace={workspace}
       workspaceId={workspaceId}
@@ -87,7 +102,8 @@ export const createPanelComponents = ({
       onOpenFile={onOpenFile}
       onBack={() => closePanel('git')}
     />
-  ),
+    )
+  },
   'code-stats': () => (
     <CodeStatsView
       devId="k3w8n5v"

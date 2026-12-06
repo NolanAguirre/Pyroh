@@ -8,7 +8,7 @@ import GitSidebar from './GitSidebar'
 import GitStatusBar from './GitStatusBar'
 import GitTopbar from './GitTopbar'
 
-const GitView = ({ devId, workspaces = [], workspace, workspaceId, file = null, onFileChange, onSelectWorkspace, onOpenFile, onBack }) => {
+const GitView = ({ devId, workspaces = [], workspace, workspaceId, file = null, onFileChange, onSelectWorkspace, onOpenFile, onBack, embedded = false, onFullPage }) => {
   const repo = useGitRepo(workspaceId)
   const { status, branches, commits, busy } = repo
   const [selection, setSelection] = useState(null)
@@ -135,12 +135,12 @@ const GitView = ({ devId, workspaces = [], workspace, workspaceId, file = null, 
   ) : (
     <SplitPane
       devId="pra61ku"
-      direction="horizontal"
-      defaultSize={320}
-      minSize={220}
+      direction={embedded ? 'vertical' : 'horizontal'}
+      defaultSize={embedded ? 220 : 320}
+      minSize={embedded ? 100 : 220}
       maxSize={640}
-      storageKey="harness.git.sidebarWidth"
-      stackBelow={768}
+      storageKey={embedded ? 'harness.git.sidebarHeight' : 'harness.git.sidebarWidth'}
+      stackBelow={embedded ? 0 : 768}
     >
       {sidebar}
       {main}
@@ -149,7 +149,7 @@ const GitView = ({ devId, workspaces = [], workspace, workspaceId, file = null, 
 
   return (
     <DevScope id={devId} state={{ workspace: workspaceId, selected: selection?.path || null, staged: stagedFiles.length, changed: changedFiles.length }}>
-      <div className="editor-view git-view">
+      <div className={`editor-view git-view${embedded ? ' editor-view--embedded' : ''}`}>
         <GitTopbar
           workspaceId={workspaceId}
           workspace={workspace}
@@ -162,6 +162,8 @@ const GitView = ({ devId, workspaces = [], workspace, workspaceId, file = null, 
           ahead={ahead}
           behind={behind}
           onBack={onBack}
+          embedded={embedded}
+          onFullPage={onFullPage}
           onSelectWorkspace={onSelectWorkspace}
           repo={repo}
         />

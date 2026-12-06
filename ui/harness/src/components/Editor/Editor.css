@@ -66,6 +66,40 @@
   background: var(--editor-status-bg);
 }
 
+.editor-view--embedded {
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+.editor-view--embedded .editor-topbar {
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.375rem 0.5rem;
+  max-height: 35%;
+  overflow-y: auto;
+}
+
+.editor-view--embedded .editor-topbar__title {
+  flex-basis: 100%;
+  order: -1;
+}
+
+.editor-view--embedded .editor-topbar__workspace {
+  flex: 1;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.editor-view--embedded .status-bar {
+  overflow-x: auto;
+}
+
+.editor-view--embedded .editor-status__root {
+  display: none;
+}
+
 .editor-status__error {
   color: #ffb4b4;
 }

@@ -214,6 +214,59 @@
   background: var(--terminal-view-status-bg);
 }
 
+.terminal-view--embedded {
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+.terminal-view--embedded .terminal-topbar {
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.375rem 0.5rem;
+}
+
+.terminal-view--embedded .terminal-topbar__title {
+  flex-basis: 100%;
+  order: -1;
+}
+
+.terminal-view--embedded .terminal-topbar__workspace {
+  flex: 1;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.terminal-view--embedded .terminal-main {
+  flex-direction: column;
+}
+
+.terminal-view--embedded .terminal-tabs {
+  flex: 0 0 auto;
+  flex-direction: row;
+  width: 100%;
+  max-height: 8rem;
+  overflow: auto;
+}
+
+.terminal-view--embedded .terminal-tabs__strip {
+  width: auto;
+}
+
+.terminal-view--embedded .terminal-tabs__add {
+  width: 2rem;
+  margin: 0;
+}
+
+.terminal-view--embedded .terminal-status__cwd {
+  max-width: 10rem;
+}
+
+.terminal-view--embedded .status-bar {
+  overflow-x: auto;
+}
+
 .terminal-status__cwd {
   display: inline-block;
   max-width: 480px;
