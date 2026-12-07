@@ -116,6 +116,13 @@ const WorkspaceTerminalSession = ({ workspace }) => {
             activeId={activeId}
             select={setActiveId}
           />
+          <CopyButton
+            key={activeId}
+            className="workspace-terminal__copy"
+            label="Copy last command output"
+            text={activeOutput}
+            disabled={!activeOutput}
+          />
           <Button
             variant="ghost"
             size="sm"
@@ -127,13 +134,6 @@ const WorkspaceTerminalSession = ({ workspace }) => {
           >
             +
           </Button>
-          <CopyButton
-            key={activeId}
-            className="workspace-terminal__copy"
-            label="Copy last command output"
-            text={activeOutput}
-            disabled={!activeOutput}
-          />
         </div>
         {error && (
           <DevScope id="k4pex4k" state={{ error: true }}>

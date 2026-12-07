@@ -7,16 +7,33 @@ __pyroh_bashrc_pid=$$
 if [[ -r ~/.bashrc ]]; then
     . ~/.bashrc
 fi
+__pyroh_startup_status=$?
 
 if (( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4) )); then
     # Bash prints PS0 to stderr after reading the whole command.
     PS0=${PS0-}$'\033]133;C\007'
+elif [[ -n ${bash_preexec_imported-} || -n ${__bp_imported-} ]]; then
+    # Reuse bash-preexec's command detection on shells without PS0.
+    __pyroh_output_start() {
+        builtin printf '\033]133;C\007' >&2
+    }
+    preexec_functions+=(__pyroh_output_start)
+else
+    return "$__pyroh_startup_status"
 fi
+
+__pyroh_prompt_start() {
+    builtin printf '\033]133;A\007' >&2
+}
 
 # Run after existing prompt hooks so they see the original command status.
 # Writing directly to stderr leaves Readline's prompt width alone.
-if (( BASH_VERSINFO[0] > 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] >= 1) )); then
-    PROMPT_COMMAND+=("builtin printf '\\033]133;A\\007' >&2")
+if [[ -n ${bash_preexec_imported-} || -n ${__bp_imported-} ]]; then
+    precmd_functions+=(__pyroh_prompt_start)
+elif (( BASH_VERSINFO[0] > 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] >= 1) )); then
+    PROMPT_COMMAND+=(__pyroh_prompt_start)
 else
-    PROMPT_COMMAND=${PROMPT_COMMAND:+$PROMPT_COMMAND$'\n'}"builtin printf '\\033]133;A\\007' >&2"
+    PROMPT_COMMAND=${PROMPT_COMMAND:+$PROMPT_COMMAND$'\n'}__pyroh_prompt_start
 fi
+
+return "$__pyroh_startup_status"
