@@ -6,7 +6,7 @@ const tools = [
     inputSchema: schema({}) },
   { name: 'notes_read', description: 'Read a global UI note. Defaults to notepad.txt. Returns file and text.',
     inputSchema: schema({ file: fileProperty }) },
-  { name: 'notes_write', description: 'Replace all text in a global UI note, creating the filename if missing. Empty text clears it. Existing display names are preserved.',
+  { name: 'notes_write', description: 'Replace all text in a global UI note, creating the filename if missing. Notes accept Markdown and render it in the UI. Empty text clears it. Existing display names are preserved.',
     inputSchema: schema({ file: { ...fileProperty, description: 'Existing or new note filename, not its display name. A missing filename is created.' }, text: { type: 'string' } }, ['file', 'text']) },
   { name: 'notes_create', description: 'Create an empty global UI note. Omit name for the next note-N.txt filename. An existing filename is an error. Returns file and text.',
     inputSchema: schema({ name: { ...fileProperty, description: 'New note filename. Must not already exist. Omit for the next note-N.txt filename.' } }) },
