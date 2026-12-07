@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "Harness Music Control",
+  "version": "1.0.0",
+  "description": "Let explicitly authorized reader origins pause other tabs' HTML media during speech sessions.",
+  "minimum_chrome_version": "120",
+  "permissions": ["storage", "scripting", "tabs", "webNavigation", "alarms"],
+  "host_permissions": ["http://*/*", "https://*/*"],
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "action": {
+    "default_title": "Music control: OFF — click to authorize this origin"
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["content.js"],
+      "all_frames": true,
+      "run_at": "document_start"
+    }
+  ]
+}
