@@ -39,7 +39,7 @@ import useBriefing from './components/Briefing/useBriefing'
 import api from './api'
 import './App.css'
 
-const HARNESS_WORKSPACE = { name: 'harness', cwdPatterns: [/\/harness\/?$/], label: 'harness' }
+const HARNESS_WORKSPACE = { name: 'Pyroh', cwdPatterns: [/\/Pyroh\/?$/], label: 'Pyroh' }
 const harnessPlugin = createHarnessPlugin({ client: api, workspace: HARNESS_WORKSPACE })
 const SIDEBAR_TOOLS = ['editor', 'terminal', 'git']
 const MOBILE_QUERY = '(max-width: 768px)'
