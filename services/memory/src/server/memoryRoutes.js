@@ -40,8 +40,8 @@ router.get('/memories/:id', route(async (req, res) => {
 }))
 
 router.post('/memories', route(async (req, res) => {
-  const { title, content, evidence, sourceSessionId, memorySessionId } = bodyOf(req)
-  res.status(201).json(await store.createMemory({ title, content, evidence, sourceSessionId, memorySessionId }))
+  const { id, title, content, evidence, sourceSessionId, memorySessionId } = bodyOf(req)
+  res.status(201).json(await store.createMemory({ id, title, content, evidence, sourceSessionId, memorySessionId }))
 }))
 
 router.patch('/memories/:id', route(async (req, res) => {

@@ -116,10 +116,19 @@ const createStore = (config) => {
     return memory
   }
 
-  const createMemory = async ({ title, content, evidence, sourceSessionId = 'manual', memorySessionId = 'manual' } = {}) => {
+  // A caller-chosen id makes create safe to repeat: the second attempt is a
+  // conflict, not a duplicate. Trashed memories do not hold their id.
+  const createMemory = async ({ id: requested, title, content, evidence, sourceSessionId = 'manual', memorySessionId = 'manual' } = {}) => {
     requireId(sourceSessionId, 'source session id')
     requireId(memorySessionId, 'memory session id')
-    const id = genId()
+    const id = requested == null ? genId() : requireId(requested, 'memory id')
+    if (requested != null) {
+      const existing = await findFile(id).catch((err) => {
+        if (err.httpStatus !== 404) throw err
+        return null
+      })
+      if (existing) throw httpError(409, `memory already exists: ${id}`)
+    }
     const memory = {
       id,
       title: requireText(title, 'title'),

@@ -12,6 +12,7 @@ const { eligible, withIdleSource } = require('./idleSummarySource')
 const { snapshot } = require('./summaryTranscript')
 const { resolveInternalModelTarget, applyInternalModelTarget } = require('./internalModelTarget')
 const { assertThread, prepareDelivery, deliveryReceipt } = require('./internalAgentDelivery')
+const summaryMemories = require('./summaryMemories')
 
 const INTERVAL = 60000
 const MAX_ACTIVE = 2
@@ -100,14 +101,20 @@ const settle = (state, file, summarizer, idle) => {
   } else if (receipt.status === 'uncertain' && !pending.accepted) {
     throw new Error(`Summary delivery is uncertain for run ${run.id}. Resolve its delivery receipt on the saved thread before retrying; transcript replay is blocked.`)
   }
-  if (run.status === 'completed' && typeof run.result === 'string' && run.result.trim()) {
+  // The reply is the summary plus a trailing memory operations block. Only the
+  // summary text is published; a reply with no summary text is retried.
+  const output = run.status === 'completed' && typeof run.result === 'string' ? summaryMemories.split(run.result) : null
+  if (output?.text) {
+    // Queue memory operations before any state change below. A failure here
+    // leaves this run unsettled, and the repeat is a no-op once queued.
+    summaryMemories.record(state.sourceSessionId, summarizer.id, run, pending.id, output)
     // Keep accepted parts even when the source grows. The saved part index and
     // aggregate advance together, but only current coverage may be published.
     // Older v3 pending batches used caughtUp for snapshot completion as well.
     const snapshotComplete = pending.snapshotComplete ?? pending.caughtUp
     const publish = pending.caughtUp && pending.sourceFingerprint === idle.fingerprint
     const summary = {
-      text: run.result.trim(),
+      text: output.text,
       sourceSessionId: state.sourceSessionId,
       sourceWorkspaceId: state.sourceWorkspaceId,
       summarizerSessionId: summarizer.id,
@@ -231,7 +238,7 @@ const processSource = async (source, sessions, system, dir, canLaunch) => {
         state.pending = { id, cursor: next.cursor, snapshotEnd: next.end, snapshotComplete, caughtUp,
           sourceFingerprint,
           prompt: `SOURCE TRANSCRIPT TEXT\n${transcript}\n\n${!state.thread && !state.aggregate && !state.summary && !state.cursor.offset && !next.index
-            ? SUMMARY_INSTRUCTION : 'Update the summary using only this new transcript and the conversation already in this thread. Return only the updated summary.'}`,
+            ? SUMMARY_INSTRUCTION : 'Update the summary using only this new transcript and the conversation already in this thread. Return only the updated summary.'}${summaryMemories.instruction(source.id)}`,
           attempts: 0, runId: null, createdAt: Date.now() }
         writeJson(file, state)
       }
@@ -246,7 +253,7 @@ const processSource = async (source, sessions, system, dir, canLaunch) => {
       const target = resolveInternalModelTarget('harness:session-summary', system)
       summarizer = applyInternalModelTarget(summarizer, target)
       const prompt = pending.accepted
-        ? `Update the summary for the already delivered batch ${pending.id}. caughtUp=${pending.caughtUp}. Use the transcript already in this thread and return only the updated summary.`
+        ? `Update the summary for the already delivered batch ${pending.id}. caughtUp=${pending.caughtUp}. Use the transcript already in this thread and return only the updated summary.${summaryMemories.instruction(source.id)}`
         : pending.prompt
       pending.attempts += 1
       pending.retryAt = Date.now() + Math.min(3600000, INTERVAL * 2 ** Math.min(pending.attempts, 6))
@@ -294,6 +301,10 @@ const pump = async () => {
       } catch (err) {
         if (err.status !== 409) process.stderr.write(`session summary ${source.id}: ${err.message}\n`)
       }
+    }
+    // Memory delivery is independent of summary progress and never blocks it.
+    try { await summaryMemories.drain() } catch (err) {
+      process.stderr.write(`summary memories: ${err.message}\n`)
     }
   } finally { lock.release() }
 }

@@ -18,7 +18,7 @@ const limitQuery = text => {
 }
 
 const prependMemories = async (query, prompt) => {
-  if (!config.memoryUrl || !query.trim()) return prompt
+  if (!config.memoryUrl || !config.memorySearch || !query.trim()) return prompt
   const response = await fetch(`${config.memoryUrl}/api/memory/search`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
