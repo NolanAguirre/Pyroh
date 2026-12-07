@@ -13,12 +13,14 @@ const pairShare = (cache, fresh) => {
 
 // Stored input already includes cache reads and cache writes when they fit
 // inside it. New reads are that remainder. New writes are output tokens.
+// All-zero usage counts as no usage, so unused runs stay out of the averages.
 const splitUsage = (usage) => {
   if (!usage) return null
   const input = usage.input || 0
   const output = usage.output || 0
   const cacheRead = usage.cacheRead || 0
   const cacheWrite = usage.cacheWrite || 0
+  if (!(input || output || cacheRead || cacheWrite)) return null
   const cacheInside = cacheRead + cacheWrite <= input
   const newRead = cacheInside ? input - cacheRead - cacheWrite : input
   return {
