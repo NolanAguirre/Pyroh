@@ -11,6 +11,7 @@ import ToolCard from './cards/ToolCard'
 import TargetCard from './cards/TargetCard'
 import PerRunCard from './cards/PerRunCard'
 import SubagentsCard from './cards/SubagentsCard'
+import SubagentUsageCard from './cards/SubagentUsageCard'
 import ModeCard from './cards/ModeCard'
 import BreakdownCard from './cards/BreakdownCard'
 import './Analytics.css'
@@ -78,6 +79,8 @@ const AnalyticsView = ({ devId, workspaces = [], providers = [], onBack, onOpenS
 
   const totals = stats?.totals
   const perRun = stats?.perRun
+  const hasActivity = totals?.calls > 0 || stats?.subagents?.harness?.count > 0 || stats?.byMode?.runs > 0
+    || stats?.subagentUsage?.topLevelAgents > 0 || stats?.subagentUsage?.subagents > 0
 
   return (
     <DevScope id={devId} state={{ range, customRange, bucket, workspace, provider, by, tool, loading }}>
@@ -112,12 +115,13 @@ const AnalyticsView = ({ devId, workspaces = [], providers = [], onBack, onOpenS
           {error && <DevScope id="y5rnfsr"><p className="analytics__error">{error}</p></DevScope>}
           {checkpointError && <DevScope id="ew5lkgo"><p className="analytics__error" role="alert">{checkpointError}</p></DevScope>}
           {!stats && !error && <DevScope id="0283wnb"><p className="hint">Loading tool-call metrics…</p></DevScope>}
-          {stats && totals.calls === 0 && !stats.byMode?.runs && !stats.subagents?.harness?.count && <p className="hint">No tool calls in this range.</p>}
+          {stats && !hasActivity && <p className="hint">No tool calls in this range.</p>}
 
-          {stats && (totals.calls > 0 || stats.subagents?.harness?.count > 0 || stats.byMode?.runs > 0) && (
+          {stats && hasActivity && (
             <>
               <SummaryCard totals={totals} perRun={perRun} />
               <ModeCard byMode={stats.byMode} />
+              <SubagentUsageCard usage={stats.subagentUsage} />
               <WorkspaceCard
                 byWorkspace={stats.byWorkspace || []}
                 totalTokens={tokenUsage(perRun?.tokens).total}
