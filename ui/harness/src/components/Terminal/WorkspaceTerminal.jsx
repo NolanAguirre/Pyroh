@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button, DevScope } from 'component-library'
 import api from '../../api'
+import CopyButton from '../../common/CopyButton'
 import TabStrip from '../TabStrip/tabStrip'
 import TerminalPanel from './TerminalPanel'
 import PreparedTerminalCommand from './PreparedTerminalCommand'
@@ -9,10 +10,11 @@ import { DEFAULT_SIZE, connectionLabel, errorText } from './terminalUtils'
 import './Terminal.css'
 import './WorkspaceTerminal.css'
 
-const WorkspaceTerminal = ({ workspace }) => {
+const WorkspaceTerminalSession = ({ workspace }) => {
   const [terminals, setTerminals] = useState([])
   const [activeId, setActiveId] = useState(null)
   const [statuses, setStatuses] = useState({})
+  const [commandOutputs, setCommandOutputs] = useState({})
   const [loading, setLoading] = useState(true)
   const [creating, setCreating] = useState(false)
   const creatingRef = useRef(false)
@@ -20,6 +22,7 @@ const WorkspaceTerminal = ({ workspace }) => {
   const [attempt, setAttempt] = useState(0)
   const { id, cwd } = workspace
   const status = statuses[activeId]
+  const activeOutput = commandOutputs[activeId] ?? ''
   const activeTerminal = terminals.find((terminal) => terminal.id === activeId)
 
   useEffect(() => {
@@ -27,6 +30,7 @@ const WorkspaceTerminal = ({ workspace }) => {
     setTerminals([])
     setActiveId(null)
     setStatuses({})
+    setCommandOutputs({})
     setLoading(true)
     setError(null)
     ensureWorkspaceTerminal(id, cwd)
@@ -48,6 +52,11 @@ const WorkspaceTerminal = ({ workspace }) => {
 
   const onStatus = useCallback((terminalId, next) => {
     setStatuses((prev) => ({ ...prev, [terminalId]: next }))
+  }, [])
+
+  const onCommandOutput = useCallback((terminalId, text) => {
+    const output = text ?? ''
+    setCommandOutputs((prev) => prev[terminalId] === output ? prev : { ...prev, [terminalId]: output })
   }, [])
 
   const onName = useCallback((terminalId, name) => {
@@ -118,6 +127,13 @@ const WorkspaceTerminal = ({ workspace }) => {
           >
             +
           </Button>
+          <CopyButton
+            key={activeId}
+            className="workspace-terminal__copy"
+            label="Copy last command output"
+            text={activeOutput}
+            disabled={!activeOutput}
+          />
         </div>
         {error && (
           <DevScope id="k4pex4k" state={{ error: true }}>
@@ -142,6 +158,7 @@ const WorkspaceTerminal = ({ workspace }) => {
               focused={false}
               onStatus={onStatus}
               onName={onName}
+              onCommandOutput={onCommandOutput}
             />
           ))}
         </div>
@@ -149,5 +166,9 @@ const WorkspaceTerminal = ({ workspace }) => {
     </DevScope>
   )
 }
+
+const WorkspaceTerminal = ({ workspace }) => (
+  <WorkspaceTerminalSession key={`${workspace.id}:${workspace.cwd}`} workspace={workspace} />
+)
 
 export default WorkspaceTerminal

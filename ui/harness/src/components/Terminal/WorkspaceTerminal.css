@@ -68,6 +68,31 @@
   min-height: 0;
 }
 
+.workspace-terminal__copy {
+  display: grid;
+  place-items: center;
+  align-self: center;
+  flex-shrink: 0;
+  width: 28px;
+  height: 24px;
+  margin-right: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.workspace-terminal__copy:hover:enabled {
+  background: var(--border);
+}
+
+.workspace-terminal__copy:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .workspace-terminal__message {
   margin: 0;
   padding: 8px;

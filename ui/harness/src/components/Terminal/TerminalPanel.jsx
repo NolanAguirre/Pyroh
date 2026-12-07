@@ -2,10 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { DevScope, Terminal } from 'component-library'
 import useTerminalSocket from './useTerminalSocket'
 
-const TerminalPanel = ({ terminal, active, focused = active, onStatus, onName }) => {
+const TerminalPanel = ({ terminal, active, focused = active, onStatus, onName, onCommandOutput }) => {
   const termRef = useRef(null)
   const [size, setSize] = useState(null)
-  const socket = useTerminalSocket(terminal.id, termRef, onName)
+  const socket = useTerminalSocket(terminal.id, termRef, onName, onCommandOutput)
   const { connected, exited, exitCode, input, resize } = socket
 
   useEffect(() => {

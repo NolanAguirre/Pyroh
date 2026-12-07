@@ -1,0 +1,22 @@
+# Bash reads this file in place of ~/.bashrc for the interactive PTY.
+if [[ $- != *i* || ${__pyroh_bashrc_pid-} == "$$" ]]; then
+    return
+fi
+__pyroh_bashrc_pid=$$
+
+if [[ -r ~/.bashrc ]]; then
+    . ~/.bashrc
+fi
+
+if (( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4) )); then
+    # Bash prints PS0 to stderr after reading the whole command.
+    PS0=${PS0-}$'\033]133;C\007'
+fi
+
+# Run after existing prompt hooks so they see the original command status.
+# Writing directly to stderr leaves Readline's prompt width alone.
+if (( BASH_VERSINFO[0] > 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] >= 1) )); then
+    PROMPT_COMMAND+=("builtin printf '\\033]133;A\\007' >&2")
+else
+    PROMPT_COMMAND=${PROMPT_COMMAND:+$PROMPT_COMMAND$'\n'}"builtin printf '\\033]133;A\\007' >&2"
+fi

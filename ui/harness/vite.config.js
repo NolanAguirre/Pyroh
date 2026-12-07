@@ -25,7 +25,7 @@ export default defineConfig({
       { find: /^component-library$/, replacement: `${libRoot}/src/index.js` },
       { find: /^prompt-triggers$/, replacement: `${triggersRoot}/index.js` },
     ],
-    dedupe: ['react', 'react-dom', 'react-virtuoso'],
+    dedupe: ['react', 'react-dom', 'react-virtuoso', '@xterm/xterm'],
   },
   server: {
     host: HOST,

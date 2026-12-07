@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import api from '../../api'
+import { createCommandOutput } from './commandOutput'
 
 const OPEN = 1
 const CLOSE_NOT_FOUND = 4404
@@ -8,9 +9,10 @@ const MAX_DELAY = 10000
 
 const backoff = (attempt) => Math.min(MIN_DELAY * 2 ** attempt, MAX_DELAY)
 
-const useTerminalSocket = (id, termRef, onName) => {
+const useTerminalSocket = (id, termRef, onName, onCommandOutput) => {
   const [status, setStatus] = useState({ connected: false, exited: false, exitCode: null })
   const socketRef = useRef(null)
+  const outputRef = useRef(null)
   const sizeRef = useRef(null)
   const onNameRef = useRef(onName)
   onNameRef.current = onName
@@ -33,21 +35,30 @@ const useTerminalSocket = (id, termRef, onName) => {
       socketRef.current = socket
 
       socket.onopen = () => {
+        if (disposed || socketRef.current !== socket) return
         attempt = 0
         termRef.current?.reset()
+        if (onCommandOutput) {
+          outputRef.current?.dispose()
+          onCommandOutput(id, '')
+          outputRef.current = createCommandOutput(sizeRef.current, (text) => onCommandOutput(id, text))
+        }
         setStatus((prev) => ({ ...prev, connected: true }))
         if (sizeRef.current) sendMessage({ type: 'resize', ...sizeRef.current })
       }
 
       socket.onmessage = (event) => {
+        if (disposed || socketRef.current !== socket) return
         let message
         try {
           message = JSON.parse(event.data)
         } catch {
           return
         }
-        if (message.type === 'output') termRef.current?.write(message.data)
-        else if (message.type === 'name') onNameRef.current?.(id, message.name)
+        if (message.type === 'output') {
+          termRef.current?.write(message.data)
+          outputRef.current?.write(message.data)
+        } else if (message.type === 'name') onNameRef.current?.(id, message.name)
         else if (message.type === 'exit') {
           done = true
           setStatus((prev) => ({ ...prev, exited: true, exitCode: message.code ?? null }))
@@ -73,16 +84,22 @@ const useTerminalSocket = (id, termRef, onName) => {
     return () => {
       disposed = true
       clearTimeout(timer)
+      outputRef.current?.dispose()
+      outputRef.current = null
       const socket = socketRef.current
       socketRef.current = null
       socket?.close()
     }
-  }, [id, termRef])
+  }, [id, termRef, onCommandOutput])
 
-  const input = useCallback((data) => sendMessage({ type: 'input', data }), [])
+  const input = useCallback((data) => {
+    outputRef.current?.input(data)
+    sendMessage({ type: 'input', data })
+  }, [])
 
   const resize = useCallback(({ cols, rows }) => {
     sizeRef.current = { cols, rows }
+    outputRef.current?.resize(sizeRef.current)
     sendMessage({ type: 'resize', cols, rows })
   }, [])
 

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 
-const CopyButton = ({ text, label = 'Copy text', className }) => {
+const CopyButton = ({ text, label = 'Copy text', className, disabled = false }) => {
   const [copied, setCopied] = useState(false)
 
   useEffect(() => {
@@ -22,6 +22,7 @@ const CopyButton = ({ text, label = 'Copy text', className }) => {
     <button
       type="button"
       className={className}
+      disabled={disabled}
       aria-label={copied ? 'Copied' : label}
       title={copied ? 'Copied' : label}
       onClick={copy}

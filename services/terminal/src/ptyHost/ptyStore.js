@@ -1,4 +1,5 @@
 const crypto = require('crypto')
+const path = require('path')
 const pty = require('node-pty')
 
 const SCROLLBACK_LIMIT = 1024 * 1024
@@ -82,12 +83,24 @@ const createPtyStore = ({ onOutput, onExit }) => {
     if (id && data.terminals.has(id)) return summary(find(id))
     const size = { cols: clampSize(cols, DEFAULT_COLS), rows: clampSize(rows, DEFAULT_ROWS) }
     const shell = process.env.SHELL || '/bin/sh'
-    const proc = pty.spawn(shell, [], {
+    const env = shellEnv()
+    const args = []
+    switch (path.basename(shell)) {
+      case 'bash':
+        args.push('--rcfile', path.join(__dirname, 'shellIntegration', 'bashrc'))
+        break
+      case 'zsh':
+        if (env.ZDOTDIR === undefined) delete env.PYROH_ORIGINAL_ZDOTDIR
+        else env.PYROH_ORIGINAL_ZDOTDIR = env.ZDOTDIR
+        env.ZDOTDIR = path.join(__dirname, 'shellIntegration', 'zsh')
+        break
+    }
+    const proc = pty.spawn(shell, args, {
       name: 'xterm-256color',
       cols: size.cols,
       rows: size.rows,
       cwd,
-      env: shellEnv(),
+      env,
     })
     const entry = {
       id: id || crypto.randomUUID(),
