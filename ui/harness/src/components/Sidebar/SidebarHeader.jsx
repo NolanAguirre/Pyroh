@@ -22,12 +22,13 @@ const PANEL_DEV_IDS = {
   council: 'qu2zgmg',
 }
 
-// Workspace create, settings panels, setup, council, file breakdown, memories, and registry live in the more menu.
-const MENU_PANEL_IDS = ['council', 'code-stats', 'memories', 'registry']
+// Workspace create, settings panels, setup, council, file breakdown, usage, memories, and registry live in the more menu.
+const MENU_PANEL_IDS = ['council', 'code-stats', 'usage', 'memories', 'registry']
 
 const MENU_PANEL_DESCRIPTIONS = {
   council: 'Configure and run a council',
   'code-stats': 'Inspect file sizes, line counts, and split candidates',
+  usage: 'Subscription limits and API spending for configured accounts',
   memories: 'Browse and manage stored agent memories',
   registry: 'Configure modes, panels, and prompt automations',
 }
