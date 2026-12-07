@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import api from './api'
 
-// Modes and panels allowed for the active workspace.
+// Modes and panels allowed for the active workspace, plus plugins that failed to load.
 const useRegistry = (workspaceId) => {
-  const [registry, setRegistry] = useState({ modes: [], panels: [] })
+  const [registry, setRegistry] = useState({ modes: [], panels: [], pluginErrors: [] })
 
   useEffect(() => {
     let cancelled = false
@@ -14,9 +14,10 @@ const useRegistry = (workspaceId) => {
         setRegistry({
           modes: Array.isArray(data.modes) ? data.modes : [],
           panels: Array.isArray(data.panels) ? data.panels : [],
+          pluginErrors: Array.isArray(data.pluginErrors) ? data.pluginErrors : [],
         })
       })
-      .catch(() => { if (!cancelled) setRegistry({ modes: [], panels: [] }) })
+      .catch(() => { if (!cancelled) setRegistry({ modes: [], panels: [], pluginErrors: [] }) })
     return () => { cancelled = true }
   }, [workspaceId])
 

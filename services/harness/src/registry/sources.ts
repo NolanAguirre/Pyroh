@@ -65,8 +65,9 @@ const globalPlugins = (): PluginSource[] => {
   let entries: fs.Dirent[]
   try { entries = fs.readdirSync(globalPluginsDir(), { withFileTypes: true }) }
   catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
-    throw error
+    // An unreadable plugins directory must not take every plugin lookup down.
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') log(`failed to read ${globalPluginsDir()}: ${formatError(error)}`)
+    return []
   }
   return entries.filter(entry => entry.isDirectory()).sort((a, b) => a.name.localeCompare(b.name))
     .map(entry => fromDirectory('global', entry.name, path.join(globalPluginsDir(), entry.name)))

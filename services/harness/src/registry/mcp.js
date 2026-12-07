@@ -33,39 +33,64 @@ const resolve = (workspace, { replacement } = {}) => {
   const entries = new Map(builtins().map(entry => [entry.id, entry]))
   const sources = []
   const pluginIds = new Set()
+  const pluginSources = new Map()
+  // A plugin with invalid MCP services loses only those services.
+  const skip = (source, error) => {
+    source.error = source.error || error.message
+    process.stdout.write(`[${new Date().toISOString()}] [plugins] skipped MCP services from ${source.file || source.source}: ${error.message}\n`)
+  }
   for (const plugin of require('./sources').loadPlugins(workspace)) {
     const source = { scope: plugin.scope, source: plugin.name, file: plugin.file, error: plugin.error, services: [] }
     sources.push(source)
     if (!plugin.exports?.mcpServices) continue
-    const pluginId = plugin.exports.manifest.id
-    if (pluginIds.has(pluginId)) throw validate.invalid(`Duplicate MCP plugin namespace: ${pluginId}`)
-    pluginIds.add(pluginId)
-    for (const definition of validate.services(plugin.exports.mcpServices)) {
-      const entry = registration(definition, pluginId, { scope: plugin.scope, source: plugin.name, file: plugin.file,
-        pluginId, pluginVersion: plugin.exports.manifest.version })
-      entries.set(entry.id, entry)
-      source.services.push(entry.id)
-    }
+    try {
+      const pluginId = plugin.exports.manifest.id
+      if (pluginIds.has(pluginId)) throw validate.invalid(`Duplicate MCP plugin namespace: ${pluginId}`)
+      const registered = validate.services(plugin.exports.mcpServices).map(definition => registration(definition, pluginId,
+        { scope: plugin.scope, source: plugin.name, file: plugin.file, pluginId, pluginVersion: plugin.exports.manifest.version }))
+      pluginIds.add(pluginId)
+      for (const entry of registered) {
+        entries.set(entry.id, entry)
+        pluginSources.set(entry.id, source)
+        source.services.push(entry.id)
+      }
+    } catch (error) { skip(source, error) }
   }
   for (const layer of scopes) {
     for (const definition of layer.services) {
       const entry = registration(definition, 'user', { scope: layer.scope, source: 'user', file: layer.file })
       const previous = entries.get(entry.id)
+      pluginSources.delete(entry.id)
       entries.set(entry.id, { ...entry, ...(previous ? { shadows: { scope: previous.scope, file: previous.file } } : {}) })
     }
   }
   const aliases = new Map()
-  const services = [...entries.values()].map(entry => {
+  const dropped = new Set()
+  // Builtin and user services claim aliases first, so a plugin alias conflict
+  // drops the plugin service instead of failing every turn.
+  const claim = entry => {
     const overrides = scopes.filter(layer => Object.hasOwn(layer.settings, entry.id))
       .map(layer => ({ scope: layer.scope, value: layer.settings[entry.id] }))
     const effective = overrides.reduce((value, layer) => ({ ...value, ...layer.value }), entry.default)
-    for (const alias of [entry.id, ...effective.aliases]) {
-      if (aliases.has(alias) && aliases.get(alias) !== entry.id) throw validate.invalid(`Ambiguous MCP alias: ${alias}`)
-      aliases.set(alias, entry.id)
+    const names = [entry.id, ...effective.aliases]
+    const taken = names.find(alias => aliases.has(alias) && aliases.get(alias) !== entry.id)
+    if (taken !== undefined) {
+      const error = validate.invalid(`Ambiguous MCP alias: ${taken}`)
+      const source = pluginSources.get(entry.id)
+      if (!source) throw error
+      skip(source, error)
+      source.services = source.services.filter(id => id !== entry.id)
+      dropped.add(entry.id)
+      return null
     }
+    for (const alias of names) aliases.set(alias, entry.id)
     const selectionVersion = fingerprint({ entry, effective, revisions: scopes.map(layer => layer.revision) })
     return { ...entry, effective, overrides, selectionVersion }
-  })
+  }
+  const all = [...entries.values()]
+  const claimed = new Map([...all.filter(entry => !pluginSources.has(entry.id)), ...all.filter(entry => pluginSources.has(entry.id))]
+    .map(entry => [entry.id, claim(entry)]))
+  const services = all.filter(entry => !dropped.has(entry.id)).map(entry => claimed.get(entry.id))
   return { services, aliases, scopes, sources,
     orphanSettings: scopes.flatMap(layer => Object.keys(layer.settings).filter(id => !entries.has(id)).map(id => ({ scope: layer.scope, id }))) }
 }

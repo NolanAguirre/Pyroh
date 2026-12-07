@@ -216,11 +216,32 @@ export const listAllowed = (workspace: Workspace | null, { provider, surface }: 
     panels: resolved.panels.map(withDecision(resolved, 'panel', provider)).filter(panel => panel.decision.effect === 'allow'),
   }
 }
+export interface PluginError { scope: Scope; name: string; file: string | null; error: string }
+// Every plugin failure in one list: loading, modes, prompts, and MCP services.
+// The first error per plugin wins. Used to alert without blocking the harness.
+export const pluginErrors = (workspace: Workspace | null, resolved: ResolvedRegistry = resolve(workspace)): PluginError[] => {
+  const found = new Map<string, PluginError>()
+  const add = (scope: Scope, name: string, file: string | null, error: string | null): void => {
+    const key = `${scope}:${name}`
+    if (error && !found.has(key)) found.set(key, { scope, name, file, error })
+  }
+  for (const source of resolved.sources) add(source.scope, source.name, source.file, source.error)
+  try {
+    const overlay: { errors: PluginError[] } = require('../prompts/overlays').resolve(workspace ? { workspace } : {})
+    for (const item of overlay.errors) add(item.scope, item.name, item.file, item.error)
+    const mcp: { sources: { scope: Scope; source: string; file: string | null; error: string | null }[] } = require('./mcp').describe(workspace)
+    for (const source of mcp.sources) add(source.scope, source.source, source.file, source.error)
+  } catch (error) { log(`failed to collect plugin errors: ${formatError(error)}`) }
+  return [...found.values()]
+}
 export const explain = (workspace: Workspace | null, { provider }: ResolveOptions = {}) => {
   const resolved = resolve(workspace)
+  const errors = pluginErrors(workspace, resolved)
   return {
     workspace: workspace ? { id: workspace.id, name: workspace.name, cwd: workspace.cwd } : null,
-    provider: provider || null, sources: resolved.sources,
+    provider: provider || null,
+    sources: resolved.sources.map(source => ({ ...source,
+      error: source.error || errors.find(item => item.scope === source.scope && item.name === source.name)?.error || null })),
     mcp: require('./mcp').describe(workspace),
     rules: resolved.ruleSets.map(({ scope, file, rules: list, error }) => ({ scope, file, error,
       rules: list.map(({ scope: _scope, file: _file, ...rule }) => rule) })),

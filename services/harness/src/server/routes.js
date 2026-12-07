@@ -229,7 +229,7 @@ router.patch('/workspaces/:id/registry/mcp/settings', require('../routes/patchMc
 
 router.get('/registry', (req, res) => {
   try {
-    res.json(registry.listAllowed(null, listQuery(req)))
+    res.json({ ...registry.listAllowed(null, listQuery(req)), pluginErrors: registry.pluginErrors(null) })
   } catch (err) {
     sendError(res, err)
   }
@@ -324,7 +324,7 @@ router.get('/workspaces/:id/registry', async (req, res) => {
   const workspace = await Harness.getWorkspace(req.params.id)
   if (!workspace) return res.status(404).json({ error: 'workspace not found' })
   try {
-    res.json(registry.listAllowed(workspace, listQuery(req)))
+    res.json({ ...registry.listAllowed(workspace, listQuery(req)), pluginErrors: registry.pluginErrors(workspace) })
   } catch (err) {
     sendError(res, err)
   }

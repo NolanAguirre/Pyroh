@@ -6,6 +6,7 @@ const prompts = require('../prompts')
 const paths = require('../store/paths')
 const provenance = require('./provenance')
 const overlays = require('../prompts/overlays')
+const { errorMessage } = require('../store/formatError')
 const prependFirstMessage = (prompt, context, triggered) => {
   const parts = triggered
     .filter(entry => (entry.target === 'prepend' || entry.target === 'first') && entry.effect === 'applied')
@@ -103,9 +104,14 @@ const evaluatePrompt = async (prompt, context = {}) => {
     out = provenance.assemble(parts, out)
   }
   for (const rewrite of overlay.rewrites) {
-    const value = await rewrite(out, overlay.context)
-    require('../sdk').validatePromptDocument(value)
-    out = provenance.supplied(value.text, { ...out, ...value })
+    // A failing plugin rewrite is skipped so the turn still runs.
+    try {
+      const value = await rewrite(out, overlay.context)
+      require('../sdk').validatePromptDocument(value)
+      out = provenance.supplied(value.text, { ...out, ...value })
+    } catch (error) {
+      process.stdout.write(`[${new Date().toISOString()}] [plugins] skipped prompt rewrite from ${rewrite.file}: ${errorMessage(error)}\n`)
+    }
   }
   if (out.sections.some(part => part.kind === 'rewritten')) {
     out.rewrittenText = out.sections.filter(part => ['user', 'rewritten'].includes(part.kind)).map(part => part.text).join('')

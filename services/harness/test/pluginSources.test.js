@@ -80,3 +80,48 @@ test('external plugins retain normal dependency resolution and report missing de
   assert.equal(broken.exports, null)
   assert.match(broken.error, /plugin-fixture/)
 })
+
+test('broken plugins are reported and skipped without blocking prompts', t => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'harness-plugin-broken-')))
+  const previous = config.writeDir
+  config.writeDir = path.join(dir, 'data')
+  t.after(() => {
+    config.writeDir = previous
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+  const write = (name, text) => {
+    const pluginDir = path.join(config.writeDir, 'plugins', name)
+    fs.mkdirSync(pluginDir, { recursive: true })
+    fs.writeFileSync(path.join(pluginDir, 'harness.plugin.js'), text)
+  }
+  write('a-unresolved', "module.exports = require('missing-plugin-dependency')")
+  write('b-throws', `
+    module.exports = require('harness/sdk').definePlugin({
+      manifest: { id: 'b-throws', version: '1.0.0', sdkVersion: 1 },
+      getPrompts() { throw new Error('prompt callback failed') },
+    })
+  `)
+  write('c-unknown', `
+    module.exports = require('harness/sdk').definePlugin({
+      manifest: { id: 'c-unknown', version: '1.0.0', sdkVersion: 1 },
+      prompts: { templates: { cUnknown: { template: 'Dropped' } }, exclude: ['noSuchPrompt'] },
+    })
+  `)
+  write('d-valid', `
+    module.exports = require('harness/sdk').definePlugin({
+      manifest: { id: 'd-valid', version: '1.0.0', sdkVersion: 1 },
+      prompts: { templates: { dValid: { template: 'Still loaded' } } },
+    })
+  `)
+
+  const overlay = resolve({})
+  assert.equal(overlay.entries.get('dValid').template, 'Still loaded')
+  assert.equal(overlay.entries.has('cUnknown'), false)
+  assert.deepEqual(overlay.errors.map(item => item.name), ['b-throws', 'c-unknown'])
+
+  const errors = require('../src/registry').pluginErrors(null)
+  assert.deepEqual(errors.map(item => item.name), ['a-unresolved', 'b-throws', 'c-unknown'])
+  assert.match(errors[0].error, /missing-plugin-dependency/)
+  assert.match(errors[1].error, /prompt callback failed/)
+  assert.match(errors[2].error, /noSuchPrompt/)
+})
