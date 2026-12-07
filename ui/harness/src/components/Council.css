@@ -21,6 +21,12 @@
   padding: 0.65rem 1rem;
 }
 
+.council > .council__row h1 {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.25;
+}
+
 .council__settings {
   border: 0;
   padding: 0;

@@ -1,5 +1,6 @@
 import { Button, DevScope } from 'component-library'
 import Council from '../components/Council'
+import '../components/Council.css'
 
 const CouncilView = ({ workspace, onOpenSession, onBack }) => {
   return (
