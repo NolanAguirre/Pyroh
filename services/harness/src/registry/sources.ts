@@ -1,8 +1,19 @@
 import fs from 'node:fs'
+import { registerHooks } from 'node:module'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import type { PluginDefinition, Workspace } from '../sdk'
 import { validatePlugin } from '../sdk'
 import type { Scope } from './schema'
+
+// External plugins cannot use package self-resolution. Always provide the host
+// SDK, including imports from helpers loaded later by plugin callbacks.
+const sdkURL = pathToFileURL(path.join(__dirname, '..', 'sdk', 'index.js')).href
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    return nextResolve(specifier === 'harness/sdk' ? sdkURL : specifier, context)
+  },
+})
 
 const config: { writeDir: string } = require('../config')
 const { formatError }: { formatError(error: unknown): string } = require('../store/formatError')
