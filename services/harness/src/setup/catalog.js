@@ -127,6 +127,7 @@ module.exports = {
     HARNESS_GROK_BIN: system('Overrides the Grok executable selected by Harness.'),
     HARNESS_CODEX_REQUEST_TELEMETRY: flag('Enables Codex request telemetry for Harness runs.', { encoding: 'zero-disables', fallback: true }),
     HARNESS_CODEX_HOME: system('Selects the Codex configuration and login directory for Harness runs.'),
+    HARNESS_CODEX_SYSTEM_PROMPT_FILE: system('Sets the Codex system prompt file. Relative paths start in HARNESS_WRITE_DIR (default ~/.harness).'),
     CODEX_HOME: system('Supplies the inherited Codex home for CLI login when HARNESS_CODEX_HOME is unset.'),
     HARNESS_CODEX_API_KEY: credential('Logs the Codex app server in with an explicit API key.', 'Codex runs use Harness API-key login in place of an existing CLI login.'),
     CURSOR_API_KEY: credential('Supplies an explicit API key for Cursor agents, model listing and SDK usage queries.', 'Cursor features are used and the SDK has no other usable credentials.'),

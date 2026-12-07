@@ -77,6 +77,7 @@ interface HarnessConfiguration {
   grokBin: string
   claudeBin: string | null
   codexHome: string | null
+  codexSystemPromptFile: string | null
   codexApiKey: string | null
   codexRequestTelemetry: boolean
   host: string
@@ -93,8 +94,11 @@ interface HarnessConfiguration {
   publicUrl: string
 }
 
+const writeDir = resolveWriteDir()
+const codexSystemPromptFile = process.env.HARNESS_CODEX_SYSTEM_PROMPT_FILE?.trim()
+
 const config: HarnessConfiguration = {
-  writeDir: resolveWriteDir(),
+  writeDir,
   workBase: resolveWorkBase(),
   workspaceParent: path.resolve(expandHome(HARNESS_WORKSPACE_PARENT || os.homedir())),
   // Resolved from the source tree so daemons spawned with another cwd share it.
@@ -108,6 +112,7 @@ const config: HarnessConfiguration = {
   // Unset uses the Claude Code binary bundled with the Agent SDK, which matches its protocol version.
   claudeBin: (process.env.HARNESS_CLAUDE_BIN || '').trim() ? expandHome(process.env.HARNESS_CLAUDE_BIN.trim()) : null,
   codexHome: process.env.HARNESS_CODEX_HOME ? path.resolve(expandHome(process.env.HARNESS_CODEX_HOME)) : null,
+  codexSystemPromptFile: codexSystemPromptFile ? path.resolve(writeDir, expandHome(codexSystemPromptFile)) : null,
   codexApiKey: (process.env.HARNESS_CODEX_API_KEY || '').trim(),
   // Opt this harness's app-server processes into local request evidence export.
   // Uses the existing API via publicUrl/nginx; no separate listener or port.
