@@ -34,7 +34,7 @@ const SubagentUsageCard = ({ usage }) => {
             renderCell={(row, column) => column.id === 'count' ? formatNumber(row.count) : shareFormat.format(row.count / subagents)}
           />
         ) : <p className="hint">No subagents in this selection.</p>}
-        <p className="hint">Each agent session counts once, even if it has several runs.</p>
+        <p className="hint">Counts top-level agents and Harness-spawned subagents with a matching run. Each session counts once.</p>
       </CardSection>
     </Card>
   )

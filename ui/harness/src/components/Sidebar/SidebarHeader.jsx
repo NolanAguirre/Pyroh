@@ -16,7 +16,7 @@ const PANEL_DEV_IDS = {
   git: '7vr4nuz',
   'code-stats': 'c7q2x9a',
   analytics: 'vqx75km',
-  usage: 'usage-nav',
+  usage: 'f5dhw0q',
   registry: 'r3g8x2k',
   memories: 'm7e4q2z',
 }
