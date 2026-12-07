@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { failure, logUnexpectedError, publicError } from './errors.js'
 import { conversationState, publicConversation, publicMessage, REASONING_EFFORTS } from './conversations.js'
 import { createResponses } from './responses.js'
+import { createChatReader } from './chats.js'
 import { createTurnQueue } from './turnQueue.js'
 import { isClaudeModel } from './modelCatalog.js'
 import spellcheck from '../../spellcheck/lib/client.js'
@@ -140,6 +141,7 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
         signal: controller.signal,
         accountId: account.id,
         workspaceId: job.settings.workspaceId,
+        chatReader: createChatReader({ conversations, accountId: account.id, workspaceId: job.settings.workspaceId, conversationId: id }),
         filesEnabled: job.settings.filesEnabled,
         instructions: providerState.instructions,
         reasoningEffort: job.settings.reasoningEffort,

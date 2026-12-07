@@ -109,7 +109,7 @@ export const createClaudeBridge = async ({ tools, execute, signal }) => {
       try {
         const result = await task
         const text = typeof result === 'string' ? result : JSON.stringify(result)
-        if (Buffer.byteLength(text || '') > 2097152) {
+        if (name !== 'read_chat' && Buffer.byteLength(text || '') > 2097152) {
           reply({ isError: true, content: [{ type: 'text', text: 'Tool result exceeds 2 MiB' }] })
           return
         }

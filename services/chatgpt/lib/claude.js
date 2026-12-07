@@ -3,6 +3,7 @@ import { mkdtemp, writeFile, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { fileTools, fileInstructions } from './files.js'
 import { web, webTools, webInstructions } from './web.js'
+import { chatTools, chatInstructions } from './chats.js'
 import { createClaudeAccounts } from './claude-accounts.js'
 import { createClaudeModels } from './claude-models.js'
 import { createClaudeBridge } from './claude-bridge.js'
@@ -59,7 +60,7 @@ export const createClaude = ({ config, files }) => {
   const modelMetadata = catalog.modelMetadata
   const loginInstructions = async accountId => (await accounts.prepare(accountId)).login
 
-  const run = async ({ model, input, signal, accountId, workspaceId = null, filesEnabled = false, instructions = null, reasoningEffort = null, onDelta, onText, onState, onTool }) => {
+  const run = async ({ model, input, signal, accountId, workspaceId = null, chatReader, filesEnabled = false, instructions = null, reasoningEffort = null, onDelta, onText, onState, onTool }) => {
     if (disconnecting.has(accountId)) throw claudeError('Claude is disconnecting.', 'claude_disconnecting', 409)
     if (typeof model !== 'string' || !model.startsWith('claude:')) throw claudeError('Choose an available Claude model', 'claude_invalid_model', 400)
     if (reasoningEffort && !['low', 'medium', 'high', 'xhigh'].includes(reasoningEffort)) throw claudeError('Choose a supported Claude reasoning effort', 'claude_invalid_effort', 400)
@@ -75,9 +76,9 @@ export const createClaude = ({ config, files }) => {
     signal?.addEventListener('abort', abort, { once: true })
     if (signal?.aborted) abort()
     const runId = `claude_${randomUUID()}`
-    const definitions = [...(filesEnabled ? fileTools : []), ...webTools]
+    const definitions = [...(filesEnabled ? fileTools : []), ...webTools, ...chatTools]
     const allowed = new Set(definitions.map(tool => tool.name))
-    const sharedInstructions = [filesEnabled ? fileInstructions : null, webInstructions].filter(Boolean).reduce((value, instruction) => value.includes(instruction) ? value : [value, instruction].filter(Boolean).join('\n\n'), instructions ?? '')
+    const sharedInstructions = [filesEnabled ? fileInstructions : null, webInstructions, chatInstructions].filter(Boolean).reduce((value, instruction) => value.includes(instruction) ? value : [value, instruction].filter(Boolean).join('\n\n'), instructions ?? '')
     const currentInstructions = [claudeReplayInstructions, sharedInstructions].filter(Boolean).join('\n\n')
     const requestContext = {
       model,
@@ -198,7 +199,9 @@ export const createClaude = ({ config, files }) => {
       await notifyTool(record)
       try {
         controller.signal.throwIfAborted()
-        const result = name === 'fetch' ? await web.execute(name, args, controller.signal) : await session.execute(name, args, controller.signal)
+        const result = name === 'read_chat' ? await chatReader.execute(args, controller.signal)
+          : name === 'fetch' ? await web.execute(name, args, controller.signal)
+            : await session.execute(name, args, controller.signal)
         await saveResult(record, result)
         return result
       } catch (error) {

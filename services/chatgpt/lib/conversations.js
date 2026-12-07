@@ -159,5 +159,22 @@ export const createConversations = (pool, workspaces) => {
       messages: rows.map(row => ({ ...publicMessage(row), updated_at: row.updated_at, provider_response: row.provider_response, usage: row.usage }))
     }
   }
-  return { get, messages, list, archive, pin, rename, create, fork, detail, exported }
+  const transcript = async (accountId, id, workspaceId) => {
+    const scope = await workspaces.resolve(accountId, workspaceId)
+    const conversation = await get(accountId, id)
+    if ((conversation.workspace_id ?? null) !== scope) throw failure(404, 'Conversation not found in the requested workspace')
+    const history = await messages(conversation.id)
+    return {
+      conversation: {
+        id: conversation.id,
+        workspace_id: conversation.workspace_id ?? null,
+        title: conversation.title,
+        model: conversation.model,
+        created_at: conversation.created_at,
+        updated_at: conversation.updated_at
+      },
+      messages: history.filter(message => ['user', 'assistant'].includes(message.role)).map(message => ({ ...publicMessage(message), sequence: message.sequence, updated_at: message.updated_at }))
+    }
+  }
+  return { get, messages, list, archive, pin, rename, create, fork, detail, exported, transcript }
 }

@@ -1,6 +1,6 @@
 import { Badge, DevScope } from 'component-library'
 
-const labels = { list_files: 'List files', search_files: 'Search files', read_file: 'Read file', write_file: 'Write file', fetch: 'Fetch URL' }
+const labels = { list_files: 'List files', search_files: 'Search files', read_file: 'Read file', write_file: 'Write file', fetch: 'Fetch URL', read_chat: 'Read chat' }
 const statuses = { running: 'Working', completed: 'Done', failed: 'Failed', interrupted: 'Interrupted' }
 const tones = { running: 'info', completed: 'success', failed: 'danger', interrupted: 'warning' }
 

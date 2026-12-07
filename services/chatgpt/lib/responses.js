@@ -1,6 +1,7 @@
 import { failure, providerFailure } from './errors.js'
 import { fileTools, fileInstructions } from './files.js'
 import { web, webTools, webInstructions } from './web.js'
+import { chatTools, chatInstructions } from './chats.js'
 
 const ROUND_LIMIT = 30
 const CALL_LIMIT = 32
@@ -17,13 +18,13 @@ const addUsage = (total, value) => {
 }
 
 export const createResponses = (provider, files) => {
-  const run = async ({ token, model, input, signal, accountId, workspaceId, filesEnabled, instructions = null, reasoningEffort = null, onDelta, onText, onState, onTool }) => {
+  const run = async ({ token, model, input, signal, accountId, workspaceId, chatReader, filesEnabled, instructions = null, reasoningEffort = null, onDelta, onText, onState, onTool }) => {
     const session = filesEnabled ? files.createSession(accountId, workspaceId) : null
     const activity = []
     const rounds = []
     const seenCalls = new Set()
     const contextOutput = []
-    const currentInstructions = [filesEnabled ? fileInstructions : null, webInstructions, generalInstructions].filter(Boolean).reduce((value, instruction) => value.includes(instruction) ? value : [value, instruction].filter(Boolean).join('\n\n'), instructions ?? '')
+    const currentInstructions = [filesEnabled ? fileInstructions : null, webInstructions, chatInstructions, generalInstructions].filter(Boolean).reduce((value, instruction) => value.includes(instruction) ? value : [value, instruction].filter(Boolean).join('\n\n'), instructions ?? '')
     const requestContext = {
       model,
       reasoning: reasoningEffort ? { effort: reasoningEffort } : null,
@@ -31,7 +32,7 @@ export const createResponses = (provider, files) => {
       previous_response_id: null,
       instructions: currentInstructions,
       // Persisted definitions are historical context, not the current tool registry.
-      tools: [...(filesEnabled ? fileTools : []), ...webTools],
+      tools: [...(filesEnabled ? fileTools : []), ...webTools, ...chatTools],
       files_enabled: filesEnabled
     }
     let usage = null
@@ -144,6 +145,7 @@ export const createResponses = (provider, files) => {
           await onTool(item)
           const available = requestContext.tools.some(tool => tool.name === call.name)
           const result = !available ? { ok: false, error: 'This tool is not available in this turn.' }
+            : call.name === 'read_chat' ? await chatReader.execute(args, signal)
             : webTools.some(tool => tool.name === call.name) ? await web.execute(call.name, args, signal)
               : await session.execute(call.name, args, signal)
           const { content, ...metadata } = result
