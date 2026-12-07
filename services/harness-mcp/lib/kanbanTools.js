@@ -49,9 +49,11 @@ const tools = [
     { query: { type: 'string', minLength: 1, pattern: '\\S' }, boardId: id, fields: searchFields,
       archived: { type: 'string', enum: ['active', 'archived', 'all'], default: 'active' },
       limit: { ...pagination.limit, default: 50 }, offset: { ...offset, default: 0 } }, ['query']),
-  tool('create_item', 'Create a Kanban item (UI card) in the given column on the board, appended in its scope. Set epic: true for an epic or parentId for a child task. Defaults: empty description, no parent, epic false. Author name defaults to Harness and uses the UI self-reported name operation, creating the author if needed.',
-    { boardId, columnId: id, title, description, parentId: createParentId, epic: { type: 'boolean' },
-      authorName: { type: 'string', minLength: 1, maxLength: 100 } }, ['columnId', 'title']),
+  tool('create_item', 'Create 1 to 100 Kanban cards on one board. Pass a one-item list for a single card. Each card is appended in its column and scope. Set epic to true for an epic or parentId for a child task. The author defaults to Harness. Returns created cards in input order. On error, stops at failedIndex (zero-based) and returns the confirmed cards in items. Check the board before retrying an uncertain write.',
+    { boardId, items: { type: 'array', minItems: 1, maxItems: 100, items: schema({
+      columnId: id, title: { ...title, pattern: '\\S' }, description, parentId: createParentId, epic: { type: 'boolean' },
+      authorName: { type: 'string', minLength: 1, maxLength: 100, pattern: '\\S' },
+    }, ['columnId', 'title']) } }, ['items']),
   tool('update_item', 'Edit a Kanban item (UI card) by reading its current fields, then saving through save_card_with_parent. The save is atomic, but the read and save are separate operations: concurrent edits between them can be overwritten. Omitted fields are preserved from that read. Set parentId: null to unparent. Column may be on another board. Scope changes append. Cards with children must remain top-level epics. Restore before moving archived cards.',
     { itemId: id, title, description, columnId: id, parentId: editParentId, epic: { type: 'boolean' } }, ['itemId']),
   tool('move_item', 'Move or reorder a Kanban item (UI card) between columns, boards or task parents using move_card/move_task. Omitted column/parent preserves it. Null parent removes it. Omit beforeItemId or use null to append. The before item must share the target column and parent/epic scope. Restore archived items first. For a top-level epic parent change use update_item first. This moves one card, not its children. Epic row order uses move_epic.',
@@ -65,4 +67,16 @@ const tools = [
 ]
 
 
-module.exports = { tools }
+const createItems = async ({ boardId, items }, createItem) => {
+  const created = []
+  for (const item of items) {
+    try {
+      created.push(await createItem({ ...item, boardId }))
+    } catch (error) {
+      return { items: created, failedIndex: created.length, error: error.message }
+    }
+  }
+  return { items: created }
+}
+
+module.exports = { tools, createItems }
