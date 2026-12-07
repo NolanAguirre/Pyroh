@@ -19,6 +19,7 @@ const PANEL_DEV_IDS = {
   usage: 'f5dhw0q',
   registry: 'r3g8x2k',
   memories: 'm7e4q2z',
+  council: 'qu2zgmg',
 }
 
 // Workspace create, settings panels, setup, council, file breakdown, memories, and registry live in the more menu.
@@ -159,17 +160,23 @@ const MoreMenu = ({
         </MenuPopup>
         <MenuPopup popupId="rm6t4v9" buttonId="itk95lc" label="Remotes" description="Other Pyroh instances this one can reach" icon={ICONS.remotes}>
           <SettingsPanel title="Remotes" hint="Routes are saved on disk.">
-            <RemoteSettings />
+            <DevScope id="snw3mkk">
+              <RemoteSettings />
+            </DevScope>
           </SettingsPanel>
         </MenuPopup>
-        <MenuPopup popupId="md5n9q2" buttonId="modeltargets" label="Modes and nodes" description="Model targets for modes and nodes" icon={ICONS.models}>
+        <MenuPopup popupId="md5n9q2" buttonId="bbhg3a7" label="Modes and nodes" description="Model targets for modes and nodes" icon={ICONS.models}>
           <SettingsPanel title="Modes and nodes" hint="Saved for this workspace.">
-            <ModelSettings key={workspace?.id || 'global'} workspaceId={workspace?.id} />
+            <DevScope id="qguhscm">
+              <ModelSettings key={workspace?.id || 'global'} workspaceId={workspace?.id} />
+            </DevScope>
           </SettingsPanel>
         </MenuPopup>
-        <MenuPopup popupId="sd8w1c4" buttonId="sessiondefaults" label="New session defaults" description="Starting provider and model for new sessions" icon={ICONS.defaults}>
+        <MenuPopup popupId="sd8w1c4" buttonId="xi7631b" label="New session defaults" description="Starting provider and model for new sessions" icon={ICONS.defaults}>
           <SettingsPanel title="New session defaults" hint="Saved on disk.">
-            <SessionDefaultsSettings />
+            <DevScope id="5nemsj0">
+              <SessionDefaultsSettings />
+            </DevScope>
           </SettingsPanel>
         </MenuPopup>
         <Popup devId="s4t8p2e" panelClassName="ui-settings-panel sidebar__toolbar-popup">
@@ -179,10 +186,12 @@ const MoreMenu = ({
               <p className="hint">Environment profile files are saved on disk.</p>
             </div>
             <div className="ui-settings__body">
-              <SetupSettings />
+              <DevScope id="8mo190c">
+                <SetupSettings />
+              </DevScope>
             </div>
           </div>
-          <Button variant="secondary" size="sm" devId="setupsettings" title="Setup" aria-label="Setup">
+          <Button variant="secondary" size="sm" devId="3iwnq4x" title="Setup" aria-label="Setup">
             <Icon d={ICONS.setup} />
             <span className="sidebar__more-menu-copy">
               <span className="sidebar__more-menu-label">Setup</span>
@@ -240,7 +249,7 @@ const SidebarHeader = ({
             <span className="button__label"><Icon d={ICONS.chat} /></span>
           </a>
         </DevScope>
-        <Button variant="secondary" size="sm" devId="speech-command-nav" title="Speech commands" aria-label="Speech commands" onClick={() => { window.open('/chatgpt/chat?speech=commands', '_blank', 'noopener,noreferrer') }}>
+        <Button variant="secondary" size="sm" devId="569gfn7" title="Speech commands" aria-label="Speech commands" onClick={() => { window.open('/chatgpt/chat?speech=commands', '_blank', 'noopener,noreferrer') }}>
           <Icon d={ICONS.microphone} />
         </Button>
         {panels.map((panel) => {
