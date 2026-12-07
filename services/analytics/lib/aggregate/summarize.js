@@ -118,6 +118,23 @@ const summarizePerRun = (calls, { top, usageRuns }) => {
 const isCustomSubagent = (run) => run.childKind === 'delegation'
   || (Boolean(run.parentRunId) && run.childKind !== 'workflow' && run.childKind !== 'fork')
 
+const summarizeSubagentUsage = (usageRuns) => {
+  const seenSessions = new Set()
+  const subagents = []
+  let topLevelAgents = 0
+  for (const run of usageRuns || []) {
+    if (seenSessions.has(run.sessionId)) continue
+    seenSessions.add(run.sessionId)
+    if (isCustomSubagent(run)) subagents.push(run)
+    else if (!run.parentRunId) topLevelAgents += 1
+  }
+  return {
+    topLevelAgents,
+    subagents: subagents.length,
+    models: sortedCounts(countBy(subagents, (run) => run.model || '(default)'), 'model'),
+  }
+}
+
 const summarizeModes = (usageRuns) => {
   const unique = [...new Map((usageRuns || []).map((run) => [runKeyOf(run), run])).values()]
   const groups = new Map()
@@ -230,6 +247,7 @@ const summarize = (calls, { bucket = 'day', by = null, top = 10, since = null, u
     overTime: summarizeOverTime(calls, byTool, { bucket, top }),
     perRun,
     byMode: summarizeModes(usageRuns),
+    subagentUsage: summarizeSubagentUsage(usageRuns),
     subagents: summarizeSubagents(calls, usageRuns),
     breakdown: by ? summarizeBreakdown(calls, { by, top }) : null,
     targets: tool ? summarizeTargets(calls, tool) : null,
