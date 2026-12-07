@@ -118,7 +118,7 @@ const Editor = ({ devId, user, editor, boards, hierarchy, busy, error, onSave, o
           {editor.item.id && <Button type="button" variant="danger" size="sm" onClick={onDelete} devId="ce03obf">Delete {noun}</Button>}
           {editor.kind === 'card' && editor.item.id && <Button type="button" variant="secondary" size="sm" onClick={onArchive} devId="ilzmmz9">{editor.item.archivedAt ? 'Restore card' : 'Archive card'}</Button>}
           {editor.kind === 'card' && !epicLocked && !epic && <Button type="button" variant="secondary" size="sm" disabled={descriptionBlocked || !workspace || !title.trim() || !description.trim() || !validColumn} onClick={() => onSaveAndSpawn({ title: title.trim(), description, columnId, parentId: parentId || null, epic: epicLocked || epic })} devId="kw8vfw0">Save and spawn agent</Button>}
-          {editor.kind === 'card' && savedEpic && <EpicModeActions devId="gnue29t" card={editor.item} modes={epicModes} busy={busy} onRun={onRunEpic} />}
+          {editor.kind === 'card' && savedEpic && <EpicModeActions devId="gnue29t" card={editor.item} childCount={children.length} modes={epicModes} busy={busy} onRun={onRunEpic} />}
           <span />
           <Button type="button" variant="secondary" size="sm" onClick={popup.close} devId="43vqubf">Cancel</Button>
           <Button type="submit" size="sm" disabled={descriptionBlocked || !title.trim() || !validColumn} devId="wd0pmd7">{busy ? 'Saving…' : 'Save'}</Button>
@@ -202,7 +202,7 @@ const ProjectMatrix = ({ devId, boards, hierarchy, busy, matchesCard, searching,
               <button className="kanban__card-content" draggable={!busy} disabled={busy} onClick={() => onOpenCard(project.id, card)}><span>{card.title}</span>{card.description && <small>{card.description}</small>}<small>By {card.userByAuthorId?.name || 'Unknown author'}</small></button>
             </DevScope>
             <CardRelationships card={card} hierarchy={hierarchy} busy={busy} onOpenCard={onOpenCard} />
-            <div className="kanban__card-actions"><SpawnAgentButton card={card} busy={busy} onSpawn={onSpawn} /><EpicModeActions devId="8qmap3v" card={card} modes={getEpicModes(card)} busy={busy} onRun={onRunEpic} /></div>
+            <div className="kanban__card-actions"><SpawnAgentButton card={card} busy={busy} onSpawn={onSpawn} /><EpicModeActions devId="8qmap3v" card={card} childCount={hierarchy.getChildren(card.id).length} modes={getEpicModes(card)} busy={busy} onRun={onRunEpic} /></div>
           </AttachmentDropCard>
         </DevScope>)}
       </div>
@@ -401,6 +401,7 @@ const BoardWorkspace = ({ devId, user, onSwitchUser, allBoards, scopedBoardId = 
     const owner = epicOwner(card)
     const label = mode.sendLabel || mode.label || mode.id
     if (!card?.epic || card.archivedAt) return setError('This card is not an active epic.')
+    if (!(currentData.current.hierarchy.getChildren(card.id).length > 0)) return setError('This epic has no child tasks to prepare.')
     if (!owner) return setError('This board has no workspace, so the epic cannot be run from here.')
     const key = `${owner.id}:${card.id}:${mode.id}`
     setAgentBusy(true)
@@ -409,6 +410,7 @@ const BoardWorkspace = ({ devId, user, onSwitchUser, allBoards, scopedBoardId = 
       const session = epicAttempt.current?.key === key ? epicAttempt.current.session
         : (await api.createSession({ workspaceId: owner.id })).session
       epicAttempt.current = { key, session }
+      if (!(currentData.current.hierarchy.getChildren(card.id).length > 0)) return setError('This epic has no child tasks to prepare.')
       const result = await api.run(session.id, { mode: mode.id, prompt: `Epic card ${card.id}: ${card.title}` })
       epicAttempt.current = null
       const started = result?.session || session

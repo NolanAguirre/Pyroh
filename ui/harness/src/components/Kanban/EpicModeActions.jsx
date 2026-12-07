@@ -3,8 +3,8 @@ import { Button, DevScope } from 'component-library'
 const modeLabel = (mode) => mode.sendLabel || mode.label || mode.id
 
 // One button per mode mounted on Kanban epics. The board starts the session.
-const EpicModeActions = ({ devId, card, modes = [], busy, onRun }) => {
-  if (!card?.epic || card.archivedAt || !modes.length) return null
+const EpicModeActions = ({ devId, card, childCount = 0, modes = [], busy, onRun }) => {
+  if (!card?.epic || card.archivedAt || !(childCount > 0) || !modes.length) return null
   return (
     <DevScope id={devId} state={{ card: card.id }}>
       <span className="kanban__epic-actions">
