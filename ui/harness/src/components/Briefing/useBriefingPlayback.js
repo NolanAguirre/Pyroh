@@ -1,9 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { createSpeechMusicSession } from 'component-library'
 import api from '../../api'
 
-const createPlayback = onChange => {
+const createPlayback = (onChange, onWarning) => {
   const controller = new AbortController()
   const audio = new Audio()
+  const warn = warning => {
+    if (!controller.signal.aborted) onWarning(warning)
+  }
+  const musicSession = createSpeechMusicSession({ onWarning: warn })
+  let acquisition = null
   const state = { paused: false, status: '', url: null, finish: null, resume: null, attempt: 0 }
   const waiting = new Set()
   const notify = () => onChange({ paused: state.paused, status: state.paused ? 'Paused' : state.status })
@@ -30,18 +36,22 @@ const createPlayback = onChange => {
     ? new Promise(resolve => waiting.add(resolve))
     : Promise.resolve()
   const stop = () => {
+    if (controller.signal.aborted) return
     controller.abort()
+    musicSession.release()
     wake()
     if (state.finish) state.finish(false)
     else release()
   }
   const pause = () => {
+    if (controller.signal.aborted) return
     state.paused = true
     state.attempt += 1
     audio.pause()
     notify()
   }
   const resume = () => {
+    if (controller.signal.aborted) return
     state.paused = false
     notify()
     state.resume?.()
@@ -52,7 +62,7 @@ const createPlayback = onChange => {
     if (controller.signal.aborted) return false
     return new Promise((resolve, reject) => {
       const finish = (completed, error) => {
-        if (!state.finish) return
+        if (state.finish !== finish) return
         state.finish = null
         release()
         if (error) reject(error)
@@ -63,8 +73,8 @@ const createPlayback = onChange => {
       audio.onerror = () => finish(false, new Error('Could not play the brief audio'))
       state.url = URL.createObjectURL(result.blob)
       audio.src = state.url
-      state.resume = () => {
-        if (state.paused || controller.signal.aborted || !state.finish) return
+      state.resume = async () => {
+        if (state.paused || controller.signal.aborted || state.finish !== finish) return
         if (audio.ended) {
           finish(true)
           return
@@ -72,9 +82,16 @@ const createPlayback = onChange => {
         state.attempt += 1
         const attempt = state.attempt
         const failed = error => {
-          if (attempt === state.attempt && !state.paused && !controller.signal.aborted) finish(false, error)
+          if (attempt === state.attempt && state.finish === finish && !state.paused && !controller.signal.aborted) finish(false, error)
         }
         try {
+          if (!acquisition) {
+            acquisition = Promise.resolve().then(() => {
+              if (!controller.signal.aborted) return musicSession.acquire()
+            }).catch(warn)
+          }
+          await acquisition
+          if (attempt !== state.attempt || state.finish !== finish || state.paused || controller.signal.aborted) return
           audio.play().catch(failed)
         } catch (error) {
           failed(error)
@@ -111,7 +128,7 @@ const createPlayback = onChange => {
         throw new Error('Invalid speech page cursor')
       }
       pending = nextCursor === null ? null : prepare(nextCursor)
-      if (!await playPage(result)) return false
+      if (!await playPage(result) || controller.signal.aborted) return false
       cursor = nextCursor
     }
     return true
@@ -123,6 +140,8 @@ const useBriefingPlayback = ({ briefs, blockedIds, complete, isOpen, getText }) 
   const latest = useRef(null)
   latest.current = { briefs, blockedIds, complete, getText }
   const current = useRef(null)
+  const available = useRef(false)
+  const pageHidden = useRef(false)
   const [state, setState] = useState({ activeId: null, paused: false, status: '' })
   const [error, setError] = useState('')
 
@@ -134,8 +153,21 @@ const useBriefingPlayback = ({ briefs, blockedIds, complete, isOpen, getText }) 
   }, [])
 
   useEffect(() => {
+    available.current = isOpen
     if (!isOpen) stop()
+    const hide = () => {
+      pageHidden.current = true
+      stop()
+    }
+    const show = () => {
+      pageHidden.current = false
+    }
+    window.addEventListener('pagehide', hide)
+    window.addEventListener('pageshow', show)
     return () => {
+      available.current = false
+      window.removeEventListener('pagehide', hide)
+      window.removeEventListener('pageshow', show)
       const run = current.current
       current.current = null
       run?.playback.stop()
@@ -148,12 +180,14 @@ const useBriefingPlayback = ({ briefs, blockedIds, complete, isOpen, getText }) 
   }, [briefs, stop])
 
   const start = async () => {
-    if (current.current) return
+    if (!available.current || pageHidden.current || current.current) return
     // Keep this snapshot fixed: new arrivals wait for the next explicit play.
     const ids = latest.current.briefs.filter(brief => !latest.current.blockedIds.has(brief.id)).map(brief => brief.id)
     const run = { activeId: null, saving: false, playback: null }
     run.playback = createPlayback(next => {
       if (current.current === run) setState({ activeId: run.activeId, ...next })
+    }, warning => {
+      if (current.current === run) setError(warning?.message || String(warning || 'Could not adjust music for speech'))
     })
     current.current = run
     setError('')
