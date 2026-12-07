@@ -88,6 +88,7 @@ const normalize = (stored) => {
     sessionNaming: naming == null ? true : naming,
     inPageTools: parseBoolean(stored?.inPageTools) ?? true,
     spellcheckEnabled: parseBoolean(stored?.spellcheckEnabled) ?? true,
+    briefingAgentsEnabled: parseBoolean(stored?.briefingAgentsEnabled) ?? true,
     briefingSystemPrompts: parseBoolean(stored && stored.briefingSystemPrompts) ?? true,
     groupIncludedPrompts: parseBoolean(stored?.groupIncludedPrompts) ?? false,
     audioAutoSubmit: audioAutoSubmit == null ? false : audioAutoSubmit,
@@ -115,6 +116,7 @@ const updateUiSettings = (patch, writeDir) => normalize(updateSection('ui', (sto
     ['sessionNaming', parseBoolean],
     ['spellcheckEnabled', parseBoolean],
     ['inPageTools', parseBoolean],
+    ['briefingAgentsEnabled', parseBoolean],
     ['briefingSystemPrompts', parseBoolean],
     ['groupIncludedPrompts', parseBoolean],
     ['audioAutoSubmit', parseBoolean],
@@ -129,7 +131,7 @@ const updateUiSettings = (patch, writeDir) => normalize(updateSection('ui', (sto
     ['hotkeys', parseHotkeys],
   ]
   if (!fields.some(([key]) => Object.prototype.hasOwnProperty.call(patch || {}, key))) {
-    const err = new Error('transcriptFontSize, chatgptTranscriptFontSize, maxSubagentDepth, sessionNaming, spellcheckEnabled, inPageTools, briefingSystemPrompts, groupIncludedPrompts, audioAutoSubmit, chatgptAudioAutoSubmit, ttsSpeed, chatgptTtsSpeed, ttsMode, ttsVoice, ttsSpeakerId, ttsPitch, ttsPronunciationDictionary, or hotkeys is required')
+    const err = new Error('transcriptFontSize, chatgptTranscriptFontSize, maxSubagentDepth, sessionNaming, spellcheckEnabled, inPageTools, briefingAgentsEnabled, briefingSystemPrompts, groupIncludedPrompts, audioAutoSubmit, chatgptAudioAutoSubmit, ttsSpeed, chatgptTtsSpeed, ttsMode, ttsVoice, ttsSpeakerId, ttsPitch, ttsPronunciationDictionary, or hotkeys is required')
     err.status = 400
     throw err
   }

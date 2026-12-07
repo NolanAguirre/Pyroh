@@ -6,6 +6,7 @@ const workspaceStore = require('../store/workspaceStore')
 const sessionStore = require('../store/sessionStore')
 const sessionLock = require('../store/sessionLock')
 const fileLock = require('../store/fileLock')
+const { getUiSettings } = require('../store/uiSettings')
 const { ensureDir, readJson, writeJson } = require('../store/jsonFile')
 const { agentPrompt } = require('../prompt/provenance')
 const { eligible, withIdleSource } = require('./idleSummarySource')
@@ -22,6 +23,7 @@ const SUMMARY_INSTRUCTION = `Maintain the complete, concise, durable summary of 
 Cover the user's asks and constraints, decisions and reasons, reported results, unfinished work, blockers, and next steps. Clearly separate reported claims from confirmed decisions, preserve uncertainty, and remove superseded conclusions. Include useful session, run, question, and event byte references for material points. Tool calls and tool output are omitted. Available thinking, conversation text, user context and outcomes are retained. Streamed deltas and replacements have already been merged. Repeated references in adjacent parts continue a long record. A repeated batch ID is an error retry, not new source activity.
 Return only the updated summary, with enough context to support a later harness-wide briefing. Do not reply to the source user, ask questions, or offer to perform work. Keep partial coverage visible until caughtUp=true completes the supplied idle snapshot, then remove earlier coverage limitations.`
 
+const briefingAgentsEnabled = () => getUiSettings(config.writeDir).briefingAgentsEnabled !== false
 const emptyCursor = () => ({ offset: 0, runs: {}, answers: {} })
 
 const initialState = (source) => ({
@@ -210,6 +212,7 @@ const processSource = async (source, sessions, system, dir, canLaunch) => {
   const launched = withIdleSource(source.id, current => {
     if (current.fingerprint !== idle.fingerprint) return false
     revalidated = true
+    if (!briefingAgentsEnabled()) return false
     let lease
     try {
       if (!state.pending) {
@@ -282,6 +285,7 @@ const processSource = async (source, sessions, system, dir, canLaunch) => {
 }
 
 const pump = async () => {
+  if (!briefingAgentsEnabled()) return
   const system = workspaceStore.ensureSystemWorkspace(config.writeDir)
   const dir = path.join(paths.workspaceDir(system.id, config.writeDir), 'summaries')
   ensureDir(dir)
@@ -296,6 +300,7 @@ const pump = async () => {
     let active = sessions.filter(session => session.internalRole === 'session-summarizer' &&
       ['running', 'awaiting_input'].includes(session.status)).length
     for (const source of sessions.filter(eligible)) {
+      if (!briefingAgentsEnabled()) return
       try {
         if (await processSource(source, sessions, system, dir, active < MAX_ACTIVE)) active += 1
       } catch (err) {
@@ -303,6 +308,7 @@ const pump = async () => {
       }
     }
     // Memory delivery is independent of summary progress and never blocks it.
+    if (!briefingAgentsEnabled()) return
     try { await summaryMemories.drain() } catch (err) {
       process.stderr.write(`summary memories: ${err.message}\n`)
     }

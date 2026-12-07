@@ -24,6 +24,7 @@ const UiSettingsForm = ({ devId, transcriptFontSize, onTranscriptFontSize, maxSu
   const [namingSaving, setNamingSaving] = useState(false)
   const namingBusy = useRef(false)
   const briefingBusy = useRef(false)
+  const [briefingAgentsEnabled, setBriefingAgentsEnabled] = useState(null)
   const [briefingSystemPrompts, setBriefingSystemPrompts] = useState(true)
   const [briefingSettingsLoading, setBriefingSettingsLoading] = useState(true)
   const [briefingSettingsSaving, setBriefingSettingsSaving] = useState(false)
@@ -59,6 +60,7 @@ const UiSettingsForm = ({ devId, transcriptFontSize, onTranscriptFontSize, maxSu
       .then(({ settings }) => {
         if (cancelled) return
         setSpellcheckEnabled(settings?.spellcheckEnabled ?? true)
+        setBriefingAgentsEnabled(settings.briefingAgentsEnabled)
         setBriefingSystemPrompts(settings?.briefingSystemPrompts ?? true)
         if (!cancelled && settings && typeof settings.sessionNaming === 'boolean') setSessionNaming(settings.sessionNaming)
       })
@@ -111,14 +113,16 @@ const UiSettingsForm = ({ devId, transcriptFontSize, onTranscriptFontSize, maxSu
     }
   }
 
-  const changeBriefingSystemPrompts = async (next) => {
+  const changeBriefingSetting = async (key, next) => {
     if (briefingSettingsLoading || briefingBusy.current) return
     briefingBusy.current = true
     setBriefingSettingsSaving(true)
     setBriefingSettingsError('')
     try {
-      const { settings } = await api.setUiSettings({ briefingSystemPrompts: next })
+      const { settings } = await api.setUiSettings({ [key]: next })
+      setBriefingAgentsEnabled(settings.briefingAgentsEnabled)
       setBriefingSystemPrompts(settings.briefingSystemPrompts)
+      if (key === 'briefingAgentsEnabled') window.dispatchEvent(new Event('harness:briefing-agents-changed'))
     } catch (err) {
       setBriefingSettingsError(err.message || String(err))
     } finally {
@@ -184,15 +188,24 @@ const UiSettingsForm = ({ devId, transcriptFontSize, onTranscriptFontSize, maxSu
           </label>
         </DevScope>
         <label className="field ui-settings__card">
+          <span className="field__label">Briefing agents</span>
+          <FormToggle
+            aria-label="Briefing agents"
+            disabled={briefingAgentsEnabled == null || briefingSettingsSaving}
+            field={{ value: briefingAgentsEnabled, onChange: (event) => changeBriefingSetting('briefingAgentsEnabled', event.target.checked) }}
+          />
+          <span className="hint">Turn off to pause new session summaries, briefs, and digests. Running jobs can finish. Saved briefs stay available.</span>
+        </label>
+        <label className="field ui-settings__card">
           <span className="field__label">Briefing system prompts</span>
           <FormToggle
             aria-label="Briefing system prompts"
-            disabled={briefingSettingsLoading || briefingSettingsSaving}
-            field={{ value: briefingSystemPrompts, onChange: (event) => changeBriefingSystemPrompts(event.target.checked) }}
+            disabled={!briefingAgentsEnabled || briefingSettingsLoading || briefingSettingsSaving}
+            field={{ value: briefingSystemPrompts, onChange: (event) => changeBriefingSetting('briefingSystemPrompts', event.target.checked) }}
           />
           <span className="hint">Include detailed briefing instructions for format, comparisons, and coverage. Applies to the next requested briefing. Earlier instructions remain in its conversation history.</span>
-          {briefingSettingsError ? <span className="hint hint--error" role="alert">{briefingSettingsError}</span> : null}
         </label>
+        {briefingSettingsError && <p className="hint hint--error" role="alert">{briefingSettingsError}</p>}
         <DevScope id="g7p2k4r" state={{ groupIncludedPrompts }}>
           <label className="field ui-settings__card">
             <span className="field__label">Group included prompts</span>

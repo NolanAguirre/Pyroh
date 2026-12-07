@@ -82,7 +82,8 @@ const useBriefing = () => {
     setError('')
     const version = ++readVersion.current
     try {
-      const next = await api.requestBriefing()
+      const { settings } = await api.getUiSettings()
+      const next = settings.briefingAgentsEnabled ? await api.requestBriefing() : await api.getBriefing()
       if (version === readVersion.current) apply(next)
     } catch (err) {
       if (version === readVersion.current) setError(err.message || 'Could not request a briefing. Try Refresh briefing.')
@@ -120,11 +121,13 @@ const useBriefing = () => {
   const close = useCallback(() => setIsOpen(false), [])
 
   useEffect(() => {
-    if (!isOpen || requesting || pruning || (!state?.pending && state?.prune?.status !== 'pending')) return
+    if (!isOpen || requesting || pruning) return
+    const shouldPoll = state?.briefingAgentsEnabled && (state.pending || state.prune?.status === 'pending')
     const controller = new AbortController()
     const timer = { id: null }
     const poll = async () => {
       if (controller.signal.aborted || busy.current) return
+      clearTimeout(timer.id)
       const version = ++readVersion.current
       try {
         const next = await api.getBriefing({ signal: controller.signal })
@@ -133,14 +136,18 @@ const useBriefing = () => {
         setError('')
       } catch (err) {
         if (controller.signal.aborted || version !== readVersion.current) return
-        setError(err.message || 'Could not update the briefing. Retrying…')
-        timer.id = setTimeout(poll, POLL_INTERVAL_MS)
+        setError(err.message || 'Could not update the briefing.')
+        if (shouldPoll) timer.id = setTimeout(poll, POLL_INTERVAL_MS)
       }
     }
-    timer.id = setTimeout(poll, POLL_INTERVAL_MS)
+    if (shouldPoll) timer.id = setTimeout(poll, POLL_INTERVAL_MS)
+    window.addEventListener('focus', poll)
+    window.addEventListener('harness:briefing-agents-changed', poll)
     return () => {
       controller.abort()
       clearTimeout(timer.id)
+      window.removeEventListener('focus', poll)
+      window.removeEventListener('harness:briefing-agents-changed', poll)
     }
   }, [isOpen, requesting, pruning, state, apply])
 

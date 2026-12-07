@@ -60,9 +60,10 @@ const Briefing = ({ briefing, onOpenSession }) => {
   const container = useRef(null)
   const { state, isOpen, requesting, pruning, pruneError, error, saves, completedIds, acknowledge, complete, retrySave, refresh, prune, close } = briefing
   const report = state?.report
-  const pending = state?.pending
+  const agentsOff = state?.briefingAgentsEnabled === false
+  const pending = !agentsOff && state?.pending
   const pruneJob = state?.prune
-  const prunePending = pruneJob?.status === 'pending'
+  const prunePending = !agentsOff && pruneJob?.status === 'pending'
   const topics = state?.topics || []
   const briefs = topics.flatMap(topic => topic.briefs)
   const savingIds = new Set(saves.flatMap(save => save.briefIds))
@@ -136,20 +137,21 @@ const Briefing = ({ briefing, onOpenSession }) => {
               Stop reading
             </Button>
           )}
-          <Button type="button" variant="secondary" size="sm" onClick={prune} disabled={requesting || pruning || prunePending || !state || (pruneJob?.status === 'failed' ? !pruneJob.retryable : !briefs.length || (briefs.length === 1 && briefs[0].id === pruneJob?.id))}>
+          <Button type="button" variant="secondary" size="sm" onClick={prune} disabled={agentsOff || requesting || pruning || prunePending || !state || (pruneJob?.status === 'failed' ? !pruneJob.retryable : !briefs.length || (briefs.length === 1 && briefs[0].id === pruneJob?.id))}>
             {pruning ? 'Requesting digest…' : prunePending ? 'Summarizing…' : pruneJob?.status === 'failed' ? 'Retry digest' : 'Prune and summarize'}
           </Button>
-          <Button variant="secondary" size="sm" onClick={refresh} disabled={requesting || pruning || Boolean(pending)}>Refresh briefing</Button>
+          <Button variant="secondary" size="sm" onClick={refresh} disabled={agentsOff || requesting || pruning || Boolean(pending)}>Refresh briefing</Button>
           <Button variant="secondary" size="sm" onClick={close} aria-label="Close briefing">Close</Button>
         </div>
       </header>
       <div className="briefing__status" role="status" aria-live="polite">
-        {requesting ? <p>Requesting briefing…</p> : pending ? <p>Generating briefing… Existing unread briefs remain below.</p> : !state && !error ? <p>Loading briefing…</p> : null}
+        {agentsOff && <p>Briefing agents are off. Turn them on in General settings to resume.</p>}
+        {requesting || (!state && !error) ? <p>Loading briefing…</p> : pending && <p>Generating briefing… Existing unread briefs remain below.</p>}
         {pending && <p>Requested: <Timestamp value={pending.createdAt} /> · Snapshot: <Timestamp value={pending.snapshotAt} /></p>}
         {pruning && <p>Requesting prune and summary…</p>}
         {prunePending && <p>{pruneJob.progress}… {pruneJob.count} captured {pruneJob.count === 1 ? 'brief' : 'briefs'}. New arrivals stay separate. Requested: <Timestamp value={pruneJob.requestedAt} /></p>}
         {!pruning && pruneJob?.status === 'completed' && <p>Prune and summary completed.{pruneJob.completedAt && <> <Timestamp value={pruneJob.completedAt} /></>}</p>}
-        {state?.stale && <p>The briefing is out of date.{!pending && ' Refresh briefing to request an update.'}</p>}
+        {!agentsOff && state?.stale && <p>The briefing is out of date.{!pending && ' Refresh briefing to request an update.'}</p>}
         {speech.status && <p>{speech.status}</p>}
         {saves.some(save => save.pending) && <p>Saving briefing progress…</p>}
       </div>
@@ -196,10 +198,10 @@ const Briefing = ({ briefing, onOpenSession }) => {
           </section>
         )
       })}
-      {state?.topics && !briefs.length && <p className="briefing__empty card-section">No unread briefs. {saves.some(save => save.pending) ? 'Saving your progress…' : saves.length ? 'Some progress could not be saved. Retry saving above.' : pruning || prunePending ? 'Prune and summarize is still in progress.' : 'Your saved progress is up to date.'}{!pending && !requesting && !pruning && !prunePending && ' Refresh briefing to look for updates.'}</p>}
+      {state?.topics && !briefs.length && <p className="briefing__empty card-section">No unread briefs. {saves.some(save => save.pending) ? 'Saving your progress…' : saves.length ? 'Some progress could not be saved. Retry saving above.' : pruning || prunePending ? 'Prune and summarize is still in progress.' : 'Your saved progress is up to date.'}{!agentsOff && !pending && !requesting && !pruning && !prunePending && ' Refresh briefing to look for updates.'}</p>}
       {state && !state.topics && (report?.text ? (
         <article className="briefing__report card-section"><MarkdownPreview text={report.text} /></article>
-      ) : !requesting && !pending && !pruning && !prunePending && <p className="briefing__empty">No briefing yet. Use Refresh briefing to request one.</p>)}
+      ) : !requesting && !pending && !pruning && !prunePending && <p className="briefing__empty">No briefing yet.{!agentsOff && ' Use Refresh briefing to request one.'}</p>)}
       {report && <Coverage title="Pending summaries at report snapshot" coverage={report.coverage} />}
       {state && <Coverage title="Current pending summaries" coverage={state.coverage} />}
     </section>
