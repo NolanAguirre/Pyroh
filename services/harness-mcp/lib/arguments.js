@@ -11,23 +11,25 @@ const validateValue = (property, value, key) => {
     || (property.pattern && !new RegExp(property.pattern).test(value)))) throw new Error(`Invalid ${key}`)
   if (typeof value === 'number' && ((property.minimum !== undefined && value < property.minimum)
     || (property.maximum !== undefined && value > property.maximum))) throw new Error(`Invalid ${key}`)
-  if (Array.isArray(value)) {
+  if (property.type === 'array') {
     if ((property.minItems !== undefined && value.length < property.minItems)
       || (property.maxItems !== undefined && value.length > property.maxItems)
       || (property.uniqueItems && new Set(value).size !== value.length)) throw new Error(`Invalid ${key}`)
-    for (const item of value) validateValue(property.items, item, key)
+    for (const [index, item] of value.entries()) validateValue(property.items, item, `${key}[${index}]`)
   }
+  if (property.type === 'object') validateArguments(property, value, key)
 }
 
-const validateArguments = (schema, args) => {
-  if (!args || typeof args !== 'object' || Array.isArray(args)) throw new Error('Arguments must be an object')
+const validateArguments = (schema, args, path = '') => {
+  if (!args || typeof args !== 'object' || Array.isArray(args)) throw new Error(`${path || 'Arguments'} must be an object`)
+  const prefix = path ? `${path}.` : ''
   for (const key of Object.keys(args)) {
-    if (!Object.hasOwn(schema.properties, key)) throw new Error(`Unknown argument: ${key}`)
+    if (!Object.hasOwn(schema.properties, key)) throw new Error(`Unknown argument: ${prefix}${key}`)
   }
   for (const key of schema.required || []) {
-    if (!Object.hasOwn(args, key)) throw new Error(`${key} is required`)
+    if (!Object.hasOwn(args, key)) throw new Error(`${prefix}${key} is required`)
   }
-  for (const [key, value] of Object.entries(args)) validateValue(schema.properties[key], value, key)
+  for (const [key, value] of Object.entries(args)) validateValue(schema.properties[key], value, prefix + key)
 }
 
 module.exports = { validateArguments }

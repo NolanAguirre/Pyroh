@@ -569,6 +569,7 @@ const createDriver = ({ tools = {}, codex = {}, writeDir = config.writeDir, requ
       approvalsReviewer: 'user',
       config: {
         web_search: options.webSearch,
+        ...(config.codexSystemPromptFile ? { model_instructions_file: config.codexSystemPromptFile } : {}),
         ...(options.reasoningEffort || settings.reasoningEffort ? { model_reasoning_effort: options.reasoningEffort || settings.reasoningEffort } : {}),
         ...(tools.disableNativeSpawning ? { 'features.multi_agent': false } : {}),
         // Set only Harness-owned keys so native MCP registrations remain intact.
