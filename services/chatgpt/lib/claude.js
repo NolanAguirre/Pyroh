@@ -4,23 +4,10 @@ import path from 'node:path'
 import { fileTools, fileInstructions } from './files.js'
 import { web, webTools, webInstructions } from './web.js'
 import { createClaudeAccounts } from './claude-accounts.js'
+import { createClaudeModels } from './claude-models.js'
 import { createClaudeBridge } from './claude-bridge.js'
 import { claudeError, runClaudeProcess } from './claude-process.js'
 import { prepareClaudeInput, claudeReplayInstructions, claudeAssistantOutput, claudeToolName } from './claude-history.js'
-
-const catalog = ['opus', 'sonnet', 'haiku'].map(alias => ({
-  id: `claude:${alias}`,
-  name: `Claude ${alias[0].toUpperCase()}${alias.slice(1)}`,
-  provider: 'claude',
-  context_window: null,
-  reasoning_efforts: ['low', 'medium', 'high'],
-  attachment_kinds: ['text']
-}))
-
-const modelAlias = model => {
-  if (!catalog.some(item => item.id === model)) throw claudeError('Choose an available Claude model', 'claude_invalid_model', 400)
-  return model.slice('claude:'.length)
-}
 
 const normalizeUsage = value => {
   if (!value || typeof value !== 'object') return null
@@ -41,15 +28,18 @@ const signature = (name, args) => {
 
 export const createClaude = ({ config, files }) => {
   const accounts = createClaudeAccounts({ stateDir: config.stateDir })
+  const catalog = createClaudeModels()
   const disconnecting = new Set()
   const running = new Map()
   const status = async accountId => {
     const connection = (await accounts.inspect(accountId)).status
+    if (!connection.connected) catalog.clear(accountId)
     return disconnecting.has(accountId) ? { ...connection, connected: false } : connection
   }
   const disconnect = async (accountId, beforeDisconnect = async () => {}) => {
     if (disconnecting.has(accountId)) throw claudeError('Claude is already disconnecting.', 'claude_disconnecting', 409)
     disconnecting.add(accountId)
+    catalog.clear(accountId)
     try {
       for (const controller of running.get(accountId) || []) controller.abort()
       await beforeDisconnect()
@@ -59,18 +49,20 @@ export const createClaude = ({ config, files }) => {
     }
   }
   const models = async accountId => {
-    const connection = await status(accountId)
-    return connection.connected ? catalog.map(item => ({ ...item, reasoning_efforts: [...item.reasoning_efforts], attachment_kinds: [...item.attachment_kinds] })) : []
+    const connection = await accounts.inspect(accountId)
+    if (!connection.status.connected || disconnecting.has(accountId)) {
+      catalog.clear(accountId)
+      return []
+    }
+    return catalog.models(accountId, connection.account)
   }
-  const modelMetadata = (_accountId, model) => {
-    return catalog.some(item => item.id === model) ? { model, contextWindow: null, source: 'catalog' } : null
-  }
+  const modelMetadata = catalog.modelMetadata
   const loginInstructions = async accountId => (await accounts.prepare(accountId)).login
 
   const run = async ({ model, input, signal, accountId, workspaceId = null, filesEnabled = false, instructions = null, reasoningEffort = null, onDelta, onText, onState, onTool }) => {
     if (disconnecting.has(accountId)) throw claudeError('Claude is disconnecting.', 'claude_disconnecting', 409)
-    const alias = modelAlias(model)
-    if (reasoningEffort && !['low', 'medium', 'high'].includes(reasoningEffort)) throw claudeError('Claude reasoning effort must be low, medium, or high', 'claude_invalid_effort', 400)
+    if (typeof model !== 'string' || !model.startsWith('claude:')) throw claudeError('Choose an available Claude model', 'claude_invalid_model', 400)
+    if (reasoningEffort && !['low', 'medium', 'high', 'xhigh'].includes(reasoningEffort)) throw claudeError('Choose a supported Claude reasoning effort', 'claude_invalid_effort', 400)
     if (instructions !== null && typeof instructions !== 'string') throw claudeError('Claude instructions must be text', 'invalid_input', 400)
     if (Buffer.byteLength(instructions || '') > 131072) throw claudeError('Claude instructions exceed 128 KiB', 'input_too_large', 413)
     // Validate all history and attachments before authentication probes or tools.
@@ -288,6 +280,11 @@ export const createClaude = ({ config, files }) => {
       const connection = await accounts.inspect(accountId, controller.signal)
       if (!connection.status.installed) throw claudeError('Install the native Claude CLI before using Claude', 'claude_not_installed', 503)
       if (!connection.status.connected) throw claudeError('Connect your personal Claude subscription in Settings using the native login command', 'claude_not_connected', 401)
+      const selectedModel = (await catalog.models(accountId, connection.account)).find(item => item.id === model)
+      if (!selectedModel) throw claudeError('Choose an available Claude model', 'claude_invalid_model', 400)
+      if (selectedModel.supports_reasoning_effort && reasoningEffort && !selectedModel.reasoning_efforts.includes(reasoningEffort)) throw claudeError('Choose a supported Claude reasoning effort', 'claude_invalid_effort', 400)
+      const effectiveEffort = selectedModel.supports_reasoning_effort ? reasoningEffort : null
+      requestContext.reasoning = effectiveEffort ? { effort: effectiveEffort } : null
       controller.signal.throwIfAborted()
       session = filesEnabled ? files.createSession(accountId, workspaceId) : null
       directory = await mkdtemp(path.join(connection.account.cwd, 'turn-'))
@@ -303,7 +300,7 @@ export const createClaude = ({ config, files }) => {
       const args = [
         ...connection.account.baseArgs,
         '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
-        '--model', alias,
+        '--model', model.slice('claude:'.length),
         '--tools', '',
         '--strict-mcp-config', '--mcp-config', mcpPath,
         '--allowedTools', bridge.allowedTools.join(','),
@@ -311,7 +308,7 @@ export const createClaude = ({ config, files }) => {
         '--no-session-persistence', '--disable-slash-commands', '--no-chrome',
         '--max-turns', '30',
         '--system-prompt-file', instructionsPath,
-        ...(reasoningEffort ? ['--effort', reasoningEffort] : [])
+        ...(effectiveEffort ? ['--effort', effectiveEffort] : [])
       ]
       await update()
       const result = await runClaudeProcess({ command: connection.account.command, env: connection.account.env, cwd: directory, args, input: payload, signal: controller.signal, onMessage })

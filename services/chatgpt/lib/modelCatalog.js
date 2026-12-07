@@ -21,9 +21,10 @@ export const createModelCatalog = (openai, claude) => {
     return catalog
   }
   const requireModel = async (account, id, effort) => {
-    const model = (await models(account)).find(model => model.id === id)
+    const available = isClaudeModel(id) ? await claude.models(account.id) : await models(account)
+    const model = available.find(model => model.id === id)
     if (!model) throw failure(400, 'This model is unavailable. Check its connection in Settings and refresh the models.')
-    if (effort && !model.reasoning_efforts.includes(effort)) throw failure(400, 'Choose a reasoning effort supported by this model.')
+    if (effort && model.supports_reasoning_effort !== false && !model.reasoning_efforts.includes(effort)) throw failure(400, 'Choose a reasoning effort supported by this model.')
     return model
   }
   const modelMetadata = (accountId, model) => isClaudeModel(model) ? claude.modelMetadata(accountId, model) : openai.modelMetadata(accountId, model)

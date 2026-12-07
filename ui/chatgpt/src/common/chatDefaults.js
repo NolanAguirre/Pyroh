@@ -9,8 +9,11 @@ export const isClaudeModel = modelId => Boolean(modelId?.startsWith('claude:'))
 
 export const getReasoningEfforts = (models, modelId) => {
   const model = models.find(item => item.id === modelId)
+  if (model?.provider === 'claude' && model.supports_reasoning_effort === false) {
+    return REASONING_EFFORTS.map(item => ({ ...item, name: `${item.name} (not used by this model)` }))
+  }
   const claude = isClaudeModel(modelId) || model?.provider === 'claude'
-  return REASONING_EFFORTS.filter(item => (!claude || item.id !== 'xhigh')
+  return REASONING_EFFORTS.filter(item => (!claude || item.id !== 'xhigh' || model?.reasoning_efforts?.includes('xhigh'))
     && (!Array.isArray(model?.reasoning_efforts) || model.reasoning_efforts.includes(item.id)))
 }
 

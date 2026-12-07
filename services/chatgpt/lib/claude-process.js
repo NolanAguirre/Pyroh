@@ -5,12 +5,13 @@ export const claudeError = (message, code = 'claude_runtime_error', status = 502
   return Object.assign(new Error(message), { code, status, safe: true })
 }
 
-export const runClaudeProcess = async ({ command, args, env, cwd, input = '', signal, onMessage, timeout = 600000 }) => {
+export const runClaudeProcess = async ({ command, args, env, cwd, input = '', signal, onMessage, timeout = 600000, keepInputOpen = false, outputLimit = onMessage ? 33554432 : 65536 }) => {
   if (signal?.aborted) throw claudeError('Claude request cancelled', 'aborted', 499)
   if (Buffer.byteLength(input) > 8388608) throw claudeError('Claude input exceeds 8 MiB', 'input_too_large', 413)
 
   const child = spawn(command, args, { env, cwd, detached: true, stdio: ['pipe', 'pipe', 'pipe'], shell: false })
   let failure
+  let complete = false
   let killTimer
   let stdout = ''
   let outputBytes = 0
@@ -38,14 +39,17 @@ export const runClaudeProcess = async ({ command, args, env, cwd, input = '', si
     })
     child.once('close', (code, exitSignal) => resolve({ code, exitSignal }))
   })
-  child.stdin.on('error', () => stop(claudeError('Claude CLI closed its input', 'claude_input_closed')))
-  child.stdin.end(input)
+  child.stdin.on('error', () => {
+    if (!complete) stop(claudeError('Claude CLI closed its input', 'claude_input_closed'))
+  })
+  if (keepInputOpen) child.stdin.write(input)
+  else child.stdin.end(input)
 
   const readOutput = async () => {
     const decoder = new StringDecoder('utf8')
     let pending = ''
     const consume = async (line) => {
-      if (!line.trim() || failure) return
+      if (!line.trim() || failure || complete) return
       let message
       try {
         message = JSON.parse(line)
@@ -53,12 +57,16 @@ export const runClaudeProcess = async ({ command, args, env, cwd, input = '', si
         throw claudeError('Claude CLI returned invalid stream data', 'claude_protocol_error')
       }
       if (!message || typeof message !== 'object' || Array.isArray(message)) throw claudeError('Claude CLI returned invalid stream data', 'claude_protocol_error')
-      await onMessage(message)
+      // A control-only request can finish without waiting for the CLI to exit.
+      if (await onMessage(message) === true) {
+        complete = true
+        stop()
+      }
     }
     try {
       for await (const chunk of child.stdout) {
         outputBytes += chunk.length
-        if (outputBytes > (onMessage ? 33554432 : 65536)) {
+        if (outputBytes > outputLimit) {
           stop(claudeError('Claude CLI output limit reached', 'claude_output_limit'))
           continue
         }
