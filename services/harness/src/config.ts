@@ -89,7 +89,6 @@ interface HarnessConfiguration {
   memoryMcpUrl: string | null
   memoryUrl: string | null
   memorySearch: boolean
-  summaryMemories: boolean
   memoryTimeoutMs: number
   devIdMcpUrl: string | null
   harnessMcpUrl: string | null
@@ -131,11 +130,10 @@ const config: HarnessConfiguration = {
   // mcp-memory base URL. Unset disables the create_memory tool.
   memoryMcpUrl: (process.env.HARNESS_MEMORY_MCP_URL || '').trim().replace(/\/+$/, '') || null,
   // Memory service base URL. Unset disables both memory writes and retrieval.
+  // Writes come from the session summarizer and follow the Briefing agents setting.
   memoryUrl: (HARNESS_MEMORY_URL || '').trim().replace(/\/+$/, '') || null,
   // Memory search for queued messages. Off until written memories are validated.
   memorySearch: process.env.HARNESS_MEMORY_SEARCH === '1',
-  // The session summarizer also writes and maintains memories for its source.
-  summaryMemories: process.env.HARNESS_SUMMARY_MEMORIES !== '0',
   memoryTimeoutMs: positiveInteger(HARNESS_MEMORY_TIMEOUT_MS, 75000, 'HARNESS_MEMORY_TIMEOUT_MS'),
   // mcpdevid base URL. Unset disables dev id allocation on prompts that ask for dev ids.
   devIdMcpUrl: (process.env.HARNESS_DEVID_MCP_URL || '').trim().replace(/\/+$/, '') || null,

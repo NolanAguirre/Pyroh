@@ -32,7 +32,9 @@ A memory is something worth carrying into future sessions: operator preferences 
 {"op":"delete","key":"..."} retires a memory the conversation has since contradicted or made obsolete.
 Keep one fact per memory. Reuse an existing key to correct or extend that memory instead of adding a near duplicate. Emit operations only for what changed since your previous reply.`
 
-const enabled = () => Boolean(config.memoryUrl && config.summaryMemories)
+// No switch of its own: the summarizer pump only runs while the Briefing agents
+// setting is on, and that pump is the only caller.
+const enabled = () => Boolean(config.memoryUrl)
 
 const dir = () => path.join(paths.workspaceDir(workspaceStore.SYSTEM_WORKSPACE_ID, config.writeDir), 'summary-memories')
 const pendingDir = () => path.join(dir(), 'pending')

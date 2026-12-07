@@ -114,7 +114,6 @@ module.exports = {
     HARNESS_SPELLCHECK_TIMEOUT_MS: system('Limits how long Harness waits for spellcheck, in milliseconds.'),
     HARNESS_MEMORY_URL: system('Supplies the memory service endpoint used for summarizer memory writes and queued-message retrieval.'),
     HARNESS_MEMORY_SEARCH: flag('Enables memory retrieval for queued messages.', { encoding: 'numeric' }),
-    HARNESS_SUMMARY_MEMORIES: flag('Lets the session summarizer write and maintain memories for its source session.', { encoding: 'zero-disables', fallback: true }),
     HARNESS_MEMORY_TIMEOUT_MS: system('Limits how long Harness waits for queued-message memory retrieval, in milliseconds.'),
     HARNESS_MEMORY_MCP_URL: system('Supplies the memory MCP endpoint for runs allowed to create memories.'),
     HARNESS_MCP_URL: system('Supplies the built-in MCP endpoint for authenticated agent and workspace tools.'),

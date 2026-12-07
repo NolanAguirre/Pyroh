@@ -194,7 +194,7 @@ const UiSettingsForm = ({ devId, transcriptFontSize, onTranscriptFontSize, maxSu
             disabled={briefingAgentsEnabled == null || briefingSettingsSaving}
             field={{ value: briefingAgentsEnabled, onChange: (event) => changeBriefingSetting('briefingAgentsEnabled', event.target.checked) }}
           />
-          <span className="hint">Turn off to pause new session summaries, briefs, and digests. Running jobs can finish. Saved briefs stay available.</span>
+          <span className="hint">Turn off to pause new session summaries, memory writes, briefs, and digests. Running jobs can finish. Saved briefs and memories stay available.</span>
         </label>
         <label className="field ui-settings__card">
           <span className="field__label">Briefing system prompts</span>
