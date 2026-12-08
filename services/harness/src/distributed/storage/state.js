@@ -22,7 +22,8 @@ const page = (values, { after = 0, limit = 100 } = {}) => {
 }
 const fresh = peerId => ({ version: 1, peerId, revision: 0, aggregates: {}, commands: {}, events: {}, inbox: {},
   outbox: {}, cursors: {}, floors: {}, commandFloors: {}, snapshots: {}, cancellations: {}, results: {},
-  deliveries: {}, transfers: {}, nativeEvents: {}, reservations: {} })
+  deliveries: {}, transfers: {}, nativeEvents: {}, reservations: {}, commandTombstones: {}, ownership: {},
+  ownershipHandoffs: {}, ownershipOutbox: {}, ownershipCheckpoints: {}, ownershipBindings: {} })
 
 // One rename is the commit point for journals, receipts, state and outbox.
 // No native/remote side effects belong in transaction callbacks. checkpoint is
@@ -32,7 +33,21 @@ const createStorageState = ({ writeDir, peerId, maxBytes = 67108864 }) => {
   demand(Number.isSafeInteger(maxBytes) && maxBytes > 0, 'Invalid storage capacity')
   const directory = paths.distributedStorageDir(writeDir)
   const file = paths.distributedStorageFile(writeDir)
+  let active = null
+  const assertOutsideTransaction = () => demand(!active, 'Identity cannot be reentered under the storage fence', 'owner_busy')
   const transaction = change => {
+    demand(typeof change === 'function' && change.constructor.name !== 'AsyncFunction', 'Storage callbacks must be synchronous')
+    if (active) {
+      demand(active.join, 'Recursive storage transaction is not allowed', 'owner_busy')
+      try {
+        const result = change(active.state, active.checkpoint)
+        demand(!result?.then, 'Storage callbacks must be synchronous')
+        return copy(result)
+      } catch (error) {
+        active.failed = error
+        throw error
+      }
+    }
     fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
     fs.chmodSync(directory, 0o700)
     // Persist newly created directory entries as well as the state file.
@@ -46,20 +61,42 @@ const createStorageState = ({ writeDir, peerId, maxBytes = 67108864 }) => {
       const state = existing || fresh(peerId)
       demand(state.version === 1 && state.peerId === peerId, 'Storage belongs to another installation or version', 'id_conflict')
       let before = canonicalJson(state)
+      for (const name of ['ownership', 'ownershipHandoffs', 'ownershipOutbox', 'ownershipCheckpoints', 'ownershipBindings', 'commandTombstones']) state[name] ||= {}
       const checkpoint = () => {
+        if (active.failed) throw active.failed
+        active.fences.forEach(check => check(state))
         state.revision += 1
         // Capacity rejects the entire new transaction. Never evict pending work.
         demand(Buffer.byteLength(JSON.stringify(state, null, 2)) <= maxBytes, 'Durable storage capacity exhausted', 'storage_full')
         writeJson(file, state)
         before = canonicalJson(state)
       }
+      active = { state, checkpoint, join: false, fences: [], failed: null }
       const result = change(state, checkpoint)
       demand(!result?.then, 'Storage callbacks must be synchronous')
+      if (active.failed) throw active.failed
+      active.fences.forEach(check => check(state))
       if (!existing || before !== canonicalJson(state)) checkpoint()
       return copy(result)
-    } finally { lease.release() }
+    } finally {
+      active = null
+      lease.release()
+    }
   }
-  return { transaction, peerId, writeDir }
+  // Only this explicit synchronous scope may join storage-only APIs into one
+  // commit. Identity APIs are forbidden here. Dispatch must already have its
+  // durable native intent, as in dispatchEffect, before an external effect.
+  const fencedTransaction = (check, commit) => {
+    demand(typeof commit === 'function' && commit.constructor.name !== 'AsyncFunction', 'A synchronous fenced commit is required')
+    return transaction(state => {
+      check(state)
+      active.fences.push(check)
+      const joined = active.join
+      active.join = true
+      try { return commit() } finally { active.join = joined }
+    })
+  }
+  return { transaction, fencedTransaction, assertOutsideTransaction, peerId, writeDir }
 }
 
 const putOutbox = (state, envelope, recipients, now) => {

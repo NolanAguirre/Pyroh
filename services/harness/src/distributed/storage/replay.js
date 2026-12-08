@@ -1,6 +1,7 @@
-const { PROTOCOL, DEFAULTS, OUTCOME_TRANSITIONS, validateContract, contentDigest, commandKey, resultDeliveryKey } = require('../contracts')
+const { PROTOCOL, HANDOFF_PROTOCOL, DEFAULTS, OUTCOME_TRANSITIONS, validateContract, contentDigest, commandKey, resultDeliveryKey } = require('../contracts')
 const { demand, copy, same, keyOf, cursorKey, cursorOf, commandFloorKey, page } = require('./state')
 const { terminal, commandEntry } = require('./commands')
+const { fenceEnvelope, fenceReplica } = require('./fence')
 
 // Remote ingestion is an INTERNAL API. The transport must supply a synchronous
 // authorization fence covering owner identity AND the explicitly mapped local
@@ -22,6 +23,7 @@ const createReplay = ({ transaction, identities, withAuthorizedReplica, verifySn
     validateContract('event', event)
     return authorizedReplica(context, event, () => transaction(state => {
       demand(event.owner.peerId !== state.peerId, 'Remote events cannot replace local owner state', 'wrong_owner')
+      fenceReplica(state, event)
       const key = keyOf(event)
       const floor = state.floors[key]?.sequence || '0'
       demand(BigInt(event.sequence) > BigInt(floor), 'Event is below retained floor', 'replay_unavailable')
@@ -52,8 +54,7 @@ const createReplay = ({ transaction, identities, withAuthorizedReplica, verifySn
       const item = state.inbox[pending.event.id]
       demand(item && !item.appliedAt && BigInt(item.event.sequence) === BigInt(cursor.sequence) + 1n, 'Replay gap', 'sequence_gap')
       const event = item.event
-      demand(!Object.values(state.aggregates).some(other => other.target.sessionId === event.target.sessionId &&
-        (other.owner.peerId !== event.owner.peerId || other.owner.epoch !== event.owner.epoch)), 'Replica owner epoch is not assigned', 'stale_epoch')
+      fenceReplica(state, event)
       const aggregate = state.aggregates[key] ||= { target: event.target, owner: event.owner, ancestry: event.ancestry,
         localSessionId: null, state: 'absent', runId: null, data: null, revision: 0, activeEffect: null }
       demand(same(aggregate.ancestry, event.ancestry), 'Replica ancestry changed', 'id_conflict')
@@ -155,13 +156,14 @@ const createReplay = ({ transaction, identities, withAuthorizedReplica, verifySn
     }))
   }
 
-  const prepareSnapshot = ({ target, owner }) => transaction(state => {
+  const prepareSnapshot = ({ target, owner, protocol = PROTOCOL }) => transaction(state => {
+    fenceEnvelope(state, { target, owner, protocol })
     const key = keyOf({ target, owner })
     demand(owner.peerId === state.peerId && state.aggregates[key], 'Local owner snapshot required', 'wrong_owner')
     const payload = { version: 1, cursor: cursorOf({ target, owner }, state.events[key]?.sequence || '0'),
       aggregate: state.aggregates[key],
       receipts: Object.values(state.commands).filter(entry => keyOf(entry.command) === key).map(entry => entry.receipt),
-      cancellations: Object.values(state.cancellations).filter(item => keyOf(item.intent) === key),
+      cancellations: Object.values(state.cancellations).filter(item => item.intent.target.sessionId === target.sessionId),
       results: Object.values(state.results).filter(item => item.result.child.sessionId === target.sessionId),
       deliveries: Object.values(state.deliveries).filter(item => item.result.parent?.sessionId === target.sessionId),
     }
@@ -170,12 +172,13 @@ const createReplay = ({ transaction, identities, withAuthorizedReplica, verifySn
   // Card 06 owns the manifest bytes. verifySnapshot must hash-check the
   // materialized payload against that manifest, not confuse manifest hash with
   // payload hash. Snapshot preparation and persistence may be retried freely.
-  const saveSnapshot = ({ snapshot, payload }) => {
+  const saveSnapshot = ({ snapshot, payload, protocol = PROTOCOL }) => {
     validateContract('snapshotRef', snapshot)
     demand(typeof verifySnapshot === 'function', 'Snapshot content verifier is not configured', 'content_invalid')
     demand(verifySnapshot(snapshot, payload) === true, 'Snapshot content did not verify', 'content_invalid')
     return transaction(state => {
       const key = cursorKey(snapshot.cursor)
+      fenceEnvelope(state, { ...payload.aggregate, protocol })
       demand(snapshot.cursor.ownerPeerId === state.peerId && same(snapshot.cursor, payload.cursor), 'Snapshot cursor mismatch', 'wrong_owner')
       demand(payload.version === 1 && keyOf(payload.aggregate) === key &&
         BigInt(snapshot.cursor.sequence) <= BigInt(state.events[key]?.sequence || '0'), 'Invalid snapshot aggregate')
@@ -185,7 +188,7 @@ const createReplay = ({ transaction, identities, withAuthorizedReplica, verifySn
       return state.snapshots[snapshot.snapshotId] ||= record
     })
   }
-  const installSnapshot = ({ context, snapshot, payload }) => {
+  const installSnapshot = ({ context, snapshot, payload, protocol = PROTOCOL }) => {
     validateContract('snapshotRef', snapshot)
     return authorizedReplica(context, snapshot, () => {
       demand(typeof verifySnapshot === 'function' && verifySnapshot(snapshot, payload) === true, 'Snapshot content did not verify', 'content_invalid')
@@ -193,14 +196,13 @@ const createReplay = ({ transaction, identities, withAuthorizedReplica, verifySn
         const key = cursorKey(snapshot.cursor)
         demand(snapshot.cursor.ownerPeerId !== state.peerId, 'Remote snapshot cannot overwrite local owner state', 'wrong_owner')
         demand(payload.version === 1 && same(payload.cursor, snapshot.cursor) && keyOf(payload.aggregate) === key, 'Snapshot payload cursor mismatch')
-        demand(!Object.values(state.aggregates).some(item => item.target.sessionId === snapshot.cursor.sessionId &&
-          (item.owner.peerId !== snapshot.cursor.ownerPeerId || item.owner.epoch !== snapshot.cursor.epoch)), 'Snapshot owner epoch is not assigned', 'stale_epoch')
+        fenceReplica(state, { ...payload.aggregate, protocol })
         demand(BigInt(snapshot.cursor.sequence) >= BigInt(state.cursors[key]?.sequence || '0'), 'Snapshot is older than applied history', 'stale_state')
         demand(!Object.values(state.commands).some(entry => keyOf(entry.command) === key && !terminal(entry.receipt)), 'Snapshot would cross unacknowledged work', 'owner_busy')
         demand(!state.aggregates[key]?.activeEffect, 'Snapshot would overwrite an effect', 'owner_busy')
         for (const cancellation of payload.cancellations) {
           validateContract('cancellationIntent', cancellation.intent)
-          demand(keyOf(cancellation.intent) === key, 'Snapshot cancellation changed aggregate')
+          demand(cancellation.intent.target.sessionId === snapshot.cursor.sessionId, 'Snapshot cancellation changed session')
           const id = `${cancellation.intent.issuer.peerId}:${cancellation.intent.commandId}`
           const existing = state.cancellations[id]
           demand(!existing || existing.intent.commandSha256 === cancellation.intent.commandSha256, 'Snapshot cancellation conflict', 'id_conflict')
@@ -214,7 +216,8 @@ const createReplay = ({ transaction, identities, withAuthorizedReplica, verifySn
           state.results[item.result.resultId] ||= copy(item)
         }
         for (const delivery of payload.deliveries) {
-          demand(resultDeliveryKey(delivery.result) === delivery.key && delivery.result.parent.sessionId === snapshot.cursor.sessionId, 'Snapshot delivery mismatch')
+          demand([resultDeliveryKey(delivery.result), resultDeliveryKey(delivery.result, HANDOFF_PROTOCOL)].includes(delivery.key) &&
+            delivery.result.parent.sessionId === snapshot.cursor.sessionId, 'Snapshot delivery mismatch')
           const previous = state.deliveries[delivery.key]
           demand(!previous || same(previous, delivery), 'Snapshot delivery conflict', 'id_conflict')
           state.deliveries[delivery.key] ||= copy(delivery)
@@ -280,6 +283,12 @@ const createReplay = ({ transaction, identities, withAuthorizedReplica, verifySn
       if (!terminal(entry.receipt) || entry.ticketId && !entry.authorizationFinishedAt || now - entry.terminalAt < DEFAULTS.terminalReceiptRetentionMs ||
         !entry.recipients.every(peer => entry.acknowledgedBy.includes(peer)) ||
         entry.command.issuedAt > (state.commandFloors[commandFloorKey(entry.command)]?.issuedThrough ?? -1)) continue
+      // Compact receipts retain global logical command identity across owner
+      // and workspace changes. Capacity backpressure never evicts these keys.
+      const tombstone = { receipt: copy(entry.receipt), direction: entry.direction,
+        sessionId: entry.command.target.sessionId, issuerSessionId: entry.command.issuer.sessionId || null }
+      demand(!state.commandTombstones[key] || same(state.commandTombstones[key], tombstone), 'Command tombstone changed', 'id_conflict')
+      state.commandTombstones[key] = tombstone
       delete state.commands[key]
       removed.commands += 1
     }
@@ -312,7 +321,8 @@ const createReplay = ({ transaction, identities, withAuthorizedReplica, verifySn
     // Pending work and terminal result/continuation/cancellation keys never
     // expire by age. Their retained payload refs also pin transfer metadata.
     const retained = JSON.stringify({ commands: state.commands, events: state.events, inbox: state.inbox,
-      snapshots: state.snapshots, results: state.results, deliveries: state.deliveries })
+      snapshots: state.snapshots, results: state.results, deliveries: state.deliveries,
+      ownershipHandoffs: state.ownershipHandoffs, ownershipCheckpoints: state.ownershipCheckpoints })
     for (const [id, transfer] of Object.entries(state.transfers)) {
       if (transfer.state !== 'complete' && transfer.references.length === 0 && !retained.includes(transfer.content.manifestId) &&
         now - transfer.updatedAt >= DEFAULTS.orphanContentRetentionMs) {

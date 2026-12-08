@@ -1,6 +1,7 @@
 const { DEFAULTS, validateContract, contentDigest } = require('../contracts')
 const { demand, same, copy, page, keyOf } = require('./state')
 const { appendEvents } = require('./journal')
+const { fenceEnvelope } = require('./fence')
 
 const createTransfers = ({ transaction, identities }) => {
   // Content layout and hash verification belong to card 06. These APIs persist
@@ -95,6 +96,7 @@ const createTransfers = ({ transaction, identities }) => {
       demand(existing.sha256 === contentDigest(result), 'Terminal result changed', 'id_conflict')
       return existing
     }
+    fenceEnvelope(state, event)
     demand(!Object.values(state.results).some(item => same(item.result.child, result.child)), 'Run already has a terminal result', 'id_conflict')
     const now = Date.now()
     const aggregate = state.aggregates[keyOf(event)]

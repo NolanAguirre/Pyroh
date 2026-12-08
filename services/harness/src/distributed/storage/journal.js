@@ -1,7 +1,9 @@
 const { PROTOCOL, STATES, DEFAULTS, validateContract, validateSequence, contentDigest } = require('../contracts')
 const { demand, copy, same, keyOf, cursorOf, putOutbox, randomUUID, page } = require('./state')
+const { initializeOwnership, fenceEnvelope } = require('./fence')
 
-const appendEvents = (state, templates, recipients, now) => templates.map(template => {
+const appendEvents = (state, templates, recipients, now, reconciliation = null) => templates.map(template => {
+  fenceEnvelope(state, template, reconciliation)
   demand(template.owner.peerId === state.peerId, 'Only the local owner can append events', 'wrong_owner')
   const key = keyOf(template)
   const stream = state.events[key] ||= { target: copy(template.target), owner: copy(template.owner), ancestry: copy(template.ancestry), sequence: '0', records: [] }
@@ -15,6 +17,15 @@ const appendEvents = (state, templates, recipients, now) => templates.map(templa
   const sequence = validateSequence(String(BigInt(stream.sequence) + 1n))
   if (template.sequence !== undefined) demand(template.sequence === sequence, 'Event sequence was already allocated or is stale', 'sequence_gap')
   const event = validateContract('event', { ...template, sequence })
+  if (event.type === 'completion') {
+    const result = event.payload
+    const previous = state.results[result.resultId]
+    demand(!previous || previous.sha256 === contentDigest(result), 'Terminal result changed', 'id_conflict')
+    demand(!Object.values(state.results).some(item => item.result.resultId !== result.resultId &&
+      item.result.child.sessionId === result.child.sessionId && item.result.child.runId === result.child.runId),
+    'Run already has a terminal result', 'id_conflict')
+    state.results[result.resultId] ||= { result: copy(result), sha256: contentDigest(result), recordedAt: now, eventId: event.id }
+  }
   stream.sequence = sequence
   stream.records.push({ event: copy(event), sha256: contentDigest(event), committedAt: now, recipients: [...new Set(recipients)].sort(), acknowledgedBy: [] })
   putOutbox(state, event, recipients, now)
@@ -24,17 +35,18 @@ const appendEvents = (state, templates, recipients, now) => templates.map(templa
 const receiptEvent = (state, entry, now) => {
   if (entry.direction !== 'inbound') return
   const { command, receipt } = entry
-  appendEvents(state, [{ protocol: PROTOCOL, kind: 'event', id: randomUUID(), type: 'command_outcome',
+  appendEvents(state, [{ protocol: command.protocol, kind: 'event', id: randomUUID(), type: 'command_outcome',
     correlationId: command.correlationId, causationId: command.id,
     issuer: { peerId: state.peerId, workspaceId: command.target.workspaceId, sessionId: command.target.sessionId, runId: receipt.effectRunId },
     target: command.target, owner: command.owner, ancestry: command.ancestry, syncBoundary: null,
     occurredAt: now, native: null,
     payload: { commandId: command.id, outcome: receipt.outcome, reason: receipt.reason, at: receipt.at,
       effectRunId: receipt.effectRunId, resultId: receipt.resultId },
-  }], entry.recipients, now)
+  }], entry.recipients, now, entry.effectIntent ? entry : null)
 }
 
-const applyTransition = (state, { target, owner, expectedRevision, patch }) => {
+const applyTransition = (state, { target, owner, protocol = PROTOCOL, expectedRevision, patch }, reconciliation = null) => {
+  fenceEnvelope(state, { target, owner, protocol }, reconciliation)
   validateContract('target', target)
   validateContract('owner', owner)
   demand(owner.peerId === state.peerId && target.peerId === state.peerId, 'Only the owner can change application state', 'wrong_owner')
@@ -50,30 +62,41 @@ const applyTransition = (state, { target, owner, expectedRevision, patch }) => {
 }
 
 const createJournal = ({ transaction, peerId, identities }) => {
-  // Bind only to card 02's authoritative owner/identity assignment. This does
-  // not transfer ownership or infer owner authority from a larger epoch.
-  const bindAggregate = ({ localSessionId, state: initialState = 'idle', runId = null, data = null }) => {
+  // Epoch-one binding initializes canonical storage. Later identity bindings
+  // are projections and may only locate the aggregate installed by activation.
+  const bindAggregate = ({ localSessionId, state: initialState = 'idle', runId = null, data = null, workspaceAlias = 'local' }) => {
     const binding = identities.getSession(localSessionId)
     demand(binding && binding.owner.peerId === peerId, 'A local identity binding is required', 'wrong_owner')
     demand(STATES.includes(initialState) && initialState !== 'absent', 'Invalid initial state')
     if (runId !== null) validateContract('uuid', runId)
-    return transaction(state => {
-      const target = { ...binding.ref, workspaceAlias: 'local', runId }
+    const aggregate = transaction(state => {
+      const target = { ...binding.ref, workspaceAlias: binding.ownershipLocation?.workspaceAlias || workspaceAlias, runId }
       const key = keyOf({ target, owner: binding.owner })
+      const current = initializeOwnership(state, { target, owner: binding.owner, ancestry: binding.ancestry, origin: binding.origin })
+      demand(same({ peerId: current.current.peerId, epoch: current.current.epoch }, binding.owner) &&
+        current.current.workspaceId === target.workspaceId, 'Identity projection is stale', 'stale_epoch')
+      demand(same(current.origin, binding.origin) && same(current.ancestry, binding.ancestry), 'Immutable identity changed', 'id_conflict')
+      const mapping = { localSessionId, localWorkspaceId: binding.localWorkspaceId }
+      demand(!state.ownershipBindings[target.sessionId] || same(state.ownershipBindings[target.sessionId], mapping), 'Local mapping changed', 'id_conflict')
+      state.ownershipBindings[target.sessionId] = mapping
       const existing = state.aggregates[key]
       if (existing) {
         demand(existing.localSessionId === localSessionId && same(existing.ancestry, binding.ancestry), 'Aggregate binding conflict', 'id_conflict')
         return existing
       }
-      demand(!Object.values(state.aggregates).some(item => item.target.sessionId === target.sessionId), 'Existing owner epoch cannot be replaced', 'stale_epoch')
+      demand(current.current.epoch === 1 && current.phase === 'active', 'Only activation can install a successor aggregate', 'stale_epoch')
       return state.aggregates[key] = { target, owner: binding.owner, ancestry: binding.ancestry, localSessionId,
         state: initialState, runId, data: copy(data), revision: 0, activeEffect: null }
     })
+    // Crash/retry repairs a lagging identity projection from committed storage.
+    const committedState = transaction(state => state.ownership[binding.ref.sessionId])
+    identities.projectOwnership({ committedState, localSessionId, localWorkspaceId: binding.localWorkspaceId })
+    return aggregate
   }
-  const commitTransition = ({ target, owner, expectedRevision, patch, events, recipients }) => transaction(state => {
+  const commitTransition = ({ target, owner, protocol = PROTOCOL, expectedRevision, patch, events, recipients }) => transaction(state => {
     demand(Array.isArray(events) && events.length > 0, 'A transition requires its outbox events')
     demand(events.every(event => keyOf(event) === keyOf({ target, owner })), 'Transition event changed aggregate')
-    const aggregate = applyTransition(state, { target, owner, expectedRevision, patch })
+    const aggregate = applyTransition(state, { target, owner, protocol, expectedRevision, patch })
     const committed = appendEvents(state, events, recipients, Date.now())
     return { aggregate, events: committed }
   })

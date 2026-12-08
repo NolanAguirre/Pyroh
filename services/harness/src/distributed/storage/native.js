@@ -8,6 +8,7 @@ const { readJson, writeJson } = require('../../store/jsonFile')
 const { validateContract, contentDigest } = require('../contracts')
 const { demand, same, copy, keyOf } = require('./state')
 const { appendEvents } = require('./journal')
+const { fenceEnvelope } = require('./fence')
 
 const withNativeRecordLock = (file, change) => {
   fs.mkdirSync(path.dirname(file), { recursive: true })
@@ -68,15 +69,6 @@ const createNativeBridge = ({ transaction, writeDir, identities }) => {
       const { sequence, ...template } = envelope
       const route = { envelope: copy(template), recipients: [...new Set(recipients)].sort() }
       const staged = readJson(path.join(directory, `${event.eventId}.json`))
-      if (!entry.distributedRoute) {
-        demand(staged && same(staged.event, event) && !entry.transportAcknowledgedAt && !entry.nativeDeliveryStartedAt,
-          'A published native event cannot also enter distributed delivery', 'id_conflict')
-        // Durable route intent BEFORE the distributed commit. Native publishers
-        // skip this event even if the importer dies here. Retry this same API to
-        // finish the reserved route. Card 15 owns enumeration/import scheduling.
-        entry.distributedRoute = route
-        writeJson(file, record)
-      } else demand(same(entry.distributedRoute, route), 'Native event route changed', 'id_conflict')
       const committed = transaction(state => {
         const previous = state.nativeEvents[event.eventId]
         const digest = contentDigest({ event, route })
@@ -84,6 +76,15 @@ const createNativeBridge = ({ transaction, writeDir, identities }) => {
           demand(previous.sha256 === digest, 'Native event mapping changed', 'id_conflict')
           return previous
         }
+        fenceEnvelope(state, route.envelope)
+        if (!entry.distributedRoute) {
+          demand(staged && same(staged.event, event) && !entry.transportAcknowledgedAt && !entry.nativeDeliveryStartedAt,
+            'A published native event cannot also enter distributed delivery', 'id_conflict')
+          // Keep the ownership fence through the native route-intent write.
+          // A crash before the lifecycle commit leaves this recoverable intent.
+          entry.distributedRoute = route
+          writeJson(file, record)
+        } else demand(same(entry.distributedRoute, route), 'Native event route changed', 'id_conflict')
         const [committed] = appendEvents(state, [route.envelope], recipients, Date.now())
         return state.nativeEvents[event.eventId] = { eventId: event.eventId, sha256: digest, aggregate: keyOf(committed),
           sequence: committed.sequence, nativeFile: resolved, nativeKind: kind }

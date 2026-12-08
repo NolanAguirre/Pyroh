@@ -1,11 +1,20 @@
-const { PROTOCOL, OUTCOME_TRANSITIONS, TERMINAL_OUTCOMES, validateContract, contentDigest,
+const { OUTCOME_TRANSITIONS, TERMINAL_OUTCOMES, validateContract, contentDigest,
   commandKey, commandTimeOutcome, resultDeliveryKey } = require('../contracts')
 const { demand, copy, same, keyOf, commandFloorKey, putOutbox, page, randomUUID } = require('./state')
 const { receiptEvent, appendEvents, applyTransition } = require('./journal')
+const { initializeOwnership, fenceEnvelope } = require('./fence')
 
 const terminal = receipt => TERMINAL_OUTCOMES.includes(receipt.outcome)
+const deliveryKeyOf = (state, command) => {
+  const result = command.payload.result
+  // Keep a previously committed v1.0 key when the session moves to v1.1.
+  // Parent location changes never allocate a second logical continuation.
+  const previous = Object.values(state.deliveries).find(item => item.resultId === result.resultId &&
+    item.result.parent?.sessionId === result.parent?.sessionId && item.result.parent?.runId === result.parent?.runId)
+  return previous?.key || resultDeliveryKey(result, command.protocol)
+}
 const makeReceipt = (command, outcome, reason, now) => validateContract('receipt', {
-  protocol: PROTOCOL, commandId: command.id, commandSha256: contentDigest(command), issuerPeerId: command.issuer.peerId,
+  protocol: command.protocol, commandId: command.id, commandSha256: contentDigest(command), issuerPeerId: command.issuer.peerId,
   target: command.target, owner: command.owner, outcome, reason, at: now, acceptedAt: now, updatedAt: now,
   effectRunId: null, resultId: command.payload.result?.resultId || null,
   nativeRequestId: command.native?.requestId || null, nativeRunId: command.native?.runId || null,
@@ -22,7 +31,7 @@ const changeReceipt = (state, entry, outcome, reason, now, extra = {}) => {
 }
 const retainCancellation = (state, command, now) => {
   if (!['cancel', 'stop'].includes(command.type)) return null
-  const intent = validateContract('cancellationIntent', { protocol: PROTOCOL, commandId: command.id,
+  const intent = validateContract('cancellationIntent', { protocol: command.protocol, commandId: command.id,
     commandSha256: contentDigest(command), issuer: command.issuer, target: command.target, owner: command.owner,
     scope: command.type === 'stop' ? { kind: 'run', runId: command.payload.runId } : command.payload.scope,
     issuedAt: command.issuedAt, commandExpiresAt: command.expiresAt, recordedAt: now, acknowledgedAt: null })
@@ -32,7 +41,7 @@ const retainCancellation = (state, command, now) => {
   return state.cancellations[key] ||= { intent, clearedBy: null }
 }
 const blockingCancellation = (state, command) => Object.values(state.cancellations).filter(({ intent, clearedBy }) => {
-  if (clearedBy || keyOf(intent) !== keyOf(command) || ['stop', 'cancel', 'status'].includes(command.type)) return false
+  if (clearedBy || intent.target.sessionId !== command.target.sessionId || ['stop', 'cancel', 'status'].includes(command.type)) return false
   const scope = intent.scope
   if (scope.kind === 'command') return scope.commandId === command.id
   if (scope.kind === 'run') return scope.runId === (command.payload.runId || command.target.runId)
@@ -48,9 +57,9 @@ const commandEntry = (state, issuerPeerId, commandId) => {
 }
 const admissionFailure = (state, command) => {
   const aggregate = state.aggregates[keyOf(command)]
-  const other = Object.values(state.aggregates).find(item => item.target.sessionId === command.target.sessionId)
-  if (other && other.owner.peerId !== command.owner.peerId) return 'wrong_owner'
-  if (other && other.owner.epoch !== command.owner.epoch) return 'stale_epoch'
+  const current = state.ownership[command.target.sessionId]
+  if (current && current.current.peerId !== command.owner.peerId) return 'wrong_owner'
+  if (current && current.current.epoch !== command.owner.epoch) return 'stale_epoch'
   if (aggregate && aggregate.target.workspaceId !== command.target.workspaceId) return 'workspace_denied'
   if (aggregate && !same(aggregate.ancestry, command.ancestry)) return 'id_conflict'
   if (command.type === 'spawn') return aggregate && aggregate.state !== 'absent' ? 'stale_state' : null
@@ -61,18 +70,24 @@ const admissionFailure = (state, command) => {
 }
 
 const createCommands = ({ transaction, peerId, identities, writeDir, verifyNativeProof }) => {
-  const submitCommand = ({ command, recipients }) => {
+  const submitCommand = ({ command, recipients, issuerFence }) => {
     validateContract('command', command)
     demand(command.issuer.peerId === peerId, 'Only the local issuer can submit commands', 'untrusted_peer')
     demand(Array.isArray(recipients) && recipients.length === 1 && recipients[0] === command.owner.peerId, 'Commands go directly to their owner')
     return transaction(state => {
       const key = commandKey(command)
-      const existing = state.commands[key]
+      const existing = state.commands[key] || state.commandTombstones[key]
       if (existing) {
         demand(existing.receipt.commandSha256 === contentDigest(command), 'Command ID conflict', 'id_conflict')
         return existing.receipt
       }
       demand(command.issuedAt > (state.commandFloors[commandFloorKey(command)]?.issuedThrough ?? -1), 'Command is below retained floor', 'replay_unavailable')
+      if (command.issuer.sessionId && state.ownership[command.issuer.sessionId]) {
+        const issuer = state.ownership[command.issuer.sessionId]
+        demand(issuerFence || issuer.current.epoch === 1, 'Transferred command issuer requires its current fence', 'stale_epoch')
+        const expected = issuerFence || { peerId: command.issuer.peerId, epoch: 1 }
+        fenceEnvelope(state, { target: { ...command.issuer }, owner: expected, protocol: command.protocol })
+      }
       const now = Date.now()
       retainCancellation(state, command, now)
       const entry = { command: copy(command), direction: 'outbound', receipt: makeReceipt(command, 'accepted', 'none', now),
@@ -88,7 +103,7 @@ const createCommands = ({ transaction, peerId, identities, writeDir, verifyNativ
     demand(command.target.peerId === peerId, 'Command targets another owner', 'wrong_owner')
     const ticket = identities.authorizeCommand(auth, command)
     // Authenticate even duplicates. Finished tickets may only read receipts.
-    const existing = transaction(state => state.commands[commandKey(command)] || null)
+    const existing = transaction(state => state.commands[commandKey(command)] || state.commandTombstones[commandKey(command)] || null)
     if (existing) {
       demand(existing.receipt.commandSha256 === contentDigest(command), 'Command ID conflict', 'id_conflict')
       demand(existing.direction === 'inbound', 'Local issuer loopback requires separate owner admission', 'id_conflict')
@@ -96,12 +111,14 @@ const createCommands = ({ transaction, peerId, identities, writeDir, verifyNativ
     }
     return identities.withAuthorizedEffect(ticket.id, command, () => transaction(state => {
       const key = commandKey(command)
-      const duplicate = state.commands[key]
+      const duplicate = state.commands[key] || state.commandTombstones[key]
       if (duplicate) {
         demand(duplicate.receipt.commandSha256 === contentDigest(command), 'Command ID conflict', 'id_conflict')
         return duplicate.receipt
       }
       demand(command.issuedAt > (state.commandFloors[commandFloorKey(command)]?.issuedThrough ?? -1), 'Command is below retained floor', 'replay_unavailable')
+      initializeOwnership(state, state.aggregates[keyOf(command)] || command)
+      fenceEnvelope(state, command)
       const now = Date.now()
       // Cancellation survives even when its delivery command has expired.
       retainCancellation(state, command, now)
@@ -112,7 +129,7 @@ const createCommands = ({ transaction, peerId, identities, writeDir, verifyNativ
       state.commands[key] = entry
       if (command.type === 'deliver_result') {
         const result = command.payload.result
-        const deliveryKey = resultDeliveryKey(result)
+        const deliveryKey = deliveryKeyOf(state, command)
         const delivery = state.deliveries[deliveryKey]
         if (delivery) {
           demand(delivery.resultSha256 === contentDigest(result) && delivery.continuationRunId === command.payload.continuationRunId,
@@ -133,12 +150,13 @@ const createCommands = ({ transaction, peerId, identities, writeDir, verifyNativ
       const current = commandEntry(state, issuerPeerId, commandId)
       if (terminal(current.receipt) || current.effectIntent) return { receipt: current.receipt, intent: current.effectIntent, dispatch: false }
       const command = current.command
+      fenceEnvelope(state, command)
       const now = Date.now()
       const time = commandTimeOutcome(command, { now, clockOffsetMs: current.clockOffsetMs })
       const cancel = blockingCancellation(state, command)
       const acknowledges = cancel && ['resume', 'rekickoff'].includes(command.type) && cancel.intent.scope.kind === 'session' &&
         command.payload.acknowledgeCancellationId === cancel.intent.commandId
-      const delivery = command.type === 'deliver_result' && state.deliveries[resultDeliveryKey(command.payload.result)]
+      const delivery = command.type === 'deliver_result' && state.deliveries[deliveryKeyOf(state, command)]
       if (delivery && ['delivered', 'suppressed'].includes(delivery.state)) {
         changeReceipt(state, current, 'applied', delivery.state === 'suppressed' ? 'result_suppressed' : 'none', now,
           { effectRunId: delivery.state === 'delivered' ? delivery.continuationRunId : null })
@@ -213,6 +231,7 @@ const createCommands = ({ transaction, peerId, identities, writeDir, verifyNativ
       if (intent.state !== 'reserved' || terminal(current.receipt)) return { receipt: current.receipt, intent, dispatched: false }
       const now = Date.now()
       const command = current.command
+      fenceEnvelope(state, command)
       const aggregate = state.aggregates[keyOf(command)]
       demand(aggregate?.activeEffect === commandKey(command), 'Effect reservation was fenced', 'stale_epoch')
       const cancel = blockingCancellation(state, command)
@@ -224,7 +243,7 @@ const createCommands = ({ transaction, peerId, identities, writeDir, verifyNativ
         intent.completedAt = now
         aggregate.activeEffect = null
         changeReceipt(state, current, cancel ? 'cancelled' : 'rejected', cancel ? 'cancel_intent' : failure || time.reason, now)
-        const delivery = command.type === 'deliver_result' && state.deliveries[resultDeliveryKey(command.payload.result)]
+        const delivery = command.type === 'deliver_result' && state.deliveries[deliveryKeyOf(state, command)]
         if (delivery) delivery.effectKey = null
         return { receipt: current.receipt, intent, dispatched: false }
       }
@@ -247,6 +266,7 @@ const createCommands = ({ transaction, peerId, identities, writeDir, verifyNativ
       demand(entry.receipt.outcome === outcome && same(intent.proof, proof), 'Terminal receipt cannot change', 'id_conflict')
       return entry.receipt
     }
+    fenceEnvelope(state, entry.command, entry)
     // Drivers supply durable native evidence, not transport ACKs. The native
     // receipt itself remains authoritative for whether launch/effect happened.
     demand(proof.nativeRequestId === intent.native.requestId && proof.nativeRunId === intent.native.runId &&
@@ -273,24 +293,24 @@ const createCommands = ({ transaction, peerId, identities, writeDir, verifyNativ
     }
     if (transition) {
       demand(keyOf(transition) === keyOf(entry.command), 'Completion transition changed aggregate')
-      applyTransition(state, transition)
+      applyTransition(state, { ...transition, protocol: entry.command.protocol }, entry)
     }
     demand(events.every(event => keyOf(event) === keyOf(entry.command)), 'Completion event changed aggregate')
-    appendEvents(state, events, recipients, now)
+    appendEvents(state, events, recipients, now, entry)
     intent.state = 'completed'
     intent.completedAt = now
     intent.proof = copy(proof)
     state.aggregates[keyOf(entry.command)].activeEffect = null
     if (outcome === 'applied' && intent.acknowledgeCancellationId) {
       for (const cancellation of Object.values(state.cancellations)) {
-        if (keyOf(cancellation.intent) === keyOf(entry.command) && cancellation.intent.scope.kind === 'session' &&
+        if (cancellation.intent.target.sessionId === entry.command.target.sessionId && cancellation.intent.scope.kind === 'session' &&
           cancellation.intent.recordedAt <= intent.reservedAt && !cancellation.clearedBy) {
           cancellation.clearedBy = entry.command.id
         }
       }
     }
     if (entry.command.type === 'deliver_result') {
-      const delivery = state.deliveries[resultDeliveryKey(entry.command.payload.result)]
+      const delivery = state.deliveries[deliveryKeyOf(state, entry.command)]
       if (outcome === 'applied') {
         delivery.state = reason === 'result_suppressed' ? 'suppressed' : 'delivered'
         delivery.completedAt = now
@@ -302,6 +322,7 @@ const createCommands = ({ transaction, peerId, identities, writeDir, verifyNativ
   const markUncertain = ({ issuerPeerId, commandId }) => transaction(state => {
     const entry = commandEntry(state, issuerPeerId, commandId)
     demand(entry.effectIntent?.state === 'dispatching', 'Only a dispatched effect can be uncertain')
+    fenceEnvelope(state, entry.command, entry)
     if (entry.receipt.outcome !== 'pending') changeReceipt(state, entry, 'pending', 'execution_uncertain', Date.now())
     return { receipt: entry.receipt, intent: entry.effectIntent }
   })
@@ -312,6 +333,7 @@ const createCommands = ({ transaction, peerId, identities, writeDir, verifyNativ
     return identities.withAuthorizedEffect(entry.ticketId, entry.command, () => transaction(state => {
       const current = commandEntry(state, issuerPeerId, commandId)
       if (terminal(current.receipt)) return { receipt: current.receipt, snapshot: current.statusSnapshot || null }
+      fenceEnvelope(state, current.command)
       const now = Date.now()
       const time = commandTimeOutcome(current.command, { now, clockOffsetMs: current.clockOffsetMs })
       const failure = admissionFailure(state, current.command)
@@ -323,7 +345,8 @@ const createCommands = ({ transaction, peerId, identities, writeDir, verifyNativ
       return { receipt: current.receipt, snapshot: current.statusSnapshot || null }
     }))
   }
-  const getReceipt = ({ issuerPeerId, commandId }) => transaction(state => state.commands[`${issuerPeerId}:${commandId}`]?.receipt || null)
+  const getReceipt = ({ issuerPeerId, commandId }) => transaction(state =>
+    state.commands[`${issuerPeerId}:${commandId}`]?.receipt || state.commandTombstones[`${issuerPeerId}:${commandId}`]?.receipt || null)
   const listCommands = options => transaction(state => page(Object.values(state.commands), options))
   const listRecoverableEffects = options => transaction(state => page(Object.values(state.commands)
     .filter(entry => entry.effectIntent && !terminal(entry.receipt)), options))
@@ -348,6 +371,12 @@ const createCommands = ({ transaction, peerId, identities, writeDir, verifyNativ
       for (const entry of Object.values(state.commands)) {
         const invalidation = invalidations.find(item => item.id === entry.ticketId)
         if (!invalidation || terminal(entry.receipt)) continue
+        const ownership = state.ownership[entry.command.target.sessionId]
+        // Historical receipts stay frozen. The successor reconciles its own
+        // effects, never writes an old owner's command_outcome stream.
+        if (ownership && (ownership.phase === 'released' || ownership.current.peerId !== entry.command.owner.peerId ||
+          ownership.current.epoch !== entry.command.owner.epoch || ownership.phase === 'quiescing' && !entry.effectIntent)) continue
+        fenceEnvelope(state, entry.command, entry.effectIntent ? entry : null)
         if (entry.effectIntent?.state === 'dispatching') {
           entry.effectIntent.invalidation = copy(invalidation)
         } else {
@@ -356,7 +385,7 @@ const createCommands = ({ transaction, peerId, identities, writeDir, verifyNativ
             entry.effectIntent.invalidation = copy(invalidation)
             const aggregate = state.aggregates[keyOf(entry.command)]
             if (aggregate?.activeEffect === commandKey(entry.command)) aggregate.activeEffect = null
-            if (entry.command.type === 'deliver_result') state.deliveries[resultDeliveryKey(entry.command.payload.result)].effectKey = null
+            if (entry.command.type === 'deliver_result') state.deliveries[deliveryKeyOf(state, entry.command)].effectKey = null
           }
           changeReceipt(state, entry, 'rejected', 'workspace_denied', Date.now())
         }
