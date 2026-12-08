@@ -12,6 +12,56 @@ const CAPABILITIES = freeze([
   'content_manifest.v1', 'rest_sync.v1', 'private_questions.v1', 'parent_delivery.v1',
 ])
 const REQUIRED_CAPABILITIES = CAPABILITIES
+// Opt in only after identity, storage, transport and runtime implement the
+// release protocol. Merely importing these contracts must not advertise it.
+const HANDOFF_PROTOCOL = freeze({ ...PROTOCOL, minor: 1 })
+const HANDOFF_CAPABILITY = 'ownership_handoff.v1'
+const HANDOFF_DEFAULTS = freeze({
+  epochStep: 1,
+  signatureAlgorithm: 'Ed25519',
+  signatureDomain: 'harness.distributed.ownership:1.1',
+  releaseExpiryMs: null,
+  evidenceRetentionMs: null,
+})
+// Required downstream APIs, not implementations or a parallel ownership store.
+const OWNERSHIP_CONSUMER_APIS = freeze({
+  identity: {
+    projectOwnership: {
+      input: '{ committedState: ownershipState, localSessionId, localWorkspaceId }',
+      output: 'Existing session binding with ref/owner projected from committedState.current and ownershipRevision = committedState.revision',
+      rule: 'Consume storage commit evidence internally, never trust a caller-provided larger revision. Preserve UUID/origin/ancestry/history. Permit nonlocal-owner replicas and reject rollback. Repair projection lag from storage before use, never fence through the projection.',
+    },
+    authorizeOwnershipHandoff: {
+      input: '{ auth, sessionId, from: ownershipLocation, to: ownershipLocation }',
+      output: '{ action: "ownership_handoff", sessionId, from, to }',
+      rule: 'Authenticate the direct sender and recheck explicit grants for both workspace endpoints and enrolled signing keys at commit. This authorization context is local-only, never accepted from a wire payload.',
+    },
+  },
+  storage: {
+    getOwnership: { input: '{ sessionId }', output: 'ownershipState | null', rule: 'Read the single canonical session record, not an epoch-keyed aggregate chosen by a caller.' },
+    beginOwnershipRelease: {
+      input: '{ sessionId, expectedOwner: owner, expectedRevision, handoffId }', output: 'ownershipState with phase quiescing',
+      rule: 'Require current local authorization, compare-and-swap the active owner/ownership revision, close admission and native dispatch, and persist the pending handoff ID atomically. Identical retries return the same phase without another revision increment. Ownership revision changes only for ownership transitions, separately from aggregate/application revision.',
+    },
+    releaseOwnership: {
+      input: '{ release: ownershipRelease }', output: '{ ownership: ownershipState, release: ownershipRelease }',
+      rule: 'Under current authorization and storage fence, verify local durable quiescence receipt/evidence, zero unresolved effects, final cursor and checkpoint against the signed statement. Atomically freeze old authority, store immutable release/receipt/outbox and reject competing handoffs. Never accept evidence assertions from an ordinary caller as proof of native quiescence.',
+    },
+    activateOwnership: {
+      input: '{ release: ownershipRelease, acceptance: ownershipAcceptance }',
+      output: '{ ownership: ownershipState, acceptance: ownershipAcceptance }',
+      rule: 'Only to.peerId may activate. Authenticate/verify chain and signatures, authorize mappings and verify fully imported checkpoint/content. Atomically consume release, install owner plus receipts/cancellation/delivery/native mappings, and save acceptance/outbox before any launch. Return saved receipt for an identical retry. Imported released state is a replica until this transaction commits.',
+    },
+    withOwnershipFence: {
+      input: '{ sessionId, owner, workspaceId, protocol }, synchronousCommit', output: 'synchronousCommit result',
+      rule: 'Read canonical ownership and validateOwnershipFence under the same transaction as every admitted effect or authoritative write. Recheck before native dispatch while serializing against quiescing. Quiescing reconciliation may only finish recorded in-flight effects. Neither callback completion nor a stale read grants later dispatch authority.',
+    },
+  },
+  runtime: {
+    handoff: 'Call beginOwnershipRelease, drain dispatchers and stop/join the runner, durably reconcile effects, then releaseOwnership. Use sessionLock in addition to storage fencing. Receive/activate explicitly on the named successor. Handoff never launches or redispatches uncertain work by itself.',
+    transport: 'Carry ownershipRelease/ownershipAcceptance on a dedicated authenticated direct-peer exchange/replay path. Gate v1.1 lifecycle traffic with requireNegotiatedProtocol and authoritative transferred-session state. Keep existing command/event subjects and v1.0 defaults. Do not advertise capability until all consumers implement these obligations.',
+  },
+})
 const COMMAND_TYPES = freeze([
   'spawn', 'status', 'follow_up', 'resume', 'rekickoff', 'steer',
   'stop', 'cancel', 'answer', 'deliver_result',
@@ -89,8 +139,23 @@ const RULES = freeze({
     assignment: 'Spawn expects epoch 0 and absent state. Its named target is the assigned owner at epoch 1. All other commands expect the current epoch and exact state (status may use null state).',
     partition: 'Owner remains assigned through partitions. Offline is reachability, never a new session state or authority to execute elsewhere. No timeout takeover.',
     fencing: 'Check owner epoch, expected state and target run under the authoritative transaction/lock at first effect admission. Recheck epoch and cancellation before dispatch of a reserved effect. Old epochs are rejected. A larger epoch is not proof of authority.',
-    changes: 'v1 has no cross-peer owner-transfer command. Same-peer recovery may increment epoch only after proving the prior worker stopped and durably fencing it. Ambiguous execution remains pending/execution_uncertain.',
+    changes: 'Release-based cross-peer handoff is supported by negotiated v1.1 plus ownership_handoff.v1. The old owner must quiesce and durably release before the named successor may activate. Same-peer recovery uses the same release and fencing requirements. No silence, timeout, lease expiry or larger epoch grants authority. Ambiguous execution remains pending/execution_uncertain without redispatch.',
     run: 'target.runId identifies the controlled/current run. Spawn/follow_up/resume/rekickoff payload.runId reserves the new run once. Only one executing run per session.',
+  },
+  handoff: {
+    authority: 'Storage owns one authoritative ownershipState per session UUID, shared by launch/control admission, state/result/event writes and effect reservations. Identity records are revisioned projections of that state, never a second ownership ledger. Replica observations and signed history cannot independently authorize local execution.',
+    phases: 'active -> quiescing closes admission and dispatch under the storage fence. Quiescing permits only completion/reconciliation writes for already admitted effects, checked under that same fence. Drain all dispatchers and stop/join the runner. Commit released plus immutable ownershipRelease and staged delivery atomically. Released is irrevocable and forbids every new authoritative effect/write at the old epoch, even after reboot or lost ACK. Only the named successor can commit active at exactly old epoch + 1.',
+    evidence: 'ownershipRelease.statement binds handoffId, session UUID, immutable origin/ancestry, from/to peer+workspace+alias+epoch, predecessor release digest, quiescing ownership revision, final cursor, checkpoint manifest, durable quiescence receipt and release time. Quiescence records the last run (null only if none), native stop/join evidence digest and zero unresolved effects. A PID, boot ID, timeout or unsigned assertion alone is not evidence of quiescence. Refuse release while any possible effect is unresolved.',
+    authentication: 'Ed25519 signs ownershipSigningPayload: canonical UTF-8 JSON of domain, keyId and statement. keyId is a SHA-256 digest of the trusted public key SPKI DER. Pin peer signing keys through explicit authenticated enrollment, never from the message itself. Both release and activation require current peer trust and explicit handoff workspace authorization. TLS/bearer authentication alone does not replace durable signed release evidence. Retain historical trusted keys and evidence for audit without restoring revoked authority.',
+    checkpoint: 'Before signing, persist an immutable final checkpoint manifest at finalCursor containing application state, origin/ancestry, identity mappings, command digests/receipts, launch/effect reservations, pending work, cancellation intents and active cancellation gates, result/delivery keys and native import mappings. It excludes the release itself to avoid a hash cycle. Quiescence requires unresolved effects = 0. Import all records and materialize authorized content before successor activation. Never turn an executing/uncertain receipt into a new effect. Previously admitted queued work retains its reservations and cancellation gates across epochs.',
+    commit: 'The old storage transaction compare-and-swaps the exact quiescing state at expectedRevision, freezes finalCursor/checkpoint and writes released at revision + 1. The successor atomically imports that checkpoint, consumes the release digest once, installs the same session at to/active with epoch + 1 and revision + 2, and stores its signed ownershipAcceptance/outbox. No launch before that commit. This is a release/activate protocol across two local stores, not a distributed atomic transaction. Failure after release leaves the session unavailable until the named successor completes.',
+    replay: 'Keep separate release and acceptance receipt namespaces, each keyed by sessionId:handoffId. releaseSha256 is the canonical SHA-256 of the release statement, excluding its authentication wrapper. Preserve the full signed record byte-for-byte on retries. Identical retries return the original durable receipt with zero new effects, before time checks. Changed content for an existing ID or another successor for a released epoch is id_conflict. Release does not expire and cannot be revoked, redirected or undone after commit. Timestamps are audit data, not leases or cross-peer commit ordering. Retain release/acceptance chains, consumed IDs and old-owner tombstones without age expiry. Trust revocation blocks new activation, never reactivates the old owner.',
+    chain: 'Bootstrap epoch 1 from the durable spawn assignment. Each release names that current assignment and predecessorReleaseSha256 (null at epoch 1). Verify the contiguous authenticated release/acceptance chain before updating a replica or accepting a later epoch. A new receiver must import this chain from a trusted assignment, not treat an unknown session or a larger epoch as authority. Delayed old releases may return saved receipts but never roll current ownership back.',
+    identity: 'Session/run UUIDs, origin refs, historical run refs, ancestry, command IDs/digests and result payloads stay immutable. v1.1 command/event origin is the immutable sessionRef and target is the current routing location. Validate origin and ancestry against authoritative storage at admission. New owner workspace UUID may differ only through an explicit authorized mapping. Identity reassignment projects committed ownership and creates local mappings without rewriting original records.',
+    routing: 'For v1.1 deliver_result, compare the immutable parent session/run anchor, then resolve its current owner through the ownership chain and authorized mapping. Preserve the original result, ancestry and cancellation intent. Reissue stale commands with new IDs/current expectations, never mutate existing envelopes. v1.1 parent-delivery keys use session UUID + run UUID + result UUID across owner peers. Migrate/consult legacy peer-prefixed keys atomically so a handoff cannot duplicate parent continuation.',
+    cancellation: 'Old-epoch intents remain immutable and never authorize fresh stop effects at a new epoch. The imported checkpoint preserves their applied suppression and session cancellation state as durable gates. A new run must satisfy those gates, including explicit acknowledgement of session cancellation. Handoff itself neither clears cancellation nor launches a run.',
+    fencing: 'Use validateOwnershipFence inside the same authoritative transaction/lock as every reservation, dispatch checkpoint, control application, event/state/result write and native receipt import. The pure helper is not a lock or permission token. Quiescing reconciliation is a separate restricted storage path. Retain sessionLock boot/process checks as additional local protection. No separate ledger or stale identity snapshot can bypass this fence.',
+    compatibility: 'v1.0 envelopes/defaults and native VERSION=1 are unchanged. createHello defaults to v1.0. Explicit ownershipHandoff opt-in advertises v1.1 and ownership_handoff.v1 only when all consumers are ready. Transferred sessions require v1.1 for new lifecycle admission and cannot downgrade to v1.0. Keep historical v1.0 commands/events/receipts unchanged inside checkpoints and authenticated read-only archive retrieval, including duplicate receipt lookup, never redispatch them as fresh commands. Negotiate the archive version separately and never infer execution authority from archive access. Ownership records travel on an authenticated handoff/replay path, not as an invented lifecycle command/event on existing broker subjects.',
   },
   commands: {
     accepted: 'Issuer has durably recorded the command and outbox. This is not owner acceptance or execution.',
@@ -135,7 +200,7 @@ const RULES = freeze({
   },
   compatibility: {
     negotiation: 'Exchange authenticated hello offers before remote work. Choose highest common explicitly offered major/minor and intersect capabilities. Both peers required capabilities must be satisfied. v1 requires all base capabilities.',
-    wire: 'v1.0 is strict: unknown fields, commands or event types reject invalid_contract. New optional fields or behavior require a negotiated minor version and capability. Semantic/required-field changes require a major version. Never silently downgrade a command.',
+    wire: 'v1.0 is strict: unknown fields, commands or event types reject invalid_contract. v1.1 is a separate opt-in shape adding origin to command/event envelopes for release-based routing. Existing v1.0 shapes and meanings are unchanged. New behavior requires its negotiated version and capability. Breaking existing-version fields requires a major version. Never silently downgrade a command or transferred session.',
     legacy: 'Native spawn VERSION=1 is a separate local-only protocol, not distributed v1. Missing distributed capabilities rejects remote work. Keep native local execution unchanged and adapt only after identity mapping/ownership/receipts exist.',
   },
 })
@@ -143,4 +208,5 @@ const RULES = freeze({
 module.exports = {
   freeze, PROTOCOL, CAPABILITIES, REQUIRED_CAPABILITIES, COMMAND_TYPES, EVENT_TYPES,
   OUTCOMES, TERMINAL_OUTCOMES, OUTCOME_TRANSITIONS, STATES, REASONS, DEFAULTS, RULES,
+  HANDOFF_PROTOCOL, HANDOFF_CAPABILITY, HANDOFF_DEFAULTS, OWNERSHIP_CONSUMER_APIS,
 }

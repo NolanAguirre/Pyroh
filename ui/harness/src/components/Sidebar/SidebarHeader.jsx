@@ -250,7 +250,11 @@ const SidebarHeader = ({
             <span className="button__label"><Icon d={ICONS.chat} /></span>
           </a>
         </DevScope>
-        <Button variant="secondary" size="sm" devId="569gfn7" title="Speech commands" aria-label="Speech commands" onClick={() => { window.open('/chatgpt/chat?speech=commands', '_blank', 'noopener,noreferrer') }}>
+        <Button variant="secondary" size="sm" devId="569gfn7" title="Record a new session" aria-label="Record a new session" onClick={() => {
+          const query = new URLSearchParams({ speech: 'commands' })
+          if (workspace?.id) query.set('workspace', workspace.id)
+          window.open(`/chatgpt/chat?${query}`, '_blank', 'noopener,noreferrer')
+        }}>
           <Icon d={ICONS.microphone} />
         </Button>
         {panels.map((panel) => {

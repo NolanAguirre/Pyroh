@@ -7,6 +7,14 @@ import { ICONS, Icon } from '../../../harness/src/components/Sidebar/icons.jsx'
 const DRAFT_KEY = 'harness-speech-command-draft'
 
 const SpeechCommandPage = () => {
+  const [defaultWorkspace] = useState(() => {
+    const workspaceId = new URLSearchParams(window.location.search).get('workspace')
+    if (!workspaceId) return null
+    const separator = workspaceId.lastIndexOf('@')
+    return separator < 0
+      ? { id: workspaceId, machine: null }
+      : { id: workspaceId.slice(0, separator), machine: workspaceId.slice(separator + 1) }
+  })
   const [draft, setDraft] = useState(() => {
     try { return sessionStorage.getItem(DRAFT_KEY) || '' } catch { return '' }
   })
@@ -24,11 +32,12 @@ const SpeechCommandPage = () => {
   const command = useSpeechSessionCommand({
     draft,
     scope: DRAFT_KEY,
+    defaultWorkspace,
     onSubmitted: () => updateDraft(''),
   })
   const submit = async text => {
     command.markSpeech()
-    if (!await command.submit(text)) setError('Say “new session in workspace name” followed by your prompt.')
+    if (!await command.submit(text)) setError('Select a Harness workspace before recording, or say “new session in workspace name” followed by your prompt.')
   }
   const dictation = useDictation({
     sessionId: DRAFT_KEY,
@@ -58,17 +67,17 @@ const SpeechCommandPage = () => {
   return (
     <main className="chatgpt__shell column">
       <form className="composer column card-section" onSubmit={send}>
-        <h1>Speech commands</h1>
-        <p className="composer__command-hint">Say: new session in workspace name, then your prompt. Add “with mode Plan” before the prompt to choose a mode.</p>
-        <label className="composer__label" htmlFor="speech-command">Command</label>
+        <h1>Record a new session</h1>
+        <p className="composer__command-hint">Say your prompt to start a session with default settings in the selected workspace. To choose another workspace, say “new session in workspace name” followed by your prompt.</p>
+        <label className="composer__label" htmlFor="speech-command">Prompt</label>
         <TextArea id="speech-command" className="composer__input" value={draft} highlights={command.highlights} onChange={event => {
           command.markSpeech()
           updateDraft(event.target.value)
         }} onSubmit={send} rows={3} maxLength={100000} disabled={command.busy || command.locked} />
         <div className="row composer__actions">
-          <Button type="button" variant={dictation.recording ? 'danger' : 'secondary'} size="sm" onClick={dictation.toggle} onPointerDown={dictation.prepareMicrophone} disabled={command.busy || command.locked || dictation.pending || dictation.recoverable || !dictation.supported} aria-label={dictation.recording ? 'Stop and transcribe' : 'Start dictation'} aria-pressed={dictation.recording}>
+          <Button type="button" variant={dictation.recording ? 'danger' : 'secondary'} size="sm" onClick={dictation.recording ? send : dictation.toggle} onPointerDown={dictation.prepareMicrophone} disabled={command.busy || command.locked || dictation.pending || dictation.recoverable || !dictation.supported} aria-label={dictation.recording ? 'Stop and start session' : 'Start dictation'} aria-pressed={dictation.recording}>
             <Icon d={ICONS.microphone} />
-            {dictation.recording ? 'Stop and transcribe' : 'Start dictation'}
+            {dictation.recording ? 'Stop and start session' : 'Start dictation'}
           </Button>
           {(dictation.recording || dictation.pending || dictation.recoverable) && <Button type="button" variant="ghost" size="sm" onClick={dictation.discard}>Cancel dictation</Button>}
           {dictation.retryable && <Button type="button" variant="secondary" size="sm" onClick={dictation.retry}>Retry transcription</Button>}

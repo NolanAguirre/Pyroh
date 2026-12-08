@@ -1,6 +1,6 @@
 const { createHash } = require('node:crypto')
 const { schemas } = require('./schemas')
-const { PROTOCOL, CAPABILITIES, REQUIRED_CAPABILITIES, DEFAULTS } = require('./constants')
+const { PROTOCOL, HANDOFF_PROTOCOL, HANDOFF_CAPABILITY, CAPABILITIES, REQUIRED_CAPABILITIES, DEFAULTS } = require('./constants')
 
 const contractError = (message, code = 'invalid_contract') => Object.assign(new Error(message), { code, status: 400 })
 const demand = (condition, message, code) => {
@@ -70,6 +70,7 @@ const validateSequence = value => {
 }
 const sameRef = (left, right) => canonicalJson(left) === canonicalJson(right)
 const sessionPart = ref => ({ peerId: ref.peerId, workspaceId: ref.workspaceId, sessionId: ref.sessionId })
+const sameRunAnchor = (left, right) => left?.sessionId === right?.sessionId && left?.runId === right?.runId
 const validateAncestry = (ancestry, target) => {
   demand(ancestry.depth === ancestry.ancestors.length, 'Ancestry depth mismatch')
   demand(new Set(ancestry.ancestors.map(ref => ref.sessionId)).size === ancestry.depth, 'Ancestry cycle')
@@ -92,7 +93,10 @@ const requirePrivate = ref => demand(ref?.visibility === 'private', 'Question an
 const validateEnvelope = value => {
   demand(value.owner.peerId === value.target.peerId, 'Target must name the assigned owner', 'wrong_owner')
   demand(value.issuer.sessionId !== null || value.issuer.runId === null, 'Issuer run requires session')
-  validateAncestry(value.ancestry, value.target)
+  if (value.protocol.minor === HANDOFF_PROTOCOL.minor) {
+    demand(value.origin.sessionId === value.target.sessionId, 'Origin session mismatch', 'id_conflict')
+    validateAncestry(value.ancestry, value.origin)
+  } else validateAncestry(value.ancestry, value.target)
   validateBoundary(value.syncBoundary)
 }
 const validateCommandFields = command => {
@@ -102,6 +106,7 @@ const validateCommandFields = command => {
     demand(command.expected.epoch === 0 && command.expected.state === 'absent' && command.owner.epoch === 1,
       'Spawn requires absent state, expected epoch 0 and assigned epoch 1')
     demand(command.target.runId === null, 'Spawn target cannot already have a run')
+    if (command.origin) demand(sameRef(command.origin, sessionPart(command.target)), 'Spawn origin must match initial assignment')
   } else {
     demand(command.expected.epoch === command.owner.epoch, 'Expected epoch must match addressed owner', 'stale_epoch')
     demand(command.expected.state !== 'absent', 'Only spawn may expect absent state')
@@ -121,7 +126,10 @@ const validateCommandFields = command => {
   if (command.type === 'deliver_result') {
     const result = command.payload.result
     validateResult(result)
-    demand(result.parent !== null && sameRef(result.parent, { ...sessionPart(command.target), runId: command.target.runId }),
+    const matchesParent = command.protocol.minor === HANDOFF_PROTOCOL.minor
+      ? sameRunAnchor(result.parent, command.target)
+      : sameRef(result.parent, { ...sessionPart(command.target), runId: command.target.runId })
+    demand(result.parent !== null && matchesParent,
       'Delivery target must match original parent run')
     demand(command.payload.continuationRunId !== command.target.runId, 'Continuation requires a new run ID')
     demand(sameRef(command.syncBoundary, result.syncBoundary), 'Delivery must preserve result content boundary')
@@ -145,9 +153,37 @@ const validateEventFields = event => {
     demand(event.payload.completedAt <= event.occurredAt, 'Completion cannot precede the result')
   }
   if (event.type === 'parent_delivery') {
-    demand(sameRef(event.payload.parent, { ...sessionPart(event.target), runId: event.target.runId }), 'Parent delivery target mismatch')
+    demand(event.protocol.minor === HANDOFF_PROTOCOL.minor
+      ? sameRunAnchor(event.payload.parent, event.target)
+      : sameRef(event.payload.parent, { ...sessionPart(event.target), runId: event.target.runId }), 'Parent delivery target mismatch')
     demand((event.payload.state === 'delivered') === (event.payload.continuationRunId !== null), 'Only delivered results have a continuation run')
   }
+}
+const validateOwnershipStateFields = state => {
+  demand(state.origin.sessionId === state.sessionId, 'Ownership origin mismatch', 'id_conflict')
+  validateAncestry(state.ancestry, state.origin)
+  demand((state.current.epoch === 1) === (state.predecessorReleaseSha256 === null), 'Ownership chain predecessor mismatch')
+  if (state.current.epoch === 1) demand(state.current.peerId === state.origin.peerId &&
+    state.current.workspaceId === state.origin.workspaceId, 'Initial owner must match origin')
+  demand(state.phase === 'active' ? state.handoff === null
+    : state.handoff !== null && (state.phase === 'released') === (state.handoff.releaseSha256 !== null),
+  'Ownership phase and handoff mismatch')
+}
+const validateOwnershipReleaseFields = release => {
+  demand(release.origin.sessionId === release.sessionId, 'Release origin mismatch', 'id_conflict')
+  validateAncestry(release.ancestry, release.origin)
+  demand(release.from.epoch < Number.MAX_SAFE_INTEGER && release.to.epoch === release.from.epoch + 1,
+    'Handoff requires exactly the next owner epoch', 'stale_epoch')
+  demand((release.from.epoch === 1) === (release.predecessorReleaseSha256 === null), 'Release chain predecessor mismatch')
+  if (release.from.epoch === 1) demand(release.from.peerId === release.origin.peerId &&
+    release.from.workspaceId === release.origin.workspaceId, 'Initial releasing owner must match origin')
+  demand(release.expectedRevision <= Number.MAX_SAFE_INTEGER - 2, 'Ownership revision exhausted')
+  validateSequence(release.finalCursor.sequence)
+  demand(release.finalCursor.ownerPeerId === release.from.peerId && release.finalCursor.sessionId === release.sessionId &&
+    release.finalCursor.epoch === release.from.epoch, 'Release cursor mismatch')
+  demand(release.checkpoint.sourcePeerId === release.from.peerId, 'Checkpoint must come from releasing owner')
+  requirePrivate(release.checkpoint)
+  demand(release.quiescence.stoppedAt <= release.releasedAt, 'Release precedes quiescence')
 }
 const validateContract = (name, value) => {
   demand(Object.hasOwn(schemas, name), `Unknown schema: ${name}`)
@@ -155,10 +191,15 @@ const validateContract = (name, value) => {
   const maxBytes = name === 'replayPage' ? DEFAULTS.maxReplayPageBytes : DEFAULTS.maxEnvelopeBytes
   demand(Buffer.byteLength(encoded, 'utf8') <= maxBytes, 'Contract exceeds byte limit')
   if (['command', 'event', 'receipt', 'cancellationIntent', 'replayRequest', 'replayPage'].includes(name)) {
-    demand(value?.protocol?.name === PROTOCOL.name && value.protocol.major === PROTOCOL.major && value.protocol.minor === PROTOCOL.minor,
+    demand(value?.protocol?.name === PROTOCOL.name && value.protocol.major === PROTOCOL.major &&
+      [PROTOCOL.minor, HANDOFF_PROTOCOL.minor].includes(value.protocol.minor),
       'Unsupported distributed protocol', 'incompatible_version')
   }
   validateShape(schemas[name], value, `$${name}`)
+  if (name === 'ownershipState') validateOwnershipStateFields(value)
+  if (name === 'ownershipReleaseStatement' || name === 'ownershipRelease') {
+    validateOwnershipReleaseFields(name === 'ownershipRelease' ? value.statement : value)
+  }
   if (name === 'command') validateCommandFields(value)
   if (name === 'event') validateEventFields(value)
   if (name === 'result') validateResult(value)
@@ -182,6 +223,7 @@ const validateContract = (name, value) => {
     let sequence = BigInt(value.after.sequence)
     value.events.forEach(event => {
       validateContract('event', event)
+      demand(sameRef(event.protocol, value.protocol), 'Replay page changed protocol', 'incompatible_version')
       demand(sameRef([event.owner.peerId, event.target.sessionId, event.owner.epoch], scope(value.after)), 'Replay event changed aggregate')
       sequence += 1n
       demand(BigInt(event.sequence) === sequence, 'Replay page is not contiguous', 'sequence_gap')
@@ -197,21 +239,41 @@ const validateContract = (name, value) => {
   return value
 }
 
-const createHello = (peerId, issuedAt) => validateContract('hello', {
+const createHello = (peerId, issuedAt, { ownershipHandoff = false } = {}) => validateContract('hello', {
   kind: 'hello', peerId, issuedAt,
-  versions: [{ major: PROTOCOL.major, minor: PROTOCOL.minor }],
-  capabilities: [...CAPABILITIES], requiredCapabilities: [...REQUIRED_CAPABILITIES],
+  versions: [...(ownershipHandoff ? [{ major: HANDOFF_PROTOCOL.major, minor: HANDOFF_PROTOCOL.minor }] : []),
+    { major: PROTOCOL.major, minor: PROTOCOL.minor }],
+  capabilities: [...CAPABILITIES, ...(ownershipHandoff ? [HANDOFF_CAPABILITY] : [])],
+  requiredCapabilities: [...REQUIRED_CAPABILITIES],
 })
 const negotiate = (local, remote) => {
   validateContract('hello', local)
   validateContract('hello', remote)
   const versions = local.versions.filter(version => remote.versions.some(other => sameRef(version, other)))
-    .filter(version => version.major === PROTOCOL.major && version.minor === PROTOCOL.minor)
+    .filter(version => version.major === PROTOCOL.major && [PROTOCOL.minor, HANDOFF_PROTOCOL.minor].includes(version.minor))
+    .sort((left, right) => right.minor - left.minor)
   demand(versions.length > 0, 'No supported common protocol version', 'incompatible_version')
   const capabilities = local.capabilities.filter(capability => remote.capabilities.includes(capability))
   demand([...REQUIRED_CAPABILITIES, ...local.requiredCapabilities, ...remote.requiredCapabilities]
     .every(capability => capabilities.includes(capability)), 'Missing required capability', 'missing_capability')
-  return { protocol: { ...PROTOCOL }, capabilities: [...new Set(capabilities)].sort() }
+  const version = versions[0]
+  if (version.minor === HANDOFF_PROTOCOL.minor) {
+    demand(capabilities.includes(HANDOFF_CAPABILITY), 'v1.1 requires ownership handoff capability', 'missing_capability')
+  }
+  return { protocol: { name: PROTOCOL.name, ...version }, capabilities: [...new Set(capabilities)].sort() }
+}
+// Invoke at transport ingress/egress and authoritative admission. Shape
+// validation alone deliberately does not imply negotiated support or authority.
+const requireNegotiatedProtocol = (protocol, negotiated, { transferred = false } = {}) => {
+  validateContract('protocol', protocol)
+  demand(negotiated && sameRef(protocol, negotiated.protocol), 'Envelope does not match negotiated version', 'incompatible_version')
+  demand(Array.isArray(negotiated.capabilities) && REQUIRED_CAPABILITIES.every(value => negotiated.capabilities.includes(value)),
+    'Missing base capabilities', 'missing_capability')
+  if (transferred || protocol.minor === HANDOFF_PROTOCOL.minor) {
+    demand(protocol.minor === HANDOFF_PROTOCOL.minor, 'Transferred sessions cannot downgrade', 'incompatible_version')
+    demand(negotiated.capabilities.includes(HANDOFF_CAPABILITY), 'Missing handoff capability', 'missing_capability')
+  }
+  return protocol
 }
 const validateHelloTime = (hello, now) => {
   validateContract('hello', hello)
@@ -245,14 +307,16 @@ const commandKey = command => {
   validateContract('command', command)
   return `${command.issuer.peerId}:${command.id}`
 }
-const resultDeliveryKey = result => {
+const resultDeliveryKey = (result, protocol = PROTOCOL) => {
   validateContract('result', result)
+  validateContract('protocol', protocol)
   demand(result.parent !== null, 'Root result has no parent delivery')
+  if (protocol.minor === HANDOFF_PROTOCOL.minor) return `${result.parent.sessionId}:${result.parent.runId}:${result.resultId}`
   return `${result.parent.peerId}:${result.parent.sessionId}:${result.parent.runId}:${result.resultId}`
 }
 
 module.exports = {
   contractError, canonicalJson, contentDigest, validateContract, validateSequence,
   createHello, negotiate, validateHelloTime, commandTimeOutcome, aggregateKey,
-  commandKey, resultDeliveryKey,
+  commandKey, resultDeliveryKey, requireNegotiatedProtocol,
 }

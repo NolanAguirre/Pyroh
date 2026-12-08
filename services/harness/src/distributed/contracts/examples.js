@@ -1,4 +1,5 @@
-const { freeze, PROTOCOL, CAPABILITIES, DEFAULTS } = require('./constants')
+const { freeze, PROTOCOL, HANDOFF_PROTOCOL, HANDOFF_CAPABILITY, CAPABILITIES, DEFAULTS } = require('./constants')
+const { contentDigest } = require('./protocol')
 
 // Declarative wire fixtures and expected decisions, not an executable test or
 // transport simulation. IDs/timestamps/hashes are fixed illustrative values.
@@ -181,6 +182,122 @@ const scenarios = [
   },
 ]
 
-const EXAMPLES = freeze({ now: NOW, parent: PARENT, child: CHILD, manifest, privateManifest, commands, events, result, hello, scenarios })
+const origin = { peerId: CHILD.peerId, workspaceId: CHILD.workspaceId, sessionId: CHILD.sessionId }
+const from = { peerId: CHILD.peerId, workspaceId: CHILD.workspaceId, workspaceAlias: 'trusted_project', epoch: 1 }
+const to = { peerId: id(80), workspaceId: id(81), workspaceAlias: 'handoff_project', epoch: 2 }
+const activeOwnership = {
+  protocol: HANDOFF_PROTOCOL, sessionId: CHILD.sessionId, origin, ancestry,
+  current: from, phase: 'active', revision: 1, predecessorReleaseSha256: null, handoff: null,
+}
+const quiescingOwnership = { ...activeOwnership, phase: 'quiescing', revision: 2, handoff: { handoffId: id(82), releaseSha256: null } }
+// Statements are valid signing inputs. No fake signature is presented as
+// authenticated evidence. Consumers supply enrolled keys and durable receipts.
+const releaseStatement = {
+  protocol: HANDOFF_PROTOCOL, kind: 'ownership_release', handoffId: id(82), sessionId: CHILD.sessionId,
+  origin, ancestry, from, to, predecessorReleaseSha256: null, expectedRevision: 2,
+  finalCursor: { ownerPeerId: CHILD.peerId, sessionId: CHILD.sessionId, epoch: 1, sequence: '6' },
+  checkpoint: { ...privateManifest, manifestId: id(83), sourcePeerId: CHILD.peerId },
+  quiescence: { receiptId: id(84), runId: CHILD.runId, stoppedAt: NOW + 2000, evidenceSha256: 'e'.repeat(64), unresolvedEffects: 0 },
+  releasedAt: NOW + 3000,
+}
+const releaseSha256 = contentDigest(releaseStatement)
+const releasedOwnership = {
+  ...quiescingOwnership, phase: 'released', revision: 3, handoff: { handoffId: id(82), releaseSha256 },
+}
+const acceptanceStatement = {
+  protocol: HANDOFF_PROTOCOL, kind: 'ownership_acceptance', handoffId: id(82), sessionId: CHILD.sessionId,
+  releaseSha256, owner: to, checkpointSha256: releaseStatement.checkpoint.sha256, revision: 4, activatedAt: NOW + 4000,
+}
+const successorOwnership = {
+  ...activeOwnership, current: to, revision: 4, predecessorReleaseSha256: releaseSha256,
+}
+const handoffHello = {
+  ...hello, versions: [{ major: 1, minor: 1 }, { major: 1, minor: 0 }],
+  capabilities: [...CAPABILITIES, HANDOFF_CAPABILITY], requiredCapabilities: [...CAPABILITIES],
+}
+const successorStatus = {
+  ...commands.status, protocol: HANDOFF_PROTOCOL, id: id(85), origin,
+  target: { peerId: to.peerId, workspaceId: to.workspaceId, workspaceAlias: to.workspaceAlias, sessionId: CHILD.sessionId, runId: CHILD.runId },
+  owner: { peerId: to.peerId, epoch: to.epoch }, expected: { epoch: to.epoch, state: null },
+}
+const ownershipScenarios = [
+  {
+    name: 'authenticated_release_then_activation', releaseStatement, acceptanceStatement,
+    context: { releaseSignatureVerified: true, successorSignatureVerified: true, currentWorkspaceGrants: true,
+      quiescenceReceiptDurable: true, unresolvedEffects: 0, checkpointImported: true },
+    expected: { phases: ['active', 'quiescing', 'released', 'active'], epochs: [1, 1, 1, 2],
+      revisions: [1, 2, 3, 4], newExecutions: 0, successorMayAdmitNewWorkAfterCommit: true },
+  },
+  {
+    name: 'partition_is_not_release', context: { ownerPeerOnline: false, lastSeenAt: NOW - 7776000000, release: null },
+    expected: { action: 'Queue expiring commands or report unavailable', owner: from, allowPromotion: false },
+  },
+  {
+    name: 'quiescence_uncertain', context: { phase: 'quiescing', possibleNativeEffect: true, durableResolution: null },
+    expected: { outcome: 'pending', reason: 'execution_uncertain', allowRelease: false, allowRedispatch: false },
+  },
+  {
+    name: 'release_ack_lost_old_owner_reboots', context: { ownership: releasedOwnership, successorReachable: false },
+    expected: { allowOldOwnerRestart: false, allowRollback: false, action: 'Replay identical signed release to its named successor' },
+  },
+  {
+    name: 'duplicate_handoff_after_later_transfer', context: { savedIdenticalReleaseAndAcceptance: true, currentEpoch: 3 },
+    expected: { outcome: 'applied', newEffects: 0, currentEpoch: 3, action: 'Return original receipt without applying historical ownership' },
+  },
+  {
+    name: 'handoff_id_reused_for_another_successor', context: { savedReleaseStatement: releaseStatement },
+    releaseStatement: { ...releaseStatement, to: { ...to, peerId: id(86) } },
+    expected: { outcome: 'rejected', reason: 'id_conflict', newEffects: 0 },
+  },
+  {
+    name: 'epoch_jump_without_chain', releaseStatement: { ...releaseStatement, to: { ...to, epoch: 3 } },
+    expected: { outcome: 'rejected', reason: 'stale_epoch', newEffects: 0 },
+  },
+  {
+    name: 'unsigned_release_or_unpinned_key', releaseStatement,
+    context: { authenticatedTransport: true, trustedReleaseSignature: false },
+    expected: { outcome: 'rejected', reason: 'untrusted_peer', allowActivation: false },
+  },
+  {
+    name: 'release_recipient_mapping_revoked', releaseStatement,
+    context: { releaseSignatureVerified: true, currentWorkspaceGrants: false },
+    expected: { outcome: 'rejected', reason: 'workspace_denied', allowActivation: false, allowOldOwnerRestart: false },
+  },
+  {
+    name: 'old_owner_authoritative_write_after_handoff', context: { ownership: successorOwnership, writer: from },
+    expected: { outcome: 'rejected', reason: 'stale_epoch', newEffects: 0 },
+  },
+  {
+    name: 'old_owner_write_before_successor_ack', context: { ownership: releasedOwnership, writer: from },
+    expected: { outcome: 'rejected', reason: 'owner_busy', newEffects: 0 },
+  },
+  {
+    name: 'handoff_capability_missing', context: { negotiated: { protocol: PROTOCOL, capabilities: CAPABILITIES } },
+    expected: { outcome: 'rejected', reason: 'incompatible_version', allowTransfer: false, ordinaryV10StillAvailable: true },
+  },
+  {
+    name: 'transferred_session_cannot_downgrade', context: { ownership: successorOwnership, protocol: PROTOCOL },
+    expected: { outcome: 'rejected', reason: 'incompatible_version', newEffects: 0 },
+  },
+  {
+    name: 'checkpoint_missing_or_incomplete', releaseStatement, context: { checkpointImported: false },
+    expected: { outcome: 'pending', reason: 'content_pending', allowActivation: false, allowLaunch: false },
+  },
+  {
+    name: 'cancellation_survives_handoff', context: { ownership: successorOwnership, importedSessionCancellationId: commands.cancel.id },
+    expected: { allowAutomaticResume: false, requireAcknowledgeCancellationId: commands.cancel.id, mutateOldIntent: false },
+  },
+  {
+    name: 'parent_delivery_after_parent_transfer', result,
+    context: { legacyDeliveryKeyAlreadyApplied: true, newParentOwnerEpoch: 2 },
+    expected: { outcome: 'applied', newContinuations: 0, action: 'Resolve parent session/run anchor and consult migrated legacy delivery key' },
+  },
+]
+
+const EXAMPLES = freeze({
+  now: NOW, parent: PARENT, child: CHILD, manifest, privateManifest, commands, events, result, hello, scenarios,
+  ownership: { activeOwnership, quiescingOwnership, releaseStatement, releasedOwnership, acceptanceStatement,
+    successorOwnership, hello: handoffHello, successorStatus, scenarios: ownershipScenarios },
+})
 
 module.exports = { EXAMPLES }

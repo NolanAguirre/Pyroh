@@ -11,7 +11,7 @@ const save = (key, value) => {
   else sessionStorage.removeItem(key)
 }
 
-const useSpeechSessionCommand = ({ draft, scope, onSubmitted }) => {
+const useSpeechSessionCommand = ({ draft, scope, onSubmitted, defaultWorkspace = null }) => {
   const key = `chatgpt.speechCommand.${scope}`
   const [, setRevision] = useState(0)
   const state = useRef(null)
@@ -97,7 +97,8 @@ const useSpeechSessionCommand = ({ draft, scope, onSubmitted }) => {
   const matches = text => Boolean(current.saved?.speech && matchSpeechCommand(text))
 
   const submit = async (text, { hasAttachments = false } = {}) => {
-    if (!current.saved?.speech || !matchSpeechCommand(text)) return false
+    const explicit = matchSpeechCommand(text)
+    if (!current.saved?.speech || (!explicit && !defaultWorkspace)) return false
     if (current.busy) return true
     current.busy = true
     setError('')
@@ -110,13 +111,18 @@ const useSpeechSessionCommand = ({ draft, scope, onSubmitted }) => {
         await transmit(pending)
         return true
       }
-      const workspaces = await api.listWorkspaces()
-      setCatalog(workspaces)
-      const resolved = resolveSpeechWorkspace(text, workspaces)
-      if (resolved.error) throw new Error(resolved.error)
-      const modes = await api.getModes(resolved.workspace)
-      setRegistry({ key: `${resolved.workspace.id}@${resolved.workspace.machine || ''}`, modes })
-      const command = parseSpeechCommand(text, { workspaces, modes })
+      if (!text.trim()) throw new Error('Record or enter a prompt before starting a session.')
+      const resolveCommand = async () => {
+        if (!explicit) return { workspace: defaultWorkspace, mode: 'agent', prompt: text }
+        const workspaces = await api.listWorkspaces()
+        setCatalog(workspaces)
+        const resolved = resolveSpeechWorkspace(text, workspaces)
+        if (resolved.error) throw new Error(resolved.error)
+        const modes = await api.getModes(resolved.workspace)
+        setRegistry({ key: `${resolved.workspace.id}@${resolved.workspace.machine || ''}`, modes })
+        return parseSpeechCommand(text, { workspaces, modes })
+      }
+      const command = await resolveCommand()
       if (command.error) throw new Error(command.error)
       const pending = { text, workspace: command.workspace, session: null,
         request: { id: crypto.randomUUID(), action: 'run', mode: command.mode, prompt: command.prompt },

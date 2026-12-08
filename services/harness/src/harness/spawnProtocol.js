@@ -57,6 +57,10 @@ const validateReply = (reply, request) => {
 // Opt-in shape adapters only. Callers must persist the identity binding and
 // distributed receipt before using the existing local launch path. No local
 // lock, pipe, cwd or PID becomes remote execution authority.
+// After handoff, rebuild this shape adapter from the committed identity
+// projection. The runtime must use storage.withOwnershipFence at reservation
+// and dispatch. Neither an adapter binding nor toNative's return value proves
+// current ownership, quiescence, checkpoint import or permission to launch.
 const createDistributedSpawnAdapter = binding => {
   validateContract('runRef', {
     peerId: binding.peerId, workspaceId: binding.workspaceId,
