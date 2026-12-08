@@ -66,9 +66,9 @@ const workflowAllowed = (sessionId, runId) => {
 }
 
 // Depth limits govern new children, not completion of work already accepted.
-const canDelegate = (session) => Boolean(session && !session.epicJob && !session.stopRequestedAt && session.status !== 'stopped' &&
+const canDelegate = (session) => Boolean(session && !session.stopRequestedAt && session.status !== 'stopped' &&
   (!session.parentRunId || session.delegationDetached || parentAllowed(session.parentSessionId, session.parentRunId)))
-const canSpawn = (session) => canDelegate(session) && session.depth < getUiSettings(config.writeDir).maxSubagentDepth
+const canSpawn = (session) => !session?.epicJob && canDelegate(session) && session.depth < getUiSettings(config.writeDir).maxSubagentDepth
 const assertSpawnDepth = (session) => {
   const maxDepth = getUiSettings(config.writeDir).maxSubagentDepth
   if (!Number.isInteger(session?.depth) || session.depth >= maxDepth) {
@@ -94,7 +94,7 @@ const open = (session, runId, baseMode, { delegationAllowed = false } = {}) => w
   trackRun(session.id, runId)
   const kanbanOnly = session.internalRole === 'kanban-assistant'
   writeJson(file, { ...previous, sessionId: session.id, runId, baseMode,
-    delegationAllowed: kanbanOnly ? false : delegationAllowed,
+    delegationAllowed: kanbanOnly || session.epicJob ? false : delegationAllowed,
     toolScope: kanbanOnly ? 'kanban' : internalReadOnly.isReadOnly(session) ? 'briefing-prune' : null,
     kanbanTarget: kanbanOnly ? session.kanbanTarget : null,
     credentialHash: hash, children: previous?.children || {} })

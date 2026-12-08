@@ -23,4 +23,32 @@ repo=${repo_root##*/}
 store_dir="$HOME/.$repo/jetstream"
 umask 077
 mkdir -p -- "$store_dir"
-exec nats-server --addr "$HOST" --port "$PORT" --jetstream --store_dir "$store_dir"
+JETSTREAM_MAX_FILE_BYTES=${JETSTREAM_MAX_FILE_BYTES:-1073741824}
+JETSTREAM_MAX_MEMORY_BYTES=${JETSTREAM_MAX_MEMORY_BYTES:-67108864}
+for capacity in "$JETSTREAM_MAX_FILE_BYTES" "$JETSTREAM_MAX_MEMORY_BYTES"; do
+    case "$capacity" in
+        ''|*[!0-9]*)
+            echo 'error: JetStream capacity must be a positive byte count' >&2
+            exit 1
+            ;;
+    esac
+    if [ "${#capacity}" -gt 12 ] || [ "$capacity" -le 0 ]; then
+        echo 'error: JetStream capacity must be between 1 and 999999999999 bytes' >&2
+        exit 1
+    fi
+done
+# Preserve the existing store location. No cluster, routes or remote broker.
+# NATS 2.10+ supports fsync on each write for this single-replica server.
+server_config="$store_dir/harness-server.conf"
+temporary_config="$server_config.$$"
+trap 'rm -f -- "$temporary_config"' 0 HUP INT TERM
+cat > "$temporary_config" <<EOF_CONFIG
+jetstream {
+    max_file_store: $JETSTREAM_MAX_FILE_BYTES
+    max_memory_store: $JETSTREAM_MAX_MEMORY_BYTES
+    sync_interval: always
+}
+EOF_CONFIG
+mv -f -- "$temporary_config" "$server_config"
+trap - 0 HUP INT TERM
+exec nats-server --addr "$HOST" --port "$PORT" --jetstream --store_dir "$store_dir" --config "$server_config"

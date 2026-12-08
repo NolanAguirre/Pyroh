@@ -1,82 +1,136 @@
 const { connect, JSONCodec } = require('nats')
+const { DEFAULTS, validateContract } = require('../distributed/contracts')
+const { ensureStream, retryDelay, transportError } = require('./natsConfig')
 
 const createLifecyclePublisher = ({ transport, subject, name }) => {
   const timeout = Math.min(transport.timeout, 5000)
   const codec = JSONCodec()
   let connection = null
-  let statuses = null
-  let monitor = null
-  let closing = null
-  let serverError = null
+  let opening = null
   let stopped = false
+  let state = { state: 'idle', error: null, retryAt: null }
+  let failures = 0
+  let streamCreated = null
 
-  const bounded = async (operation, work) => {
-    let timer
-    try {
-      return await Promise.race([
-        Promise.resolve().then(work),
-        new Promise((resolve, reject) => {
-          timer = setTimeout(() => reject(new Error(`NATS lifecycle ${operation} timed out`)), timeout)
-        }),
-      ])
-    } finally { clearTimeout(timer) }
-  }
-
-  const startClose = () => {
-    if (connection && !closing) closing = Promise.resolve().then(() => connection.close())
-    return closing
-  }
-
-  // Cleanup must never delay release of the publisher's file lease.
   const dispose = () => {
     stopped = true
-    // NATS 2.x status() returns a queued iterator that close() does not stop.
-    statuses?.stop()
-    startClose()?.catch(() => {})
+    connection?.close().catch(() => {})
   }
-
-  // The outbox pump serializes calls. Only transport work is raced against a
-  // deadline, so no timed-out task can resume deleting records after unlock.
-  const publish = async payload => {
-    if (stopped) throw new Error('Lifecycle publisher is closed')
-    if (!connection) {
-      await bounded('connect', async () => {
-        const active = await connect({ servers: transport.servers, name, timeout, reconnect: false })
-        if (stopped) {
-          // connect() has no abort signal. Dispose a connection arriving late.
-          Promise.resolve().then(() => active.close()).catch(() => {})
-          return
-        }
+  const open = async () => {
+    if (connection && !connection.isClosed()) return connection
+    if (!opening) opening = (async () => {
+      const active = await connect({ servers: transport.servers, name, timeout, reconnect: false })
+      try {
+        if (stopped) throw transportError('transport_closed', 'Lifecycle publisher is closed')
+        const { info } = await ensureStream(active, transport)
+        streamCreated = info.created
         connection = active
-        statuses = active.status()
-        monitor = (async () => {
-          for await (const status of statuses) {
-            if (status.type === 'error') serverError = new Error(String(status.data))
-          }
-        })().catch(error => { serverError = error })
-        active.closed().then(error => { if (error) serverError = error }).catch(error => { serverError = error })
-      })
+        return active
+      } catch (error) {
+        await active.close()
+        throw error
+      }
+    })().finally(() => { opening = null })
+    return opening
+  }
+  // Call only for committed outbox/native records. A successful return proves
+  // broker persistence, never owner acceptance or application completion.
+  const publish = async (payload, options = {}) => {
+    if (stopped) throw transportError('transport_closed', 'Lifecycle publisher is closed')
+    if (state.retryAt > Date.now()) throw transportError(state.error.code, state.error.message)
+    const destination = options.subject || subject
+    if (!destination?.startsWith(`${transport.prefix}.`) || /[*>\s]/.test(destination)) {
+      throw transportError('transport_config', 'Publish subject is outside the local lifecycle stream')
     }
-    if (stopped) throw new Error('Lifecycle publisher is closed')
-    if (serverError) throw serverError
-    connection.publish(subject, codec.encode(payload))
-    await bounded('publish', () => connection.flush())
-    if (serverError) throw serverError
-  }
-
-  const close = async () => {
-    stopped = true
+    const id = options.id || payload.eventId || payload.requestId || payload.id
+    if (typeof id !== 'string' || !id) throw transportError('invalid_contract', 'Stable message ID required')
+    const bytes = codec.encode(payload)
+    if (bytes.length > DEFAULTS.maxEnvelopeBytes) throw transportError('invalid_contract', 'Lifecycle envelope exceeds 256 KiB')
     try {
-      await bounded('shutdown', async () => {
-        await startClose()
-        statuses?.stop()
-        await monitor
-        if (serverError) throw serverError
+      const active = await open()
+      const ack = await active.jetstream({ timeout }).publish(destination, bytes, {
+        msgID: `${destination}:${id}`, timeout, expect: { streamName: transport.stream },
       })
-    } finally { dispose() }
+      if (ack.stream !== transport.stream || !Number.isSafeInteger(ack.seq) || ack.seq < 1) {
+        throw transportError('transport_ack', 'Invalid JetStream publish acknowledgement')
+      }
+      failures = 0
+      state = { state: 'ready', error: null, retryAt: null }
+      return { transport: 'local_jetstream', stream: ack.stream, sequence: ack.seq,
+        duplicate: ack.duplicate, streamCreated, peerId: transport.peerId, acknowledgedAt: Date.now() }
+    } catch (cause) {
+      const capacity = /space|storage|limit|maximum|resources/i.test(cause.message) || ['ENOSPC', 'EDQUOT', 'storage_full'].includes(cause.code)
+      const error = transportError(capacity ? 'transport_full' : 'broker_unavailable', `${cause.message}. Committed outbox retained`)
+      state = { state: capacity ? 'backpressure' : 'unavailable', error: { code: error.code, message: error.message }, retryAt: Date.now() + retryDelay(failures++) }
+      const active = connection
+      connection = null
+      await active?.close()
+      throw error
+    }
   }
-
-  return { publish, close, dispose }
+  const generation = async () => {
+    if (state.retryAt > Date.now()) throw transportError(state.error.code, state.error.message)
+    const active = await open()
+    const { info } = await ensureStream(active, transport)
+    streamCreated = info.created
+    return streamCreated
+  }
+  const close = async () => {
+    dispose()
+    await opening?.catch(() => {})
+    await connection?.close()
+  }
+  return { publish, generation, close, dispose, status: () => ({ ...state }) }
 }
 
-module.exports = { createLifecyclePublisher }
+// The local broker is an independent durable delivery cache. Peer delivery and
+// application receipts remain separate, direct authorized protocols.
+const createLifecycleOutboxPublisher = ({ transport, storage, name = 'harness-distributed-outbox' }) => {
+  const publisher = createLifecyclePublisher({ transport, name })
+  let active = null
+  let retryAt = 0
+  let attempts = 0
+  let lastError = null
+  const flush = () => {
+    if (active) return active
+    if (retryAt > Date.now()) return Promise.resolve()
+    active = (async () => {
+      const streamCreated = await publisher.generation()
+      let after = 0
+      do {
+        const page = storage.listOutbox({ after, limit: 100 })
+        for (const item of page.items) {
+          validateContract(item.envelope.kind, item.envelope)
+          for (const recipient of item.recipients) {
+            if (item.applicationReceipts[recipient]) continue
+            const receipt = item.transportReceipts[recipient]?.receipt
+            // Unlimited age retention and deny-delete/purge make this generation
+            // a durable cache. A replaced stream is rebuilt from the journal.
+            if (receipt?.transport === 'local_jetstream' && receipt.streamCreated === streamCreated && receipt.stream === transport.stream) continue
+            const ack = await publisher.publish(item.envelope, {
+              subject: transport.route(item.envelope, recipient), id: item.id,
+            })
+            storage.acknowledgeTransport({ id: item.id, peerId: recipient, receipt: ack })
+          }
+        }
+        after = page.next
+      } while (after !== null)
+      attempts = 0
+      retryAt = 0
+      lastError = null
+    })().catch(error => {
+      retryAt = Date.now() + retryDelay(attempts++)
+      lastError = { code: error.code || 'broker_unavailable', message: error.message }
+      throw error
+    }).finally(() => { active = null })
+    return active
+  }
+  const stop = async () => {
+    publisher.dispose()
+    await active?.catch(() => {})
+    await publisher.close()
+  }
+  return { flush, stop, status: () => lastError ? { state: 'unavailable', error: lastError, retryAt } : publisher.status() }
+}
+
+module.exports = { createLifecyclePublisher, createLifecycleOutboxPublisher }

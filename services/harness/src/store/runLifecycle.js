@@ -6,11 +6,16 @@ const { readJson, writeJson, ensureDir } = require('./jsonFile')
 const { loadSession } = require('./sessionRecord')
 const locks = require('./sessionLock')
 const fileLock = require('./fileLock')
-const { natsConfig } = require('../harness/natsConfig')
+const { natsConfig, retryDelay } = require('../harness/natsConfig')
 const { createLifecyclePublisher } = require('../harness/lifecyclePublisher')
 const { nativeEntry, recoverNativeOutbox, withNativeRecordLock } = require('../distributed/storage/native')
 
+const { recoverNativeEvents } = require('../harness/lifecycleConsumer')
+
+const recovered = new Set()
+const retryStates = new Map()
 const pumps = new Map()
+const retries = new Map()
 const typeOf = (run) => {
   if (!run) return null
   if (run.status === 'running' && !run.endedAt) return 'started'
@@ -68,9 +73,9 @@ const writeRun = (file, record, writeDir = config.writeDir) => withNativeRecordL
   return next
 })
 
-const publishPending = async (writeDir) => {
+const publishPending = async (writeDir, storageKey) => {
   const transport = natsConfig({ writeDir, dbPath: config.dbPath })
-  const directory = queueDir(writeDir, transport.storageKey)
+  const directory = queueDir(writeDir, storageKey)
   ensureDir(directory)
   let lease
   try { lease = fileLock.acquire(path.join(directory, 'publish.lock'), { nonblock: true }) }
@@ -118,12 +123,7 @@ const publishPending = async (writeDir) => {
           throw error
         }
       }
-      let payload
-      try {
-        const session = loadSession(event.sessionId, writeDir)
-        payload = { ...event, sessionStatus: session?.status || null,
-          sessionUpdatedAt: session?.updatedAt || null, publishedAt: Date.now() }
-      } finally { sessionLease?.release() }
+      sessionLease?.release()
       require('./promptAutomations').enqueueEvent(event, 'run', writeDir)
       // Once delivery may have begun, retain the native route even if its ACK
       // is lost. Import must never turn an uncertain native send into a second
@@ -136,8 +136,8 @@ const publishPending = async (writeDir) => {
           writeJson(file, record)
         }
       })
-      await publisher.publish(payload)
-      published.push(item)
+      const transportReceipt = await publisher.publish(event)
+      published.push({ ...item, transportReceipt })
     }
     await publisher.close()
     for (const item of published) {
@@ -146,6 +146,7 @@ const publishPending = async (writeDir) => {
         const entry = record?.lifecycleEvents?.find(entry => entry.eventId === item.event.eventId)
         if (entry && !entry.transportAcknowledgedAt) {
           entry.transportAcknowledgedAt = Date.now()
+          entry.transportReceipt = item.transportReceipt
           writeJson(item.file, record)
         }
       })
@@ -160,20 +161,52 @@ const publishPending = async (writeDir) => {
   }
 }
 
+const retry = writeDir => {
+  if (retries.has(writeDir)) return
+  const timer = setTimeout(() => {
+    retries.delete(writeDir)
+    flush(writeDir).catch(report)
+  }, Math.max(1000, (retryStates.get(writeDir)?.nextAt || 0) - Date.now()))
+  timer.unref()
+  retries.set(writeDir, timer)
+}
+
 const flush = (writeDir = config.writeDir) => {
   const active = pumps.get(writeDir)
   if (active) {
     active.again = true
     return active.promise
   }
+  if (retryStates.get(writeDir)?.nextAt > Date.now()) return Promise.resolve()
+  clearTimeout(retries.get(writeDir))
+  retries.delete(writeDir)
   const pump = { again: false, promise: null }
   pumps.set(writeDir, pump)
   pump.promise = (async () => {
     do {
       pump.again = false
-      await publishPending(writeDir)
+      if (!recovered.has(writeDir)) {
+        const transport = natsConfig({ writeDir })
+        await recoverNativeEvents({ transport, kind: 'run', admit: (event, { file, record }) => {
+          recoverNativeOutbox({ file, record, writeDir, kind: 'run' })
+        } })
+        recovered.add(writeDir)
+      }
+      const transport = natsConfig({ writeDir })
+      const root = path.join(writeDir, 'run-lifecycle')
+      ensureDir(root)
+      const keys = new Set([transport.storageKey, ...fs.readdirSync(root, { withFileTypes: true })
+        .filter(item => item.isDirectory() && /^[a-f0-9-]+$/.test(item.name)).map(item => item.name)])
+      for (const key of keys) {
+        await publishPending(writeDir, key)
+      }
     } while (pump.again)
-  })().finally(() => pumps.delete(writeDir))
+  })().then(() => retryStates.delete(writeDir)).catch(error => {
+    const attempts = (retryStates.get(writeDir)?.attempts || 0) + 1
+    retryStates.set(writeDir, { attempts, nextAt: Date.now() + retryDelay(attempts - 1) })
+    retry(writeDir)
+    throw error
+  }).finally(() => pumps.delete(writeDir))
   return pump.promise
 }
 

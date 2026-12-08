@@ -5,8 +5,9 @@ const TYPES = new Set(['started', 'completed', 'failed', 'cancelled'])
 const createRunLifecycleConsumer = options => {
   return createLifecycleConsumer({
     ...options,
+    kind: 'run',
     subject: options.transport.lifecycleSubject,
-    valid: event => TYPES.has(event.type) && typeof event.runId === 'string',
+    valid: event => event?.version === 1 && TYPES.has(event.type) && typeof event.runId === 'string',
   })
 }
 

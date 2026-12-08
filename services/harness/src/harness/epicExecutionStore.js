@@ -6,6 +6,20 @@ const { readJson, writeJson } = require('../store/jsonFile')
 const { UUID } = require('./epicPlan')
 
 const directory = () => path.join(config.writeDir, 'epic-executions')
+const preparationDirectory = () => path.join(directory(), 'preparations')
+const preparationFile = (sessionId, runId) => path.join(preparationDirectory(), `${sessionId}-${runId}.json`)
+const registerPreparation = (sessionId, runId) => writeJson(preparationFile(sessionId, runId), { sessionId, runId, state: 'pending' })
+const preparations = () => {
+  try { return fs.readdirSync(preparationDirectory()).filter(name => name.endsWith('.json')).map(name => readJson(path.join(preparationDirectory(), name))) }
+  catch (error) {
+    if (error.code === 'ENOENT') return []
+    throw error
+  }
+}
+const finishPreparation = (receipt, error) => {
+  if (error) writeJson(preparationFile(receipt.sessionId, receipt.runId), { ...receipt, state: 'blocked', error })
+  else fs.rmSync(preparationFile(receipt.sessionId, receipt.runId), { force: true })
+}
 const fileFor = id => {
   if (typeof id !== 'string' || !UUID.test(id)) throw Object.assign(new Error('Invalid epic execution ID'), { status: 400 })
   return path.join(directory(), `${id}.json`)
@@ -35,4 +49,4 @@ const withLock = async callback => {
   finally { lock.release() }
 }
 
-module.exports = { get, save, list, withLock }
+module.exports = { get, save, list, withLock, registerPreparation, preparations, finishPreparation }

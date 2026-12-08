@@ -33,6 +33,7 @@ const prepare = async (sessionId, runId, ready) => {
       (Object.values(item.jobs).some(active) || ['staged', 'running', 'paused'].includes(item.state)))
     if (competing) fail(`Epic already has execution ${competing.id}. Pause points must be resumed on that execution.`)
     const prepared = await board().readPreparation(source, ready)
+    for (const ticket of prepared.plan.tickets) worker.ownership(source.cwd, ticket)
     const execution = {
       version: 1, id: ready.preparationCommentId, workspaceId: source.workspaceId, cwd: canonicalCwd(source.cwd),
       sourceSessionId: sessionId, sourceRunId: runId, ready, plan: prepared.plan, snapshot: prepared.snapshot,
@@ -71,7 +72,7 @@ const settle = (execution, ticket, job, run, cancelled) => {
   attempt.runStatus = run.status
   let result
   try {
-    if (cancelled || run.status === 'cancelled') {
+    if (execution.state === 'cancelled' || cancelled || run.status === 'cancelled') {
       job.state = 'paused'
       job.reason = 'Worker cancelled. Inspect partial work and prepare a new execution after resolving it.'
     } else {
@@ -94,7 +95,7 @@ const settle = (execution, ticket, job, run, cancelled) => {
   attempt.reason = job.reason
   if (!result) attempt.handoff = { summary: typeof run.result === 'string' ? run.result.slice(0, 6000) : '',
     unverified: ['Attempt did not produce an accepted completion. Inspect partial edits before any retry.'] }
-  if (job.state === 'completed' && execution.plan.pauseAfter.includes(ticket.id) && !execution.acknowledgedPauses.includes(`after:${ticket.id}`)) {
+  if (execution.state === 'running' && job.state === 'completed' && execution.plan.pauseAfter.includes(ticket.id) && !execution.acknowledgedPauses.includes(`after:${ticket.id}`)) {
     execution.state = 'paused'
     execution.pause = { key: `after:${ticket.id}`, reason: `User pause after ${ticket.title}` }
   }
@@ -130,14 +131,12 @@ const reconcile = execution => {
         save(execution)
       }
       if (job.state === 'launching') {
-        if (execution.state !== 'running') {
-          const attempt = job.attempts.at(-1)
-          const run = attempt.sessionId && sessions.listRuns(attempt.sessionId, config.writeDir)[0]
-          if (!run) continue
-          attempt.runId = run.id
-          job.state = 'running'
-          save(execution)
-        } else worker.launch(execution, ticket, job, () => save(execution))
+        const attempt = job.attempts.at(-1)
+        const run = attempt.sessionId && sessions.listRuns(attempt.sessionId, config.writeDir)[0]
+        if (!run) continue
+        attempt.runId = run.id
+        job.state = 'running'
+        save(execution)
       }
       const observation = worker.reconcileRun(job.attempts.at(-1))
       if (observation.run) settle(execution, ticket, job, observation.run, observation.cancelled)
@@ -155,7 +154,7 @@ const reconcile = execution => {
   }
 }
 
-const eligible = execution => included(execution).filter(ticket => execution.jobs[ticket.id].state === 'pending' &&
+const eligible = execution => included(execution).filter(ticket => ['pending', 'launching'].includes(execution.jobs[ticket.id].state) &&
   ticket.dependencies.every(id => execution.jobs[id].state === 'completed'))
 
 const finishState = execution => {
@@ -191,9 +190,17 @@ const reserve = (execution, ticket) => {
     save(execution)
     return
   }
+  const attempt = { number: job.attempts.length + 1, executionId: execution.id, intentAt: Date.now(),
+    sessionId: worker.sessionIdFor(execution.id, ticket.id, job.attempts.length + 1) }
+  try { attempt.prompt = worker.promptFor(execution, ticket, { ...job, attempts: [...job.attempts, attempt] }) }
+  catch (error) {
+    job.state = 'blocked'
+    job.reason = error.message
+    save(execution)
+    return
+  }
   job.state = 'launching'
-  job.attempts.push({ number: job.attempts.length + 1, intentAt: Date.now() })
-  job.attempts.at(-1).prompt = worker.promptFor(execution, ticket, job)
+  job.attempts.push(attempt)
   save(execution)
 }
 
@@ -215,9 +222,15 @@ const tick = async (execution, all) => {
     execution.state = 'running'
     save(execution)
   }
-  if (Object.values(execution.jobs).some(job => job.state === 'launching')) await board().project(execution)
   reconcile(execution)
   if (execution.state !== 'running') return
+  const after = execution.plan.pauseAfter.find(id => execution.jobs[id].state === 'completed' && !execution.acknowledgedPauses.includes(`after:${id}`))
+  if (after) {
+    execution.state = 'paused'
+    execution.pause = { key: `after:${after}`, reason: `User pause after ${execution.plan.tickets.find(ticket => ticket.id === after).title}` }
+    save(execution)
+    return
+  }
   const ready = eligible(execution)
   const pause = ready.find(ticket => execution.plan.pauseBefore.includes(ticket.id) && !execution.acknowledgedPauses.includes(`before:${ticket.id}`))
   if (pause) {
@@ -227,7 +240,10 @@ const tick = async (execution, all) => {
     return
   }
   if (ready.length || !Object.values(execution.jobs).some(active)) {
-    try { await board().assertCurrent(execution) }
+    try {
+      await board().assertCurrent(execution)
+      for (const ticket of ready) worker.ownership(execution.cwd, ticket)
+    }
     catch (error) {
       execution.state = 'paused'
       execution.pause = { key: 'stale', reason: error.message }
@@ -236,7 +252,7 @@ const tick = async (execution, all) => {
     }
   }
   for (const ticket of ready) {
-    const occupied = reservations(all)
+    const occupied = reservations(all).filter(item => item.execution.id !== execution.id || item.ticket.id !== ticket.id)
     // Three ticket jobs globally is the conservative default. Other agent runs
     // in this checkout have unknown ownership and fence all new ticket work.
     if (occupied.length >= 3 || occupied.filter(item => item.execution.id === execution.id).length >= execution.plan.maxConcurrency) break
@@ -251,11 +267,20 @@ const tick = async (execution, all) => {
       execution.reason = 'Waiting for other active sessions in this shared working directory.'
       break
     }
-    if (occupied.some(item => sharedCwd(item.execution.cwd, execution.cwd) && (item.execution.cwd !== execution.cwd || worker.conflicts(ticket, item.ticket) ||
+    if (occupied.some(item => sharedCwd(item.execution.cwd, execution.cwd) && (item.execution.cwd !== execution.cwd ||
+        worker.conflicts(worker.ownership(execution.cwd, ticket), worker.ownership(item.execution.cwd, item.ticket)) ||
         item.execution.plan.pauseAfter.includes(item.ticket.id) || execution.plan.pauseAfter.includes(ticket.id)))) continue
     execution.reason = null
-    reserve(execution, ticket)
+    const job = execution.jobs[ticket.id]
+    if (job.state === 'pending') reserve(execution, ticket)
     await board().project(execution)
+    if (job.state === 'launching') {
+      try { worker.launch(execution, ticket, job, () => save(execution)) }
+      catch (error) {
+        job.reason = error.message
+        save(execution)
+      }
+    }
     reconcile(execution)
     if (execution.state !== 'running' || execution.plan.pauseAfter.includes(ticket.id)) break
   }
@@ -263,9 +288,39 @@ const tick = async (execution, all) => {
 }
 
 let pumping = null
+const recoverPreparations = async () => {
+  for (const receipt of executions.preparations()) {
+    if (receipt.state !== 'pending') continue
+    const run = sessions.loadRun(receipt.sessionId, receipt.runId, config.writeDir)
+    if (!run?.endedAt) continue
+    if (run.status !== 'completed' || run.error) {
+      executions.finishPreparation(receipt)
+      continue
+    }
+    let ready
+    try {
+      ready = JSON.parse(run.result)
+      plans.validateReady(receipt.sessionId, ready)
+    } catch {
+      executions.finishPreparation(receipt)
+      continue
+    }
+    try {
+      // A crash after provider completion but before the plugin hook must not
+      // lose the job. Only runs explicitly registered by the new launch path
+      // participate: old coordinators and their tickets are never adopted.
+      await prepare(receipt.sessionId, receipt.runId, ready)
+      executions.finishPreparation(receipt)
+    } catch (error) {
+      if (error.message === 'Epic scheduler is busy') continue
+      executions.finishPreparation(receipt, error.message)
+      sessions.updateRun(receipt.sessionId, receipt.runId, { epicPreparationError: error.message }, config.writeDir)
+    }
+  }
+}
 const pump = () => {
   if (pumping) return pumping
-  pumping = executions.withLock(async () => {
+  pumping = Promise.resolve().then(recoverPreparations).then(() => executions.withLock(async () => {
     const all = executions.list()
     for (const execution of all) {
       try {
@@ -280,7 +335,7 @@ const pump = () => {
         save(execution)
       }
     }
-  }).catch(error => {
+  })).catch(error => {
     if (error.status !== 409) throw error
   }).finally(() => { pumping = null })
   return pumping
@@ -305,7 +360,7 @@ const control = (id, action) => executions.withLock(async () => {
     save(execution)
     for (const job of Object.values(execution.jobs).filter(active)) {
       const attempt = job.attempts.at(-1)
-      if (attempt.sessionId) require('./Harness').stop(attempt.sessionId)
+      if (attempt.sessionId && sessions.loadSession(attempt.sessionId, config.writeDir)) require('./Harness').stop(attempt.sessionId)
       else {
         job.state = 'paused'
         job.reason = 'Cancelled before launch'
@@ -319,7 +374,9 @@ const control = (id, action) => executions.withLock(async () => {
 const view = execution => execution && { ...execution,
   jobs: Object.fromEntries(Object.entries(execution.jobs).map(([id, job]) => [id, { ...job,
     attempts: job.attempts.map(({ prompt, ...attempt }) => ({ ...attempt,
-      transcriptLink: attempt.sessionId ? `/?workspace=${execution.workspaceId}&session=${attempt.sessionId}` : null })) }])) }
+      intentSessionId: attempt.sessionId || null,
+      sessionId: attempt.sessionCreatedAt ? attempt.sessionId : null,
+      transcriptLink: attempt.sessionCreatedAt ? `/?workspace=${execution.workspaceId}&session=${attempt.sessionId}` : null })) }])) }
 
 module.exports = { prepare, pump, control, get: id => view(executions.get(id)),
   list: workspaceId => executions.list().filter(item => !workspaceId || item.workspaceId === workspaceId).map(view) }

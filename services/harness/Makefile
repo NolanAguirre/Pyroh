@@ -19,6 +19,10 @@ help: ## Show this help
 	@printf '%s\n' '  Subscription quota uses existing Codex/Claude login where supported. No browser credentials are read.'
 	@printf '%s\n' '  VOICE_USAGE_DIR defaults to ~/.harness/voice-usage; set the same path in voice and harness if overriding.'
 	@printf '%s\n' '  Do not create empty default credential files: env-dir values override inherited variables.'
+	@printf '%s\n' '  Maintenance recovers local JetStream inboxes, native spawn receipts, and lifecycle outboxes.'
+	@printf '%s\n' '  HARNESS_NATS_MAX_BYTES defaults to 536870912; HARNESS_NATS_MAX_MESSAGES defaults to 100000.'
+	@printf '%s\n' '  HARNESS_NATS_INBOX_BYTES defaults to 67108864 across local consumers; a quarter is reserved for completion.'
+	@printf '%s\n' '  Existing stream limits must be reconciled explicitly before changing configured limits.'
 
 bounce: ## Restart supervised app processes; reread configured env
 	@sh ../../infrastructure/local-stack/bounce harness

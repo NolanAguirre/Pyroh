@@ -217,6 +217,8 @@ const awaitAnswer = (sessionId, qid, writeDir = config.writeDir, { signal, signa
       consumer = createQuestionLifecycleConsumer({
         transport: natsConfig({ writeDir, dbPath: config.dbPath }),
         name: `harness-question-waiter-${qid}`,
+        filter: event => event.sessionId === sessionId && event.questionId === qid,
+        inactiveThresholdMs: 86400000,
         onEvent: async event => {
           if (event.sessionId === sessionId && event.questionId === qid) check()
         },

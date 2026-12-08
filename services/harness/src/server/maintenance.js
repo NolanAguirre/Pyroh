@@ -87,10 +87,16 @@ const runMaintenance = () => {
     transport, name: 'harness-prompt-automation-questions',
     onEvent: async event => require('../store/promptAutomations').enqueueEvent(event, 'question', config.writeDir),
   })
+  const spawn = require('../harness/spawnTransport').createSpawnLifecycleConsumer()
+  const outbox = require('../harness/lifecyclePublisher').createLifecycleOutboxPublisher({
+    transport, storage: require('../distributed/storage').createLifecycleStorage({ writeDir: config.writeDir }),
+  })
+  spawn.start()
   questions.start()
   lifecycle.start()
-  process.once('disconnect', () => { Promise.all([lifecycle.stop(), questions.stop()]).finally(() => process.exit(0)) })
+  process.once('disconnect', () => { Promise.all([lifecycle.stop(), questions.stop(), spawn.stop(), outbox.stop()]).finally(() => process.exit(0)) })
   schedule('prompt automations', 1000, () => require('../store/promptAutomations').pump(config.writeDir))
+  schedule('distributed lifecycle publish', 1000, () => outbox.flush())
   schedule('run lifecycle publish', 1000, () => require('../store/runLifecycle').flush(config.writeDir))
   schedule('question lifecycle publish', 1000, () => require('../store/questionLifecycle').flush(config.writeDir))
   schedule('session index reconcile', 60000, async () => {

@@ -6,10 +6,14 @@ const paths = require('./paths')
 const fileLock = require('./fileLock')
 const { readJson, writeJson, ensureDir } = require('./jsonFile')
 const { loadSession } = require('./sessionRecord')
-const { natsConfig } = require('../harness/natsConfig')
+const { natsConfig, retryDelay } = require('../harness/natsConfig')
 const { createLifecyclePublisher } = require('../harness/lifecyclePublisher')
 const { nativeEntry, recoverNativeOutbox } = require('../distributed/storage/native')
 
+const { recoverNativeEvents } = require('../harness/lifecycleConsumer')
+
+const recovered = new Set()
+const retryStates = new Map()
 const pumps = new Map()
 const retries = new Map()
 const report = error => process.stderr.write(`question lifecycle: ${error.message || error}\n`)
@@ -69,9 +73,9 @@ const writeRecord = (sessionId, record, writeDir = config.writeDir, beforeCommit
   return next
 }
 
-const publishPending = async writeDir => {
+const publishPending = async (writeDir, storageKey) => {
   const transport = natsConfig({ writeDir, dbPath: config.dbPath })
-  const directory = queueDir(writeDir, transport.storageKey)
+  const directory = queueDir(writeDir, storageKey)
   ensureDir(directory)
   let lease
   try { lease = fileLock.acquire(path.join(directory, 'publish.lock'), { nonblock: true }) }
@@ -128,17 +132,18 @@ const publishPending = async writeDir => {
           writeJson(file, record)
         }
       })
-      await publisher.publish({ ...event, publishedAt: Date.now() })
-      published.push({ name, event })
+      const transportReceipt = await publisher.publish(event)
+      published.push({ name, event, transportReceipt })
     }
     await publisher.close()
-    for (const { name, event } of published) {
+    for (const { name, event, transportReceipt } of published) {
       withQuestionLock(event.sessionId, event.questionId, writeDir, () => {
         const file = paths.questionFile(event.sessionId, event.questionId, writeDir)
         const record = readJson(file)
         const entry = record?.lifecycleEvents?.find(entry => entry.eventId === event.eventId)
         if (entry && !entry.transportAcknowledgedAt) {
           entry.transportAcknowledgedAt = Date.now()
+          entry.transportReceipt = transportReceipt
           writeJson(file, record)
         }
       })
@@ -159,7 +164,7 @@ const retry = writeDir => {
   const timer = setTimeout(() => {
     retries.delete(writeDir)
     flush(writeDir).catch(report)
-  }, 1000)
+  }, Math.max(1000, (retryStates.get(writeDir)?.nextAt || 0) - Date.now()))
   timer.unref()
   retries.set(writeDir, timer)
 }
@@ -170,6 +175,7 @@ const flush = (writeDir = config.writeDir) => {
     active.again = true
     return active.promise
   }
+  if (retryStates.get(writeDir)?.nextAt > Date.now()) return Promise.resolve()
   clearTimeout(retries.get(writeDir))
   retries.delete(writeDir)
   const pump = { again: false, promise: null }
@@ -177,9 +183,25 @@ const flush = (writeDir = config.writeDir) => {
   pump.promise = (async () => {
     do {
       pump.again = false
-      if (!await publishPending(writeDir)) retry(writeDir)
+      if (!recovered.has(writeDir)) {
+        const transport = natsConfig({ writeDir })
+        await recoverNativeEvents({ transport, kind: 'question', admit: (event, { file, record }) => {
+          recoverNativeOutbox({ file, record, writeDir, kind: 'question' })
+        } })
+        recovered.add(writeDir)
+      }
+      const transport = natsConfig({ writeDir })
+      const root = path.join(writeDir, 'question-lifecycle')
+      ensureDir(root)
+      const keys = new Set([transport.storageKey, ...fs.readdirSync(root, { withFileTypes: true })
+        .filter(item => item.isDirectory() && /^[a-f0-9-]+$/.test(item.name)).map(item => item.name)])
+      for (const key of keys) {
+        if (!await publishPending(writeDir, key)) retry(writeDir)
+      }
     } while (pump.again)
-  })().catch(error => {
+  })().then(() => retryStates.delete(writeDir)).catch(error => {
+    const attempts = (retryStates.get(writeDir)?.attempts || 0) + 1
+    retryStates.set(writeDir, { attempts, nextAt: Date.now() + retryDelay(attempts - 1) })
     retry(writeDir)
     throw error
   }).finally(() => pumps.delete(writeDir))

@@ -83,7 +83,7 @@ const resolveNewChatTarget = (source, target = {}) => {
   return { ...spawnSessionFields(source, { ...target, provider, model }), mode }
 }
 
-const spawnRun = (sessionId, action, { mode, prompt, images, promptProvenance, autoName = false, handoff, plugin, onPrepared, allowQueued = false, delegationDelivery, queuedMessage, forkStart = false, userSentAt }) => {
+const spawnRun = (sessionId, action, { mode, prompt, images, promptProvenance, autoName = false, handoff, plugin, onPrepared, allowQueued = false, delegationDelivery, queuedMessage, forkStart = false, userSentAt, epicLaunchToken }) => {
   const prepared = require('../store/promptAutomations').prepare(sessionId, require('../prompt/provenance').supplied(prompt, promptProvenance), config.writeDir)
   prompt = prepared.prompt.text
   promptProvenance = prepared.prompt
@@ -96,6 +96,9 @@ const spawnRun = (sessionId, action, { mode, prompt, images, promptProvenance, a
   try {
     sessionStore.recoverSession(sessionId, config.writeDir)
     const session = sessionStore.loadSession(sessionId, config.writeDir)
+    if (session?.epicJob && epicLaunchToken !== require('./epicWorker').launchToken) {
+      throw Object.assign(new Error('Epic ticket sessions can only be launched by their durable execution'), { status: 409 })
+    }
     if (session?.fork?.kind === 'native' && (session.fork.state !== 'ready' || !session.providerAgentId)) {
       throw Object.assign(new Error('Native fork creation must finish before starting a turn; retry the original fork request'), { status: 409 })
     }
@@ -113,6 +116,7 @@ const spawnRun = (sessionId, action, { mode, prompt, images, promptProvenance, a
     require('fs').rmSync(paths.controlFile(sessionId, config.writeDir), { force: true })
     if (allowQueued && runAfter.cancelled(sessionId)) throw stopped()
     const run = sessionStore.createRun(sessionId, { mode, prompt, images, promptProvenance, handoff, plugin, delegationDelivery, queuedMessage, userSentAt }, config.writeDir)
+    if (mode === 'epic') require('./epicExecutionStore').registerPreparation(sessionId, run.id)
     onPrepared?.(run)
     if (promptProvenance.promptAutomationId && !prompt.trim() && !images.length) {
       return sessionStore.updateRun(sessionId, run.id, { status: 'completed', endedAt: Date.now(), result: '' }, config.writeDir)
@@ -129,6 +133,9 @@ const spawnRun = (sessionId, action, { mode, prompt, images, promptProvenance, a
 }
 
 const spawnWorkflow = (sessionId, { mode, resume = false, prompt, promptProvenance, images, ...target } = {}) => {
+  if (sessionStore.loadSession(sessionId, config.writeDir)?.epicJob) {
+    throw Object.assign(new Error('Epic ticket sessions cannot become workflow coordinators'), { status: 409 })
+  }
   if (images?.length) throw Object.assign(new Error('Image attachments are not supported in workflow mode'), { status: 400 })
   const lock = sessionLock.acquire(sessionId, config.writeDir)
   try {

@@ -119,7 +119,7 @@ const EpicExecution = ({ workspaceId, epicId, boardId, onOpenSession }) => {
       {execution.pause?.key === 'stale' && <p>Preparation changed. This execution cannot resume.</p>}
       {execution.boardError && <p className="kanban__error">Board update: {execution.boardError}</p>}
       {execution.state === 'scope_completed' && <p>The prepared scope is complete. Excluded or external work may remain.</p>}
-      <p className="epic-execution__hint">Completion reports work finished, not verified. Status updates when you refresh.</p>
+      <p className="epic-execution__hint">Each handoff lists what was verified. Status updates when you refresh.</p>
       {canStop && <div className="epic-execution__controls column">
         <div className="epic-execution__actions row">
           {canPause && <Button type="button" variant="secondary" size="sm" disabled={Boolean(busy || error)} onClick={() => control('pause')} devId="kbexecutionpause">{busy === 'pause' ? 'Pausing…' : 'Pause'}</Button>}

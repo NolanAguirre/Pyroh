@@ -20,7 +20,7 @@ const validateReady = (sessionId, ready) => {
       !['boardId', 'epicId', 'preparationCommentId'].every(key => typeof ready[key] === 'string' && UUID.test(ready[key]))) fail('invalid READY identity')
 }
 const parse = (body, ready) => {
-  if (typeof body !== 'string' || !body.startsWith(PREFIX) || body.length > 262144) fail('READY comment must contain a bounded JSON execution plan')
+  if (typeof body !== 'string' || !body.startsWith(PREFIX) || Buffer.byteLength(body, 'utf8') > 262144) fail('READY comment must contain a bounded JSON execution plan')
   let plan
   try { plan = JSON.parse(body.slice(PREFIX.length)) } catch { fail('invalid plan JSON') }
   if (!plan || plan.version !== 1 || plan.boardId !== ready.boardId || plan.epicId !== ready.epicId ||
@@ -54,8 +54,11 @@ const parse = (body, ready) => {
     if (ticket.disposition === 'included' && (!ticket.description.trim() || !ticket.acceptanceCriteria.length ||
         new Set(ticket.acceptanceCriteria).size !== ticket.acceptanceCriteria.length)) fail('included tickets need scope and unique acceptance criteria')
   }
-  for (const id of [...plan.pauseBefore, ...plan.pauseAfter]) {
+  for (const id of plan.pauseBefore) {
     if (byId.get(id)?.disposition !== 'included') fail('pause point must name an included ticket')
+  }
+  for (const id of plan.pauseAfter) {
+    if (!['included', 'completed'].includes(byId.get(id)?.disposition)) fail('pauseAfter must name included or completed work')
   }
   const visiting = new Set()
   const visited = new Set()

@@ -68,7 +68,17 @@ const checkWorkers = comments => {
     if (!comment.body.startsWith('EPIC WORKER')) continue
     let structured
     try { structured = JSON.parse(comment.body.slice(comment.body.indexOf('\n') + 1)) } catch {}
-    if (structured?.executionId && !structured.ticketId && executions.get(structured.executionId)) continue
+    if (structured?.executionId) {
+      const prior = executions.get(structured.executionId)
+      if (prior) {
+        if (!structured.ticketId) continue
+        const job = prior.jobs[structured.ticketId]
+        if (!job || ['launching', 'running'].includes(job.state)) fail('Earlier durable ticket execution is still active or unresolved')
+        attempts = Math.max(attempts, job.attempts.length)
+        partial = JSON.stringify(job.handoff || job.attempts.at(-1)?.handoff || {}).slice(0, 6000)
+        continue
+      }
+    }
     // Scheduler records expose their durable execution and are checked through
     // those records as well. Legacy coordinator/session references remain live
     // fences even when later comments claim that a worker finished.
@@ -202,7 +212,7 @@ const project = async execution => {
       })
       if (execution.state !== 'cancelled') await moveOnce(execution, ticket.id, progress, `progress:${attempt.number}`)
     }
-    if (attempt?.settledAt && attempt.executionId !== 'legacy') {
+    if (attempt?.settledAt && attempt.executionId === execution.id) {
       await commentOnce(execution, ticket.id, `result:${attempt.number}`, job.state === 'completed' ? 'EPIC DONE' : 'EPIC BLOCKED', {
         ticketId: ticket.id, attempt: attempt.number, state: job.state, reason: job.reason,
         sessionId: attempt.sessionId, runId: attempt.runId, transcriptLink: link, statusUrl, handoff: attempt.handoff,
