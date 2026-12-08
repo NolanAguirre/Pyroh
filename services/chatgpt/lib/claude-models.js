@@ -103,8 +103,10 @@ export const createClaudeModels = () => {
       entry.expires = Date.now() + 300000
       return result
     }).catch(error => {
+      if (entry.controller.signal.aborted || error?.code === 'aborted') throw error
+      entry.models = normalizeModels([])
       entry.expires = Date.now() + 15000
-      throw error?.code === 'aborted' ? error : discoveryError()
+      return entry.models
     }).finally(() => {
       entry.pending = false
     })

@@ -28,7 +28,7 @@ const createAuthorization = ({ transaction }, { writeDir }) => {
       item.request.requestId === request.requestId)
     if (existing) {
       demand(same(existing.request, request), 'id_conflict', 'Authorization ID was reused with another request')
-      recheck(state, existing)
+      recheck(state, existing, { allowFinished: true })
       return ticketView(existing)
     }
     const ticket = { id: crypto.randomUUID(), request, peerRevision: peer.revision, credentialVersion: peer.credentialVersion,
@@ -38,9 +38,13 @@ const createAuthorization = ({ transaction }, { writeDir }) => {
     audit(state, 'request_admitted', { peerId: peer.peerId, mappingId: mapping.id, ticketId: ticket.id })
     return ticketView(ticket)
   }
-  const recheck = (state, ticket) => {
-    demand(['admitted', 'executing'].includes(ticket.state), 'workspace_denied', 'Authorization is no longer usable')
+  const recheck = (state, ticket, { allowFinished = false } = {}) => {
+    demand(['admitted', 'executing'].includes(ticket.state) || allowFinished && ticket.state === 'finished',
+      'workspace_denied', 'Authorization is no longer usable')
     const scope = authorizeScope(state, ticket.request, writeDir)
+    // A retry may retrieve its existing receipt under CURRENT permissions.
+    // Finished authorization can never enter withAuthorizedEffect again.
+    if (allowFinished && ticket.state === 'finished') return scope
     demand(scope.peer.revision === ticket.peerRevision && scope.peer.credentialVersion === ticket.credentialVersion,
       'untrusted_peer', 'Peer trust changed after admission')
     demand(scope.mapping.id === ticket.mappingId && scope.mapping.revision === ticket.mappingRevision &&
