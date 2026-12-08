@@ -979,12 +979,36 @@ select:focus,
   border-radius: var(--radius-sm);
 }
 
-.chatgpt__model select,
 .chatgpt__effort select {
   border: 0;
   background: transparent;
   padding: 0.25rem 0.4rem;
   font-weight: 500;
+}
+
+.chatgpt__model .form-dropdown {
+  width: 14rem;
+}
+
+.chatgpt__model .form-dropdown__trigger {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 0.25rem 0.4rem;
+  font-size: inherit;
+  font-weight: 500;
+  color: inherit;
+}
+
+.chatgpt__model .form-dropdown__trigger:focus,
+.chatgpt__model .form-dropdown__trigger--open {
+  border: 0;
+  box-shadow: none;
+}
+
+.chatgpt__model .form-dropdown__trigger:disabled {
+  cursor: default;
+  opacity: 0.6;
 }
 
 .chatgpt__files {

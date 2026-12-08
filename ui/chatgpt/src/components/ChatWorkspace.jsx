@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Badge, Button, DevScope, Popup, Skeleton } from 'component-library'
+import { Badge, Button, DevScope, DropdownTypeahead, DropdownTypeaheadMenu, DropdownTypeaheadTrigger, Popup, Skeleton } from 'component-library'
 import createChatApi, { CHATGPT_FONT_SIZE_EVENT, CHATGPT_AUDIO_AUTO_SUBMIT_EVENT } from '../common/chatApi.js'
 import { REASONING_EFFORTS, getReasoningEfforts, isClaudeModel, settingsPath } from '../common/chatDefaults.js'
 import { attachmentType } from '../../../../services/chatgpt/lib/attachmentTypes.js'
@@ -279,6 +279,10 @@ const ChatWorkspace = ({ auth, setAuth, modelCatalog, workspaceId, defaultsVersi
   const turnSelection = turnSelections.get(turnSelectionKey)
   const activeModel = turnSelection?.model ?? conversation?.model ?? (defaultsState?.accountId === accountId && defaultsState?.workspaceId === workspaceId ? defaultsState.model : '')
   const activeModelName = models.find(item => item.id === activeModel)?.name || activeModel
+  const modelOptions = [
+    ...(activeModel && !models.some(item => item.id === activeModel) ? [{ value: activeModel, displayValue: `${activeModel} (unavailable)`, searchValue: activeModel }] : []),
+    ...models.map(item => ({ value: item.id, displayValue: item.name, searchValue: `${item.name} ${item.id}` })),
+  ]
   const activeReasoningEffort = turnSelection?.reasoningEffort ?? conversation?.reasoning_effort ?? (defaultsReady ? defaultsState.reasoningEffort : 'medium')
   const activeReasoningEffortName = REASONING_EFFORTS.find(item => item.id === activeReasoningEffort)?.name || activeReasoningEffort
   const selectedModel = models.find(item => item.id === activeModel)
@@ -1163,14 +1167,18 @@ const ChatWorkspace = ({ auth, setAuth, modelCatalog, workspaceId, defaultsVersi
                     </nav>
                   </DevScope>
                   <DevScope id="u8owjom" state={{ model: activeModel }}>
-                    <label className="row chatgpt__model">
+                    <div className="row chatgpt__model">
                       <span className="chatgpt__control-label">Model</span>
-                      <select value={activeModel} onChange={event => chooseTurnSettings({ model: event.target.value })} disabled={settingsDisabled}>
-                        {!activeModel && <option value="">{accountId ? 'Choose a model' : 'Sign in to choose'}</option>}
-                        {activeModel && !modelAvailable && <option value={activeModel}>{activeModel} (unavailable)</option>}
-                        {models.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
-                      </select>
-                    </label>
+                      <DropdownTypeahead
+                        defaultValue={activeModel}
+                        options={modelOptions}
+                        change={model => chooseTurnSettings({ model })}
+                        filterable
+                      >
+                        <DropdownTypeaheadTrigger placeholder={accountId ? 'Choose a model' : 'Sign in to choose'} disabled={settingsDisabled} aria-label="Model" />
+                        <DropdownTypeaheadMenu filterPlaceholder="Find a model" emptyMessage="No models" />
+                      </DropdownTypeahead>
+                    </div>
                   </DevScope>
                   <DevScope id="rffrt9k" state={{ reasoningEffort: activeReasoningEffort }}>
                     <label className="row chatgpt__effort">
