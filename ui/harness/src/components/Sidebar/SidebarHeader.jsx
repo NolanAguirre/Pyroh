@@ -72,8 +72,8 @@ const SettingsPanel = ({ title, hint, children }) => (
   </div>
 )
 
-const MenuPopup = ({ popupId, buttonId, label, description, icon, children }) => (
-  <Popup devId={popupId} panelClassName="ui-settings-panel sidebar__toolbar-popup">
+const MenuPopup = ({ popupId, buttonId, backDevId, label, description, icon, onCloseButton, children }) => (
+  <Popup devId={popupId} panelClassName="ui-settings-panel sidebar__toolbar-popup" showBack backDevId={backDevId} onCloseButton={onCloseButton}>
     {children}
     <Button variant="secondary" size="sm" devId={buttonId} title={label} aria-label={label}>
       <Icon d={icon} />
@@ -122,7 +122,7 @@ const MoreMenu = ({
         <p className="hint">Manage workspaces, global preferences, and auxiliary views.</p>
       </div>
       <div className="sidebar__more-menu-grid">
-        <Popup devId="hr8v4j2" panelClassName="new-session-panel new-workspace-panel sidebar__toolbar-popup">
+        <Popup devId="hr8v4j2" panelClassName="new-session-panel new-workspace-panel sidebar__toolbar-popup" showBack backDevId="p2w6n8c" onCloseButton={popup?.close}>
           <NewWorkspaceForm devId="hr0k6t2" onCreated={onWorkspaceCreated} />
           <Button variant="secondary" size="sm" devId="hr2p9x5" title="Create a new workspace" aria-label="New workspace">
             <Icon d={ICONS.workspace} />
@@ -132,7 +132,7 @@ const MoreMenu = ({
             </span>
           </Button>
         </Popup>
-        <MenuPopup popupId="n7p3v6c" buttonId="k4m8q2w" label="General settings" description="Appearance, audio, and defaults" icon={ICONS.settings}>
+        <MenuPopup popupId="n7p3v6c" buttonId="k4m8q2w" backDevId="q9m4t2h" label="General settings" description="Appearance, audio, and defaults" icon={ICONS.settings} onCloseButton={popup?.close}>
           <UiSettingsForm
             devId="b2x9t5h"
             transcriptFontSize={transcriptFontSize}
@@ -154,33 +154,33 @@ const MoreMenu = ({
             error={settingsError}
           />
         </MenuPopup>
-        <MenuPopup popupId="hk3p8m2" buttonId="ajzjh8e" label="Hotkeys" description="Key bindings for chat, panels, and navigation" icon={ICONS.hotkeys}>
+        <MenuPopup popupId="hk3p8m2" buttonId="ajzjh8e" backDevId="v6c1r8d" label="Hotkeys" description="Key bindings for chat, panels, and navigation" icon={ICONS.hotkeys} onCloseButton={popup?.close}>
           <SettingsPanel title="Hotkeys" hint="Shortcuts are saved on disk.">
             <HotkeySettings devId="wbt9ktk" {...hotkeySettings} />
           </SettingsPanel>
         </MenuPopup>
-        <MenuPopup popupId="rm6t4v9" buttonId="itk95lc" label="Remotes" description="Other Pyroh instances this one can reach" icon={ICONS.remotes}>
+        <MenuPopup popupId="rm6t4v9" buttonId="itk95lc" backDevId="n3k7w5s" label="Remotes" description="Other Pyroh instances this one can reach" icon={ICONS.remotes} onCloseButton={popup?.close}>
           <SettingsPanel title="Remotes" hint="Routes are saved on disk.">
             <DevScope id="snw3mkk">
               <RemoteSettings />
             </DevScope>
           </SettingsPanel>
         </MenuPopup>
-        <MenuPopup popupId="md5n9q2" buttonId="bbhg3a7" label="Modes and nodes" description="Model targets for modes and nodes" icon={ICONS.models}>
+        <MenuPopup popupId="md5n9q2" buttonId="bbhg3a7" backDevId="h8f2p6j" label="Modes and nodes" description="Model targets for modes and nodes" icon={ICONS.models} onCloseButton={popup?.close}>
           <SettingsPanel title="Modes and nodes" hint="Saved for this workspace.">
             <DevScope id="qguhscm">
               <ModelSettings key={workspace?.id || 'global'} workspaceId={workspace?.id} />
             </DevScope>
           </SettingsPanel>
         </MenuPopup>
-        <MenuPopup popupId="sd8w1c4" buttonId="xi7631b" label="New session defaults" description="Starting provider and model for new sessions" icon={ICONS.defaults}>
+        <MenuPopup popupId="sd8w1c4" buttonId="xi7631b" backDevId="t4y9b1m" label="New session defaults" description="Starting provider and model for new sessions" icon={ICONS.defaults} onCloseButton={popup?.close}>
           <SettingsPanel title="New session defaults" hint="Saved on disk.">
             <DevScope id="5nemsj0">
               <SessionDefaultsSettings />
             </DevScope>
           </SettingsPanel>
         </MenuPopup>
-        <Popup devId="s4t8p2e" panelClassName="ui-settings-panel sidebar__toolbar-popup">
+        <Popup devId="s4t8p2e" panelClassName="ui-settings-panel sidebar__toolbar-popup" showBack backDevId="c7d3x5a" onCloseButton={popup?.close}>
           <div className="ui-settings">
             <div className="ui-settings__header">
               <h2>Setup</h2>
