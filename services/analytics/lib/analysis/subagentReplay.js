@@ -22,10 +22,14 @@ const unpack = value => {
 }
 const delegationCall = block => {
   const input = parsed(block.content)
-  const direct = /^(?:mcp__harness_agents__|harness_agents[/.])(spawn|status|wait|stop)$/.exec(block.name || '')
+  const direct = /^(?:mcp__harness_agents__|harness_agents(?:__|[/.]))(spawn|status|wait|stop)$/.exec(block.name || '')
   if (direct) return { method: direct[1], input }
   if (block.name === 'mcp' && input?.providerIdentifier === 'harness_agents'
     && /^(?:spawn|status|wait|stop)$/.test(input.toolName)) return { method: input.toolName, input: parsed(input.args) }
+  // Codex records MCP tools by bare name, so also require the harness argument shape.
+  const bare = /^(?:spawn|status|wait|stop)$/.test(block.name || '') && input && typeof input === 'object'
+  if (bare && (block.name === 'spawn' ? typeof input.task === 'string'
+    : typeof input.sessionId === 'string' && typeof input.runId === 'string')) return { method: block.name, input }
   return null
 }
 const delegation = block => delegationCall(block)?.method || null
@@ -66,9 +70,13 @@ const relaySource = (clause, findings) => {
       || (normalized.length >= 24 && normalized.split(/\s+/).length >= 4 && ` ${sentence} `.includes(` ${normalized} `)))
   })
 }
-const range = (point, uncertainty, supported) => ({ estimate: point,
-  lower: point === null ? null : supported ? Math.max(0, point - uncertainty) : 0,
-  upper: point === null || !supported ? null : point + uncertainty })
+// Fitted weights are fractional. Reported token counts are whole numbers.
+const range = (value, uncertainty, supported) => {
+  const point = value === null ? null : Math.round(value)
+  return { estimate: point,
+    lower: point === null ? null : supported ? Math.max(0, point - uncertainty) : 0,
+    upper: point === null || !supported ? null : point + uncertainty }
+}
 
 const createSubagentReplay = (data, assumptions = {}) => {
   const tokenizer = createReplayTokenizer()
@@ -141,9 +149,18 @@ const createSubagentReplay = (data, assumptions = {}) => {
       const parentActions = sessionActions.get(link.parentSessionId) || []
       const anchor = link.workflow && parentActions.find(action => action.kind === 'container' && action.runId === link.parentRunId)
       if (anchor) selected = { link, anchor, inferred: false, proven: true }
+      else {
+        // Rough placement: the last parent block recorded before the child started.
+        const createdAt = link.createdAt || child.session.createdAt || child.rows[0]?.startedAt || 0
+        const recorded = parentActions.filter(action => action.kind === 'block')
+        const run = recorded.filter(action => action.runId === link.parentRunId)
+        const scope = run.length ? run : recorded
+        const timed = scope.filter(action => known(blocks.get(action.id).ts) && blocks.get(action.id).ts <= createdAt).at(-1) || scope[0]
+        if (timed) selected = { link, anchor: timed, inferred: true, proven: false }
+      }
     }
     if (!selected) {
-      gap('Child has no recoverable parent spawn anchor, its work remains an unplaced region.', { sessionId: child.id })
+      gap('Child has no recoverable parent spawn anchor, its work is appended after the coordinator work.', { sessionId: child.id })
       continue
     }
     const anchorId = selected.call?.id || selected.anchor.id
@@ -154,7 +171,7 @@ const createSubagentReplay = (data, assumptions = {}) => {
       createdAt: selected.link.createdAt || child.session.createdAt || 0,
       sources: [selected.link.source, ...(selected.call?.sources || [])].filter(Boolean) })
     linked.add(child.id)
-    if (selected.inferred) gap('Spawn position is inferred from task text or the linked parent run boundary.', { sessionId: child.id })
+    if (selected.inferred) gap('Spawn position is inferred from task text, the linked parent run boundary or the child start time.', { sessionId: child.id })
   }
   for (const children of insertions.values()) children.sort((a, b) => a.createdAt - b.createdAt || a.sessionId.localeCompare(b.sessionId))
 
@@ -180,7 +197,11 @@ const createSubagentReplay = (data, assumptions = {}) => {
     active.delete(id)
   }
   if (root) append(root.id)
-  const unplaced = data.agents.filter(agent => !visited.has(agent.id)).map(agent => agent.id)
+  const unplaced = data.agents.filter(agent => !visited.has(agent.id))
+    .sort((a, b) => (a.session.createdAt || 0) - (b.session.createdAt || 0) || a.id.localeCompare(b.id)).map(agent => agent.id)
+  // Unanchored work still counts. Append it after the coordinator work, on the coordinator model.
+  const coordinatorModel = ordered.findLast(action => action.sessionId === root?.id)?.targetModel || null
+  for (const id of unplaced) append(id, coordinatorModel)
   const position = new Map(ordered.map((action, index) => [action.id, index]))
   const finalBlocks = new Map(data.agents.map(agent => [agent.id,
     evidence.blocks.filter(block => block.sessionId === agent.id && block.kind === 'text')]))
@@ -508,14 +529,18 @@ const createSubagentReplay = (data, assumptions = {}) => {
   const opaqueAtoms = new Map()
   const replayWeights = new Map(fitted.blockWeights)
   const cachingAssumption = 'Assume previously sent retained context is cached. New content, including prior generated output and tool results, is fresh on its first input appearance and cached thereafter. Input includes cache reads.'
+  // Rough totals: a count that cannot be recovered adds nothing, it never voids the sum.
+  const rough = value => known(value) ? value : 0
   const weighted = (block, model, weights, output = false) => {
     const allocation = weights.get(block.id)
-    if (allocation && (allocation.model === model || !allocation.visible)) return allocation.tokens
+    const fitted = known(allocation?.tokens)
+    if (fitted && (allocation.model === model || !allocation.visible)) return allocation.tokens
     const count = output ? tokenizer.output([block], model).tokens : tokenizer.request([block], model).tokens
     const empty = output ? 0 : tokenizer.request([], model).tokens
     const raw = count === null || empty === null ? null : Math.max(0, count - empty)
-    if (!allocation) return raw
-    if (allocation.tokens === null || raw === null) return null
+    // An unfitted block keeps its tokenizer count, an uncounted block its fitted mass.
+    if (!fitted) return rough(raw)
+    if (raw === null) return allocation.tokens
     return Math.max(0, Math.round(allocation.tokens * raw / allocation.visible))
   }
   const resetContext = reason => {
