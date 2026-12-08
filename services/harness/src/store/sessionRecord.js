@@ -8,7 +8,7 @@ const { listProviders } = require('../agents/driver')
 const { normalizeCodexOptions } = require('../agents/providers/codexOptions')
 const { normalizeGrokOptions } = require('../agents/providers/grokOptions')
 const { normalizeClaudeOptions } = require('../agents/providers/claudeOptions')
-const { withAncestry, withAncestryAsync } = require('./sessionAncestry')
+const { withAncestry, withAncestryAsync, withDistributedAncestry } = require('./sessionAncestry')
 
 const genId = (prefix) => `${prefix}_${Date.now().toString(36)}${crypto.randomBytes(3).toString('hex')}`
 
@@ -42,9 +42,28 @@ const withResolvedCwdAsync = async (session, writeDir, workspaces) => {
 const writeSession = (next, writeDir) => {
   next = withAncestry(next, writeDir)
   const file = paths.sessionFile(next.id, writeDir)
+  const previous = readJson(file, null)
+  if (previous?.distributedIdentity && !Object.hasOwn(next, 'distributedIdentity')) {
+    next = { ...next, distributedIdentity: previous.distributedIdentity }
+  }
+  if (next.distributedIdentity && JSON.stringify(next.distributedIdentity) !== JSON.stringify(previous?.distributedIdentity)) {
+    const identities = require('../distributed/identity').createIdentityService({ writeDir })
+    const binding = identities.getSession(next.id)
+    if (!binding) throw Object.assign(new Error('Bind the distributed session before persisting its identity'), { code: 'id_conflict' })
+    const projected = withDistributedAncestry(next, binding)
+    const { same } = require('../distributed/identity/state')
+    if (!same(next.distributedIdentity, projected.distributedIdentity) ||
+        (previous?.distributedIdentity && !identities.isRetiredPeer(previous.distributedIdentity.owner.peerId))) {
+      throw Object.assign(new Error('Distributed session identity is immutable'), { code: 'id_conflict', status: 409 })
+    }
+    if (previous?.distributedIdentity) next.distributedIdentityHistory = [...(previous.distributedIdentityHistory || []), previous.distributedIdentity]
+  }
+  if (previous?.distributedIdentity && !next.distributedIdentity) {
+    throw Object.assign(new Error('Distributed session identity cannot be removed'), { code: 'id_conflict', status: 409 })
+  }
   // The idle event and session state share one atomic write. Delivery is separate.
   try {
-    next = require('./idleNotifications').capture(readJson(file, null), next)
+    next = require('./idleNotifications').capture(previous, next)
   } catch (err) {
     process.stderr.write(`idle notification capture: ${err.code || 'unavailable'}\n`)
   }
@@ -137,11 +156,52 @@ const loadSessionAsync = async (sessionId, writeDir, workspaces) =>
   withResolvedCwdAsync(await withAncestryAsync(await readJsonAsync(paths.sessionFile(sessionId, writeDir), null), writeDir), writeDir, workspaces)
 
 const updateSession = (sessionId, patch, writeDir) => {
+  if (Object.hasOwn(patch, 'distributedIdentity') || Object.hasOwn(patch, 'distributedIdentityHistory')) {
+    throw Object.assign(new Error('Distributed session identities require the explicit binding API'), { code: 'id_conflict', status: 409 })
+  }
   const session = loadSession(sessionId, writeDir)
   if (!session) throw new Error(`session not found: ${sessionId}`)
   const next = withAncestry(persistableSession({ ...session, ...patch, updatedAt: Date.now() }), writeDir)
   writeSession(next, writeDir)
   return withResolvedCwd(next, writeDir)
+}
+
+// Native records opt in only at an explicit distributed boundary. The registry
+// commits first, so a crash before the projection write is safe to retry.
+const bindDistributedSession = (sessionId, options = {}, writeDir, seen = new Set()) => {
+  require('../distributed/contracts/protocol').validateContract('localId', sessionId)
+  if (seen.has(sessionId)) throw new Error('Distributed session ancestry cycle')
+  seen.add(sessionId)
+  const session = loadSession(sessionId, writeDir)
+  if (!session) throw new Error(`session not found: ${sessionId}`)
+  workspaceStore.ensureDistributedWorkspace(session.workspaceId, writeDir)
+  const identities = require('../distributed/identity').createIdentityService({ writeDir })
+  const existing = identities.getSession(sessionId)
+  let parent = options.parent || null
+  if (!existing && !options.ancestry && !parent && session.parentSessionId) {
+    if (!session.parentRunId) throw new Error('Distributed child ancestry requires the original parent run ID')
+    const parentSession = bindDistributedSession(session.parentSessionId, {}, writeDir, seen)
+    const nativeRun = readJson(paths.runFile(session.parentSessionId, session.parentRunId, writeDir))
+    if (!nativeRun || nativeRun.sessionId !== session.parentSessionId) throw new Error('Original parent run is unavailable')
+    const parentRun = identities.bindRun({ localSessionId: session.parentSessionId, localRunId: session.parentRunId })
+    parent = { ref: parentRun.ref, ancestry: parentSession.distributedIdentity.ancestry }
+  }
+  const binding = identities.bindSession({ localSessionId: sessionId, localWorkspaceId: session.workspaceId,
+    sessionId: options.sessionId || existing?.ref.sessionId, origin: options.origin || existing?.origin,
+    owner: options.owner || existing?.owner, ancestry: options.ancestry || existing?.ancestry, parent })
+  return withResolvedCwd(writeSession(withDistributedAncestry(persistableSession(session), binding), writeDir), writeDir)
+}
+
+const bindDistributedRun = (sessionId, runId, options = {}, writeDir) => {
+  const { validateContract } = require('../distributed/contracts/protocol')
+  validateContract('localId', sessionId)
+  validateContract('localId', runId)
+  const run = readJson(paths.runFile(sessionId, runId, writeDir))
+  if (!run || run.sessionId !== sessionId) throw new Error('Native run does not belong to the session')
+  bindDistributedSession(sessionId, {}, writeDir)
+  return require('../distributed/identity').createIdentityService({ writeDir }).bindRun({
+    localSessionId: sessionId, localRunId: runId, runId: options.runId, originPeerId: options.originPeerId,
+  })
 }
 
 module.exports = {
@@ -155,4 +215,6 @@ module.exports = {
   loadSession,
   loadSessionAsync,
   updateSession,
+  bindDistributedSession,
+  bindDistributedRun,
 }

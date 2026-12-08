@@ -84,7 +84,8 @@ const createEntities = ({ transaction }) => {
     return existing || record
   })
   const getRun = localRunId => transaction(state => state.runs.find(item => item.localRunId === localRunId) || null)
-  return { ensureEntity, findEntity, resolveEntity, ensureWorkspace, bindSession, getSession, bindRun, getRun }
+  const isRetiredPeer = peerId => transaction(state => state.retiredPeerIds.includes(uuid(peerId)))
+  return { ensureEntity, findEntity, resolveEntity, ensureWorkspace, bindSession, getSession, bindRun, getRun, isRetiredPeer }
 }
 
 module.exports = { createEntities, workspaceIdentity, validateAncestry }

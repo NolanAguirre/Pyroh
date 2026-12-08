@@ -34,6 +34,9 @@ const privateDirectory = dir => {
 // must call reenrollClone for such copies before enabling remote work.
 const createIdentityState = ({ writeDir, anchorDir }) => {
   const directory = path.join(writeDir, 'distributed', 'identity')
+  const relativeAnchor = path.relative(path.resolve(writeDir), path.resolve(anchorDir))
+  demand(relativeAnchor === '..' || relativeAnchor.startsWith(`..${path.sep}`) || path.isAbsolute(relativeAnchor),
+    'invalid_contract', 'Identity anchors must live outside the application data directory')
   const file = path.join(directory, 'state.json')
   const anchorFile = id => path.join(anchorDir, `${uuid(id)}.json`)
   const publicInstallation = state => ({ peerId: state.peerId, enrolledAt: state.enrolledAt })
@@ -63,7 +66,7 @@ const createIdentityState = ({ writeDir, anchorDir }) => {
       }
     } finally { lock.release() }
   }
-  const transaction = (change, { reenroll = false } = {}) => {
+  const transaction = (change, { reenroll = false, previousPeerId } = {}) => {
     privateDirectory(directory)
     privateDirectory(anchorDir)
     const lock = fileLock.acquire(path.join(directory, 'state.lock'))
@@ -72,13 +75,17 @@ const createIdentityState = ({ writeDir, anchorDir }) => {
       if (state) demand(state.version === 1, 'invalid_contract', 'Unsupported identity store version')
       if (reenroll) {
         demand(state, 'id_conflict', 'There is no installation to re-enroll')
+        demand(state.peerId === previousPeerId, 'id_conflict', 'Clone source identity does not match')
         // Preserve all old bindings and trust evidence without activating them.
-        writeJson(path.join(directory, 'history', `${state.peerId}.json`), state)
+        const historyFile = path.join(directory, 'history', `${state.peerId}.json`)
+        const history = readJson(historyFile)
+        demand(!history || same(history, state), 'id_conflict', 'Retired identity history already exists with different state')
+        if (!history) writeJson(historyFile, state)
         state = fresh(state)
       } else if (!state) state = fresh(null)
       else assertAnchor(state)
       const before = canonicalJson(state)
-      const result = change(state)
+      const result = change(state, () => writeJson(file, state))
       demand(!result?.then, 'invalid_contract', 'Identity transactions must be synchronous')
       if (reenroll || !fs.existsSync(file) || before !== canonicalJson(state)) writeJson(file, state)
       return result === undefined ? undefined : copy(result)
@@ -91,7 +98,7 @@ const createIdentityState = ({ writeDir, anchorDir }) => {
     return transaction(state => {
       demand(state.retiredPeerIds.at(-1) === previousPeerId, 'id_conflict', 'Clone source identity does not match')
       return publicInstallation(state)
-    }, { reenroll: true })
+    }, { reenroll: true, previousPeerId })
   }
   return { transaction, installation, reenrollClone }
 }

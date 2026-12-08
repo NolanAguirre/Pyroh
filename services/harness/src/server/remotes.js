@@ -114,4 +114,23 @@ const save = async (body) => {
   }
 }
 
-module.exports = { read, save }
+// Separate opt-in administrative hooks: legacy nginx remotes never establish
+// peer trust, copy credentials into machines.public.json, or export a cwd.
+const peerIdentity = options => require('../distributed/identity').createIdentityService(options)
+const readPeers = options => peerIdentity(options).publicConfiguration()
+const enrollPeer = (request, options) => peerIdentity(options).enrollPeer(request)
+const rotatePeerCredential = (request, options) => peerIdentity(options).rotateCredential(request)
+const revokePeer = (peerId, options) => peerIdentity(options).revokePeer(peerId)
+const setPeerCredential = (request, options) => peerIdentity(options).setOutboundCredential(request)
+const exportWorkspace = (request, options) => {
+  require('../store/workspaceStore').ensureDistributedWorkspace(request.mapping.localWorkspaceId, options?.writeDir)
+  return peerIdentity(options).setWorkspaceMapping(request)
+}
+const configureTarget = (request, options) => {
+  require('../store/workspaceStore').ensureDistributedWorkspace(request.localWorkspaceId, options?.writeDir)
+  return peerIdentity(options).setTarget(request)
+}
+const resolvePeerTarget = (request, options) => peerIdentity(options).resolveTarget(request)
+
+module.exports = { read, save, readPeers, enrollPeer, rotatePeerCredential, revokePeer, setPeerCredential,
+  exportWorkspace, configureTarget, resolvePeerTarget }

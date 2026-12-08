@@ -38,4 +38,21 @@ const withAncestryAsync = async (session, writeDir, seen = new Set()) => {
   return complete(session, parent ? [...parent.lineage, parent.id] : session.parentSessionId ? [session.parentSessionId] : [])
 }
 
-module.exports = { withAncestry, withAncestryAsync }
+// Distributed ancestry is fixed at binding time. Native detach/fork behavior
+// may change local parent fields without rewriting this historical ancestry.
+const withDistributedAncestry = (session, binding) => {
+  const { validateContract } = require('../distributed/contracts/protocol')
+  const { validateAncestry } = require('../distributed/identity/entities')
+  if (binding.localSessionId !== session.id || binding.localWorkspaceId !== session.workspaceId) {
+    throw Object.assign(new Error('Distributed session binding mismatch'), { code: 'id_conflict', status: 409 })
+  }
+  validateContract('sessionRef', binding.ref)
+  validateContract('sessionRef', binding.origin)
+  validateContract('owner', binding.owner)
+  validateAncestry(binding.ancestry, binding.ref)
+  return { ...session, distributedIdentity: {
+    ref: binding.ref, origin: binding.origin, owner: binding.owner, ancestry: binding.ancestry,
+  } }
+}
+
+module.exports = { withAncestry, withAncestryAsync, withDistributedAncestry }
