@@ -74,6 +74,7 @@ const createEntities = ({ transaction }) => {
   const bindRun = ({ localSessionId, localRunId, runId, originPeerId }) => transaction(state => {
     const session = state.sessions.find(item => item.localSessionId === localSessionId)
     demand(session, 'id_conflict', 'Bind the session before binding its runs')
+    demand(originPeerId === undefined || originPeerId === session.origin.peerId, 'id_conflict', 'Run origin must match its session origin')
     const mapping = mapEntity(state, { kind: 'run', localId: localRunId,
       originPeerId: originPeerId || session.origin.peerId, distributedId: runId })
     const record = { localSessionId, localRunId, ref: { ...session.ref, runId: mapping.distributedId },

@@ -1,4 +1,5 @@
 const fs = require('node:fs')
+const path = require('node:path')
 const crypto = require('node:crypto')
 const { validateContract } = require('../contracts/protocol')
 const { COMMAND_TYPES } = require('../contracts/constants')
@@ -88,7 +89,7 @@ const createTrust = ({ transaction }, { writeDir }) => {
     activePeer(state, mapping.peerId)
     checkActions(actions, AUXILIARY_ACTIONS)
     const root = localRoot(mapping.localWorkspaceId, writeDir)
-    demand(typeof allowedRoot === 'string' && require('node:path').isAbsolute(allowedRoot) && fs.realpathSync(allowedRoot) === root,
+    demand(typeof allowedRoot === 'string' && path.isAbsolute(allowedRoot) && fs.realpathSync(allowedRoot) === root,
       'workspace_denied', 'Export root must explicitly match the local workspace root')
     const existing = state.mappings.find(item => item.peerId === mapping.peerId && item.remoteWorkspaceId === mapping.remoteWorkspaceId &&
       item.targetAlias === mapping.targetAlias)

@@ -2,6 +2,7 @@ const { createIdentityState } = require('./state')
 const { createEntities } = require('./entities')
 const { createTrust } = require('./trust')
 const { createAuthorization } = require('./authorization')
+const { publicLifecycleMetadata } = require('./publicMetadata')
 
 const createIdentityService = (options = {}) => {
   const config = require('../../config')
@@ -11,4 +12,4 @@ const createIdentityService = (options = {}) => {
     ...createEntities(state), ...createTrust(state, settings), ...createAuthorization(state, settings) }
 }
 
-module.exports = { createIdentityService }
+module.exports = { createIdentityService, publicLifecycleMetadata }

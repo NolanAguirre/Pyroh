@@ -30,9 +30,13 @@ const localRoot = (localWorkspaceId, writeDir) => {
   demand(/^w_[a-zA-Z0-9_]+$/.test(localWorkspaceId), 'workspace_denied', 'Invalid workspace mapping')
   const workspace = readJson(paths.workspaceFile(localWorkspaceId, writeDir))
   demand(workspace && workspace.id === localWorkspaceId && typeof workspace.cwd === 'string', 'workspace_denied', 'Workspace is unavailable')
-  const root = fs.realpathSync(workspace.cwd)
-  demand(fs.statSync(root).isDirectory(), 'workspace_denied', 'Workspace root is not a directory')
-  return root
+  try {
+    const root = fs.realpathSync(workspace.cwd)
+    demand(fs.statSync(root).isDirectory(), 'workspace_denied', 'Workspace root is not a directory')
+    return root
+  } catch {
+    demand(false, 'workspace_denied', 'Workspace root is unavailable')
+  }
 }
 const findMapping = (state, request, writeDir) => {
   uuid(request.peerId)

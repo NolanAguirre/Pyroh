@@ -151,27 +151,30 @@ const listWorkspacesAsync = async (writeDir) => {
 }
 
 const updateWorkspace = (workspaceId, patch, writeDir) => {
-  const workspace = loadWorkspace(workspaceId, writeDir)
-  if (!workspace) throw new Error(`workspace not found: ${workspaceId}`)
   if (Object.hasOwn(patch, 'distributedIdentity') || Object.hasOwn(patch, 'distributedIdentityHistory')) {
     throw Object.assign(new Error('Distributed workspace identities require the explicit identity binding API'), { code: 'id_conflict', status: 409 })
   }
-  const next = { ...workspace, ...patch, id: workspace.id, updatedAt: Date.now() }
-  writeJson(paths.workspaceFile(workspaceId, writeDir), next)
-  return next
+  const lock = fileLock.acquire(path.join(paths.workspaceDir(workspaceId, writeDir), 'bootstrap.lock'))
+  try {
+    const workspace = loadWorkspace(workspaceId, writeDir)
+    if (!workspace) throw new Error(`workspace not found: ${workspaceId}`)
+    const next = { ...workspace, ...patch, id: workspace.id, updatedAt: Date.now() }
+    writeJson(paths.workspaceFile(workspaceId, writeDir), next)
+    return next
+  } finally { lock.release() }
 }
 
 // Opt-in projection of the durable identity registry. Native w_* IDs and cwd
 // stay unchanged. Moving cwd never allocates a different distributed UUID.
-const ensureDistributedWorkspace = (workspaceId, writeDir = config.writeDir) => {
+const ensureDistributedWorkspace = (workspaceId, writeDir = config.writeDir, options = {}) => {
   require('../distributed/contracts/protocol').validateContract('localId', workspaceId)
   const dir = paths.workspaceDir(workspaceId, writeDir)
-  const lock = fileLock.acquire(path.join(dir, 'distributed-identity.lock'))
+  const lock = fileLock.acquire(path.join(dir, 'bootstrap.lock'))
   try {
     const file = paths.workspaceFile(workspaceId, writeDir)
     const workspace = readJson(file)
     if (!workspace) throw new Error(`workspace not found: ${workspaceId}`)
-    const identities = require('../distributed/identity').createIdentityService({ writeDir })
+    const identities = require('../distributed/identity').createIdentityService({ ...options, writeDir })
     const distributedIdentity = identities.ensureWorkspace(workspaceId)
     const previous = workspace.distributedIdentity
     if (previous && JSON.stringify(previous) === JSON.stringify(distributedIdentity)) return workspace

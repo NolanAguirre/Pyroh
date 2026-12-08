@@ -123,11 +123,11 @@ const rotatePeerCredential = (request, options) => peerIdentity(options).rotateC
 const revokePeer = (peerId, options) => peerIdentity(options).revokePeer(peerId)
 const setPeerCredential = (request, options) => peerIdentity(options).setOutboundCredential(request)
 const exportWorkspace = (request, options) => {
-  require('../store/workspaceStore').ensureDistributedWorkspace(request.mapping.localWorkspaceId, options?.writeDir)
+  require('../store/workspaceStore').ensureDistributedWorkspace(request.mapping.localWorkspaceId, options?.writeDir, options)
   return peerIdentity(options).setWorkspaceMapping(request)
 }
 const configureTarget = (request, options) => {
-  require('../store/workspaceStore').ensureDistributedWorkspace(request.localWorkspaceId, options?.writeDir)
+  require('../store/workspaceStore').ensureDistributedWorkspace(request.localWorkspaceId, options?.writeDir, options)
   return peerIdentity(options).setTarget(request)
 }
 const resolvePeerTarget = (request, options) => peerIdentity(options).resolveTarget(request)
