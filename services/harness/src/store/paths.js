@@ -12,6 +12,8 @@ const promptsFile = (writeDir = config.writeDir) => path.join(writeDir, 'prompts
 
 const tokenWasteIndexDir = (writeDir = config.writeDir) => path.join(writeDir, 'token-waste-runs')
 const runIndexDir = (writeDir = config.writeDir) => path.join(writeDir, 'run-index')
+const distributedStorageDir = (writeDir = config.writeDir) => path.join(writeDir, 'distributed', 'storage')
+const distributedStorageFile = (writeDir = config.writeDir) => path.join(distributedStorageDir(writeDir), 'state.json')
 
 const workspacesDir = (writeDir = config.writeDir) => path.join(writeDir, 'workspaces')
 
@@ -186,6 +188,8 @@ module.exports = {
   promptsFile,
   tokenWasteIndexDir,
   runIndexDir,
+  distributedStorageDir,
+  distributedStorageFile,
   workspacesDir,
   workspaceDir,
   workspaceFile,
