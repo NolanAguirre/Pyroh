@@ -7,6 +7,7 @@ const { demand, hash, same, uuid } = require('./state')
 const { workspaceIdentity } = require('./entities')
 const { CONTENT_ACTIONS, AUXILIARY_ACTIONS, keysOnly, checkActions, activePeer, authenticate,
   localRoot, audit, invalidate } = require('./access')
+const { publicSigningKey } = require('./signingKeys')
 
 const publicPeer = peer => ({ peerId: peer.peerId, endpoint: peer.endpoint, enabled: peer.enabled,
   revision: peer.revision, credentialVersion: peer.credentialVersion, enrolledAt: peer.enrolledAt, updatedAt: peer.updatedAt })
@@ -45,7 +46,7 @@ const createTrust = ({ transaction }, { writeDir }) => {
     peer.revision += 1
     peer.enabled = true
     peer.updatedAt = Date.now()
-    invalidate(state, ticket => ticket.request.peerId === peerId, 'credential_rotated')
+    invalidate(state, ticket => ticket.request.peerId === peerId || ticket.ownershipPeers?.includes(peerId), 'credential_rotated')
     audit(state, 'credential_rotated', { peerId })
     return { peer: publicPeer(peer), credential }
   })
@@ -56,6 +57,15 @@ const createTrust = ({ transaction }, { writeDir }) => {
     peer.revision += 1
     peer.updatedAt = Date.now()
     delete peer.outboundCredential
+    for (const key of (state.signingKeys || []).filter(item => item.peerId === peerId && item.enabled)) {
+      key.enabled = false
+      key.revision += 1
+      key.revokedAt = Date.now()
+    }
+    for (const grant of (state.handoffGrants || []).filter(item => item.from.peerId === peerId || item.to.peerId === peerId)) {
+      grant.enabled = false
+      grant.revision += 1
+    }
     // Re-enrollment never restores old exports, content or outbound targets.
     for (const mapping of state.mappings.filter(item => item.peerId === peerId)) {
       mapping.enabled = false
@@ -66,7 +76,7 @@ const createTrust = ({ transaction }, { writeDir }) => {
       grant.enabled = false
       grant.revision += 1
     }
-    invalidate(state, ticket => ticket.request.peerId === peerId, 'peer_revoked')
+    invalidate(state, ticket => ticket.request.peerId === peerId || ticket.ownershipPeers?.includes(peerId), 'peer_revoked')
     audit(state, 'peer_revoked', { peerId })
     return publicPeer(peer)
   })
@@ -176,7 +186,9 @@ const createTrust = ({ transaction }, { writeDir }) => {
     return { id: grant.id, enabled: false }
   })
   const publicConfiguration = () => transaction(state => ({ peerId: state.peerId,
-    peers: state.peers.map(publicPeer), mappings: state.mappings.map(mappingView), targets: state.targets }))
+    peers: state.peers.map(publicPeer), mappings: state.mappings.map(mappingView), targets: state.targets,
+    signingKeys: (state.signingKeys || []).map(publicSigningKey),
+    handoffGrants: (state.handoffGrants || []).map(({ id, from, to, enabled, revision }) => ({ id, from, to, enabled, revision })) }))
   const listAudit = ({ after = 0, limit = 100 } = {}) => transaction(state => {
     demand(Number.isSafeInteger(after) && after >= 0 && Number.isSafeInteger(limit) && limit > 0 && limit <= 1000,
       'invalid_contract', 'Invalid audit pagination')

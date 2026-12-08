@@ -39,7 +39,7 @@ const withResolvedCwdAsync = async (session, writeDir, workspaces) => {
   return withCwd(session, await workspaceStore.resolveSessionCwdAsync(session, writeDir, workspaces), writeDir)
 }
 
-const writeSession = (next, writeDir) => {
+const writeSession = (next, writeDir, identityOptions = {}) => {
   next = withAncestry(next, writeDir)
   const file = paths.sessionFile(next.id, writeDir)
   const previous = readJson(file, null)
@@ -47,14 +47,19 @@ const writeSession = (next, writeDir) => {
     next = { ...next, distributedIdentity: previous.distributedIdentity }
   }
   if (next.distributedIdentity && JSON.stringify(next.distributedIdentity) !== JSON.stringify(previous?.distributedIdentity)) {
-    const identities = require('../distributed/identity').createIdentityService({ writeDir })
+    const identities = require('../distributed/identity').createIdentityService({ ...identityOptions, writeDir })
     const binding = identities.getSession(next.id)
     if (!binding) throw Object.assign(new Error('Bind the distributed session before persisting its identity'), { code: 'id_conflict' })
     const projected = withDistributedAncestry(next, binding)
     const { same } = require('../distributed/identity/state')
-    if (!same(next.distributedIdentity, projected.distributedIdentity) ||
-        (previous?.distributedIdentity && !identities.isRetiredPeer(previous.distributedIdentity.owner.peerId))) {
-      throw Object.assign(new Error('Distributed session identity is immutable'), { code: 'id_conflict', status: 409 })
+    const oldIdentity = previous?.distributedIdentity
+    const nextIdentity = projected.distributedIdentity
+    const reenrolled = oldIdentity && identities.isRetiredPeer(oldIdentity.installationPeerId || oldIdentity.owner.peerId)
+    const reassigned = oldIdentity && nextIdentity.ownershipRevision > (oldIdentity.ownershipRevision || 0) &&
+      nextIdentity.ref.sessionId === oldIdentity.ref.sessionId && same(nextIdentity.origin, oldIdentity.origin) &&
+      same(nextIdentity.ancestry, oldIdentity.ancestry) && nextIdentity.owner.epoch >= oldIdentity.owner.epoch
+    if (!same(next.distributedIdentity, nextIdentity) || (oldIdentity && !reenrolled && !reassigned)) {
+      throw Object.assign(new Error('Distributed identity changes require canonical ownership projection'), { code: 'id_conflict', status: 409 })
     }
     if (previous?.distributedIdentity) next.distributedIdentityHistory = [...(previous.distributedIdentityHistory || []), previous.distributedIdentity]
   }
@@ -188,21 +193,28 @@ const bindDistributedSession = (sessionId, options = {}, writeDir, seen = new Se
   const session = loadSession(sessionId, writeDir)
   if (!session) throw new Error(`session not found: ${sessionId}`)
   workspaceStore.ensureDistributedWorkspace(session.workspaceId, writeDir)
-  const identities = require('../distributed/identity').createIdentityService({ writeDir })
+  const identities = require('../distributed/identity').createIdentityService({ ...options, writeDir })
+  if (options.committedState) {
+    const binding = identities.projectOwnership({ committedState: options.committedState,
+      localSessionId: sessionId, localWorkspaceId: session.workspaceId })
+    return withResolvedCwd(writeSession(withDistributedAncestry(persistableSession(session), binding), writeDir, options), writeDir)
+  }
   const existing = identities.getSession(sessionId)
   let parent = options.parent || null
   if (!existing && !options.ancestry && !parent && session.parentSessionId) {
     if (!session.parentRunId) throw new Error('Distributed child ancestry requires the original parent run ID')
-    const parentSession = bindDistributedSession(session.parentSessionId, {}, writeDir, seen)
+    const parentSession = bindDistributedSession(session.parentSessionId,
+      { ownership: options.ownership, anchorDir: options.anchorDir }, writeDir, seen)
     const nativeRun = readJson(paths.runFile(session.parentSessionId, session.parentRunId, writeDir))
     if (!nativeRun || nativeRun.sessionId !== session.parentSessionId) throw new Error('Original parent run is unavailable')
     const parentRun = identities.bindRun({ localSessionId: session.parentSessionId, localRunId: session.parentRunId })
-    parent = { ref: parentRun.ref, ancestry: parentSession.distributedIdentity.ancestry }
+    parent = { ref: parentRun.ownershipRevision === undefined ? parentRun.ref : parentRun.origin,
+      ancestry: parentSession.distributedIdentity.ancestry }
   }
   const binding = identities.bindSession({ localSessionId: sessionId, localWorkspaceId: session.workspaceId,
     sessionId: options.sessionId || existing?.ref.sessionId, origin: options.origin || existing?.origin,
     owner: options.owner || existing?.owner, ancestry: options.ancestry || existing?.ancestry, parent })
-  return withResolvedCwd(writeSession(withDistributedAncestry(persistableSession(session), binding), writeDir), writeDir)
+  return withResolvedCwd(writeSession(withDistributedAncestry(persistableSession(session), binding), writeDir, options), writeDir)
 }
 
 const bindDistributedRun = (sessionId, runId, options = {}, writeDir) => {
@@ -211,8 +223,8 @@ const bindDistributedRun = (sessionId, runId, options = {}, writeDir) => {
   validateContract('localId', runId)
   const run = readJson(paths.runFile(sessionId, runId, writeDir))
   if (!run || run.sessionId !== sessionId) throw new Error('Native run does not belong to the session')
-  bindDistributedSession(sessionId, {}, writeDir)
-  return require('../distributed/identity').createIdentityService({ writeDir }).bindRun({
+  bindDistributedSession(sessionId, { ownership: options.ownership, anchorDir: options.anchorDir }, writeDir)
+  return require('../distributed/identity').createIdentityService({ ...options, writeDir }).bindRun({
     localSessionId: sessionId, localRunId: runId, runId: options.runId, originPeerId: options.originPeerId,
   })
 }

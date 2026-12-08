@@ -48,6 +48,7 @@ const createIdentityState = ({ writeDir, anchorDir }) => {
       version: 1, peerId, anchorId, anchorHash: hash(secret), enrolledAt: Date.now(),
       retiredPeerIds: previous ? [...previous.retiredPeerIds, previous.peerId] : [],
       entities: [], sessions: [], runs: [], peers: [], mappings: [], targets: [], content: [], tickets: [], audit: [],
+      signingKeys: [], handoffGrants: [],
     }
     writeJson(anchorFile(anchorId), { peerId, secret, host: hostBinding(), storagePath: fs.realpathSync(directory) })
     return state

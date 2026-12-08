@@ -49,9 +49,24 @@ const withDistributedAncestry = (session, binding) => {
   validateContract('sessionRef', binding.ref)
   validateContract('sessionRef', binding.origin)
   validateContract('owner', binding.owner)
-  validateAncestry(binding.ancestry, binding.ref)
+  validateAncestry(binding.ancestry, binding.ownershipRevision === undefined ? binding.ref : binding.origin)
+  if (binding.ownershipRevision !== undefined) {
+    validateContract('ownershipLocation', binding.ownershipLocation)
+    validateContract('uuid', binding.installationPeerId)
+    if (!Number.isSafeInteger(binding.ownershipRevision) || binding.ownershipRevision < 1 ||
+        !['active', 'quiescing', 'released'].includes(binding.ownershipPhase) ||
+        binding.ref.sessionId !== binding.origin.sessionId || binding.ref.peerId !== binding.owner.peerId ||
+        binding.ownershipLocation.peerId !== binding.owner.peerId || binding.ownershipLocation.epoch !== binding.owner.epoch ||
+        binding.ownershipLocation.workspaceId !== binding.ref.workspaceId) {
+      throw Object.assign(new Error('Invalid distributed ownership projection'), { code: 'id_conflict', status: 409 })
+    }
+  }
   return { ...session, distributedIdentity: {
     ref: binding.ref, origin: binding.origin, owner: binding.owner, ancestry: binding.ancestry,
+    ...(binding.ownershipRevision === undefined ? {} : {
+      installationPeerId: binding.installationPeerId, ownershipRevision: binding.ownershipRevision,
+      ownershipPhase: binding.ownershipPhase, ownershipLocation: binding.ownershipLocation,
+    }),
   } }
 }
 

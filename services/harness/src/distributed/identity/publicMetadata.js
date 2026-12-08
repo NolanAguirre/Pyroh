@@ -8,6 +8,7 @@ const publicLifecycleMetadata = envelope => {
   return copy({ protocol: envelope.protocol, kind: envelope.kind, id: envelope.id, type: envelope.type,
     correlationId: envelope.correlationId, causationId: envelope.causationId, issuer: envelope.issuer,
     target: envelope.target, owner: envelope.owner, ancestry: envelope.ancestry,
+    ...(envelope.protocol.minor === 1 ? { origin: envelope.origin } : {}),
     ...(envelope.kind === 'command' ? { issuedAt: envelope.issuedAt, expiresAt: envelope.expiresAt }
       : { sequence: envelope.sequence, occurredAt: envelope.occurredAt }) })
 }

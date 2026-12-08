@@ -7,7 +7,7 @@ const { demand, hash, same, uuid } = require('./state')
 const { workspaceIdentity } = require('./entities')
 
 const CONTENT_ACTIONS = ['manifest', 'chunk', 'status', 'finalize', 'read', 'materialize']
-const AUXILIARY_ACTIONS = ['replay', ...CONTENT_ACTIONS.map(action => `content_${action}`)]
+const AUXILIARY_ACTIONS = ['replay', 'ownership_handoff', ...CONTENT_ACTIONS.map(action => `content_${action}`)]
 const keysOnly = (value, keys) => demand(value && typeof value === 'object' && !Array.isArray(value) &&
   Object.keys(value).every(key => keys.includes(key)), 'invalid_contract', 'Unknown configuration field')
 const checkActions = (values, allowed) => demand(Array.isArray(values) && values.every(value => allowed.includes(value)) &&
@@ -48,7 +48,7 @@ const findMapping = (state, request, writeDir) => {
   demand(mapping?.enabled, 'workspace_denied', 'Workspace is not exported to this peer')
   const identity = workspaceIdentity(state, mapping.localWorkspaceId)
   demand(identity.workspaceId === request.workspaceId, 'workspace_denied', 'Target UUID does not match the exported workspace')
-  const allowed = request.action.startsWith('content_') || request.action === 'replay' ? mapping.actions : mapping.operations
+  const allowed = AUXILIARY_ACTIONS.includes(request.action) ? mapping.actions : mapping.operations
   demand(allowed.includes(request.action), 'workspace_denied', 'Workspace action is not allowed')
   demand(localRoot(mapping.localWorkspaceId, writeDir) === mapping.allowedRoot, 'workspace_denied', 'Workspace root changed and must be explicitly remapped')
   return mapping
@@ -105,7 +105,7 @@ const audit = (state, type, { peerId = null, mappingId = null, ticketId = null, 
 const invalidate = (state, predicate, reason) => {
   for (const ticket of state.tickets.filter(predicate)) {
     if (ticket.state === 'admitted') ticket.state = 'invalidated'
-    else if (ticket.state === 'executing') ticket.state = ticket.request.kind === 'content' ? 'abort_required' : 'stop_required'
+    else if (ticket.state === 'executing') ticket.state = ['content', 'ownership_handoff'].includes(ticket.request.kind) ? 'abort_required' : 'stop_required'
     else continue
     ticket.invalidatedAt = Date.now()
     ticket.reason = reason

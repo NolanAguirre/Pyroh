@@ -131,6 +131,12 @@ const configureTarget = (request, options) => {
   return peerIdentity(options).setTarget(request)
 }
 const resolvePeerTarget = (request, options) => peerIdentity(options).resolveTarget(request)
+const enrollOwnershipSigningKey = (request, options) => peerIdentity(options).enrollOwnershipSigningKey(request)
+const rotateOwnershipSigningKey = (request, options) => peerIdentity(options).rotateOwnershipSigningKey(request)
+const revokeOwnershipSigningKey = (request, options) => peerIdentity(options).revokeOwnershipSigningKey(request)
+const configureOwnershipHandoff = (request, options) => peerIdentity(options).setOwnershipHandoffGrant(request)
+const revokeOwnershipHandoffGrant = (grantId, options) => peerIdentity(options).revokeOwnershipHandoffGrant(grantId)
 
 module.exports = { read, save, readPeers, enrollPeer, rotatePeerCredential, revokePeer, setPeerCredential,
-  exportWorkspace, configureTarget, resolvePeerTarget }
+  exportWorkspace, configureTarget, resolvePeerTarget, enrollOwnershipSigningKey, rotateOwnershipSigningKey,
+  revokeOwnershipSigningKey, configureOwnershipHandoff, revokeOwnershipHandoffGrant }
