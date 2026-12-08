@@ -108,6 +108,13 @@ export interface CompletionContinuationOptions {
   retryKey: string
   runId: string
 }
+export interface EpicPreparationReady {
+  status: 'epic_prepared'
+  preparationSessionId: string
+  boardId: string
+  epicId: string
+  preparationCommentId: string
+}
 export interface PluginContext {
   workspace: Workspace
   session: Session
@@ -253,6 +260,9 @@ export interface RunStatus {
 export interface HarnessApi {
   workspace: Workspace
   run(sessionId: string, options?: RunOptions): MaybePromise<RunHandle>
+  epics: {
+    prepare(sessionId: string, runId: string, ready: EpicPreparationReady): MaybePromise<object>
+  }
   sessions: {
     create(options?: SessionOptions): Session
     inspect(sessionId: string): Session

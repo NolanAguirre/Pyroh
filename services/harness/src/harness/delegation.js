@@ -66,7 +66,7 @@ const workflowAllowed = (sessionId, runId) => {
 }
 
 // Depth limits govern new children, not completion of work already accepted.
-const canDelegate = (session) => Boolean(session && !session.stopRequestedAt && session.status !== 'stopped' &&
+const canDelegate = (session) => Boolean(session && !session.epicJob && !session.stopRequestedAt && session.status !== 'stopped' &&
   (!session.parentRunId || session.delegationDetached || parentAllowed(session.parentSessionId, session.parentRunId)))
 const canSpawn = (session) => canDelegate(session) && session.depth < getUiSettings(config.writeDir).maxSubagentDepth
 const assertSpawnDepth = (session) => {
@@ -704,6 +704,9 @@ const childrenForAsync = async (sessionId, { readQuestions = loadQuestionsAsync 
 
 const assertChildRun = (session, mode, { userFollowup = false } = {}) => {
   internalReadOnly.assertMode(session, mode)
+  if (session?.epicJob && (mode !== 'agent' || (userFollowup && store.listRuns(session.id, config.writeDir).length))) {
+    fail('Epic workers are bounded to one ticket turn. Resolve or resume the durable epic execution instead.')
+  }
   if (!session?.parentRunId || session.delegationDetached) return
   if (userFollowup && session.childKind !== 'workflow' && store.listRuns(session.id, config.writeDir).length) return
   if (session.stopRequestedAt || session.status === 'stopped') fail('This child was stopped; it cannot start another run')

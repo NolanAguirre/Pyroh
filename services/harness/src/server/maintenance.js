@@ -75,10 +75,12 @@ const runMaintenance = () => {
       await require('../harness/delegation').recover({
         sessionIds: [...new Set([event.sessionId, event.parentSessionId].filter(Boolean))],
       })
+      await require('../harness/epicScheduler').pump()
     },
     onReconnect: async () => {
       await initiallyReconciled
       await require('../harness/delegation').recover()
+      await require('../harness/epicScheduler').pump()
     },
   })
   const questions = require('../harness/questionLifecycleConsumer').createQuestionLifecycleConsumer({
@@ -101,6 +103,10 @@ const runMaintenance = () => {
     await require('../harness/delegation').recover()
   })
   schedule('run after', 1000, () => require('../harness/runAfter').pump())
+  schedule('epic recovery', 5000, async () => {
+    await initiallyReconciled
+    await require('../harness/epicScheduler').pump()
+  })
   schedule('idle notifications', 5000, async () => {
     await initiallyReconciled
     await require('../store/pushNotifications').pump(config.writeDir)

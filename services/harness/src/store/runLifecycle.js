@@ -8,6 +8,7 @@ const locks = require('./sessionLock')
 const fileLock = require('./fileLock')
 const { natsConfig } = require('../harness/natsConfig')
 const { createLifecyclePublisher } = require('../harness/lifecyclePublisher')
+const { nativeEntry, recoverNativeOutbox, withNativeRecordLock } = require('../distributed/storage/native')
 
 const pumps = new Map()
 const typeOf = (run) => {
@@ -23,8 +24,9 @@ const queueDir = (writeDir, storageKey) => path.join(writeDir, 'run-lifecycle', 
 
 // Prepare the outbox before the atomic run write. Only IDs committed in that
 // record can be published, so a crash cannot publish an uncommitted transition.
-const writeRun = (file, record, writeDir = config.writeDir) => {
+const writeRun = (file, record, writeDir = config.writeDir) => withNativeRecordLock(file, () => {
   const previous = readJson(file)
+  recoverNativeOutbox({ file, record: previous, writeDir, kind: 'run' })
   const sameRun = previous?.id === record.id
   const events = sameRun ? previous.lifecycleEvents || [] : []
   const type = typeOf(record)
@@ -53,7 +55,7 @@ const writeRun = (file, record, writeDir = config.writeDir) => {
       localCommand: record.localCommand || null,
     }
     automationEvent = event
-    next.lifecycleEvents = [...events, { eventId, sequence, type, at }]
+    next.lifecycleEvents = [...events, nativeEntry(event)]
     writeJson(path.join(queueDir(writeDir, transport.storageKey), `${eventId}.json`), {
       file: path.resolve(file), event, queuedAt: Date.now(),
     })
@@ -64,7 +66,7 @@ const writeRun = (file, record, writeDir = config.writeDir) => {
   if (automationEvent) automations.enqueueEvent(automationEvent, 'run', writeDir)
   if (changed) setImmediate(() => { flush(writeDir).catch(report) })
   return next
-}
+})
 
 const publishPending = async (writeDir) => {
   const transport = natsConfig({ writeDir, dbPath: config.dbPath })
@@ -86,6 +88,11 @@ const publishPending = async (writeDir) => {
     for (const item of pending) {
       const { event, file } = item
       const run = readJson(file)
+      const committedEntry = run?.lifecycleEvents?.find(entry => entry.eventId === event.eventId)
+      if (committedEntry?.distributedRoute || committedEntry?.transportAcknowledgedAt) {
+        fs.rmSync(path.join(directory, item.name), { force: true })
+        continue
+      }
       if (!run?.lifecycleEvents?.some(entry => entry.eventId === event.eventId)) {
         // A writer may still be between preparing the event and committing it.
         // Leave uncommitted records for a later pass while its lock is held.
@@ -118,11 +125,32 @@ const publishPending = async (writeDir) => {
           sessionUpdatedAt: session?.updatedAt || null, publishedAt: Date.now() }
       } finally { sessionLease?.release() }
       require('./promptAutomations').enqueueEvent(event, 'run', writeDir)
+      // Once delivery may have begun, retain the native route even if its ACK
+      // is lost. Import must never turn an uncertain native send into a second
+      // distributed dispatch path.
+      withNativeRecordLock(file, () => {
+        const record = readJson(file)
+        const entry = record?.lifecycleEvents?.find(entry => entry.eventId === event.eventId)
+        if (entry && !entry.nativeDeliveryStartedAt) {
+          entry.nativeDeliveryStartedAt = Date.now()
+          writeJson(file, record)
+        }
+      })
       await publisher.publish(payload)
-      published.push(item.name)
+      published.push(item)
     }
     await publisher.close()
-    for (const name of published) fs.rmSync(path.join(directory, name), { force: true })
+    for (const item of published) {
+      withNativeRecordLock(item.file, () => {
+        const record = readJson(item.file)
+        const entry = record?.lifecycleEvents?.find(entry => entry.eventId === item.event.eventId)
+        if (entry && !entry.transportAcknowledgedAt) {
+          entry.transportAcknowledgedAt = Date.now()
+          writeJson(item.file, record)
+        }
+      })
+      fs.rmSync(path.join(directory, item.name), { force: true })
+    }
   } catch (cause) {
     throw Object.assign(new Error(`Publish to ${transport.lifecycleSubject} failed: ${cause.message}. Pending events retained for retry.`, { cause }),
       { code: 'RUN_LIFECYCLE_PUBLISH_FAILED' })

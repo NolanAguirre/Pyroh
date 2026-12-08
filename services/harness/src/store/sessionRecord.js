@@ -72,7 +72,7 @@ const writeSession = (next, writeDir) => {
   return next
 }
 
-const createSession = ({ workspaceId, provider, model, codex, grok, claude, summarySource, briefing = false, briefingPrune = false, briefingSource, kanbanTarget, continuationSource }, writeDir) => {
+const createSession = ({ workspaceId, provider, model, codex, grok, claude, summarySource, briefing = false, briefingPrune = false, briefingSource, kanbanTarget, continuationSource, epicJob }, writeDir) => {
   if (!listProviders().includes(provider)) throw new Error(`unknown provider: ${provider}`)
   const providerOptions = provider === 'codex' ? { codex: normalizeCodexOptions(codex) }
     : provider === 'grok' ? { grok: normalizeGrokOptions(grok) }
@@ -99,13 +99,25 @@ const createSession = ({ workspaceId, provider, model, codex, grok, claude, summ
   }
   if (continuationSource && (!continuationSource.sessionId || !continuationSource.retryKey ||
       summarySource || briefing || briefingPrune || kanbanTarget)) throw new Error('Invalid continuation source')
-  const id = continuationSource
+  if (epicJob && (summarySource || briefing || briefingPrune || kanbanTarget || continuationSource ||
+      !['executionId', 'ticketId'].every(key => typeof epicJob[key] === 'string' && /^[0-9a-f-]{36}$/i.test(epicJob[key])) ||
+      ![1, 2].includes(epicJob.attempt))) throw new Error('Invalid epic worker identity')
+  const id = epicJob
+    ? `s_${crypto.createHash('sha256').update(JSON.stringify(['epic-job', epicJob.executionId, epicJob.ticketId, epicJob.attempt])).digest('hex').slice(0, 32)}`
+    : continuationSource
     ? `s_${crypto.createHash('sha256').update(JSON.stringify(['continuation', continuationSource.sessionId, continuationSource.retryKey])).digest('hex').slice(0, 32)}`
     : summarySource
     ? `s_${crypto.createHash('sha256').update(`summary:${summarySource.sessionId}`).digest('hex').slice(0, 32)}`
     : briefing ? `s_${crypto.createHash('sha256').update(briefingSource ? `briefing:${briefingSource.jobId}` : 'harness-briefing').digest('hex').slice(0, 32)}` : genId('s')
   // Completion retries reuse this identity even if the caller died before
   // saving the newly created session in its handoff receipt.
+  if (epicJob) {
+    const existing = loadSession(id, writeDir)
+    if (existing) {
+      if (existing.workspaceId !== workspaceId || JSON.stringify(existing.epicJob) !== JSON.stringify(epicJob)) throw new Error('Epic worker identity conflict')
+      return existing
+    }
+  }
   if (continuationSource) {
     const existing = loadSession(id, writeDir)
     if (existing) {
@@ -131,6 +143,7 @@ const createSession = ({ workspaceId, provider, model, codex, grok, claude, summ
     ...(briefingPrune ? { internalRole: 'harness-briefing-prune', internalReadOnly: true, mode: 'ask' } : {}),
     ...(briefingSource ? { briefingSource } : {}),
     ...(kanbanTarget ? { internalRole: 'kanban-assistant', kanbanTarget } : {}),
+    ...(epicJob ? { epicJob, mode: 'agent' } : {}),
     ...providerOptions,
     cwd: workspace.cwd,
     ...(continuationSource ? { continuationSource, sourceSessionId: continuationSource.sessionId } : {}),

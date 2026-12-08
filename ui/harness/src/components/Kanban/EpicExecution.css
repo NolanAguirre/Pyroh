@@ -1,0 +1,15 @@
+.epic-execution { display: flex; flex-direction: column; gap: .75rem; margin-top: 1rem; padding: 1rem; border: .0625rem solid #5a6374; border-radius: .5rem; background: #252830; font-size: .875rem; overflow-wrap: anywhere; }
+.epic-execution p, .epic-execution h3 { margin: 0; }
+.epic-execution h3 { font-size: 1rem; }
+.epic-execution__heading, .epic-execution__actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; }
+.epic-execution__heading { justify-content: space-between; }
+.epic-execution__progress { width: 100%; height: .75rem; accent-color: #8ec0ff; }
+.epic-execution__hint { color: #c5ccd6; font-size: .8125rem; }
+.epic-execution__controls, .epic-execution__jobs, .epic-execution__job, .epic-execution__attempt, .epic-execution__handoff { display: flex; flex-direction: column; gap: .5rem; min-width: 0; }
+.epic-execution__jobs { list-style: none; padding: 0; margin: 0; gap: .75rem; }
+.epic-execution__job { padding: .75rem; border: .0625rem solid #4a5262; border-radius: .375rem; background: #2c313c; }
+.epic-execution__attempt { padding-top: .5rem; border-top: .0625rem solid #4a5262; }
+.epic-execution__handoff p, .epic-execution__handoff ul { white-space: pre-wrap; margin: .5rem 0 0; }
+.epic-execution__handoff ul { padding-left: 1.25rem; }
+.epic-execution__handoff summary { cursor: pointer; }
+.epic-execution a { color: #8ec0ff; }

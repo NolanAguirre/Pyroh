@@ -22,7 +22,7 @@ const page = (values, { after = 0, limit = 100 } = {}) => {
 }
 const fresh = peerId => ({ version: 1, peerId, revision: 0, aggregates: {}, commands: {}, events: {}, inbox: {},
   outbox: {}, cursors: {}, floors: {}, commandFloors: {}, snapshots: {}, cancellations: {}, results: {},
-  deliveries: {}, transfers: {}, nativeEvents: {} })
+  deliveries: {}, transfers: {}, nativeEvents: {}, reservations: {} })
 
 // One rename is the commit point for journals, receipts, state and outbox.
 // No native/remote side effects belong in transaction callbacks. checkpoint is

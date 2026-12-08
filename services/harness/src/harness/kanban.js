@@ -71,13 +71,32 @@ const createKanban = () => {
     }`, { id: itemId, limit, offset })
     return page(data.allCardComments, offset, limit)
   }
-  const addItemComment = async ({ itemId, body, authorName = 'Harness' }) => {
+  const addItemComment = async ({ itemId, body, authorName = 'Harness', commentId }) => {
     if (typeof body !== 'string' || !body.trim() || body.length > 20000) throw new Error('Comment body must contain 1 to 20,000 characters and not be blank')
     if (typeof authorName !== 'string' || !authorName.trim() || authorName.length > 100) throw new Error('Author name must contain 1 to 100 characters and not be blank')
     await getItem({ itemId })
     const author = await mutate('signIn', 'SignInInput', { userName: authorName.trim() }, 'user', 'id name')
-    return mutate('createCardComment', 'CreateCardCommentInput',
-      { cardComment: { cardId: itemId, body: body.trim(), authorId: author.id } }, 'cardComment', commentFields)
+    if (commentId !== undefined && (typeof commentId !== 'string' || !/^[0-9a-f-]{36}$/i.test(commentId))) throw new Error('Invalid comment identity')
+    const existing = async () => {
+      const data = await request(`query Comment($id: UUID!) { cardCommentById(id: $id) { ${commentFields} } }`, { id: commentId })
+      const comment = data.cardCommentById
+      if (comment && (comment.cardId !== itemId || comment.body !== body.trim() || comment.userByAuthorId?.id !== author.id)) throw new Error('Comment identity conflict')
+      return comment
+    }
+    if (commentId) {
+      const comment = await existing()
+      if (comment) return comment
+    }
+    try {
+      return await mutate('createCardComment', 'CreateCardCommentInput',
+        { cardComment: { ...(commentId ? { id: commentId } : {}), cardId: itemId, body: body.trim(), authorId: author.id } }, 'cardComment', commentFields)
+    } catch (error) {
+      if (commentId) {
+        const comment = await existing()
+        if (comment) return comment
+      }
+      throw error
+    }
   }
   const getWorkspaceKanban = async (context, { create = false }) => {
     const session = required(await sessions.loadSessionAsync(context.sessionId, config.writeDir), 'Authenticated session')
@@ -211,6 +230,8 @@ const createKanban = () => {
   return {
     getWorkspaceKanban, listBoards, getBoard, getColumn, listColumns, searchItems, listItems, getItem, createItem, updateItem, moveItem, listEpics,
     listItemComments, addItemComment,
+    moveItemColumn: ({ itemId, columnId }) => mutate('moveCard', 'MoveCardInput',
+      { cardId: itemId, targetColumnId: columnId, beforeCardId: null }, 'card', itemDetails),
     createBoard: ({ title }) => mutate('createBoard', 'CreateBoardInput', { board: { title: titleValue(title) } }, 'board', boardFields),
     updateBoard: ({ boardId, title }) => mutate('updateBoardById', 'UpdateBoardByIdInput', { id: boardId, boardPatch: { title: titleValue(title) } }, 'board', boardFields),
     deleteBoard: ({ boardId }) => mutate('deleteBoardById', 'DeleteBoardByIdInput', { id: boardId }, 'board', 'id title'),

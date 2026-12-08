@@ -6,6 +6,7 @@ import TaskAttachments from './TaskAttachments'
 import CardRelationships from './CardRelationships'
 import CardAgentForm, { SpawnAgentButton } from './CardAgentForm'
 import EpicModeActions, { EpicRunNotice } from './EpicModeActions'
+import EpicExecution from './EpicExecution'
 import useEpicModes from './useEpicModes'
 import { createCardHierarchy } from './hierarchy'
 import { AudioDictationRecovery, Button, PopupDisplay, Matrix, FormInput, DevScope, Fold, FoldTrigger, FoldContent, SplitPane, useAudioDictation, useBrowserLocation } from 'component-library'
@@ -125,6 +126,7 @@ const Editor = ({ devId, user, editor, boards, hierarchy, busy, error, onSave, o
         </div>
       </fieldset>
     </form>
+    {editor.kind === 'card' && savedEpic && epicWorkspace?.id && <EpicExecution key={`${epicWorkspace.id}:${editor.boardId}:${editor.item.id}`} workspaceId={epicWorkspace.id} epicId={editor.item.id} boardId={editor.boardId} onOpenSession={onOpenSession} />}
     {editor.kind === 'card' && <DevScope id="oggwvfi" state={{ card: editor.item.id || undefined }}><TaskAttachments cardId={editor.item.id} busy={busy} /></DevScope>}
     {editor.kind === 'card' && (editor.item.id
       ? <TaskComments devId="d6klsew" user={user} cardId={editor.item.id} busy={busy} onChange={onCommentChange} />
@@ -525,7 +527,7 @@ const BoardWorkspace = ({ devId, user, onSwitchUser, allBoards, scopedBoardId = 
           </main>
           </BoardLayout>
           <PopupDisplay backdropDevId="v3varah" closeDevId="dhzhr12" contentDevId="tsk9wm9" devId="2foeazy" isOpen={Boolean(editor)} close={() => { if (!busy) closeEditor() }} lockScroll={!scopedBoardId} panelClassName="kanban__editor">
-            {editor ? <Editor devId="z22w4qd" user={user} key={`${editor.kind}-${editor.item.id || 'new'}`} editor={editor} boards={boards} hierarchy={hierarchy} busy={busy} error={error} workspace={workspace} epicModes={getEpicModes(editor.item)} epicWorkspace={Boolean(epicOwner(editor.item))} epicRun={epicRun} onRunEpic={runEpic} onOpenSession={onOpenSession} onSave={save} onSaveAndSpawn={(values) => save(values, { spawn: true })} onDelete={() => remove(editor)} onArchive={() => toggleArchive(editor.item, { close: !editor.item.archivedAt })} onOpenCard={(boardId, item) => openEditor('card', item, boardId)} onCommentChange={change} /> : <span />}
+            {editor ? <Editor devId="z22w4qd" user={user} key={`${editor.kind}-${editor.item.id || 'new'}`} editor={editor} boards={boards} hierarchy={hierarchy} busy={busy} error={error} workspace={workspace} epicModes={getEpicModes(editor.item)} epicWorkspace={epicOwner(editor.item)} epicRun={epicRun} onRunEpic={runEpic} onOpenSession={onOpenSession} onSave={save} onSaveAndSpawn={(values) => save(values, { spawn: true })} onDelete={() => remove(editor)} onArchive={() => toggleArchive(editor.item, { close: !editor.item.archivedAt })} onOpenCard={(boardId, item) => openEditor('card', item, boardId)} onCommentChange={change} /> : <span />}
           </PopupDisplay>
           <PopupDisplay devId="kbspawn" isOpen={Boolean(spawnTarget)} close={() => { if (!mutationLock.current) setSpawnTarget(null) }} lockScroll={!scopedBoardId} panelClassName="new-session-panel">
             {spawnTarget ? <CardAgentForm key={`${spawnTarget.workspace.id}:${spawnTarget.card.id}`} {...spawnTarget} getSpawnContext={getSpawnContext} onStarted={markAgentStarted} onBusyChange={setAgentBusy} onCreated={(session) => {

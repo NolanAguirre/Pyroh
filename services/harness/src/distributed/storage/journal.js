@@ -4,7 +4,8 @@ const { demand, copy, same, keyOf, cursorOf, putOutbox, randomUUID, page } = req
 const appendEvents = (state, templates, recipients, now) => templates.map(template => {
   demand(template.owner.peerId === state.peerId, 'Only the local owner can append events', 'wrong_owner')
   const key = keyOf(template)
-  const stream = state.events[key] ||= { target: copy(template.target), owner: copy(template.owner), sequence: '0', records: [] }
+  const stream = state.events[key] ||= { target: copy(template.target), owner: copy(template.owner), ancestry: copy(template.ancestry), sequence: '0', records: [] }
+  demand(stream.target.workspaceId === template.target.workspaceId && same(stream.ancestry, template.ancestry), 'Event aggregate binding changed', 'id_conflict')
   const existing = stream.records.find(item => item.event.id === template.id)
   if (existing) {
     demand(same(existing.event, { ...template, sequence: existing.event.sequence }), 'Event ID conflict', 'id_conflict')
@@ -12,6 +13,7 @@ const appendEvents = (state, templates, recipients, now) => templates.map(templa
   }
   demand(!Object.values(state.events).some(other => other.records.some(item => item.event.id === template.id)), 'Event ID already used', 'id_conflict')
   const sequence = validateSequence(String(BigInt(stream.sequence) + 1n))
+  if (template.sequence !== undefined) demand(template.sequence === sequence, 'Event sequence was already allocated or is stale', 'sequence_gap')
   const event = validateContract('event', { ...template, sequence })
   stream.sequence = sequence
   stream.records.push({ event: copy(event), sha256: contentDigest(event), committedAt: now, recipients: [...new Set(recipients)].sort(), acknowledgedBy: [] })
@@ -39,6 +41,7 @@ const applyTransition = (state, { target, owner, expectedRevision, patch }) => {
   const key = keyOf({ target, owner })
   const aggregate = state.aggregates[key]
   demand(aggregate && aggregate.revision === expectedRevision, 'Application revision changed', 'stale_state')
+  demand(aggregate.target.workspaceId === target.workspaceId, 'Application workspace changed', 'workspace_denied')
   demand(patch && Object.keys(patch).every(name => ['state', 'runId', 'data'].includes(name)), 'Invalid application patch')
   if (patch.state !== undefined) demand(STATES.includes(patch.state) && patch.state !== 'absent', 'Invalid application state')
   if (patch.runId !== undefined && patch.runId !== null) validateContract('uuid', patch.runId)

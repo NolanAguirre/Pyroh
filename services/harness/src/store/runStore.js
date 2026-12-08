@@ -8,6 +8,7 @@ const { genId, loadSession } = require('./sessionRecord')
 const { writePromptFile, persistRecordPrompt, readRecordPrompt, readRecordPromptAsync } = require('./recordPrompt')
 const { isDelegatedChild, detachDelegation } = require('./delegationBoundary')
 const { writeRun } = require('./runLifecycle')
+const { recoverNativeOutbox } = require('../distributed/storage/native')
 
 const createRun = (sessionId, { mode, prompt, images, promptProvenance, handoff, plugin, delegationDelivery, queuedMessage, localCommand, userSentAt }, writeDir) => {
   const prepared = require('./promptAutomations').prepare(sessionId, require('../prompt/provenance').supplied(prompt, promptProvenance), writeDir)
@@ -74,8 +75,10 @@ const createRun = (sessionId, { mode, prompt, images, promptProvenance, handoff,
   return run
 }
 
-const loadRun = (sessionId, runId, writeDir) =>
-  readJson(paths.runFile(sessionId, runId, writeDir), null)
+const loadRun = (sessionId, runId, writeDir) => {
+  const file = paths.runFile(sessionId, runId, writeDir)
+  return recoverNativeOutbox({ file, record: readJson(file, null), writeDir, kind: 'run' })
+}
 
 const listRuns = (sessionId, writeDir) => {
   const dir = paths.runsDir(sessionId, writeDir)

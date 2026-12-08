@@ -178,6 +178,8 @@ const runDaemon = async ({ sessionId, runId, action, mode }) => {
         sessionIds: [sessionId, session.parentSessionId].filter(Boolean),
       }))
       .catch(err => logLine(`child recovery failed: ${formatError(err)}`))
+      .then(() => require('./epicScheduler').pump())
+      .catch(err => logLine(`epic recovery failed: ${formatError(err)}`))
       .then(() => Promise.all([runLifecycle.flush(writeDir), require('../store/questionLifecycle').flush(writeDir)]
         .map(pending => pending.catch(err => {
           logLine(`lifecycle publication failed: ${formatError(err)}`)
@@ -265,6 +267,7 @@ const runDaemon = async ({ sessionId, runId, action, mode }) => {
       images: sourceRun?.images,
       promptProvenance: sourceRun?.promptProvenance,
       outputSchema: sourceRun?.outputSchema,
+      ...(session.epicJob ? { delegationEligible: false } : {}),
       ...(['session-summarizer', 'harness-briefing'].includes(session.internalRole) ? {
         tools: [],
         delegationEligible: false,

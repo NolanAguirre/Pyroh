@@ -12,8 +12,10 @@ const makeReceipt = (command, outcome, reason, now) => validateContract('receipt
 })
 const changeReceipt = (state, entry, outcome, reason, now, extra = {}) => {
   const previous = entry.receipt
+  now = Math.max(now, previous.updatedAt + 1)
   demand(!terminal(previous) && OUTCOME_TRANSITIONS[previous.outcome].includes(outcome), 'Invalid receipt transition', 'id_conflict')
   entry.receipt = validateContract('receipt', { ...previous, ...extra, outcome, reason, at: now, updatedAt: now })
+  entry.acknowledgedBy = []
   if (terminal(entry.receipt)) entry.terminalAt = now
   receiptEvent(state, entry, now)
   return entry.receipt
@@ -29,13 +31,14 @@ const retainCancellation = (state, command, now) => {
   demand(!previous || previous.intent.commandSha256 === intent.commandSha256, 'Cancellation identity conflict', 'id_conflict')
   return state.cancellations[key] ||= { intent, clearedBy: null }
 }
-const blockingCancellation = (state, command) => Object.values(state.cancellations).find(({ intent, clearedBy }) => {
+const blockingCancellation = (state, command) => Object.values(state.cancellations).filter(({ intent, clearedBy }) => {
   if (clearedBy || keyOf(intent) !== keyOf(command) || ['stop', 'cancel', 'status'].includes(command.type)) return false
   const scope = intent.scope
   if (scope.kind === 'command') return scope.commandId === command.id
   if (scope.kind === 'run') return scope.runId === (command.payload.runId || command.target.runId)
   return scope.sessionId === command.target.sessionId
-})
+}).sort((a, b) => Number(a.intent.scope.kind === 'session') - Number(b.intent.scope.kind === 'session') ||
+  b.intent.recordedAt - a.intent.recordedAt || b.intent.commandId.localeCompare(a.intent.commandId))[0]
 const commandEntry = (state, issuerPeerId, commandId) => {
   validateContract('uuid', issuerPeerId)
   validateContract('uuid', commandId)
@@ -48,6 +51,8 @@ const admissionFailure = (state, command) => {
   const other = Object.values(state.aggregates).find(item => item.target.sessionId === command.target.sessionId)
   if (other && other.owner.peerId !== command.owner.peerId) return 'wrong_owner'
   if (other && other.owner.epoch !== command.owner.epoch) return 'stale_epoch'
+  if (aggregate && aggregate.target.workspaceId !== command.target.workspaceId) return 'workspace_denied'
+  if (aggregate && !same(aggregate.ancestry, command.ancestry)) return 'id_conflict'
   if (command.type === 'spawn') return aggregate && aggregate.state !== 'absent' ? 'stale_state' : null
   if (!aggregate) return 'stale_state'
   if (command.expected.state !== null && aggregate.state !== command.expected.state) return 'stale_state'
@@ -55,7 +60,7 @@ const admissionFailure = (state, command) => {
   return null
 }
 
-const createCommands = ({ transaction, peerId, identities }) => {
+const createCommands = ({ transaction, peerId, identities, writeDir, verifyNativeProof }) => {
   const submitCommand = ({ command, recipients }) => {
     validateContract('command', command)
     demand(command.issuer.peerId === peerId, 'Only the local issuer can submit commands', 'untrusted_peer')
@@ -154,12 +159,27 @@ const createCommands = ({ transaction, peerId, identities }) => {
         changeReceipt(state, current, 'rejected', failure, now)
         return { receipt: current.receipt, intent: null, dispatch: false }
       }
-      const refs = require('../identity/access').commandReferences(command)
+      const refs = require('../identity/access').commandRequest(command).refs
       demand(contentReady || refs.length === 0, 'Referenced content must be durably materialized', 'content_pending')
       demand(typeof kind === 'string' && kind.length > 0 && kind.length <= 128, 'Effect kind required')
-      validateContract('nativeSpawn', native)
-      if (command.native) demand(same(native, command.native), 'Native reservation changed', 'id_conflict')
+      demand(native && Object.keys(native).every(key => ['protocol', 'requestId', 'sessionId', 'runId'].includes(key)), 'Invalid native reservation')
+      validateContract('localId', native.requestId)
+      validateContract('localId', native.sessionId)
+      if (native.runId !== null) validateContract('localId', native.runId)
+      if (native.protocol !== undefined) demand(native.protocol === 'native_spawn_v1', 'Invalid native reservation protocol')
+      if (command.native) demand(native.requestId === command.native.requestId && native.sessionId === command.native.sessionId &&
+        native.runId === command.native.runId, 'Native reservation changed', 'id_conflict')
       const key = commandKey(command)
+      const logicalEffect = delivery ? delivery.key : key
+      const reservationKeys = [`native:${native.sessionId}:${native.requestId}`]
+      const newRunId = command.payload.runId || command.payload.continuationRunId
+      if (newRunId && ['spawn', 'follow_up', 'resume', 'rekickoff', 'deliver_result'].includes(command.type)) {
+        reservationKeys.push(`run:${command.target.sessionId}:${newRunId}`)
+      }
+      for (const reservationKey of reservationKeys) {
+        demand(!state.reservations[reservationKey] || state.reservations[reservationKey] === logicalEffect,
+          'Native request or run is already reserved by another logical effect', 'id_conflict')
+      }
       let aggregate = state.aggregates[keyOf(command)]
       if (!aggregate) {
         aggregate = state.aggregates[keyOf(command)] = { target: copy(command.target), owner: copy(command.owner), ancestry: copy(command.ancestry),
@@ -170,6 +190,7 @@ const createCommands = ({ transaction, peerId, identities }) => {
       const intent = { id: randomUUID(), key, kind, native: copy(native), state: 'reserved', reservedAt: now,
         dispatchedAt: null, completedAt: null, invalidation: null, acknowledgeCancellationId: acknowledges ? cancel.intent.commandId : null }
       current.effectIntent = intent
+      for (const reservationKey of reservationKeys) state.reservations[reservationKey] = logicalEffect
       aggregate.activeEffect = key
       if (delivery) delivery.effectKey = key
       changeReceipt(state, current, 'executing', 'none', now, { nativeRequestId: native.requestId, nativeRunId: native.runId,
@@ -230,8 +251,26 @@ const createCommands = ({ transaction, peerId, identities }) => {
     // receipt itself remains authoritative for whether launch/effect happened.
     demand(proof.nativeRequestId === intent.native.requestId && proof.nativeRunId === intent.native.runId &&
       typeof proof.reference === 'string' && proof.reference.length > 0, 'Native proof changed reservation', 'id_conflict')
+    if (intent.native.protocol === 'native_spawn_v1' || entry.command.native) {
+      const record = require('../../harness/spawnRecord').readReceipt({ version: 1,
+        requestId: intent.native.requestId, sessionId: intent.native.sessionId }, writeDir)
+      demand(record && record.reply && contentDigest(record) === proof.sha256 &&
+        proof.reference === `native_spawn_v1:${intent.native.sessionId}:${intent.native.requestId}`, 'Native spawn receipt did not verify', 'execution_uncertain')
+      demand(outcome === 'applied' ? record.reply.ok === true : record.reply.ok === false, 'Native spawn outcome conflicts with receipt', 'id_conflict')
+    } else {
+      // Controls and queued input keep their existing native receipt formats.
+      // Their owning runtime card must verify those receipts before completion.
+      demand(typeof verifyNativeProof === 'function' && verifyNativeProof(proof, copy(intent), copy(entry.command)) === true,
+        'Native application receipt verifier is not configured or failed', 'execution_uncertain')
+    }
     if (outcome === 'rejected') demand(proof.noEffect === true, 'Uncertain execution cannot be rejected', 'execution_uncertain')
     const now = Date.now()
+    if (outcome === 'applied' && ['spawn', 'follow_up', 'resume', 'rekickoff', 'deliver_result'].includes(entry.command.type) && reason !== 'result_suppressed') {
+      const runId = entry.command.payload.runId || entry.command.payload.continuationRunId
+      demand(transition && (transition.patch?.runId === runId && transition.patch?.state && transition.patch.state !== 'absent' ||
+        ['follow_up', 'deliver_result'].includes(entry.command.type) && proof.queued === true && transition.patch?.data !== undefined),
+      'Execution completion must commit the new run or its verified native queue reservation')
+    }
     if (transition) {
       demand(keyOf(transition) === keyOf(entry.command), 'Completion transition changed aggregate')
       applyTransition(state, transition)
@@ -244,7 +283,8 @@ const createCommands = ({ transaction, peerId, identities }) => {
     state.aggregates[keyOf(entry.command)].activeEffect = null
     if (outcome === 'applied' && intent.acknowledgeCancellationId) {
       for (const cancellation of Object.values(state.cancellations)) {
-        if (keyOf(cancellation.intent) === keyOf(entry.command) && cancellation.intent.commandId === intent.acknowledgeCancellationId) {
+        if (keyOf(cancellation.intent) === keyOf(entry.command) && cancellation.intent.scope.kind === 'session' &&
+          cancellation.intent.recordedAt <= intent.reservedAt && !cancellation.clearedBy) {
           cancellation.clearedBy = entry.command.id
         }
       }
@@ -265,14 +305,33 @@ const createCommands = ({ transaction, peerId, identities }) => {
     if (entry.receipt.outcome !== 'pending') changeReceipt(state, entry, 'pending', 'execution_uncertain', Date.now())
     return { receipt: entry.receipt, intent: entry.effectIntent }
   })
+  const applyStatus = ({ issuerPeerId, commandId }) => {
+    const entry = transaction(state => commandEntry(state, issuerPeerId, commandId))
+    demand(entry.direction === 'inbound' && entry.command.type === 'status', 'Status command required')
+    if (terminal(entry.receipt)) return { receipt: entry.receipt, snapshot: entry.statusSnapshot || null }
+    return identities.withAuthorizedEffect(entry.ticketId, entry.command, () => transaction(state => {
+      const current = commandEntry(state, issuerPeerId, commandId)
+      if (terminal(current.receipt)) return { receipt: current.receipt, snapshot: current.statusSnapshot || null }
+      const now = Date.now()
+      const time = commandTimeOutcome(current.command, { now, clockOffsetMs: current.clockOffsetMs })
+      const failure = admissionFailure(state, current.command)
+      if (time || failure) changeReceipt(state, current, time?.outcome || 'rejected', time?.reason || failure, now)
+      else {
+        current.statusSnapshot = copy(state.aggregates[keyOf(current.command)])
+        changeReceipt(state, current, 'applied', 'none', now)
+      }
+      return { receipt: current.receipt, snapshot: current.statusSnapshot || null }
+    }))
+  }
   const getReceipt = ({ issuerPeerId, commandId }) => transaction(state => state.commands[`${issuerPeerId}:${commandId}`]?.receipt || null)
   const listCommands = options => transaction(state => page(Object.values(state.commands), options))
   const listRecoverableEffects = options => transaction(state => page(Object.values(state.commands)
     .filter(entry => entry.effectIntent && !terminal(entry.receipt)), options))
   const listCancellations = options => transaction(state => page(Object.values(state.cancellations), options))
-  const acknowledgeReceipt = ({ issuerPeerId, commandId, recipient }) => transaction(state => {
+  const acknowledgeReceipt = ({ issuerPeerId, commandId, recipient, receipt }) => transaction(state => {
     const entry = commandEntry(state, issuerPeerId, commandId)
     demand(entry.recipients.includes(recipient), 'Unknown receipt recipient')
+    demand(same(entry.receipt, receipt), 'Receipt acknowledgement is stale', 'stale_state')
     if (!entry.acknowledgedBy.includes(recipient)) entry.acknowledgedBy.push(recipient)
     return entry.receipt
   })
@@ -306,7 +365,33 @@ const createCommands = ({ transaction, peerId, identities }) => {
       return affected
     })
   }
-  return { submitCommand, acceptCommand, reserveEffect, dispatchEffect, completeEffect, markUncertain,
+  // The lifecycle commit precedes finishing the identity ticket. A crash in
+  // between is repairable and never revives the effect. Keep this lock order:
+  // identity -> lifecycle for effects, never identity inside a lifecycle lock.
+  const finishAuthorization = receipt => {
+    if (!receipt || !terminal(receipt)) return
+    const entry = transaction(state => state.commands[`${receipt.issuerPeerId}:${receipt.commandId}`] || null)
+    if (!entry?.ticketId || entry.authorizationFinishedAt) return
+    identities.finishAuthorization({ ticketId: entry.ticketId,
+      outcome: receipt.outcome === 'applied' ? 'applied' : receipt.outcome === 'cancelled' ? 'cancelled' : 'failed' })
+    transaction(state => {
+      const current = state.commands[`${receipt.issuerPeerId}:${receipt.commandId}`]
+      if (current) current.authorizationFinishedAt = Date.now()
+    })
+  }
+  const settle = operation => args => {
+    const result = operation(args)
+    finishAuthorization(result.receipt || result)
+    return result
+  }
+  const reconcileAuthorizations = () => {
+    const receipts = transaction(state => Object.values(state.commands).filter(entry => entry.ticketId &&
+      !entry.authorizationFinishedAt && terminal(entry.receipt)).map(entry => entry.receipt))
+    receipts.forEach(finishAuthorization)
+    return { finished: receipts.length }
+  }
+  return { submitCommand, acceptCommand: settle(acceptCommand), reserveEffect: settle(reserveEffect),
+    dispatchEffect, completeEffect: settle(completeEffect), markUncertain, applyStatus: settle(applyStatus), reconcileAuthorizations,
     getReceipt, listCommands, listRecoverableEffects, listCancellations, acknowledgeReceipt, reconcileInvalidations }
 }
 

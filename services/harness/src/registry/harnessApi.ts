@@ -96,6 +96,12 @@ export const makeHarnessApi = (workspace: Workspace, source?: Session): HarnessA
         return harnessModule().forkSession(sessionId, prompt, forkRetryKey, promptProvenance, images, target)
       },
     },
+    epics: {
+      prepare: (sessionId, runId, ready) => {
+        loadSession(sessionId)
+        return require('../harness/epicScheduler').prepare(sessionId, runId, ready)
+      },
+    },
     runs: {
       inspect: inspectRun,
       await: awaitRun,
