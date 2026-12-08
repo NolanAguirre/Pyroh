@@ -35,7 +35,16 @@ const normalizeModels = rows => {
       name: `Claude ${row.value[0].toUpperCase()}${row.value.slice(1)} (automatic: ${id})`
     })
   }
-  if (!versions.size) throw discoveryError()
+  // Keep the active legacy model selectable when the CLI picker omits it.
+  if (!versions.has('claude-opus-5')) versions.set('claude-opus-5', {
+    id: 'claude:claude-opus-5',
+    name: 'Claude Opus 5 (claude-opus-5)',
+    provider: 'claude',
+    context_window: null,
+    reasoning_efforts: [],
+    supports_reasoning_effort: false,
+    attachment_kinds: ['text']
+  })
   return [...versions.values(), ...aliases.values()]
 }
 

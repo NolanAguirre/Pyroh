@@ -93,7 +93,9 @@ const createReplayTokenizer = () => {
     const identity = identify(model)
     const hash = fingerprint(text)
     const key = `${identity.version}:${identity.encoding}:${serialization}:${hash}`
-    if (unavailable) return { tokens: null, fingerprint: hash, identity }
+    // Without a tokenizer, about four characters per token keeps estimates available.
+    const rough = Math.ceil(text.length / 4)
+    if (unavailable) return { tokens: rough, fingerprint: hash, identity }
     if (!cache.has(key)) {
       try {
         if (!encoders.has(identity.encoding)) encoders.set(identity.encoding, library.getEncoding(identity.encoding))
@@ -101,7 +103,7 @@ const createReplayTokenizer = () => {
         cache.set(key, encoders.get(identity.encoding).encode(text, [], []).length)
       } catch (error) {
         unavailable = `Tokenization failed: ${error.message}`
-        return { tokens: null, fingerprint: hash, identity: { ...identity, unavailable } }
+        return { tokens: rough, fingerprint: hash, identity: { ...identity, unavailable } }
       }
     }
     return { tokens: cache.get(key), fingerprint: hash, identity }

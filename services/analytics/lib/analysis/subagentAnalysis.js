@@ -18,7 +18,10 @@ const field = (object, names) => {
 }
 const sum = (values) => values.every(value => value !== null)
   ? values.reduce((total, value) => total + value, 0) : null
-const fmt = (value) => number(value) ? `${value.toLocaleString('en-US')} tokens` : 'unavailable'
+// Report values are rough estimates, so any nonnegative amount is usable.
+const amount = (value) => Number.isFinite(value) && value >= 0
+const count = (value) => amount(value) ? Math.round(value).toLocaleString('en-US') : 'unknown'
+const fmt = (value) => amount(value) ? `${count(value)} tokens` : 'unavailable'
 
 // Do not use normalizeUsage's missing-field zero defaults for coverage claims.
 // These providers' adapters store inclusive input; Codex reasoning is in output.
@@ -33,8 +36,7 @@ const measuredUsage = (usage, provider) => {
   const fresh = inclusiveInput && input !== null && cacheRead !== null && cacheRead <= input
     ? input - cacheRead : null
   const reportedTotal = field(usage, ['totalTokens', 'total_tokens', 'total'])
-  const total = provider === 'cursor' ? sum([input, output])
-    : reportedTotal ?? (['codex', 'claude'].includes(provider) ? sum([input, output]) : null)
+  const total = provider === 'cursor' ? sum([input, output]) : reportedTotal ?? sum([input, output])
   return { input, output, cacheRead, cacheWrite, fresh, reasoning, total }
 }
 
@@ -382,24 +384,26 @@ const analyzeSubagents = async (sessionId, rawAssumptions = '') => {
   fs.mkdirSync(destination, { recursive: true })
   const artifact = path.join(destination, `subagent-replay-${data.cutoff}.json`)
   fs.writeFileSync(artifact, `${JSON.stringify(replay, null, 2)}\n`)
-  const measured = replay.measured.combined.total
-  const withSubagents = measured.runs > 0 && number(measured.value) ? measured.value : null
-  const withoutSubagents = replay.replayTurns.length > 0 && number(replay.estimate.total.estimate)
-    ? replay.estimate.total.estimate : null
+  const measured = replay.measured.combined
+  const estimate = replay.estimate
+  const replayed = replay.replayTurns.length
+  const withSubagents = measured.total.runs > 0 && amount(measured.total.value) ? measured.total.value : null
+  const withoutSubagents = replayed > 0 && amount(estimate.total.estimate) ? estimate.total.estimate : null
   const difference = withSubagents !== null && withoutSubagents !== null
     ? withoutSubagents - withSubagents : null
   const conclusion = difference === null ? 'Cannot compare: a token total is unavailable.'
     : `Replay difference (without minus with): ${difference > 0 ? '+' : difference < 0 ? '-' : ''}${fmt(Math.abs(difference))}.`
+  const detail = (input, output, requests) => `(${count(input)} input, ${count(output)} output, about ${count(requests)} requests)`
   const lines = [
-    `With subagents (measured): ${fmt(withSubagents)}`,
-    `Without subagents (rebuilt transcript estimate): ${fmt(withoutSubagents)}`,
+    `With subagents (measured): ${fmt(withSubagents)} ${detail(measured.input.value, measured.output.value, measured.requests.value)}`,
+    `Without subagents (rebuilt transcript estimate): ${fmt(withoutSubagents)} ${detail(estimate.input.estimate, estimate.output.estimate, replayed)}`,
     '',
     conclusion,
-    `Replayed requests: ${replay.replayTurns.length.toLocaleString('en-US')}`,
     ...(number(replay.removed?.turns) ? [`Removed requests: ${replay.removed.turns.toLocaleString('en-US')}`] : []),
     '',
-    'Estimate: rebuild one coordinator conversation from recorded messages and tool calls, removing delegation overhead. Count the retained context at each remaining request and generated output once. Earlier content costs input tokens again whenever a later request includes it. Measured usage includes cached input; this compares tokens, not money.',
+    'Estimate: rebuild one coordinator conversation from recorded messages and tool calls, removing delegation overhead. Count the retained context at each remaining request and generated output once. Earlier content costs input tokens again whenever a later request includes it. Measured usage includes cached input; this compares tokens, not money. All counts are rough.',
   ]
+  if (withSubagents !== null && !measured.total.complete) lines.push('', `Measured usage is partial: ${count(measured.total.coveredRuns)} of ${count(measured.total.runs)} located runs recorded usage. The measured total is a lower bound.`)
   if (withoutSubagents !== null && !replay.coverage.complete) lines.push('', 'Missing or uncertain evidence limits this replay. The difference does not establish that delegation saved tokens.')
   lines.push('', `[Full details (JSON)](${artifact})`)
   return { report: lines.join('\n'), artifact }

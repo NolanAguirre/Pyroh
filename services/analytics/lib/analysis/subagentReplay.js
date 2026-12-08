@@ -533,13 +533,13 @@ const createSubagentReplay = (data, assumptions = {}) => {
   const rough = value => known(value) ? value : 0
   const weighted = (block, model, weights, output = false) => {
     const allocation = weights.get(block.id)
-    const fitted = known(allocation?.tokens)
-    if (fitted && (allocation.model === model || !allocation.visible)) return allocation.tokens
+    const allocated = known(allocation?.tokens)
+    if (allocated && (allocation.model === model || !allocation.visible)) return allocation.tokens
     const count = output ? tokenizer.output([block], model).tokens : tokenizer.request([block], model).tokens
     const empty = output ? 0 : tokenizer.request([], model).tokens
     const raw = count === null || empty === null ? null : Math.max(0, count - empty)
     // An unfitted block keeps its tokenizer count, an uncounted block its fitted mass.
-    if (!fitted) return rough(raw)
+    if (!allocated) return rough(raw)
     if (raw === null) return allocation.tokens
     return Math.max(0, Math.round(allocation.tokens * raw / allocation.visible))
   }
@@ -617,12 +617,12 @@ const createSubagentReplay = (data, assumptions = {}) => {
       cachedAtoms = new Map()
       cacheResetReason = 'model-change'
     }
-    const atoms = new Map([...opaqueAtoms].map(([key, tokens]) => [`opaque:${key}`, tokens]))
-    for (const block of retainedHistory) atoms.set(block.id, weighted(block, action.targetModel, replayWeights))
-    const requestInput = sum([...atoms.values()])
-    const cacheRead = requestInput === null ? null : sum([...atoms].map(([key, tokens]) =>
-      !cachedAtoms.has(key) ? 0 : known(cachedAtoms.get(key)) ? Math.min(tokens, cachedAtoms.get(key)) : tokens === 0 ? 0 : null))
-    const fresh = requestInput === null || cacheRead === null ? null : Math.max(0, requestInput - cacheRead)
+    const atoms = new Map([...opaqueAtoms].map(([key, tokens]) => [`opaque:${key}`, rough(tokens)]))
+    for (const block of retainedHistory) atoms.set(block.id, rough(weighted(block, action.targetModel, replayWeights)))
+    const requestInput = Math.round(rough(sum([...atoms.values()])))
+    const cacheRead = Math.min(requestInput, Math.round(rough(sum([...atoms].map(([key, tokens]) =>
+      cachedAtoms.has(key) ? Math.min(tokens, rough(cachedAtoms.get(key))) : 0)))))
+    const fresh = requestInput - cacheRead
     const cache = { assumed: true, inputIncludesCache: true, previousTurnId: previousRequestId,
       resetReason: cacheResetReason, cacheRead, fresh,
       status: cacheRead === null || fresh === null ? 'unavailable' : 'estimated' }
@@ -633,8 +633,8 @@ const createSubagentReplay = (data, assumptions = {}) => {
     cacheResetReason = null
     const outputContributions = generated.map(block => ({ turnId: turn.id, blockId: block.id,
       tokens: weighted(block, action.targetModel, fitted.outputWeights, true), synthetic: false }))
-    const opaqueOutput = turn.fitting ? turn.fitting.unattributedOutput : 0
-    const responseOutput = sum([...outputContributions.map(item => item.tokens), opaqueOutput])
+    const opaqueOutput = rough(turn.fitting?.unattributedOutput)
+    const responseOutput = Math.round(rough(sum([...outputContributions.map(item => rough(item.tokens)), opaqueOutput])))
     if (opaqueOutput > 0) gap('Unattributed measured output is retained on the surviving request, without inventing visible text or assuming its later context retention.', { turnId: turn.id, tokens: opaqueOutput })
     if (!turn.blocks.length) gap('Recorded request has no captured generated content. Its fitted measured usage is retained without fabricated text.', { turnId: turn.id })
     if (request.identity.approximation) gap('Coordinator model uses a proxy tokenizer, so content weights are approximate.', { turnId: turn.id, model: action.targetModel })
@@ -688,18 +688,32 @@ const createSubagentReplay = (data, assumptions = {}) => {
   const cacheRead = range(sum(estimates.map(item => item.cacheRead.estimate)), 0, false)
   const fresh = range(sum(estimates.map(item => item.fresh.estimate)), 0, false)
   const total = range(sum([input.estimate, output.estimate]), 0, false)
-  const baseline = group => Object.fromEntries(['input', 'output', 'cacheRead', 'cacheWrite', 'fresh', 'reasoning', 'total', 'requests'].map(field => {
+  const usageFields = ['input', 'output', 'cacheRead', 'cacheWrite', 'fresh', 'reasoning', 'total', 'requests']
+  // Exact request counts need reconciled evidence. Otherwise count the recovered response boundaries.
+  const recovered = new Map()
+  for (const turn of evidence.turns) {
+    const key = `${turn.sessionId}:${turn.runId}`
+    recovered.set(key, (recovered.get(key) || 0) + 1)
+  }
+  const measuredRows = group => group.flatMap(agent => agent.rows.map(row => known(row.requests) ? row : { ...row,
+    requests: recovered.get(`${row.sessionId}:${row.id}`) ?? (row.input > 0 || row.output > 0 ? null : 0), requestsEstimated: true }))
+  // Rough totals sum the runs with recorded usage. Coverage counts show what is left out.
+  const baseline = group => Object.fromEntries(usageFields.map(field => {
     const values = group.map(row => row[field])
-    return [field, { value: sum(values), knownSubtotal: values.reduce((sum, value) => sum + (known(value) ? value : 0), 0),
-      coveredRuns: values.filter(known).length, runs: values.length }]
+    const coveredRuns = values.filter(known).length
+    const knownSubtotal = values.reduce((subtotal, value) => subtotal + (known(value) ? value : 0), 0)
+    return [field, { value: coveredRuns || !values.length ? knownSubtotal : null, knownSubtotal,
+      coveredRuns, runs: values.length, complete: coveredRuns === values.length,
+      ...(field === 'requests' ? { estimatedRuns: group.filter(row => row.requestsEstimated && known(row.requests)).length } : {}) }]
   }))
   const missingUsage = data.warnings.some(reason => /Linked child .*unlocated|Linked run .*missing|Source session .*unlocated|Parent run .*missing|Run metadata missing|Incomplete records|Run index unavailable|Unlocated child spawn/i.test(reason))
-  const measured = { coordinator: baseline(data.agents.filter(agent => agent.depth === 0).flatMap(agent => agent.rows)),
-    descendants: baseline(data.agents.filter(agent => agent.depth > 0).flatMap(agent => agent.rows)),
-    combined: baseline(data.agents.flatMap(agent => agent.rows)) }
+  const measured = { coordinator: baseline(measuredRows(data.agents.filter(agent => agent.depth === 0))),
+    descendants: baseline(measuredRows(data.agents.filter(agent => agent.depth > 0))),
+    combined: baseline(measuredRows(data.agents)) }
   if (missingUsage) {
+    // Unlocated work is absent from the subtotal, so the totals are lower bounds.
     for (const group of [measured.descendants, measured.combined]) {
-      for (const field of Object.values(group)) field.value = null
+      for (const field of Object.values(group)) field.complete = false
     }
   }
   const measuredTotal = measured.combined.total.value
@@ -719,9 +733,10 @@ const createSubagentReplay = (data, assumptions = {}) => {
   const gapReasons = [...new Set(gaps.map(item => item.reason))].map(reason => ({ reason,
     count: gaps.filter(item => item.reason === reason).length }))
   return freeze({ version: 4, cutoff: data.cutoff, sourceSessionId: root?.id || null,
-    measured, finalAnswer, measuredRuns: data.agents.flatMap(agent => agent.rows.map(row => ({ sessionId: row.sessionId, runId: row.id,
+    measured, finalAnswer, measuredRuns: measuredRows(data.agents).map(row => ({ sessionId: row.sessionId, runId: row.id,
       provider: row.provider, model: row.model, source: row.usageSource, status: row.status,
-      usage: Object.fromEntries(['input', 'output', 'cacheRead', 'cacheWrite', 'fresh', 'reasoning', 'total', 'requests'].map(field => [field, row[field]])) }))),
+      requestsEstimated: Boolean(row.requestsEstimated),
+      usage: Object.fromEntries(usageFields.map(field => [field, row[field]])) })),
     estimate: { input, output, total, difference, cacheRead, fresh, cachingAssumption,
       inputIncludesCache: true, cacheAssumed: true, cacheResets,
       scope: 'Same recorded work and tools in one coordinator conversation. Original individual sessions are fitted to measured input and active context before overhead removal and insertion.' },
@@ -729,14 +744,14 @@ const createSubagentReplay = (data, assumptions = {}) => {
       excludedRequests: 0, input, output, total, difference, replayTurns: estimates,
       assumption: 'Compatibility view of the primary fitted replay. Allocated requests are necessary for reconstruction and are not silently excluded.' } },
     coverage: { complete: estimates.length > 0 && !gaps.length && estimates.every(item => item.supported && item.output.upper !== null), gaps, gapReasons, unplacedSessions: unplaced,
-      cutoff: data.cutoff, measuredUsageComplete: measured.combined.total.value !== null && !data.warnings.length,
+      cutoff: data.cutoff, measuredUsageComplete: measured.combined.total.complete && !data.warnings.length,
       firstUnsupportedTurn: estimates.find(item => !item.supported || item.output.upper === null)?.turnId || null },
     confidenceCounts: Object.fromEntries(['measured', 'inferred', 'allocated'].map(confidence => [confidence,
       evidence.turns.filter(turn => turn.confidence === confidence).length])),
     removed: { blocks: [...dispositions.values()].filter(item => item.action === 'remove').length,
       turns: [...turnDispositions.values()].filter(item => item.action === 'remove').length,
       estimatedDelegationTurns: removedOverheadTurns },
-    ordering: { policy: 'Original transcript order, recursively insert each child immediately after its spawn call. Siblings use creation time then session ID. Missing anchors are explicit gaps.',
+    ordering: { policy: 'Original transcript order, recursively insert each child immediately after its spawn call. Siblings use creation time then session ID. A child without a spawn call follows the last parent block recorded before it started. A child with no parent blocks is appended after the coordinator work.',
       insertions: [...insertions.values()].flat(), actions: ordered.map((action, index) => ({ ...action, index })) },
     tokenizer: { identities: tokenizer.identities(), cachedRequestsAndOutputs: tokenizer.cacheSize(),
       cacheKey: 'Content SHA-256 + encoding + tokenizer version + serialization version.' },
@@ -744,9 +759,11 @@ const createSubagentReplay = (data, assumptions = {}) => {
       cachingAssumption,
       'Rebuild the same recorded work as one sequential coordinator conversation. This does not claim an exact alternate execution.',
       'Measured combined usage remains the actual coordinator plus descendant usage, including its recorded cache metrics. Total input already includes cache, so total usage is input plus output without adding cache again.',
+      'Measured totals sum the runs with recorded usage. Runs without usage are left out and reported as coverage, so a partial total is a lower bound. Request counts are exact where reconciled and otherwise count recovered response boundaries.',
+      'Replay token counts are rough. A block without a fitted weight uses its tokenizer count, and an unrecoverable count adds nothing instead of voiding the total.',
       'Cumulative provider snapshots constrain input through within-scope nondecreasing deltas. Overlapping intervals, per-run totals and active context are fitted jointly across each original session. Unknown initial baselines and process resets are not treated as new request boundaries.',
       'Fit each original individual session before merging. Preserve recorded response identities, prompt/context boundaries and complete response metrics. Measured cumulative input and active-context snapshots drive grouping and nonnegative context allocation.',
-      'Recursively insert child work at captured spawn calls. Unplaced children remain explicit gaps, not guessed end-of-run insertions.',
+      'Recursively insert child work at captured spawn calls. Children without a captured spawn call are placed by start time or appended after the coordinator work, and remain explicit gaps.',
       'Captured transcript additions determine context growth weights. Fitted original context allocations are recalculated across retained prompts, generated messages and tool results at each surviving rewritten request.',
       'Generated output is charged once and enters context only after the request that generated it. Removing a handoff prompt does not erase earlier history.',
       'Captured system sections are deduplicated by section kind and content within user messages. Captured delegation policy sections are removed. Opaque context is retained separately because its redundancy cannot be proven.',
