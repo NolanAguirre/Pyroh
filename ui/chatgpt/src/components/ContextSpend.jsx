@@ -22,6 +22,7 @@ const ContextSpend = ({ metrics }) => {
         <span className="context-spend__total">Spent on this branch: {format(metrics?.usage?.total)} tokens</span>
       </span>
       {context?.status === 'estimate' && <span className="context-spend__note">{context.basedOnPreviousRequest ? 'Context from an earlier provider request' : 'Context estimated from the last provider request'}</span>}
+      {context?.status === 'unknown' && <span className="context-spend__note">No reliable per-request context measurement is available.</span>}
     </span>
   )
 }

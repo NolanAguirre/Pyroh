@@ -16,7 +16,7 @@ export const normalizeUsage = value => {
     input,
     output,
     cacheRead: count(usage.input_tokens_details?.cached_tokens),
-    cacheWrite: count(usage.input_tokens_details?.cache_write_tokens) ?? (Object.keys(writes).length ? sum([count(writes.ttl_30m_tokens), count(writes.ttl_12h_tokens)]) : null),
+    cacheWrite: count(usage.input_tokens_details?.cache_write_tokens) ?? count(usage.input_tokens_details?.cache_creation_tokens) ?? (Object.keys(writes).length ? sum([count(writes.ttl_30m_tokens), count(writes.ttl_12h_tokens)]) : null),
     reasoning: count(usage.output_tokens_details?.reasoning_tokens),
     total: sum([input, output]) ?? count(usage.total_tokens)
   })
@@ -44,6 +44,8 @@ const requestsFor = message => {
 
 const usageFor = message => {
   const raw = object(message.provider_response)
+  // Claude's terminal result already includes all internal requests, once.
+  if (raw.usage_scope === 'turn') return normalizeUsage(message.usage ?? raw.usage)
   if (Array.isArray(raw.tool_rounds) && raw.tool_rounds.length) {
     const requests = requestsFor(message)
     const usages = requests.map(request => normalizeUsage(request.usage))
@@ -52,6 +54,26 @@ const usageFor = message => {
     return sumUsage(usages)
   }
   return normalizeUsage(message.usage ?? raw.usage)
+}
+
+const contextRequestsFor = message => {
+  const raw = object(message.provider_response)
+  const claude = raw.provider === 'claude' || String(raw.model || raw.request_context?.model || '').startsWith('claude:') || String(raw.id || '').startsWith('claude_')
+  if (!claude) return requestsFor(message)
+  // CLI result usage covers the whole turn, including internal tool requests.
+  // Older turns did not retain per-request measurements and cannot supply context.
+  return Array.isArray(raw.context_requests) && raw.context_requests.length
+    ? raw.context_requests.filter(value => value && typeof value === 'object')
+    : [{ context_unavailable: true }]
+}
+
+const latestContext = candidates => {
+  for (const candidate of [...candidates].reverse()) {
+    const { request } = candidate
+    if (request.context_unavailable) return null
+    if (['completed', 'incomplete'].includes(request.status) && count(request.usage?.input_tokens) !== null && count(request.usage?.output_tokens) !== null) return candidate
+  }
+  return null
 }
 
 const resolveWindow = (model, metadata) => {
@@ -73,8 +95,9 @@ export const summarizeConversationUsage = ({ conversation, messages = [], inheri
   const inheritedAssistant = inherited.filter(message => message.role === 'assistant')
   const candidates = assistant.flatMap(message => requestsFor(message).map(request => ({ message, request })))
   const completed = candidates.filter(({ request }) => request.status === 'completed')
-  const latest = candidates.at(-1)
-  const measured = [...candidates].reverse().find(({ request }) => ['completed', 'incomplete'].includes(request.status) && count(request.usage?.input_tokens) !== null && count(request.usage?.output_tokens) !== null)
+  const contextCandidates = assistant.flatMap(message => contextRequestsFor(message).map(request => ({ message, request })))
+  const latest = contextCandidates.at(-1)
+  const measured = latestContext(contextCandidates)
   const model = measured?.request.model || conversation.model
   const providerWindow = count(measured?.request.context_window)
   const window = providerWindow > 0 ? { limit: providerWindow, limitSource: 'provider' } : resolveWindow(model, modelMetadata)
@@ -126,8 +149,12 @@ export const createUsage = (pool, { getInheritance, getModelMetadata } = {}) => 
         TO_JSONB(m)->>'source_message_id' AS source_message_id,
         JSONB_BUILD_OBJECT(
           'id', p.raw->'id', 'status', p.raw->'status', 'model', p.raw->'model',
+          'provider', COALESCE(m.provider_response->'provider', p.raw->'provider'),
+          'request_context', JSONB_BUILD_OBJECT('model', COALESCE(m.provider_response->'request_context'->'model', p.raw->'request_context'->'model')),
+          'context_requests', COALESCE(m.provider_response->'context_requests', p.raw->'context_requests'),
           'created_at', p.raw->'created_at', 'completed_at', p.raw->'completed_at',
           'context_window', p.raw->'context_window', 'usage', p.raw->'usage',
+          'usage_scope', COALESCE(m.provider_response->'usage_scope', p.raw->'usage_scope'),
           'tool_rounds', (
             SELECT JSONB_AGG(JSONB_BUILD_OBJECT(
               'id', r.value->'id', 'status', r.value->'status', 'model', r.value->'model',

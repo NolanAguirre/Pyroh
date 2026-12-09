@@ -10,16 +10,7 @@ import { createClaudeBridge } from './claude-bridge.js'
 import { claudeError, runClaudeProcess } from './claude-process.js'
 import { prepareClaudeInput, claudeReplayInstructions, claudeAssistantOutput, claudeToolName } from './claude-history.js'
 import { toolArguments, toolResultMetadata } from './tool-activity.js'
-
-const normalizeUsage = value => {
-  if (!value || typeof value !== 'object') return null
-  const number = key => Number.isSafeInteger(value[key]) && value[key] >= 0 ? value[key] : 0
-  const cached = number('cache_read_input_tokens')
-  const created = number('cache_creation_input_tokens')
-  const input = number('input_tokens') + cached + created
-  const output = number('output_tokens')
-  return { input_tokens: input, output_tokens: output, total_tokens: input + output, input_tokens_details: { cached_tokens: cached, cache_creation_tokens: created } }
-}
+import { createClaudeContextUsage, normalizeClaudeUsage } from './claude-usage.js'
 
 const canonicalArguments = value => {
   if (Array.isArray(value)) return value.map(canonicalArguments)
@@ -94,6 +85,7 @@ export const createClaude = ({ config, files }) => {
     const contextOutput = []
     const activity = []
     const rounds = []
+    const contextUsage = createClaudeContextUsage(model)
     const records = []
     const nativeCalls = new Map()
     const seenAssistant = new Set()
@@ -111,7 +103,7 @@ export const createClaude = ({ config, files }) => {
     let snapshotQueue = Promise.resolve()
     const update = () => {
       const snapshot = structuredClone({
-        raw: { id: runId, object: 'response', model, status: state, output: contextOutput, usage, request_context: requestContext, context_output: contextOutput, tool_activity: activity, tool_rounds: rounds },
+        raw: { id: runId, object: 'response', model, status: state, output: contextOutput, usage, usage_scope: 'turn', context_requests: contextUsage.snapshots(), request_context: requestContext, context_output: contextOutput, tool_activity: activity, tool_rounds: rounds },
         usage,
         status: state
       })
@@ -219,6 +211,7 @@ export const createClaude = ({ config, files }) => {
         return
       }
       if (event.type === 'control_request') throw claudeError('Claude requested interactive permission for an unavailable action', 'claude_permission_denied')
+      const contextChanged = contextUsage.observe(event)
       if (event.type === 'stream_event') {
         const partial = event.event
         if (partial?.type === 'message_start') {
@@ -229,6 +222,7 @@ export const createClaude = ({ config, files }) => {
           if (!currentMessageId || typeof partial.delta.text !== 'string') throw claudeError('Claude returned an invalid text delta', 'claude_protocol_error')
           await appendText(currentMessageId, partial.delta.text)
         }
+        if (contextChanged) await update()
         return
       }
       if (event.type === 'assistant') {
@@ -236,7 +230,10 @@ export const createClaude = ({ config, files }) => {
         if (!Array.isArray(message?.content)) throw claudeError('Claude returned an invalid assistant message', 'claude_protocol_error')
         const id = message.id || currentMessageId || `claude_message_${randomUUID()}`
         const fingerprint = createHash('sha256').update(JSON.stringify([id, message.content])).digest('hex')
-        if (seenAssistant.has(fingerprint)) return
+        if (seenAssistant.has(fingerprint)) {
+          if (contextChanged) await update()
+          return
+        }
         if (seenAssistant.size >= 512) throw claudeError('Claude message limit reached', 'claude_output_limit')
         seenAssistant.add(fingerprint)
         const output = claudeAssistantOutput(message)
@@ -266,7 +263,7 @@ export const createClaude = ({ config, files }) => {
       if (event.type === 'result') {
         if (terminal) throw claudeError('Claude returned more than one terminal result', 'claude_protocol_error')
         terminal = { subtype: event.subtype, isError: Boolean(event.is_error), denied: Array.isArray(event.permission_denials) && event.permission_denials.length > 0 }
-        usage = normalizeUsage(event.usage)
+        usage = normalizeClaudeUsage(event.usage)
         if (!terminal.isError && terminal.subtype === 'success' && typeof event.result === 'string' && event.result.trim()) {
           const id = lastTextMessageId || `claude_message_${randomUUID()}`
           await completeText(id, event.result)
@@ -318,12 +315,14 @@ export const createClaude = ({ config, files }) => {
       if (records.some(record => !record.result)) throw claudeError('Claude ended with an unfinished tool call', 'claude_stream_interrupted')
       if (!visibleText.trim()) throw claudeError('Claude returned no visible reply. Review tool activity before retrying', 'empty_response')
       state = 'completed'
+      contextUsage.finish(state)
       rounds.push({ id: runId, status: state, usage, completed_at: new Date().toISOString() })
       await update()
     } catch (error) {
       const cancelled = controller.signal.aborted || signal?.aborted
       controller.abort()
       state = cancelled ? 'interrupted' : 'failed'
+      contextUsage.finish(state)
       for (const record of records) {
         if (record.result) continue
         await saveResult(record, { ok: false, error: record.item.name === 'fetch' ? 'The web fetch was interrupted.' : 'The operation was interrupted. Read the file before retrying a write.' }, true).catch(() => {})
