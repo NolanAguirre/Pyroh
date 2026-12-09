@@ -62,6 +62,34 @@ const createKanban = () => {
     const { boardColumnByColumnId, ...item } = required(data.cardById, 'Item')
     return { ...item, boardId: boardColumnByColumnId.boardId }
   }
+  const getEpic = async ({ epicId, includeTasks = true, boardId }) => {
+    const data = await request(`query Epic($id: UUID!) {
+      allCards(condition: { id: $id, epic: true, parentId: null }, first: 1) {
+        nodes { ${itemDetails} }
+      }
+    }`, { id: epicId })
+    const { boardColumnByColumnId, ...item } = required(data.allCards.nodes[0], 'Epic')
+    const epic = { ...item, boardId: boardColumnByColumnId.boardId }
+    if (boardId && epic.boardId !== boardId.toLowerCase()) throw new Error('Epic does not belong to the specified board')
+    if (!includeTasks) return epic
+
+    const tasks = []
+    let next = { offset: 0 }
+    while (next) {
+      const result = await request(`query EpicTasks($id: UUID!, $offset: Int!) {
+        allCards(condition: { parentId: $id }, first: 100, offset: $offset, orderBy: [COLUMN_ID_ASC, POSITION_ASC, ID_ASC]) {
+          nodes { ${itemDetails} } ${pageFields}
+        }
+      }`, { id: epic.id, offset: next.offset })
+      const resultPage = page(result.allCards, next.offset, 100)
+      for (const { boardColumnByColumnId, ...task } of resultPage.items) {
+        const taskBoardId = boardColumnByColumnId.boardId
+        if (!boardId || taskBoardId === boardId.toLowerCase()) tasks.push({ ...task, boardId: taskBoardId })
+      }
+      next = resultPage.next
+    }
+    return { ...epic, tasks }
+  }
   const listItemComments = async ({ itemId, limit = 50, offset = 0 }) => {
     await getItem({ itemId })
     const data = await request(`query ItemComments($id: UUID!, $limit: Int!, $offset: Int!) {
@@ -228,7 +256,7 @@ const createKanban = () => {
   }
 
   return {
-    getWorkspaceKanban, listBoards, getBoard, getColumn, listColumns, searchItems, listItems, getItem, createItem, updateItem, moveItem, listEpics,
+    getWorkspaceKanban, listBoards, getBoard, getColumn, listColumns, searchItems, listItems, getItem, getEpic, createItem, updateItem, moveItem, listEpics,
     listItemComments, addItemComment,
     moveItemColumn: ({ itemId, columnId }) => mutate('moveCard', 'MoveCardInput',
       { cardId: itemId, targetColumnId: columnId, beforeCardId: null }, 'card', itemDetails),

@@ -39,6 +39,7 @@ const kanbanOperations = {
   kanban_delete_column: 'deleteColumn',
   kanban_list_items: 'listItems',
   kanban_get_item: 'getItem',
+  kanban_get_epic: 'getEpic',
   kanban_list_item_comments: 'listItemComments',
   kanban_add_item_comment: 'addItemComment',
   kanban_search_items: 'searchItems',

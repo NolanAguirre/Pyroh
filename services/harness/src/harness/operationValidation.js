@@ -57,6 +57,7 @@ const schemas = {
     limit, columnOffset: offset, itemOffset: offset,
   }),
   kanban_get_item: schema({ itemId: id }, ['itemId']),
+  kanban_get_epic: schema({ epicId: id, includeTasks: boolean }, ['epicId']),
   kanban_list_item_comments: schema({ itemId: id, ...pagination }, ['itemId']),
   kanban_add_item_comment: schema({
     itemId: id, body: { ...string, minLength: 1, maxLength: 20000, pattern: '\\S' }, authorName,
