@@ -133,7 +133,7 @@ const useSpeechSessionCommand = ({ draft, scope, onSubmitted, onNavigate, defaul
       const command = await resolveCommand()
       if (command.error) throw new Error(command.error)
       const pending = { text, workspace: command.workspace, session: null,
-        request: { id: crypto.randomUUID(), action: 'run', mode: command.mode, prompt: command.prompt },
+        request: { id: crypto.randomUUID(), action: 'run', mode: command.mode, prompt: command.prompt, speechToText: true },
       }
       // Persist before creation. An uncertain response must never create a second session on retry.
       update({ speech: true, pending })

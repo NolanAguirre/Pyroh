@@ -72,6 +72,9 @@ export const validatePromptProvenance = (value: unknown): PromptProvenance => {
   for (const key of ['text', 'originalText', 'rewrittenText', 'userItemId']) {
     if (input[key] !== undefined) string(input[key], `promptProvenance.${key}`)
   }
+  for (const key of ['speechToText', 'speechRewritten']) {
+    if (input[key] !== undefined && typeof input[key] !== 'boolean') throw validationError(`promptProvenance.${key} must be a boolean`)
+  }
   if (input.messageType !== undefined && input.messageType !== 'user' && input.messageType !== 'agent') throw validationError('invalid promptProvenance.messageType')
   return value as PromptProvenance
 }

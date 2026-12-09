@@ -460,6 +460,7 @@ const ChatWorkspace = ({ auth, setAuth, modelCatalog, workspaceId, defaultsVersi
 
   const dictation = useDictation({
     sessionId: conversation?.id || 'new',
+    deferRewrite: speechCommand.active,
     mode: `${accountId}:${workspaceId || '_default'}:${planEnabled}`,
     onFinal: (text, delivery) => {
       if (requests.current?.signal.aborted) return

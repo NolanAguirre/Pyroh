@@ -33,6 +33,8 @@ export interface PromptProvenance {
   promptAutomationId?: string
   originalText?: string
   rewrittenText?: string
+  speechToText?: boolean
+  speechRewritten?: boolean
   messageType?: 'user' | 'agent'
   userItemId?: string
 }

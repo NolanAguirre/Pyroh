@@ -44,6 +44,7 @@ const SpeechCommandPage = ({ embedded = false, workspaceId: selectedWorkspaceId,
   const dictation = useDictation({
     sessionId: DRAFT_KEY,
     mode: 'speech-commands',
+    deferRewrite: true,
     onFinal: (text, delivery) => {
       const current = draftRef.current
       const combined = current && !/\s$/.test(current) ? `${current} ${text}` : `${current}${text}`
