@@ -4,6 +4,7 @@ const os = require('node:os')
 const { createHash, randomUUID } = require('node:crypto')
 
 const VOICE_CACHE_DIR = process.env.VOICE_CACHE_DIR
+const MAX_MEMORY_BYTES = 32 * 1024 * 1024
 
 const canonical = value => {
   if (Array.isArray(value)) return value.map(canonical)
@@ -14,6 +15,21 @@ const canonical = value => {
 }
 
 const createSpeechCache = () => {
+  const memory = new Map()
+  let memoryBytes = 0
+  const remember = (key, audio) => {
+    if (audio.length > MAX_MEMORY_BYTES) return
+    if (memory.has(key)) memoryBytes -= memory.get(key).length
+    memory.delete(key)
+    memory.set(key, audio)
+    memoryBytes += audio.length
+    while (memoryBytes > MAX_MEMORY_BYTES) {
+      const oldest = memory.keys().next().value
+      memoryBytes -= memory.get(oldest).length
+      memory.delete(oldest)
+    }
+  }
+
   const configuredDir = (VOICE_CACHE_DIR || '').trim()
   const directory = configuredDir
     ? path.resolve(configuredDir.startsWith('~/') ? path.join(os.homedir(), configuredDir.slice(2)) : configuredDir)
@@ -22,8 +38,14 @@ const createSpeechCache = () => {
   const keyFor = settings => `wav-v2-${createHash('sha256').update(JSON.stringify(canonical(settings)), 'utf8').digest('hex')}`
 
   const read = async key => {
+    if (memory.has(key)) {
+      const audio = memory.get(key)
+      remember(key, audio)
+      return audio
+    }
     try {
       const audio = await fs.readFile(path.join(directory, `${key}.wav`))
+      if (audio.length) remember(key, audio)
       return audio.length ? audio : null
     } catch (error) {
       if (error.code !== 'ENOENT') console.error('Speech cache read failed', error.code)
@@ -32,6 +54,7 @@ const createSpeechCache = () => {
   }
 
   const write = async (key, audio) => {
+    remember(key, audio)
     const temporary = path.join(directory, `${key}.${randomUUID()}.tmp`)
     try {
       await fs.mkdir(directory, { recursive: true, mode: 0o700 })

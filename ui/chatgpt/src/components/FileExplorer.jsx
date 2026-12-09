@@ -167,7 +167,7 @@ const ScopedFileExplorer = ({ active, accountId, workspaceId, conversationId, de
           onDragLeave={dragLeave}
           onDrop={drop}
         >
-          {!loading && !error && !entries.length && <p className="file-explorer__empty">This folder is empty. Drop text files here to upload (up to 256 KiB each).</p>}
+          {!loading && !error && !entries.length && <p className="file-explorer__empty">This folder is empty. Drop text files here to upload (up to 1 MiB each).</p>}
           {entries.length > 0 && (
             <ul className="column file-explorer__entries">
               {entries.map(entry => <FileRow entry={entry} onOpen={open} onOpenFile={onOpenFile} selectedPath={selectedPath} key={entry.path} />)}

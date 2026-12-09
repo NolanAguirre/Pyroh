@@ -75,12 +75,12 @@ export const runClaudeProcess = async ({ command, args, env, cwd, input = '', si
         if (!onMessage) continue
         let newline = pending.indexOf('\n')
         while (newline !== -1) {
-          if (newline > 4194304) throw claudeError('Claude stream message is too large', 'claude_output_limit')
+          if (newline > 8 * 1024 * 1024) throw claudeError('Claude stream message is too large', 'claude_output_limit')
           await consume(pending.slice(0, newline))
           pending = pending.slice(newline + 1)
           newline = pending.indexOf('\n')
         }
-        if (pending.length > 4194304) throw claudeError('Claude stream message is too large', 'claude_output_limit')
+        if (pending.length > 8 * 1024 * 1024) throw claudeError('Claude stream message is too large', 'claude_output_limit')
       }
       pending += decoder.end()
       if (onMessage) await consume(pending)

@@ -1,4 +1,5 @@
 const speechCache = require('../speechCache')
+const createCachedMetadata = require('./cachedMetadata')
 
 const MAX_AUDIO_BYTES = 32 * 1024 * 1024
 
@@ -78,8 +79,10 @@ const createPiper = ({ url, defaultVoice = '' }) => {
     return { available: true, defaultVoice: currentDefault, voices }
   }
 
+  const synthesisCatalog = createCachedMetadata(signal => listVoices(signal, true))
+
   const selection = async (voice, speakerId, signal) => {
-    const available = await listVoices(signal, true)
+    const available = await synthesisCatalog(signal)
     const savedVoice = available.voices.find(item => item.id === voice)
     const selected = savedVoice || available.voices.find(item => item.id === available.defaultVoice)
     // A speaker ID belongs to its voice. Discard it when replacing a saved Kokoro or missing voice.

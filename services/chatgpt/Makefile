@@ -22,7 +22,7 @@ help:
 	@echo "Attachment downloads require a session and X-ChatGPT-Account at GET /conversations/<chat-id>/attachments/<attachment-id>."
 	@echo "CHATGPT_FILES_DIR defaults to CHATGPT_STATE_DIR/files; files use <account-id>/<workspace-id>/ or <account-id>/_default/."
 	@echo "Legacy files directly under <account-id>/ stay untouched. Copy selected regular files into _default/ explicitly if needed."
-	@echo "File tools require Linux /proc/self/fd, limit text files to 256 KiB, and list up to 100 entries."
+	@echo "File tools require Linux /proc/self/fd, limit text files to 1 MiB, and list up to 100 entries."
 	@echo "search_files requires ripgrep (rg) on PATH and searches account text files with optional folder scope."
 	@echo "fetch reads public HTTP(S) URLs independently of file tools; no search provider or API key."
 	@echo "Fetch defaults: max_length=5000, start_index=0, raw=false; max_length is 1-100000."

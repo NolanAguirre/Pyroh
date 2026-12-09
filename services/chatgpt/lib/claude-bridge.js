@@ -42,7 +42,7 @@ export const createClaudeBridge = async ({ tools, execute, signal }) => {
       let size = 0
       for await (const chunk of request) {
         size += chunk.length
-        if (size > 1048576) {
+        if (size > 4 * 1024 * 1024) {
           respond(response, 413, { error: 'Request too large' })
           request.destroy()
           return
@@ -109,8 +109,8 @@ export const createClaudeBridge = async ({ tools, execute, signal }) => {
       try {
         const result = await task
         const text = typeof result === 'string' ? result : JSON.stringify(result)
-        if (name !== 'read_chat' && Buffer.byteLength(text || '') > 2097152) {
-          reply({ isError: true, content: [{ type: 'text', text: 'Tool result exceeds 2 MiB' }] })
+        if (name !== 'read_chat' && Buffer.byteLength(text || '') > 4 * 1024 * 1024) {
+          reply({ isError: true, content: [{ type: 'text', text: 'Tool result exceeds 4 MiB' }] })
           return
         }
         reply({ ...(result?.ok === false ? { isError: true } : {}), content: [{ type: 'text', text: text ?? 'null' }] })

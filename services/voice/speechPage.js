@@ -7,7 +7,8 @@ const speechPage = (source, cursor) => {
     throw Object.assign(new Error('cursor must identify a speech page'), { status: 400 })
   }
   const limit = Math.min(cursor + (cursor === 0 ? 400 : 800), text.length)
-  const sentenceLimit = cursor === 0 ? 1 : 3
+  // A cached sentence must never wait for an uncached sentence in the same page.
+  const sentenceLimit = 1
   const safeBoundary = index => index === text.length || (
     !(/[\uD800-\uDBFF]/.test(text[index - 1]) && /[\uDC00-\uDFFF]/.test(text[index]))
     && spans[index - 1].end <= spans[index].start

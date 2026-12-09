@@ -1,3 +1,7 @@
+const speechCache = require('../speechCache')
+const { applyPronunciation } = require('../../wavenet/pronunciation')
+const createCachedMetadata = require('./cachedMetadata')
+
 const MAX_AUDIO_BYTES = 32 * 1024 * 1024
 const MAX_ERROR_BYTES = 16384
 
@@ -93,7 +97,7 @@ const createHttpTts = ({ url, name, provider, defaultVoice = '', catalogTimeoutM
     return response
   }
 
-  const isReady = async signal => {
+  const isReady = createCachedMetadata(async signal => {
     const healthSignal = AbortSignal.any([signal, AbortSignal.timeout(500)])
     try {
       const response = await request('healthz', healthSignal)
@@ -103,7 +107,7 @@ const createHttpTts = ({ url, name, provider, defaultVoice = '', catalogTimeoutM
       if (signal.aborted) throw err
       return false
     }
-  }
+  }, 5000)
 
   const readVoices = async signal => {
     const response = await request('voices', signal)
@@ -123,7 +127,7 @@ const createHttpTts = ({ url, name, provider, defaultVoice = '', catalogTimeoutM
     }
   }
 
-  const listVoices = async signal => {
+  const listVoices = createCachedMetadata(async signal => {
     const catalogSignal = catalogTimeoutMs == null ? signal : AbortSignal.any([signal, AbortSignal.timeout(catalogTimeoutMs)])
     try {
       return await readVoices(catalogSignal)
@@ -133,7 +137,7 @@ const createHttpTts = ({ url, name, provider, defaultVoice = '', catalogTimeoutM
       }
       throw err
     }
-  }
+  })
 
   const synthesize = async (text, signal, speed = 1, voice = '', speakerId = '', options = {}) => {
     const catalog = await listVoices(signal)
@@ -191,5 +195,3 @@ const createHttpTts = ({ url, name, provider, defaultVoice = '', catalogTimeoutM
 }
 
 module.exports = createHttpTts
-const speechCache = require('../speechCache')
-const { applyPronunciation } = require('../../wavenet/pronunciation')

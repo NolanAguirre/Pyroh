@@ -101,7 +101,7 @@ app.disable('x-powered-by')
 callbackApp.disable('x-powered-by')
 app.get('/healthz', health(pool))
 app.use(sessions.guard)
-app.use(express.json({ limit: '1mb' }))
+app.use(express.json({ limit: '3mb' }))
 app.use((request, response, next) => {
   if (!ready) return next(failure(503, 'ChatGPT setup is incomplete. Check the database, Sqitch deployment, and protected state directory, then restart the service.'))
   next()

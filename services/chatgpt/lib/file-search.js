@@ -6,7 +6,7 @@ export const searchLimits = Object.freeze({
   directories: 128,
   path_segments: 16,
   files: 128,
-  file_bytes: 256 * 1024,
+  file_bytes: 1024 * 1024,
   input_bytes: 8 * 1024 * 1024,
   query_bytes: 1024,
   matches: 100,

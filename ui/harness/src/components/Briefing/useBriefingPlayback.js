@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { createSpeechMusicSession } from 'component-library'
+import { createSpeechMusicSession, createSpeechQueue } from 'component-library'
 import api from '../../api'
 
 const createPlayback = (onChange, onWarning) => {
@@ -90,7 +90,6 @@ const createPlayback = (onChange, onWarning) => {
               if (!controller.signal.aborted) return musicSession.acquire()
             }).catch(warn)
           }
-          await acquisition
           if (attempt !== state.attempt || state.finish !== finish || state.paused || controller.signal.aborted) return
           audio.play().catch(failed)
         } catch (error) {
@@ -102,34 +101,21 @@ const createPlayback = (onChange, onWarning) => {
     })
   }
   const play = async text => {
-    // Handle prefetch failures immediately, then report them in playback order.
-    const prepare = cursor => Promise.resolve().then(() => {
-      if (controller.signal.aborted) return null
-      return api.synthesizeSpeech(text, { signal: controller.signal, cursor })
-    }).then(
-      result => ({ result }),
-      error => ({ error }),
-    )
-    let cursor = 0
+    const queue = createSpeechQueue({
+      sources: [{ text }], synthesizeSpeech: api.synthesizeSpeech, signal: controller.signal,
+    })
     await waitForResume()
     if (controller.signal.aborted) return false
-    let pending = prepare(cursor)
-    while (cursor !== null) {
+    while (!controller.signal.aborted) {
       await waitForResume()
       if (controller.signal.aborted) return false
       setStatus('Preparing speech…')
-      const prepared = await pending
+      const prepared = await queue.next()
       await waitForResume()
       if (controller.signal.aborted) return false
-      if (prepared.error) throw prepared.error
+      if (!prepared) break
       const { result } = prepared
-      const nextCursor = result.nextCursor ?? null
-      if (nextCursor !== null && (!Number.isSafeInteger(nextCursor) || nextCursor <= cursor)) {
-        throw new Error('Invalid speech page cursor')
-      }
-      pending = nextCursor === null ? null : prepare(nextCursor)
       if (!await playPage(result) || controller.signal.aborted) return false
-      cursor = nextCursor
     }
     return true
   }

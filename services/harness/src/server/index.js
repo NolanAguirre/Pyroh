@@ -28,11 +28,6 @@ const createApp = () => {
 
 const start = async () => {
   workspaceStore.ensureLayout(config.writeDir)
-  try {
-    await refreshModels()
-  } catch (err) {
-    process.stderr.write(`Model refresh failed; continuing with cached models: ${err && err.message ? err.message : err}\n`)
-  }
   let reconciled
   sessionIndex.waitForInitialSeed(new Promise(resolve => { reconciled = resolve }))
   const app = createApp()
@@ -44,6 +39,11 @@ const start = async () => {
     process.stdout.write(`harness API listening on http://${config.host}:${config.port}\n`)
     process.stdout.write(`write-dir: ${config.writeDir}\n`)
     stopMaintenance = startMaintenance({ onReconciled: reconciled })
+    // Serve cached models immediately; provider discovery must not keep the
+    // proxy's upstream port closed while external CLIs or APIs respond.
+    refreshModels().catch(err => {
+      process.stderr.write(`Model refresh failed; continuing with cached models: ${err && err.message ? err.message : err}\n`)
+    })
   })
   const stop = () => {
     stopCouncil()

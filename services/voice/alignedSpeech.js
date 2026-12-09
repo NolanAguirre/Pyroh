@@ -43,12 +43,4 @@ const alignedSpeech = async ({ source, tts, signal, speed, voice, speakerId, opt
   return { ...audio.finish(), segments, highlightExclusions: source.highlightExclusions || [], wordTiming: 'estimated' }
 }
 
-// Fill the provider cache for a page before the client requests it.
-const warm = ({ source, tts, signal, speed, voice, speakerId, options }) => {
-  for (const sentence of speechSegments(source)) {
-    tts.synthesize(sentence.text, signal, speed, voice, speakerId, options).catch(() => {})
-  }
-}
-
 module.exports = alignedSpeech
-module.exports.warm = warm

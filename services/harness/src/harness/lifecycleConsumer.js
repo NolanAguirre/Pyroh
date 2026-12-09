@@ -3,7 +3,7 @@ const path = require('node:path')
 const { createHash } = require('node:crypto')
 const { connect, JSONCodec, AckPolicy, DeliverPolicy, ReplayPolicy, nanos } = require('nats')
 const { DEFAULTS, contentDigest, validateContract } = require('../distributed/contracts')
-const { readJson, writeJson } = require('../store/jsonFile')
+const { readJson, readJsonAsync, writeJson } = require('../store/jsonFile')
 const fileLock = require('../store/fileLock')
 const paths = require('../store/paths')
 const { ensureStream, retryDelay, consumerName, transportError } = require('./natsConfig')
@@ -121,9 +121,9 @@ const admitNativeEvent = (transport, kind, event) => {
   }
 }
 const recoverNativeEvents = async ({ transport, kind, admit }) => {
-  const sessions = require('../store/sessionList').listSessions(transport.writeDir)
-  const entries = directory => {
-    try { return fs.readdirSync(directory, { withFileTypes: true }) }
+  const sessions = await require('../store/sessionList').listSessionsAsync(transport.writeDir)
+  const entries = async directory => {
+    try { return await fs.promises.readdir(directory, { withFileTypes: true }) }
     catch (error) { if (error.code === 'ENOENT') return []
       throw error }
   }
@@ -131,14 +131,17 @@ const recoverNativeEvents = async ({ transport, kind, admit }) => {
     const root = paths.sessionDir(session.id, transport.writeDir)
     const directories = kind === 'question' ? [paths.questionsDir(session.id, transport.writeDir)]
       : [paths.runsDir(session.id, transport.writeDir), root,
-        ...entries(root).filter(item => item.isDirectory() && item.name.startsWith('phase-')).map(item => path.join(root, item.name))]
+        ...(await entries(root)).filter(item => item.isDirectory() && item.name.startsWith('phase-')).map(item => path.join(root, item.name))]
     for (const directory of directories) {
-      for (const item of entries(directory).filter(item => item.isFile() && item.name.endsWith('.json'))) {
-        const record = readJson(path.join(directory, item.name))
+      for (const item of (await entries(directory)).filter(item => item.isFile() && item.name.endsWith('.json'))) {
+        const record = await readJsonAsync(path.join(directory, item.name))
         for (const entry of record?.lifecycleEvents || []) {
           // Legacy entries without payloads need card 15's explicit migration.
           if (!entry.event || entry.distributedRoute) continue
           await admit(entry.event, { file: path.join(directory, item.name), record })
+          // Admission uses synchronous durable locks. Yield between receipts so
+          // replay in the API process cannot starve HTTP requests or heartbeats.
+          await new Promise(resolve => setImmediate(resolve))
         }
       }
     }
@@ -242,8 +245,9 @@ const createLifecycleConsumer = ({ transport, subject, name, valid, onEvent, kin
     const expected = { durable_name: durable, filter_subject: subject, ack_policy: AckPolicy.Explicit,
       deliver_policy: DeliverPolicy.All, replay_policy: ReplayPolicy.Instant,
       ack_wait: nanos(DEFAULTS.jetStreamAckWaitMs), max_deliver: -1, max_ack_pending: 1,
-      max_waiting: 1, max_batch: 1, num_replicas: 1, mem_storage: false,
-      backoff: [nanos(DEFAULTS.jetStreamAckWaitMs), nanos(DEFAULTS.retryMaxMs)] }
+      // Older NATS servers reject BackOff with unlimited MaxDeliver. Keep
+      // unlimited delivery: AckWait covers timeouts and nak(delay) covers errors.
+      max_waiting: 1, max_batch: 1, num_replicas: 1, mem_storage: false }
     if (inactiveThresholdMs !== undefined) {
       if (!Number.isSafeInteger(inactiveThresholdMs) || inactiveThresholdMs < DEFAULTS.jetStreamAckWaitMs) {
         throw transportError('transport_config', 'Invalid consumer inactivity interval')

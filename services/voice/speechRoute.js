@@ -30,7 +30,6 @@ const createSpeechRoute = ({ tts, available = config.ttsAvailable, wavenet = fal
       return res.status(413).json({ error: 'text exceeds the limit of 4000 UTF-16 code units or 16000 UTF-8 bytes' })
     }
     let source = await sanitizeSpeechText(req.body.text, aligned)
-    const fullSource = source
     let nextCursor = null
     if (paged) {
       try {
@@ -92,15 +91,7 @@ const createSpeechRoute = ({ tts, available = config.ttsAvailable, wavenet = fal
     try {
       const options = wavenet ? { pitch, pronunciationDictionary } : undefined
       if (aligned) {
-        // Start the following page now so it is ready when playback reaches it.
-        if (nextCursor !== null && tts.concurrency > 1) {
-          try {
-            alignedSpeech.warm({
-              source: speechPage(fullSource, nextCursor).source, tts, signal: AbortSignal.timeout(config.ttsTimeoutMs),
-              speed, voice, speakerId, options,
-            })
-          } catch {}
-        }
+        // The playback queue requests upcoming pages after receiving this one.
         const result = await alignedSpeech({
           source, tts, signal: controller.signal, speed, voice, speakerId,
           options,

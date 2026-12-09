@@ -5,12 +5,13 @@ import { resolve, parse } from 'node:path'
 import { createSerial, failure, requireUuid } from './errors.js'
 import { searchFiles, searchLimits } from './file-search.js'
 
-const FILE_LIMIT = 256 * 1024
+const FILE_LIMIT = 1024 * 1024
 const LIST_LIMIT = 100
 const SCAN_LIMIT = 1000
 const BATCH_LIMIT = 100
-const BATCH_INPUT_LIMIT = 768 * 1024
-const BATCH_RESULT_LIMIT = 1024 * 1024
+// Allow a full file with JSON escaping and batch metadata.
+const BATCH_INPUT_LIMIT = 3 * 1024 * 1024
+const BATCH_RESULT_LIMIT = 3 * 1024 * 1024
 const TEMP_PREFIX = '.chatgpt-'
 const directoryFlags = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW
 const fileFlags = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
@@ -20,7 +21,7 @@ const conflict = () => failure(409, 'The file changed or no longer exists. Reloa
 
 const properties = {
   path: { type: 'string', description: 'Workspace-relative path using / separators. No absolute paths, . or .. segments, or symlinks.' },
-  content: { type: 'string', description: 'UTF-8 text, at most 256 KiB including existing content when appending.' },
+  content: { type: 'string', description: 'UTF-8 text, at most 1 MiB including existing content when appending.' },
   mode: { type: 'string', enum: ['create', 'replace', 'append'] }
 }
 
@@ -35,7 +36,7 @@ export const fileTools = [
   {
     type: 'function',
     name: 'read_file',
-    description: 'Read a regular UTF-8 text file of at most 256 KiB from this chat workspace. Use a path supplied by the user or discovered through listings, search results, or existing indexes. Always read a note in this turn before replacing it.',
+    description: 'Read the complete contents of a regular UTF-8 text file of at most 1 MiB from this chat workspace in one result, without truncation. Use a path supplied by the user or discovered through listings, search results, or existing indexes. Always read a note in this turn before replacing it.',
     strict: true,
     parameters: { type: 'object', properties: { path: properties.path }, required: ['path'], additionalProperties: false }
   },
@@ -64,7 +65,7 @@ export const fileTools = [
   }
 ].map(tool => ({
   ...tool,
-  description: `${tool.description} Supply items with 1–100 requests, including for a single request. Requests run in order and return one result per item. Failures do not roll back earlier writes. Keep serialized arguments under 768 KiB. Read and search results share a 1 MiB batch budget. Retry items marked skipped in a smaller batch.`,
+  description: `${tool.description} Supply items with 1–100 requests, including for a single request. Requests run in order and return one result per item. Failures do not roll back earlier writes. Keep serialized arguments under 3 MiB. Read and search results share a 3 MiB serialized batch budget. Retry items marked skipped in a smaller batch.`,
   parameters: {
     type: 'object',
     properties: { items: { type: 'array', minItems: 1, maxItems: BATCH_LIMIT, items: tool.parameters } },
@@ -86,7 +87,7 @@ const pathParts = (path, rootAllowed = false) => {
 const textBuffer = content => {
   if (typeof content !== 'string') throw invalid('File content must be UTF-8 text')
   const buffer = Buffer.from(content, 'utf8')
-  if (buffer.length > FILE_LIMIT) throw invalid('Files are limited to 256 KiB')
+  if (buffer.length > FILE_LIMIT) throw invalid('Files are limited to 1 MiB')
   if (buffer.toString('utf8') !== content || /[\u0000-\u0008\u000b\u000e-\u001f\u007f]/.test(content)) throw invalid('Only regular UTF-8 text files are supported')
   return buffer
 }
@@ -148,7 +149,7 @@ export const createFiles = root => {
     try {
       const stat = await handle.stat()
       if (!stat.isFile() || stat.nlink !== 1) throw invalid('Only regular files without hard links are supported')
-      if (stat.size > FILE_LIMIT) throw invalid('Files are limited to 256 KiB')
+      if (stat.size > FILE_LIMIT) throw invalid('Files are limited to 1 MiB')
       const buffer = Buffer.alloc(FILE_LIMIT + 1)
       let length = 0
       while (length < buffer.length) {
@@ -158,7 +159,7 @@ export const createFiles = root => {
         length += bytesRead
       }
       signal.throwIfAborted()
-      if (length > FILE_LIMIT) throw invalid('Files are limited to 256 KiB')
+      if (length > FILE_LIMIT) throw invalid('Files are limited to 1 MiB')
       const after = await handle.stat()
       if (!after.isFile() || after.nlink !== 1 || after.size !== stat.size || after.mtimeMs !== stat.mtimeMs || after.ctimeMs !== stat.ctimeMs) throw invalid('The file changed while it was being read')
       const bytes = buffer.subarray(0, length)
@@ -308,7 +309,7 @@ export const createFiles = root => {
             if (args.mode === 'replace' && reads.get(args.path) !== digest(original.bytes)) throw invalid('Read the current file in this turn before replacing it')
             if (args.mode === 'append') bytes = Buffer.concat([original.bytes, bytes])
           }
-          if (bytes.length > FILE_LIMIT) throw invalid('Files are limited to 256 KiB including appended content')
+          if (bytes.length > FILE_LIMIT) throw invalid('Files are limited to 1 MiB including appended content')
           await atomicWrite(directory, path, bytes, signal, {
             create: args.mode === 'create',
             beforeCommit: async () => {
@@ -329,7 +330,7 @@ export const createFiles = root => {
       if (!args || typeof args !== 'object' || Array.isArray(args) || Object.keys(args).length !== 1 || !Array.isArray(args.items) || !args.items.length || args.items.length > BATCH_LIMIT) {
         return { ok: false, error: 'Supply an items array with 1–100 file requests' }
       }
-      if (Buffer.byteLength(JSON.stringify(args)) > BATCH_INPUT_LIMIT) return { ok: false, error: 'File batch arguments exceed 768 KiB. Use a smaller batch.' }
+      if (Buffer.byteLength(JSON.stringify(args)) > BATCH_INPUT_LIMIT) return { ok: false, error: 'File batch arguments exceed 3 MiB. Use a smaller batch.' }
       const metadata = args.items.map((item, index) => ({
         index,
         ...(typeof item?.path === 'string' ? { path: item.path.slice(0, 1024) } : {}),
