@@ -11,18 +11,49 @@ const { writeRun } = require('./runLifecycle')
 const { recoverNativeOutbox } = require('../distributed/storage/native')
 
 const validateSpawnBatchDelivery = (sessionId, delivery, writeDir) => {
-  if (!delivery?.spawnBatchId) return
+  if (!delivery) return
+  const returnMode = delivery.returnMode ?? 'results'
+  const ids = delivery.resultIds
+  if (!['results', 'completion'].includes(returnMode) ||
+    typeof delivery.batchId !== 'string' || !delivery.batchId ||
+    !Array.isArray(ids) || !ids.length || new Set(ids).size !== ids.length ||
+    ids.some(id => typeof id !== 'string' || !id) || (returnMode === 'completion' && !delivery.spawnBatchId)) {
+    throw new Error('Invalid automatic spawn batch delivery')
+  }
   const runs = listRuns(sessionId, writeDir)
   const states = runs.map(run => readJson(path.join(paths.sessionDir(sessionId, writeDir), 'delegation', `${run.id}.json`)))
+  const detachedReturn = child => child?.sessionId && loadSession(child.sessionId, writeDir)?.delegationDetached?.suppressReturn
+  const pendingResult = child => child && child.childKind !== 'workflow' &&
+    (child.returnMode ?? 'results') === returnMode &&
+    (returnMode === 'completion' || child.dontReturn !== true) && !detachedReturn(child) &&
+    child.result?.done && child.result.resultId === child.resultId && child.delivery?.status === 'pending' &&
+    (child.delivery.returnMode === undefined || child.delivery.returnMode === returnMode)
+  if (runs.some(run => run.delegationDelivery && (
+    run.delegationDelivery.batchId === delivery.batchId ||
+    (delivery.spawnBatchId && run.delegationDelivery.spawnBatchId === delivery.spawnBatchId) ||
+    run.delegationDelivery.resultIds?.some(id => ids.includes(id))))) {
+    throw new Error('Invalid automatic spawn batch delivery')
+  }
+  if (!delivery.spawnBatchId) {
+    const members = states.filter(state => state && !state.cancelledAt)
+      .flatMap(state => Object.values(state.children || {}))
+      .filter(child => ids.includes(child.resultId))
+    if (members.length !== ids.length || new Set(members.map(child => child.resultId)).size !== ids.length ||
+      members.some(child => child.spawnBatchId || !pendingResult(child))) {
+      throw new Error('Invalid automatic child result delivery')
+    }
+    return
+  }
   const state = states.find(item => item?.spawnBatches?.[delivery.spawnBatchId])
   const batch = state?.spawnBatches?.[delivery.spawnBatchId]
-  const members = batch?.childKeys.map(key => state.children?.[key]) || []
-  const pending = members.filter(child => child?.dontReturn !== true && child?.delivery?.status === 'pending')
-  const ids = delivery.resultIds
-  if (!batch || state.cancelledAt || !members.length || members.some(child => !child?.terminalAt || child.spawnBatchId !== batch.id)
-    || !Array.isArray(ids) || !ids.length || new Set(ids).size !== ids.length || ids.length !== pending.length
-    || pending.some(child => !child.result?.done || !ids.includes(child.resultId))
-    || runs.some(run => run.delegationDelivery?.resultIds?.some(id => ids.includes(id)))) {
+  const members = Array.isArray(batch?.childKeys) ? batch.childKeys.map(key => state.children?.[key]) : []
+  const pending = members.filter(child => (returnMode === 'completion' || child?.dontReturn !== true) && child?.delivery?.status === 'pending')
+  if (!batch || batch.id !== delivery.spawnBatchId || (batch.returnMode ?? 'results') !== returnMode ||
+    state.cancelledAt || !members.length || new Set(batch.childKeys).size !== members.length ||
+    members.some(child => !child?.terminalAt || child.spawnBatchId !== batch.id || (child.returnMode ?? 'results') !== returnMode) ||
+    ids.length !== pending.length || (returnMode === 'completion' && pending.length !== members.length) ||
+    pending.some(child => !pendingResult(child) || !ids.includes(child.resultId)) ||
+    ids.some(id => !pending.some(child => child.resultId === id))) {
     throw new Error('Invalid automatic spawn batch delivery')
   }
 }
@@ -46,7 +77,9 @@ const createRun = (sessionId, { mode, prompt, images, promptProvenance, handoff,
         typeof delegationDelivery?.batchId === 'string' && delegationDelivery.batchId &&
         Array.isArray(delegationDelivery.resultIds) && delegationDelivery.resultIds.length > 0 &&
         delegationDelivery.resultIds.every(id => typeof id === 'string' && id &&
-          results.some(child => child.dontReturn !== true && child.resultId === id && child.result?.done && child.delivery?.status === 'pending') &&
+          results.some(child => (child.returnMode ?? 'results') === (delegationDelivery.returnMode ?? 'results') &&
+            ((delegationDelivery.returnMode ?? 'results') === 'completion' || child.dontReturn !== true) &&
+            child.resultId === id && child.result?.done && child.delivery?.status === 'pending') &&
           !runs.some(run => run.delegationDelivery?.resultIds?.includes(id)))
       if (!automaticContinuation) throw new Error('Invalid automatic child result delivery')
     }
@@ -75,7 +108,7 @@ const createRun = (sessionId, { mode, prompt, images, promptProvenance, handoff,
     ...(localCommand ? { localCommand } : {}),
     ...(handoff ? { handoff } : {}),
     ...(plugin ? { plugin } : {}),
-    ...(delegationDelivery ? { delegationDelivery } : {}),
+    ...(delegationDelivery ? { delegationDelivery: { ...delegationDelivery, returnMode: delegationDelivery.returnMode ?? 'results' } } : {}),
     ...(queuedMessage ? { queuedMessage } : {}),
     status: 'running',
     pid: null,
