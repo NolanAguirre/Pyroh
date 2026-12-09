@@ -31,7 +31,6 @@
 .PHONY: services.voice.bounce
 
 help: ## Show this help
-	@printf '%s\n' '  infrastructure.card-game.{help,install,db.init,db.deploy,up,down,restart,reload}  Creator and player stack' '  services.card-game-{creator,player}.{help,install,start}  Separate card game APIs' '  ui.card-game-{creator,player}.{help,install,build,start}  Separate card game UIs' '  db.card-game-{creator,player}.{help,init,deploy,status}  Separate card game databases'
 	@printf '%s\n' '  services.harness-mcp.{help,install,start,bounce}  Harness built-in MCP tools on port 6020'
 	@printf '%s\n' '  infrastructure.harness-mcp.{help,install,start,up,down,bounce}  Manage Harness MCP'
 	@printf '%s\n' '  services.agent-spawn.bounce      Restart supervised agent-spawn app processes; reread configured env'
@@ -521,7 +520,6 @@ install: ## Install all services and UIs, including python venvs
 	$(MAKE) ui.harness.install
 	$(MAKE) ui.analytics.install
 	$(MAKE) ui.chatgpt.install
-	$(MAKE) infrastructure.card-game.install
 
 install.js: ## Install only JS packages across all services and UIs
 	$(MAKE) services.harness.install
@@ -543,7 +541,6 @@ install.js: ## Install only JS packages across all services and UIs
 	$(MAKE) ui.harness.install
 	$(MAKE) ui.analytics.install
 	$(MAKE) ui.chatgpt.install
-	$(MAKE) infrastructure.card-game.install
 
 install.py: ## Install python venvs for the ML services
 	$(MAKE) services.kokoro.install.python
@@ -739,38 +736,3 @@ services.kokoro.help services.kokoro.install services.kokoro.install.js services
 
 services.wavenet.help services.wavenet.install services.wavenet.start services.wavenet.bounce:
 	$(MAKE) -C services/wavenet $(patsubst services.wavenet.%,%,$@)
-
-.PHONY: services.card-game-creator.help services.card-game-creator.install services.card-game-creator.start
-
-services.card-game-creator.help services.card-game-creator.install services.card-game-creator.start:
-	$(MAKE) -C services/card-game-creator $(patsubst services.card-game-creator.%,%,$@)
-
-.PHONY: ui.card-game-creator.help ui.card-game-creator.install ui.card-game-creator.build ui.card-game-creator.start
-
-ui.card-game-creator.help ui.card-game-creator.install ui.card-game-creator.build ui.card-game-creator.start:
-	$(MAKE) -C ui/card-game-creator $(patsubst ui.card-game-creator.%,%,$@)
-
-.PHONY: db.card-game-creator.help db.card-game-creator.init db.card-game-creator.deploy db.card-game-creator.status
-
-db.card-game-creator.help db.card-game-creator.init db.card-game-creator.deploy db.card-game-creator.status:
-	$(MAKE) -C db/card-game-creator $(patsubst db.card-game-creator.%,%,$@)
-
-.PHONY: services.card-game-player.help services.card-game-player.install services.card-game-player.start
-
-services.card-game-player.help services.card-game-player.install services.card-game-player.start:
-	$(MAKE) -C services/card-game-player $(patsubst services.card-game-player.%,%,$@)
-
-.PHONY: ui.card-game-player.help ui.card-game-player.install ui.card-game-player.build ui.card-game-player.start
-
-ui.card-game-player.help ui.card-game-player.install ui.card-game-player.build ui.card-game-player.start:
-	$(MAKE) -C ui/card-game-player $(patsubst ui.card-game-player.%,%,$@)
-
-.PHONY: db.card-game-player.help db.card-game-player.init db.card-game-player.deploy db.card-game-player.status
-
-db.card-game-player.help db.card-game-player.init db.card-game-player.deploy db.card-game-player.status:
-	$(MAKE) -C db/card-game-player $(patsubst db.card-game-player.%,%,$@)
-
-.PHONY: infrastructure.card-game.help infrastructure.card-game.install infrastructure.card-game.db.init infrastructure.card-game.db.deploy infrastructure.card-game.up infrastructure.card-game.down infrastructure.card-game.restart infrastructure.card-game.reload
-
-infrastructure.card-game.help infrastructure.card-game.install infrastructure.card-game.db.init infrastructure.card-game.db.deploy infrastructure.card-game.up infrastructure.card-game.down infrastructure.card-game.restart infrastructure.card-game.reload:
-	$(MAKE) -C infrastructure/card-game $(patsubst infrastructure.card-game.%,%,$@)
