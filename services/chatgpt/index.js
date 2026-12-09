@@ -31,6 +31,7 @@ import authClaudeDisconnect from './routes/authClaudeDisconnect.js'
 import authStart from './routes/authStart.js'
 import authSelect from './routes/authSelect.js'
 import authLogout from './routes/authLogout.js'
+import authRemove from './routes/authRemove.js'
 import authPairingCreate from './routes/authPairingCreate.js'
 import authPairingRedeem from './routes/authPairingRedeem.js'
 import authDisconnect from './routes/authDisconnect.js'
@@ -73,7 +74,7 @@ const files = createFiles(config.filesDir)
 const claude = createClaude({ config, files })
 const connections = createConnections(claude)
 const oauth = createOAuth(pool, credentials, sessions, config, connections)
-const pairing = createPairing(pool, sessions, oauth)
+const pairing = createPairing()
 const provider = createModelCatalog(createProvider(oauth, config), claude)
 const workspaceStore = createWorkspaces(pool)
 const settingsStore = createSettings(pool, workspaceStore, provider)
@@ -115,9 +116,10 @@ app.post('/auth/claude/disconnect', authClaudeDisconnect(sessions, claude, conne
 app.post('/auth/start', authStart(oauth))
 app.post('/auth/select', authSelect(oauth))
 app.post('/auth/logout', authLogout(oauth))
+app.post('/auth/remove', authRemove(oauth))
 app.post('/auth/pairing', authPairingCreate(pairing))
-app.post('/auth/pairing/redeem', authPairingRedeem(pairing, oauth))
-app.post('/auth/disconnect', authDisconnect(pairing, oauth, turns))
+app.post('/auth/pairing/redeem', authPairingRedeem(pairing))
+app.post('/auth/disconnect', authDisconnect(pairing))
 app.get('/models', models(sessions, provider))
 app.get('/settings', settings(sessions, settingsStore))
 app.post('/settings', settingsUpdate(sessions, settingsStore))

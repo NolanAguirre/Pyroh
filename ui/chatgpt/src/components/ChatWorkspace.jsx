@@ -17,7 +17,6 @@ import ContextSpend from './ContextSpend.jsx'
 import ForkConversation from './ForkConversation.jsx'
 import RenameConversation from '../common/RenameConversation.jsx'
 import ReferenceCopy from '../common/ReferenceCopy.jsx'
-import DevicePairing from './DevicePairing.jsx'
 
 const api = createChatApi()
 
@@ -87,8 +86,6 @@ const AccountPopup = ({
   onStartSignIn,
   onRefreshAuth,
   onSignOut,
-  onRedeem,
-  onDisconnect,
 }) => {
   return (
     <div className="account__popup-body column">
@@ -100,11 +97,12 @@ const AccountPopup = ({
         <Badge variant={connectionTone} size="small">{connectionLabel}</Badge>
       </div>
       {auth?.authenticated && !planEnabled && <p className="chatgpt__hint">Sign in again to use ChatGPT models. Claude Code can be connected in Settings.</p>}
-      {!auth?.authenticated && <p className="chatgpt__hint">Sign in with your ChatGPT account to use your plan and saved chats.</p>}
+      <p className="chatgpt__hint">Accounts and saved chats are shared across devices using this server. No pairing is needed.</p>
+      {!auth?.authenticated && <p className="chatgpt__hint">{auth?.account ? 'Reconnect this saved account to use your ChatGPT plan.' : 'Connect a ChatGPT account once to use it on all your devices.'}</p>}
       {auth?.accounts?.length > 0 && (
         <DevScope id="ao528pg" state={{ accountId }}>
           <label className="column account__field">
-            <span>Saved accounts</span>
+            <span>Server accounts</span>
             <select value={auth?.account?.id || ''} onChange={event => onSelectAccount(event.target.value)} disabled={acting || sending || loading}>
               <option value="" disabled>Select an account</option>
               {auth.accounts.map(account => <option key={account.id} value={account.id}>{account.label || account.email || account.id}</option>)}
@@ -112,14 +110,13 @@ const AccountPopup = ({
           </label>
         </DevScope>
       )}
-      {(!auth?.authenticated || !planEnabled) && (auth?.account?.linked ? <p className="chatgpt__hint">Reconnect this account on its original browser, then refresh here.</p> : <Button devId="b6e2uhr" type="button" variant="primary" data-oai-siwc-button="" disabled={acting || sending || !auth} onClick={() => onStartSignIn(auth?.account?.id)}>Continue with ChatGPT</Button>)}
+      {(!auth?.authenticated || !planEnabled) && <Button devId="b6e2uhr" type="button" variant="primary" data-oai-siwc-button="" disabled={acting || sending || !auth} onClick={() => onStartSignIn(auth?.account?.id)}>Continue with ChatGPT</Button>}
       {loginUrl && <DevScope id="xsi3blg"><a className="account__signin-link" href={loginUrl} target="_blank" rel="noreferrer">Open sign-in page</a></DevScope>}
       <div className="row account__actions">
         <Button devId="i79oyzl" type="button" variant="secondary" size="sm" onClick={onRefreshAuth} disabled={acting || sending}>Refresh</Button>
         {auth?.accounts?.length > 0 && <Button devId="8h4ynxs" type="button" variant="ghost" size="sm" onClick={() => onStartSignIn()} disabled={acting || sending}>Add account</Button>}
-        {auth?.authenticated && !auth.account?.linked && <Button devId="tj073yh" type="button" variant="ghost" size="sm" onClick={onSignOut} disabled={acting || sending}>Sign out on all devices</Button>}
+        {auth?.account && <Button devId="tj073yh" type="button" variant="ghost" size="sm" onClick={onSignOut} disabled={acting || sending}>Sign out on all devices</Button>}
       </div>
-      <DevicePairing key={auth?.account?.id || 'unlinked'} auth={auth} disabled={acting || sending || loading || !auth} onRedeem={onRedeem} onDisconnect={onDisconnect} />
     </div>
   )
 }
@@ -660,26 +657,6 @@ const ChatWorkspace = ({ auth, setAuth, modelCatalog, workspaceId, defaultsVersi
     }
   }
 
-  const changeDeviceAccess = async (path, body) => {
-    if (submissionsRef.current.length || activity.current) return false
-    if (beforeAccountChange?.() === false) return false
-    const signal = requests.current.signal
-    const version = ++authentication.current
-    dictation.discard()
-    setActing(true)
-    setError('')
-    setNotice('')
-    try {
-      const result = await api.post(path, body, { signal })
-      if (signal.aborted || version !== authentication.current) return false
-      setLoginUrl('')
-      setAuth(result)
-      return true
-    } finally {
-      if (!signal.aborted) setActing(false)
-    }
-  }
-
   const openConversation = async id => {
     if (acting) return
     const signal = requests.current.signal
@@ -1017,8 +994,6 @@ const ChatWorkspace = ({ auth, setAuth, modelCatalog, workspaceId, defaultsVersi
                       onStartSignIn={startSignIn}
                       onRefreshAuth={refreshAuth}
                       onSignOut={signOut}
-                      onRedeem={code => changeDeviceAccess('/auth/pairing/redeem', { code })}
-                      onDisconnect={id => changeDeviceAccess('/auth/disconnect', { account_id: id })}
                     />
                     <AccountTrigger
                       accountName={accountName}

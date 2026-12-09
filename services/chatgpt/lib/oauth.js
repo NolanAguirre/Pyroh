@@ -114,28 +114,27 @@ export const createOAuth = (pool, credentials, sessions, config, connections) =>
       id: account.id,
       email: account.email,
       label: account.label,
-      linked: !account.is_owner,
+      linked: false,
+      shared: true,
       plan_enabled: Boolean(saved?.scopes?.includes('chatgpt.tokens.use.direct') && account.plan_enabled)
     }
   }
   const status = async session => {
+    const selected = await sessions.current(session)
     const available = await sessions.list(session.id)
-    const active = await pool.query('SELECT active_account_id FROM chatgpt.local_sessions WHERE id = $1', [session.id])
     const accounts = await Promise.all(available.map(publicAccount))
-    const selectedId = active.rows[0]?.active_account_id
-    const account = accounts.find(value => value.id === selectedId) || null
-    const selected = available.find(value => value.id === selectedId)
+    const account = accounts.find(value => value.id === selected?.id) || null
     const saved = selected ? await savedTokens(selected) : null
     const connectionStatus = await connections.status(selected)
     const authenticated = Boolean(saved?.access_token && (saved.expires_at > Date.now() || saved.refresh_token) || connectionStatus.claude?.connected)
-    const error = problems.get(session.id) || (!authenticated && !account?.linked && !callbackAvailable ? 'OAuth callback listener is unavailable. Check CHATGPT_CALLBACK_PORT and restart the service.' : authenticated && !account.plan_enabled ? 'Signed in, but permission to use your ChatGPT plan was not granted. Connect this account again to enable it.' : undefined)
+    const error = problems.get(session.id) || (!authenticated && !callbackAvailable ? 'OAuth callback listener is unavailable. Check CHATGPT_CALLBACK_PORT and restart the service.' : authenticated && !account?.plan_enabled ? 'Signed in, but permission to use your ChatGPT plan was not granted. Connect this account again to enable it.' : undefined)
     return { authenticated, account, accounts, connections: connectionStatus, pending: pending.has(session.id), ...(error && !connectionStatus.claude?.connected ? { error } : {}) }
   }
 
   const start = (session, accountId) => sessionSerial.run(session.id, async () => {
     if (!callbackAvailable) throw failure(503, 'OAuth callback listener is unavailable. Check CHATGPT_CALLBACK_PORT and restart the service.')
     const account = accountId ? await sessions.account(session.id, requireUuid(accountId)) : null
-    if (account && !account.is_owner) throw failure(403, 'Reconnect this account on its original browser, then refresh this device.')
+    if (account && signingOut.has(account.id)) throw failure(409, 'This account is signing out')
     const saved = account ? await savedTokens(account) : null
     invalidate(session.id)
     if (transactions.size >= 1000) throw failure(429, 'Too many pending sign-ins. Try again shortly.')
@@ -167,8 +166,8 @@ export const createOAuth = (pool, credentials, sessions, config, connections) =>
     const state = query.state
     if (typeof state !== 'string') throw failure(400, 'Invalid sign-in state')
     const transaction = transactions.get(state)
-    if (!transaction) throw failure(400, 'This sign-in is invalid, expired, or already used')
-    transactions.delete(state)
+    if (!transaction || transaction.used) throw failure(400, 'This sign-in is invalid, expired, or already used')
+    transaction.used = true
     return sessionSerial.run(transaction.sessionId, async () => {
       try {
         if (pending.get(transaction.sessionId) !== state || transaction.expiresAt <= Date.now()) throw failure(400, 'This sign-in expired or was replaced. Start again.')
@@ -189,15 +188,17 @@ export const createOAuth = (pool, credentials, sessions, config, connections) =>
         const email = typeof identity.email === 'string' ? identity.email : null
         const label = transaction.account?.label || `${email || 'ChatGPT account'} · ${id.slice(0, 8)}`
         await accountSerial.run(id, async () => {
+          if (pending.get(transaction.sessionId) !== state || signingOut.has(id)) throw failure(409, 'This sign-in was cancelled. Start again.')
           const connection = await pool.connect()
           let wrote = false
+          let previous
           try {
             await connection.query('BEGIN')
             if (transaction.account) {
               await connection.query('SELECT id FROM chatgpt.accounts WHERE id = $1 FOR UPDATE', [id])
               const current = await sessions.account(transaction.sessionId, id, connection)
-              if (!current.is_owner) throw failure(403, 'Reconnect this account on its original browser.')
-              await connection.query('UPDATE chatgpt.accounts SET email = $2, plan_enabled = $3, updated_at = NOW() WHERE id = $1 AND session_id = $4', [id, email, planEnabled, transaction.sessionId])
+              previous = await savedTokens(current)
+              await connection.query('UPDATE chatgpt.accounts SET email = $2, plan_enabled = $3, updated_at = NOW() WHERE id = $1', [id, email, planEnabled])
             } else {
               await connection.query('INSERT INTO chatgpt.accounts (id, session_id, subject, client_id, email, label, plan_enabled) VALUES ($1, $2, $3, $4, $5, $6, $7)', [id, transaction.sessionId, identity.sub, clientId, email, label, planEnabled])
             }
@@ -207,7 +208,10 @@ export const createOAuth = (pool, credentials, sessions, config, connections) =>
             await connection.query('COMMIT')
           } catch (error) {
             await connection.query('ROLLBACK').catch(() => {})
-            if (wrote) await credentials.remove(id)
+            if (wrote) {
+              if (previous) await credentials.write(id, previous)
+              else await credentials.remove(id)
+            }
             throw error
           } finally {
             connection.release()
@@ -218,6 +222,7 @@ export const createOAuth = (pool, credentials, sessions, config, connections) =>
         problems.set(transaction.sessionId, error.safe ? error.message : 'Sign-in could not be saved. Try again.')
         throw error
       } finally {
+        transactions.delete(state)
         if (pending.get(transaction.sessionId) === state) pending.delete(transaction.sessionId)
       }
     })
@@ -279,18 +284,21 @@ export const createOAuth = (pool, credentials, sessions, config, connections) =>
     return false
   }
 
-  const logout = session => sessionSerial.run(session.id, async () => {
+  const disconnectAccount = (session, accountId, remove = false) => sessionSerial.run(session.id, async () => {
     invalidate(session.id)
-    const selected = await pool.query('SELECT active_account_id FROM chatgpt.local_sessions WHERE id = $1', [session.id])
-    const id = selected.rows[0]?.active_account_id
-    if (!id) return { message: 'Signed out locally. Saved chats are retained.' }
-    const account = await sessions.account(session.id, id)
-    if (!account.is_owner) throw failure(403, 'Use Disconnect this device to keep the original browser signed in.')
+    const account = accountId === undefined ? await sessions.current(session) : await sessions.account(session.id, requireUuid(accountId))
+    if (!account) return { message: 'No saved account is selected.' }
+    const id = account.id
+    if (signingOut.has(id)) throw failure(409, 'This account is already signing out')
     signingOut.add(id)
+    for (const transaction of transactions.values()) {
+      if (transaction.account?.id === id) invalidate(transaction.sessionId)
+    }
     for (const controller of running.get(id) || []) controller.abort()
     try {
       await onLogout(id)
       return await accountSerial.run(id, async () => {
+        await sessions.account(session.id, id)
         const saved = await savedTokens(account)
         let confirmed = false
         try {
@@ -301,9 +309,10 @@ export const createOAuth = (pool, credentials, sessions, config, connections) =>
           try {
             await connection.query('BEGIN')
             await connection.query('SELECT id FROM chatgpt.accounts WHERE id = $1 FOR UPDATE', [id])
+            await connection.query('UPDATE chatgpt.accounts SET plan_enabled = FALSE, deleted = $2, updated_at = NOW() WHERE id = $1', [id, remove])
             await connection.query('UPDATE chatgpt.account_grants SET deleted = TRUE, updated_at = NOW() WHERE account_id = $1 AND NOT deleted', [id])
             await connection.query('UPDATE chatgpt.pairing_codes SET deleted = TRUE, updated_at = NOW() WHERE account_id = $1 AND NOT deleted', [id])
-            await connection.query('UPDATE chatgpt.local_sessions SET active_account_id = NULL, updated_at = NOW() WHERE active_account_id = $1', [id])
+            if (remove) await connection.query('UPDATE chatgpt.local_sessions SET active_account_id = NULL, updated_at = NOW() WHERE active_account_id = $1', [id])
             await connection.query('COMMIT')
           } catch (error) {
             await connection.query('ROLLBACK').catch(() => {})
@@ -312,12 +321,15 @@ export const createOAuth = (pool, credentials, sessions, config, connections) =>
             connection.release()
           }
         }
-        return { message: confirmed ? 'Signed out on all devices. Saved chats are retained.' : 'Signed out on all devices in Harness. Remote revocation was not confirmed. Disconnect this app in ChatGPT Settings. Saved chats are retained.' }
+        const message = remove ? 'Account removed from this server for all devices. Saved chats remain stored but are hidden.' : 'Signed out on all devices. The saved account and chats remain available for reconnecting.'
+        return { account_id: id, message: confirmed ? message : `${message} Remote revocation was not confirmed. Disconnect this app in ChatGPT Settings.` }
       })
     } finally {
       signingOut.delete(id)
     }
   })
+  const logout = (session, accountId) => disconnectAccount(session, accountId)
+  const remove = (session, accountId) => disconnectAccount(session, requireUuid(accountId), true)
   const track = (accountId, controller) => {
     if (signingOut.has(accountId)) throw failure(401, 'This account is signing out')
     if (!running.has(accountId)) running.set(accountId, new Set())
@@ -342,5 +354,5 @@ export const createOAuth = (pool, credentials, sessions, config, connections) =>
     await operation()
     return status(session)
   })
-  return { start, callback, status, select, logout, connected, changeDevice, accessToken, track, stop, setOnLogout: callback => { onLogout = callback }, setCallbackAvailable: value => { callbackAvailable = value } }
+  return { start, callback, status, select, logout, remove, connected, changeDevice, accessToken, track, stop, setOnLogout: callback => { onLogout = callback }, setCallbackAvailable: value => { callbackAvailable = value } }
 }

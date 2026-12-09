@@ -196,7 +196,7 @@ const SettingsPage = ({ accountId, workspaceId: selectedWorkspaceId, onDefaultsS
         {!accountId ? <DevScope id="j2ygkzl"><p>Choose an account in Chat to manage settings.</p></DevScope> : (
           <>
           <div id="claude-connection">
-            <ClaudeConnection accountId={accountId} connection={auth?.connections?.claude} canManage={Boolean(auth?.authenticated && auth.account?.linked === false)} onRefresh={refreshConnection} />
+            <ClaudeConnection accountId={accountId} connection={auth?.connections?.claude} canManage={Boolean(auth?.account?.id === accountId)} onRefresh={refreshConnection} />
           </div>
           <DevScope id="4hvzhna" state={{ creating, ready }}>
             <Card>

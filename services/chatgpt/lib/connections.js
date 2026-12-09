@@ -9,7 +9,7 @@ export const createConnections = claude => {
         claude: {
           installed: connection.installed,
           connected: connection.connected,
-          login_command: account.is_owner ? connection.login?.shellCommand ?? null : null,
+          login_command: connection.login?.shellCommand ?? null,
           error: connection.error ? connection.reason || 'Could not read the Claude connection.' : null
         }
       }

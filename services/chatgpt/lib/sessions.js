@@ -48,14 +48,10 @@ export const createSessions = (pool, config) => {
     }
   }
   const accessibleAccounts = `
-    SELECT a.*, s.id AS access_session_id, a.session_id = s.id AS is_owner
+    SELECT a.*, s.id AS access_session_id, s.active_account_id
     FROM chatgpt.accounts AS a
     JOIN chatgpt.local_sessions AS s ON s.id = $1
     WHERE NOT a.deleted AND NOT s.deleted AND s.expires_at > NOW()
-      AND (a.session_id = s.id OR EXISTS (
-        SELECT 1 FROM chatgpt.account_grants AS g
-        WHERE g.account_id = a.id AND g.session_id = s.id AND NOT g.deleted
-      ))
   `
   const list = async sessionId => {
     const result = await pool.query(`${accessibleAccounts} ORDER BY a.created_at, a.id`, [sessionId])
@@ -66,11 +62,20 @@ export const createSessions = (pool, config) => {
     if (!result.rows[0]) throw failure(404, 'Saved account not found')
     return result.rows[0]
   }
-  const selected = async request => {
-    const result = await pool.query('SELECT active_account_id FROM chatgpt.local_sessions WHERE id = $1 AND NOT deleted AND expires_at > NOW()', [request.localSession.id])
-    const id = result.rows[0]?.active_account_id
-    if (!id) throw failure(401, 'Choose a saved account or sign in with ChatGPT')
-    return account(request.localSession.id, id)
+  const current = async session => {
+    const result = await pool.query(`${accessibleAccounts} ORDER BY (a.id = s.active_account_id) DESC NULLS LAST, a.created_at, a.id LIMIT 1`, [session.id])
+    const selected = result.rows[0] || null
+    if (selected && selected.active_account_id !== selected.id) {
+      // Preserve a selection made by another request while choosing the default.
+      const updated = await pool.query('UPDATE chatgpt.local_sessions SET active_account_id = $2, updated_at = NOW() WHERE id = $1 AND active_account_id IS NOT DISTINCT FROM $3::UUID AND NOT deleted AND expires_at > NOW() RETURNING id', [session.id, selected.id, selected.active_account_id])
+      if (!updated.rowCount) return current(session)
+    }
+    return selected
   }
-  return { guard, load, account, selected, list }
+  const selected = async request => {
+    const account = await current(request.localSession)
+    if (!account) throw failure(401, 'Choose a saved account or sign in with ChatGPT')
+    return account
+  }
+  return { guard, load, account, selected, current, list }
 }

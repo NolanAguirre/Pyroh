@@ -58,6 +58,7 @@ const ClaudeConnection = ({ accountId, connection, canManage, onRefresh }) => {
           {canManage ? (
             <>
               <p className="chatgpt-settings__hint">Connect using the official, unmodified Claude Code CLI on the machine running the chat service.</p>
+              <p className="chatgpt-settings__hint">This connection is shared across devices. Disconnecting it affects all devices using this account.</p>
               {accountId && connection?.login_command ? (
                 <div className="chatgpt-settings__field column">
                   <p className="chatgpt-settings__hint">Run this account-specific command on that machine. Complete the CLI login, then refresh the connection.</p>
@@ -68,7 +69,7 @@ const ClaudeConnection = ({ accountId, connection, canManage, onRefresh }) => {
               )}
             </>
           ) : (
-            <p className="chatgpt-settings__hint">Paired devices can use Claude once connected, but cannot manage login or disconnect it. The account owner must connect Claude on the machine running the chat service.</p>
+            <p className="chatgpt-settings__hint">Choose a server account to manage its Claude connection.</p>
           )}
           <div className="chatgpt-settings__actions row">
             <Button type="button" variant="secondary" size="sm" disabled={disabled} loading={busy === 'refresh'} onClick={() => run('refresh')}>Refresh connection</Button>
