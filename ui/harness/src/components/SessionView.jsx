@@ -74,6 +74,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
   const [mode, setMode] = useState(() => savedSubmission?.context.mode || loadComposer(sessionId, defaultMode).mode)
   const [prompt, setPromptState] = useState(() => savedSubmission?.request.prompt ?? loadComposer(sessionId, defaultMode).prompt)
   const promptRef = useRef(prompt)
+  const speechToText = useRef(savedSubmission?.request.speechToText ?? loadComposer(sessionId, defaultMode).speechToText)
   const [initialImages] = useState(() => savedSubmission ? {
     attachments: (savedSubmission.request.images || []).map((image) => ({ key: image.id, name: image.name, image })),
   } : loadComposer(sessionId, defaultMode))
@@ -98,6 +99,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
   const [runsKnown, setRunsKnown] = useState(false)
   const setPrompt = (value) => {
     const next = typeof value === 'function' ? value(promptRef.current) : value
+    if (!next) speechToText.current = false
     promptRef.current = next
     setPromptState(next)
   }
@@ -110,6 +112,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
       if (!text.trim()) return
       const prev = promptRef.current
       const combined = prev && !/\s$/.test(prev) ? `${prev} ${text.trim()}` : `${prev}${text.trim()}`
+      speechToText.current = true
       setPrompt(combined)
       if (autoSubmit && (delivery || audioAutoSubmit)) submitMessage(delivery || 'send', combined, true)
     },
@@ -136,7 +139,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
   }, [connected])
 
   useEffect(() => {
-    saveComposer(sessionId, mode, prompt, defaultMode, attachments.draftItems, attachments.error)
+    saveComposer(sessionId, mode, prompt, defaultMode, attachments.draftItems, attachments.error, speechToText.current)
   }, [sessionId, mode, prompt, defaultMode, attachments.draftItems, attachments.error])
 
   useEffect(() => {
@@ -332,9 +335,9 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
     dictation.discard()
     setActionError('')
     setCommandNotice('')
-    saveComposer(sessionId, mode, prompt, defaultMode, attachments.draftItems, attachments.error)
+    saveComposer(sessionId, mode, prompt, defaultMode, attachments.draftItems, attachments.error, speechToText.current)
     const action = inputCommand ? 'commands' : delivery === 'queue' ? 'queue' : steering ? 'steer' : 'run'
-    const request = { action, prompt, mode, ...(attachments.images.length ? { images: attachments.images } : {}) }
+    const request = { action, prompt, mode, speechToText: speechToText.current, ...(attachments.images.length ? { images: attachments.images } : {}) }
     if (action === 'run') {
       if (dependencyId) {
         request.provider = session.provider

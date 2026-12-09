@@ -113,6 +113,11 @@ const evaluatePrompt = async (prompt, context = {}) => {
       process.stdout.write(`[${new Date().toISOString()}] [plugins] skipped prompt rewrite from ${rewrite.file}: ${errorMessage(error)}\n`)
     }
   }
+  // Match exact words and finish deterministic/plugin rewrites before speech rephrasing.
+  // Preview evaluation never starts a rewrite agent.
+  if (context.rewriteSpeech && out.speechToText) {
+    out = await require('../harness/speechRewrite').rewriteSpeech(out, { signal: context.signal })
+  }
   if (out.sections.some(part => part.kind === 'rewritten')) {
     out.rewrittenText = out.sections.filter(part => ['user', 'rewritten'].includes(part.kind)).map(part => part.text).join('')
   }

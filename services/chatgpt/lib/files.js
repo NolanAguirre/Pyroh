@@ -330,16 +330,18 @@ export const createFiles = root => {
         return { ok: false, error: 'Supply an items array with 1–100 file requests' }
       }
       if (Buffer.byteLength(JSON.stringify(args)) > BATCH_INPUT_LIMIT) return { ok: false, error: 'File batch arguments exceed 768 KiB. Use a smaller batch.' }
+      const metadata = args.items.map((item, index) => ({
+        index,
+        ...(typeof item?.path === 'string' ? { path: item.path.slice(0, 1024) } : {}),
+        ...(typeof item?.query === 'string' ? { query: item.query.slice(0, 1024) } : {}),
+        ...(typeof item?.mode === 'string' ? { mode: item.mode.slice(0, 20) } : {})
+      }))
       const results = []
+      // Reserve metadata and an error receipt for every unreturned item.
+      const resultBudget = BATCH_RESULT_LIMIT - Buffer.byteLength(JSON.stringify(metadata)) - BATCH_LIMIT * 256
       let resultBytes = 0
       let budgetReached = false
       for (const [index, item] of args.items.entries()) {
-        const metadata = {
-          index,
-          ...(typeof item?.path === 'string' ? { path: item.path.slice(0, 1024) } : {}),
-          ...(typeof item?.query === 'string' ? { query: item.query.slice(0, 1024) } : {}),
-          ...(typeof item?.mode === 'string' ? { mode: item.mode.slice(0, 20) } : {})
-        }
         let result
         if (signal.aborted) {
           result = { ok: false, skipped: true, interrupted: true, error: 'This item was not started because the batch was interrupted.' }
@@ -352,15 +354,15 @@ export const createFiles = root => {
             if (!signal.aborted) throw error
             result = { ok: false, interrupted: true, error: 'This item was interrupted. Read the file before retrying a write.' }
           }
-          const bytes = Buffer.byteLength(JSON.stringify({ ...metadata, ...result }))
-          // Reserve room for error receipts for every unreturned item.
-          if (resultBytes + bytes > BATCH_RESULT_LIMIT - BATCH_LIMIT * 4096) {
+          const bytes = Buffer.byteLength(JSON.stringify(result))
+          // Write receipts are bounded by the input budget and must always report committed writes.
+          if (name !== 'write_file' && resultBytes + bytes > resultBudget) {
             if (name === 'read_file') reads.delete(item.path)
             budgetReached = true
             result = { ok: false, skipped: true, error: 'This result exceeded the batch budget. Retry this item in a smaller batch.' }
           } else resultBytes += bytes
         }
-        results.push({ ...metadata, ...result })
+        results.push({ ...metadata[index], ...result })
       }
       return { ok: results.every(result => result.ok), results }
     })

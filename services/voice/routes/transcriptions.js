@@ -114,7 +114,7 @@ const createTranscriptionsRoute = () => {
         return res.status(502).json({ error: 'OpenAI returned an invalid transcription response' })
       }
       clearTimeout(timeout)
-      const text = await cleanTranscript(payload.text, controller.signal)
+      const text = req.get('X-Voice-Raw') === 'true' ? payload.text : await cleanTranscript(payload.text, controller.signal)
       if (req.aborted || res.destroyed) return
       return res.json({ text })
     } catch {

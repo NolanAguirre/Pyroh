@@ -325,6 +325,7 @@ const preparePluginTurn = async (source, plugin, harness, options = {}) => {
   return {
     session, prompt: text, images: options.images,
     promptProvenance: { ...(typeof built === 'string' ? options.promptProvenance : built),
+      ...(options.promptProvenance?.speechToText ? { speechToText: true } : {}),
       ...(typeof options.promptProvenance?.triggerText === 'string' ? { triggerText: options.promptProvenance.triggerText } : {}),
       ...(options.promptProvenance?.promptAutomationsParsed ? { promptAutomationsParsed: true } : {}),
       ...(options.promptProvenance?.promptAutomationId ? { promptAutomationId: options.promptProvenance.promptAutomationId } : {}) },

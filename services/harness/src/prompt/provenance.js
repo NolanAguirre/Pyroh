@@ -17,6 +17,8 @@ const supplied = (text, provenance) => {
   }
   if (['user', 'agent'].includes(provenance?.messageType)) metadata.messageType = provenance.messageType
   if (provenance?.promptAutomationsParsed === true) metadata.promptAutomationsParsed = true
+  if (provenance?.speechToText === true) metadata.speechToText = true
+  if (provenance?.speechRewritten === true) metadata.speechRewritten = true
   const parts = provenance?.sections
   const valid = Array.isArray(parts) && parts.every(part => part &&
     ['system', 'user', 'rewritten', 'context'].includes(part.kind) &&

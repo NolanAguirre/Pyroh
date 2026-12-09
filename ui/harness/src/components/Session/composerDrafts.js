@@ -38,7 +38,7 @@ export const loadComposer = (sessionId, fallbackMode) => {
   const entry = sessionId ? readDrafts()[sessionId] : null
   const mode = entry && isMode(entry.mode) ? entry.mode : fallbackMode
   const attachments = Array.isArray(entry?.attachments) ? entry.attachments : []
-  return { mode, prompt: sharedPrompt(entry, mode), attachments, imageError: entry?.imageError || '' }
+  return { mode, prompt: sharedPrompt(entry, mode), attachments, imageError: entry?.imageError || '', speechToText: entry?.speechToText === true }
 }
 
 export const clearComposer = (sessionId) => {
@@ -48,11 +48,11 @@ export const clearComposer = (sessionId) => {
   writeDrafts(drafts)
 }
 
-export const saveComposer = (sessionId, mode, prompt, fallbackMode, attachments = [], imageError = '') => {
+export const saveComposer = (sessionId, mode, prompt, fallbackMode, attachments = [], imageError = '', speechToText = false) => {
   if (!sessionId) return
   const drafts = readDrafts()
   const text = typeof prompt === 'string' ? prompt : ''
   if (!text && !attachments.length && !imageError && mode === fallbackMode) delete drafts[sessionId]
-  else drafts[sessionId] = { mode, prompt: text, attachments, imageError }
+  else drafts[sessionId] = { mode, prompt: text, attachments, imageError, speechToText: Boolean(text && speechToText) }
   writeDrafts(drafts)
 }

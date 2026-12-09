@@ -9,6 +9,7 @@ import { createClaudeModels } from './claude-models.js'
 import { createClaudeBridge } from './claude-bridge.js'
 import { claudeError, runClaudeProcess } from './claude-process.js'
 import { prepareClaudeInput, claudeReplayInstructions, claudeAssistantOutput, claudeToolName } from './claude-history.js'
+import { toolArguments, toolResultMetadata } from './tool-activity.js'
 
 const normalizeUsage = value => {
   if (!value || typeof value !== 'object') return null
@@ -20,12 +21,13 @@ const normalizeUsage = value => {
   return { input_tokens: input, output_tokens: output, total_tokens: input + output, input_tokens_details: { cached_tokens: cached, cache_creation_tokens: created } }
 }
 
-const signature = (name, args) => {
-  // App tools have flat arguments. Sort keys to match MCP input to stream output
-  // without depending on property order or the timing of the two transports.
-  const entries = Object.keys(args || {}).sort().map(key => [key, args[key]])
-  return createHash('sha256').update(JSON.stringify([name, entries])).digest('hex')
+const canonicalArguments = value => {
+  if (Array.isArray(value)) return value.map(canonicalArguments)
+  if (value && typeof value === 'object') return Object.fromEntries(Object.keys(value).sort().map(key => [key, canonicalArguments(value[key])]))
+  return value
 }
+
+const signature = (name, args) => createHash('sha256').update(JSON.stringify([name, canonicalArguments(args)])).digest('hex')
 
 export const createClaude = ({ config, files }) => {
   const accounts = createClaudeAccounts({ stateDir: config.stateDir })
@@ -167,10 +169,7 @@ export const createClaude = ({ config, files }) => {
         const item = {
           call_id: callId,
           name,
-          path: typeof args.path === 'string' ? args.path.slice(0, 1024) : null,
-          ...(typeof args.url === 'string' ? { url: args.url.slice(0, 8192) } : {}),
-          ...(typeof args.query === 'string' ? { query: args.query.slice(0, 1024) } : {}),
-          ...(typeof args.mode === 'string' ? { mode: args.mode.slice(0, 20) } : {}),
+          ...toolArguments(args),
           status: 'running'
         }
         record = { key, call, item, started: false, nativeId, result: null }
@@ -188,9 +187,8 @@ export const createClaude = ({ config, files }) => {
       if (record.result) return
       record.result = { type: 'function_call_output', call_id: record.call.call_id, output: JSON.stringify(result) }
       contextOutput.push(record.result)
-      const { content, ...metadata } = result
       record.item.status = interrupted ? 'interrupted' : result.ok ? 'completed' : 'failed'
-      record.item.result = metadata
+      record.item.result = toolResultMetadata(result)
       await notifyTool(record)
     }
     const execute = async (name, args) => {

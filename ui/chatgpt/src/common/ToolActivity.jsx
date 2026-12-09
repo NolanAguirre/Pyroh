@@ -7,10 +7,24 @@ const tones = { running: 'info', completed: 'success', failed: 'danger', interru
 const ToolActivity = ({ devId, activity = [] }) => {
   if (!activity.length) return null
 
+  const entries = activity.flatMap(item => {
+    if (!item.items?.length) return [item]
+    return item.items.map((request, index) => {
+      const result = item.result?.results?.[index]
+      return {
+        ...item,
+        ...request,
+        call_id: `${item.call_id}:${index}`,
+        status: result ? result.interrupted ? 'interrupted' : result.ok ? 'completed' : 'failed' : item.status,
+        result: result ?? item.result
+      }
+    })
+  })
+
   return (
     <DevScope id={devId}>
       <ul className="tool-activity column" aria-label="Tool activity">
-        {activity.map(item => (
+        {entries.map(item => (
           <DevScope id="mun17jn" key={item.call_id} state={{ callId: item.call_id, status: item.status, name: item.name }}>
             <li className={`tool-activity__item tool-activity__item--${item.status} column card-section`}>
               <div className="row tool-activity__header">

@@ -102,7 +102,7 @@ const runOneTurn = async ({
     }
   }
   const kanbanAssistant = session.internalRole === 'kanban-assistant'
-  const promptFree = summarizer || kanbanAssistant
+  const promptFree = summarizer || kanbanAssistant || session.internalRole === 'speech-rewrite'
   const isolatedPrompt = promptFree || readOnly
   if ((promptFree || readOnly) && fresh) {
     throw new Error('Internal agent calls require their managed persistent conversation')
@@ -428,7 +428,7 @@ const runOneTurn = async ({
 
       let assembled = isolatedPrompt ? sourcePrompt : await rewritePromptWithProvenance(provenance.supplied(prompt, { ...promptProvenance, messageType }),
         { cwd: settings.cwd, first, terse, triggerText, firstMessageInstructions, provider: session.provider,
-          workspaceId: session.workspaceId, textOnly, ...promptContext(), appliedPromptIds: initialPromptIds })
+          workspaceId: session.workspaceId, textOnly, ...promptContext(), appliedPromptIds: initialPromptIds, rewriteSpeech: true, signal })
       if (runId) assembled.userItemId = `user:${runId}`
       assembled = isolatedPrompt ? assembled : await prependNotesWithProvenance(fired, { ...session, ...promptContext() }, assembled,
         { context: { ...promptContext(), provider: session.provider, first, terse, textOnly } })
@@ -566,7 +566,7 @@ const runOneTurn = async ({
             triggerText: source.triggerText ?? source.originalText ?? source.text, appliedPromptIds: [...pendingPromptIds] }
           mcpSources.push({ text: source.text, context })
           const rewritten = await rewritePromptWithProvenance(source,
-            { cwd: settings.cwd, first: false, provider: session.provider, workspaceId: session.workspaceId, textOnly, ...context })
+            { cwd: settings.cwd, first: false, provider: session.provider, workspaceId: session.workspaceId, textOnly, ...context, rewriteSpeech: true, signal })
           const actions = actionsForPrompt(source.text, { ...context, first: false, textOnly,
             provider: session.provider, workspaceId: session.workspaceId })
           const prepared = await prependNotesWithProvenance(actions, { ...session, ...context }, rewritten,

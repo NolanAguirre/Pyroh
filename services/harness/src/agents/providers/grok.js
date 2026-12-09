@@ -199,7 +199,8 @@ const createDriver = ({ tools = {}, grok = {}, bin = config.grokBin } = {}) => {
     })
     const turn = active
     emit({ type: 'status', status: 'running' })
-    const composed = composePromptWithProvenance(prompt, { mode, logicalMode, model: selectedModel, instructions, provider: 'grok', promptProvenance, promptContext })
+    const composed = tools.summaryOnly ? require('../../prompt/provenance').supplied(prompt, promptProvenance)
+      : composePromptWithProvenance(prompt, { mode, logicalMode, model: selectedModel, instructions, provider: 'grok', promptProvenance, promptContext })
     emit(capture(composed, { provider: 'grok', providerAgentId: sessionId, images: imageMetadata(images) }))
     client.prompt(sessionId, composed.text, onUpdate, { images }).then((response) => {
       if (turn !== active) return

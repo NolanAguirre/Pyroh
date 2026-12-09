@@ -2,6 +2,7 @@ import { failure, providerFailure } from './errors.js'
 import { fileTools, fileInstructions } from './files.js'
 import { web, webTools, webInstructions } from './web.js'
 import { chatTools, chatInstructions } from './chats.js'
+import { toolArguments, toolResultMetadata } from './tool-activity.js'
 
 const ROUND_LIMIT = 30
 const CALL_LIMIT = 32
@@ -134,10 +135,7 @@ export const createResponses = (provider, files) => {
           const item = {
             call_id: call.call_id,
             name: call.name.slice(0, 100),
-            path: typeof args?.path === 'string' ? args.path.slice(0, 1024) : null,
-            ...(typeof args?.url === 'string' ? { url: args.url.slice(0, 8192) } : {}),
-            ...(typeof args?.query === 'string' ? { query: args.query.slice(0, 1024) } : {}),
-            ...(typeof args?.mode === 'string' ? { mode: args.mode.slice(0, 20) } : {}),
+            ...toolArguments(args),
             status: 'running'
           }
           activity.push(item)
@@ -148,9 +146,8 @@ export const createResponses = (provider, files) => {
             : call.name === 'read_chat' ? await chatReader.execute(args, signal)
             : webTools.some(tool => tool.name === call.name) ? await web.execute(call.name, args, signal)
               : await session.execute(call.name, args, signal)
-          const { content, ...metadata } = result
           item.status = result.ok ? 'completed' : 'failed'
-          item.result = metadata
+          item.result = toolResultMetadata(result)
           await update()
           await onTool(item)
           const output = { type: 'function_call_output', call_id: call.call_id, output: JSON.stringify(result) }
