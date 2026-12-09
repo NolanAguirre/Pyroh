@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: install build start help
+.PHONY: install build start help read-reference
 
 .PHONY: bounce
 
@@ -9,6 +9,7 @@ help:
 	@echo "  install   Install dependencies"
 	@echo "  build     Run the build script, if configured"
 	@echo "  start     Start the service in the foreground"
+	@echo "  read-reference REFS='chatgpt_c_... chatgpt_m_...'  Read visible records as JSON"
 	@echo "  help      Show this help message"
 	@echo "Requires Node.js 22+, installed dependencies, PostgreSQL 14, and deployed db/chatgpt Sqitch changes."
 	@echo "DATABASE_URL is required. HOST/PORT default to localhost:6014."
@@ -28,6 +29,11 @@ help:
 	@echo "Fetch limits: 20 seconds, 5 redirects, 2 MiB compressed/decoded body, 4 Mi characters, 8 concurrent requests."
 	@echo "MCP: POST /mcp with the signed-in session cookie, an allowed Origin, application/json Content-Type, and Accept: application/json, text/event-stream."
 	@echo "MCP is stateless JSON over Streamable HTTP; initialize, ping, tools/list and tools/call are supported; GET returns 405."
+	@echo "Reference lookup: GET /references/<reference> and MCP read_reference {reference_id, workspace_id?}."
+	@echo "References use chatgpt_c_<32 lowercase UUID hex> for chats and chatgpt_m_<32 lowercase UUID hex> for messages."
+	@echo "HTTP/MCP lookup uses the selected account and the referenced workspace; an optional workspace_id constrains the lookup (null means default)."
+	@echo "Local lookup: ./scripts/read-reference <reference> [...], using DATABASE_URL or the existing env-dir database profile."
+	@echo "Local lookup uses read-only database access across accounts, without a browser cookie; returns visible records only."
 	@echo "Use MCP-Protocol-Version: 2025-11-25 after initialization (2025-06-18 and 2025-03-26 also supported)."
 	@echo "Uploads: POST /uploads {path} returns a single-use PUT url (15 min) that writes into the account workspace."
 	@echo "CHATGPT_ALLOWED_ORIGINS accepts comma-separated exact browser origins for the proxy or Vite UI."
@@ -40,6 +46,9 @@ bounce: ## Restart supervised app processes; reread configured env
 
 install:
 	npm install
+
+read-reference:
+	@./scripts/read-reference $(REFS)
 
 build:
 	npm run build --if-present

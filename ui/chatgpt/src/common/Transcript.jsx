@@ -4,6 +4,8 @@ import ChatFileLinks from '../components/ChatFileLinks.jsx'
 import ToolActivity from './ToolActivity.jsx'
 import AttachmentList from './AttachmentList.jsx'
 import { messageSpeechId } from './useSpeech.js'
+import { messageReference } from '../../../../services/chatgpt/lib/references.js'
+import ReferenceCopy from './ReferenceCopy.jsx'
 
 const SUGGESTIONS = [
   {
@@ -150,6 +152,7 @@ const Transcript = ({ devId, messages, busy, modelName, filesEnabled, onSuggesti
                       </div>
                     )}
                   </header>
+                  <ReferenceCopy reference={message.reference_id || messageReference(message.id)} label="message" />
                   <AttachmentList attachments={message.attachments} accountId={accountId} conversationId={conversationId} />
                   <ToolActivity devId="9leqilq" activity={message.tool_activity} />
                   <div className="message__content" data-speech-source-id={isUser && message.content ? messageSpeechId(conversationId, message.id) : undefined}>

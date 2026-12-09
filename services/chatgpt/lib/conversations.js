@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { failure, requireUuid } from './errors.js'
+import { conversationReference, messageReference, decodeReference } from './references.js'
 
 export const conversationState = (row, history = []) => {
   // ChatGPT requires stateless requests, including for chats previously saved in native mode.
@@ -24,6 +25,7 @@ export const publicConversation = row => {
   const state = conversationState(row)
   return {
     id: row.id,
+    reference_id: conversationReference(row.id),
     workspace_id: row.workspace_id ?? null,
     title: row.title,
     model: row.model,
@@ -45,6 +47,7 @@ export const publicConversation = row => {
 }
 export const publicMessage = row => ({
   id: row.id,
+  reference_id: messageReference(row.id),
   role: row.role,
   content: row.content,
   attachments: row.role === 'user' ? (row.provider_response?.attachments || []).map(({ id, filename, size, mime, kind }) => ({ id, filename, size, mime, kind })) : [],
@@ -55,6 +58,18 @@ export const publicMessage = row => ({
     : item),
   ...(row.error ? { error: row.error } : {})
 })
+
+const transcriptConversation = conversation => ({
+  id: conversation.id,
+  reference_id: conversationReference(conversation.id),
+  workspace_id: conversation.workspace_id ?? null,
+  title: conversation.title,
+  model: conversation.model,
+  created_at: conversation.created_at,
+  updated_at: conversation.updated_at
+})
+
+const transcriptMessage = message => ({ ...publicMessage(message), sequence: message.sequence, updated_at: message.updated_at })
 
 export const createConversations = (pool, workspaces) => {
   const get = async (accountId, id, connection = pool) => {
@@ -165,16 +180,29 @@ export const createConversations = (pool, workspaces) => {
     if ((conversation.workspace_id ?? null) !== scope) throw failure(404, 'Conversation not found in the requested workspace')
     const history = await messages(conversation.id)
     return {
-      conversation: {
-        id: conversation.id,
-        workspace_id: conversation.workspace_id ?? null,
-        title: conversation.title,
-        model: conversation.model,
-        created_at: conversation.created_at,
-        updated_at: conversation.updated_at
-      },
-      messages: history.filter(message => ['user', 'assistant'].includes(message.role)).map(message => ({ ...publicMessage(message), sequence: message.sequence, updated_at: message.updated_at }))
+      conversation: transcriptConversation(conversation),
+      messages: history.filter(message => ['user', 'assistant'].includes(message.role)).map(transcriptMessage)
     }
   }
-  return { get, messages, list, archive, pin, rename, create, fork, detail, exported, transcript }
+  const lookupReference = async (accountId, referenceId, workspaceId) => {
+    const decoded = decodeReference(referenceId)
+    if (!decoded) throw failure(400, 'A valid ChatGPT reference is required')
+    const result = decoded.kind === 'message' ? await pool.query(`
+      SELECT message.* FROM chatgpt.messages AS message
+      JOIN chatgpt.conversations AS conversation ON conversation.id = message.conversation_id
+      WHERE message.id = $1 AND conversation.account_id = $2
+        AND NOT message.deleted AND NOT conversation.deleted
+        AND message.role IN ('user', 'assistant')
+    `, [decoded.id, accountId]) : null
+    const message = result?.rows[0]
+    if (decoded.kind === 'message' && !message) throw failure(404, 'Message not found')
+    const conversation = await get(accountId, message?.conversation_id ?? decoded.id)
+    const scope = await workspaces.resolve(accountId, workspaceId === undefined ? conversation.workspace_id : workspaceId)
+    if ((conversation.workspace_id ?? null) !== scope) throw failure(404, 'Conversation not found in the requested workspace')
+    const content = message
+      ? { conversation: transcriptConversation(conversation), messages: [transcriptMessage(message)] }
+      : await transcript(accountId, conversation.id, scope)
+    return { reference_id: referenceId, kind: decoded.kind, ...content }
+  }
+  return { get, messages, list, archive, pin, rename, create, fork, detail, exported, transcript, lookupReference }
 }

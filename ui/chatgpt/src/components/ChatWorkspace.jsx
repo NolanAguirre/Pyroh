@@ -3,6 +3,7 @@ import { Badge, Button, DevScope, DropdownTypeahead, DropdownTypeaheadMenu, Drop
 import createChatApi, { CHATGPT_FONT_SIZE_EVENT, CHATGPT_AUDIO_AUTO_SUBMIT_EVENT } from '../common/chatApi.js'
 import { REASONING_EFFORTS, getReasoningEfforts, isClaudeModel, settingsPath } from '../common/chatDefaults.js'
 import { attachmentType } from '../../../../services/chatgpt/lib/attachmentTypes.js'
+import { conversationReference } from '../../../../services/chatgpt/lib/references.js'
 import Composer from '../common/Composer.jsx'
 import useDictation from '../common/useDictation.js'
 import useSpeechSessionCommand from '../common/useSpeechSessionCommand.js'
@@ -15,6 +16,7 @@ import ChatMetrics from './ChatMetrics.jsx'
 import ContextSpend from './ContextSpend.jsx'
 import ForkConversation from './ForkConversation.jsx'
 import RenameConversation from '../common/RenameConversation.jsx'
+import ReferenceCopy from '../common/ReferenceCopy.jsx'
 import DevicePairing from './DevicePairing.jsx'
 
 const api = createChatApi()
@@ -953,7 +955,7 @@ const ChatWorkspace = ({ auth, setAuth, modelCatalog, workspaceId, defaultsVersi
 
   const query = search.trim().toLowerCase()
   const visibleConversations = query
-    ? conversations.filter(chat => (chat.title || 'New chat').toLowerCase().includes(query) || (chat.model || '').toLowerCase().includes(query))
+    ? conversations.filter(chat => (chat.title || 'New chat').toLowerCase().includes(query) || (chat.model || '').toLowerCase().includes(query) || (chat.reference_id || conversationReference(chat.id) || '').includes(query))
     : conversations
   const groupedConversations = groupConversations(visibleConversations)
 
@@ -1061,6 +1063,7 @@ const ChatWorkspace = ({ auth, setAuth, modelCatalog, workspaceId, defaultsVersi
                                     <ContextSpend metrics={chat.metrics} />
                                   </div>
                                 </button>
+                                <ReferenceCopy reference={chat.reference_id || conversationReference(chat.id)} label="chat" />
                                 <div className="row chat-list__actions">
                                   <button
                                     type="button"

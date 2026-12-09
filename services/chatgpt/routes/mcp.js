@@ -1,13 +1,14 @@
 import { route } from '../lib/errors.js'
 import { fetchTool, web } from '../lib/web.js'
+import { referenceTool, readReference } from '../lib/referenceTool.js'
 
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26']
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 const validId = value => typeof value === 'string' || (typeof value === 'number' && Number.isFinite(value))
 
-const mcp = sessions => route(async (request, response) => {
+const mcp = (sessions, store) => route(async (request, response) => {
   // Keep the service's session-cookie authentication and host/origin guard.
-  await sessions.selected(request)
+  const account = await sessions.selected(request)
   if (request.method !== 'POST') return response.set('Allow', 'POST').status(405).end()
   const message = request.body
   const error = (code, text, status = 200) => response.status(status).json({
@@ -40,12 +41,14 @@ const mcp = sessions => route(async (request, response) => {
   if (message.method === 'ping') return reply({})
   if (message.method === 'tools/list') {
     if (params.cursor !== undefined) return error(-32602, 'Invalid cursor: this server returns all tools in one page')
-    return reply({ tools: [fetchTool] })
+    return reply({ tools: [fetchTool, referenceTool] })
   }
   if (message.method !== 'tools/call') return error(-32601, 'Method not found')
-  if (params.name !== fetchTool.name) return error(-32602, 'Unknown tool')
+  if (![fetchTool.name, referenceTool.name].includes(params.name)) return error(-32602, 'Unknown tool')
   if (params.arguments !== undefined && !object(params.arguments)) return error(-32602, 'Tool arguments must be an object')
-  const result = await web.execute(params.name, params.arguments || {})
+  const result = params.name === referenceTool.name
+    ? await readReference(store, account.id, params.arguments || {})
+    : await web.execute(params.name, params.arguments || {})
   return reply({
     isError: !result.ok,
     content: [{ type: 'text', text: JSON.stringify(result) }],

@@ -54,6 +54,7 @@ import fileSave from './routes/fileSave.js'
 import workspaces from './routes/workspaces.js'
 import workspaceCreate from './routes/workspaceCreate.js'
 import mcp from './routes/mcp.js'
+import reference from './routes/reference.js'
 
 const pool = new pg.Pool({
   connectionString: config.databaseUrl,
@@ -106,7 +107,8 @@ app.use((request, response, next) => {
   next()
 })
 app.use(sessions.load)
-app.all('/mcp', mcp(sessions))
+app.all('/mcp', mcp(sessions, store))
+app.get('/references/:referenceId', reference(sessions, store))
 app.get('/auth', auth(oauth))
 app.get('/auth/claude', authClaude(sessions, connections))
 app.post('/auth/claude/disconnect', authClaudeDisconnect(sessions, claude, connections, turns))
