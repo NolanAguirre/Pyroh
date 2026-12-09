@@ -5,6 +5,7 @@ const COOKIE_NAME = 'harness_chatgpt_session'
 const SESSION_SECONDS = 60 * 60 * 24 * 365
 
 export const createSessions = (pool, config) => {
+  let accountUsable = async () => false
   const allowedHosts = new Set([...config.allowedOrigins].map(value => new URL(value).host))
   // Nginx may forward $host without the browser-facing port.
   for (const origin of config.allowedOrigins) allowedHosts.add(new URL(origin).hostname)
@@ -63,8 +64,17 @@ export const createSessions = (pool, config) => {
     return result.rows[0]
   }
   const current = async session => {
-    const result = await pool.query(`${accessibleAccounts} ORDER BY (a.id = s.active_account_id) DESC NULLS LAST, a.created_at, a.id LIMIT 1`, [session.id])
-    const selected = result.rows[0] || null
+    const available = await list(session.id)
+    let selected = available.find(account => account.id === account.active_account_id)
+    if (!selected) {
+      for (const account of available) {
+        if (await accountUsable(account)) {
+          selected = account
+          break
+        }
+      }
+      selected ||= available[0] || null
+    }
     if (selected && selected.active_account_id !== selected.id) {
       // Preserve a selection made by another request while choosing the default.
       const updated = await pool.query('UPDATE chatgpt.local_sessions SET active_account_id = $2, updated_at = NOW() WHERE id = $1 AND active_account_id IS NOT DISTINCT FROM $3::UUID AND NOT deleted AND expires_at > NOW() RETURNING id', [session.id, selected.id, selected.active_account_id])
@@ -77,5 +87,5 @@ export const createSessions = (pool, config) => {
     if (!account) throw failure(401, 'Choose a saved account or sign in with ChatGPT')
     return account
   }
-  return { guard, load, account, selected, current, list }
+  return { guard, load, account, selected, current, list, setAccountUsable: check => { accountUsable = check } }
 }

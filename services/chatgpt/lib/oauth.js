@@ -354,5 +354,16 @@ export const createOAuth = (pool, credentials, sessions, config, connections) =>
     await operation()
     return status(session)
   })
+  sessions.setAccountUsable(async account => {
+    if (signingOut.has(account.id)) return false
+    try {
+      const saved = await savedTokens(account)
+      if (account.plan_enabled && saved?.scopes?.includes('chatgpt.tokens.use.direct') && saved.access_token && (saved.expires_at > Date.now() || saved.refresh_token)) return true
+    } catch {
+      // Unreadable or mismatched credentials cannot supply a usable default.
+    }
+    const connectionStatus = await connections.status(account)
+    return Boolean(connectionStatus.claude?.connected)
+  })
   return { start, callback, status, select, logout, remove, connected, changeDevice, accessToken, track, stop, setOnLogout: callback => { onLogout = callback }, setCallbackAvailable: value => { callbackAvailable = value } }
 }
