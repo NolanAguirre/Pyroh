@@ -1,0 +1,1 @@
+postgresql://postgres@localhost:5432/card_game_player

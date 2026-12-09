@@ -1,0 +1,7 @@
+#!/bin/sh
+set -e
+cd "$(dirname "$0")"
+printf '%s\n' "$$" > .run-pid
+cd "../../../../services/card-game-creator"
+exec >>start.log 2>&1
+exec "${STACK_MAKE:-make}" --no-print-directory start

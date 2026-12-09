@@ -1,0 +1,4 @@
+%syntax-version=1.0.0
+%project=card_game_creator
+
+v1.000.0 2026-12-08T00:00:00Z nolan <nolan@localhost> # initial schema and citext extension
