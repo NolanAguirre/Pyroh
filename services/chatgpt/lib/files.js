@@ -1,9 +1,9 @@
 import { constants } from 'node:fs'
-import { open, mkdir, opendir, lstat, link, rename, unlink } from 'node:fs/promises'
+import { open, opendir, link, rename, unlink } from 'node:fs/promises'
 import { createHash, randomUUID } from 'node:crypto'
-import { resolve, parse } from 'node:path'
-import { createSerial, failure, requireUuid } from './errors.js'
+import { createSerial, failure } from './errors.js'
 import { searchFiles, searchLimits } from './file-search.js'
+import { createWorkspacePaths } from './file-paths.js'
 
 const FILE_LIMIT = 1024 * 1024
 const LIST_LIMIT = 100
@@ -13,14 +13,12 @@ const BATCH_LIMIT = 100
 const BATCH_INPUT_LIMIT = 3 * 1024 * 1024
 const BATCH_RESULT_LIMIT = 3 * 1024 * 1024
 const TEMP_PREFIX = '.chatgpt-'
-const directoryFlags = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW
-const fileFlags = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
 const digest = value => createHash('sha256').update(value).digest('hex')
 const invalid = message => failure(400, message, 'file_error')
 const conflict = () => failure(409, 'The file changed or no longer exists. Reload it before saving again.', 'file_conflict')
 
 const properties = {
-  path: { type: 'string', description: 'Workspace-relative path using / separators. No absolute paths, . or .. segments, or symlinks.' },
+  path: { type: 'string', description: 'Workspace-relative path using / separators. No absolute paths or . or .. segments. Symlinks may resolve only inside this same workspace.' },
   content: { type: 'string', description: 'UTF-8 text, at most 1 MiB including existing content when appending.' },
   mode: { type: 'string', enum: ['create', 'replace', 'append'] }
 }
@@ -29,7 +27,7 @@ export const fileTools = [
   {
     type: 'function',
     name: 'list_files',
-    description: 'List up to 100 files and directories in this chat workspace to discover the existing layout and locate requested files. Use an empty path to discover top-level entries when the location is unknown, then follow relevant returned directory paths. Listings are not recursive. Symlinks and special files are excluded.',
+    description: 'List up to 100 files and directories in this chat workspace to discover the existing layout and locate requested files. Use an empty path to discover top-level entries when the location is unknown, then follow relevant returned directory paths. Listings are not recursive. Symlinks to supported files and directories within this workspace are included. Broken links, outside-workspace targets, and special files are excluded.',
     strict: true,
     parameters: { type: 'object', properties: { path: properties.path }, required: ['path'], additionalProperties: false }
   },
@@ -43,7 +41,7 @@ export const fileTools = [
   {
     type: 'function',
     name: 'search_files',
-    description: 'Search saved UTF-8 files recursively for literal text, ignoring case by default. path is a folder scope, or an empty string for the workspace root. Returns bounded snippets with relative paths and 1-based line numbers. Check truncated and skipped before claiming coverage. Search does not count as reading a file before replacement.',
+    description: 'Search saved UTF-8 files recursively for literal text, ignoring case by default. path is a folder scope, or an empty string for the workspace root. Follows supported symlinks within this workspace and skips directory cycles. Returns bounded snippets with relative paths and 1-based line numbers. Check truncated and skipped before claiming coverage. Search does not count as reading a file before replacement.',
     strict: true,
     parameters: {
       type: 'object',
@@ -59,7 +57,7 @@ export const fileTools = [
   {
     type: 'function',
     name: 'write_file',
-    description: 'Save UTF-8 text only when the user explicitly requests saving or editing a file, note, lore, or decision. Never automatically save ordinary chat. create requires a new path, replace requires an unchanged file read in this turn, and append preserves all existing text in an existing file. Parent directories are created for create.',
+    description: 'Save UTF-8 text only when the user explicitly requests saving or editing a file, note, lore, or decision. Never automatically save ordinary chat. create requires a new path, including no existing or dangling symlink, replace requires an unchanged file read in this turn, and append preserves all existing text in an existing file. Replace and append through a symlink update its target and preserve the link. Targets must remain within this workspace. Parent directories are created for create.',
     strict: true,
     parameters: { type: 'object', properties, required: ['path', 'content', 'mode'], additionalProperties: false }
   }
@@ -107,66 +105,34 @@ const fileError = error => {
   if (error.safe) return error.message
   if (error.code === 'ENOENT') return 'The file or directory does not exist'
   if (error.code === 'EEXIST') return 'The file already exists. Read it before choosing replace or append.'
-  if (['ELOOP', 'ENOTDIR'].includes(error.code)) return 'Symlinks and non-directory path components are not allowed'
+  if (error.code === 'ELOOP') return 'The symlink chain loops, is too long, or changed during this operation'
+  if (error.code === 'ENOTDIR') return 'A path component is not a directory or changed during this operation'
   if (['EACCES', 'EPERM'].includes(error.code)) return 'The workspace does not permit this file operation'
   return 'The file operation could not be completed'
 }
 
 export const createFiles = root => {
   const serial = createSerial()
-  const rootPath = resolve(root)
+  const within = createWorkspacePaths(root)
 
-  // Pinned directory descriptors prevent path components being swapped for symlinks.
-  const within = async (accountId, workspaceId, parts, createParents, signal, operation, createWorkspace = true) => {
-    const handles = []
-    const descend = async (parent, name, create) => {
+  const read = async ({ handle }, signal) => {
+    const stat = await handle.stat()
+    if (!stat.isFile() || stat.nlink !== 1) throw invalid('Only regular files without hard links are supported')
+    if (stat.size > FILE_LIMIT) throw invalid('Files are limited to 1 MiB')
+    const buffer = Buffer.alloc(FILE_LIMIT + 1)
+    let length = 0
+    while (length < buffer.length) {
       signal.throwIfAborted()
-      const path = `/proc/self/fd/${parent.fd}/${name}`
-      if (create) await mkdir(path, { mode: 0o700 }).catch(error => {
-        if (error.code !== 'EEXIST') throw error
-      })
-      const handle = await open(path, directoryFlags)
-      handles.push(handle)
-      return handle
+      const { bytesRead } = await handle.read(buffer, length, buffer.length - length, length)
+      if (!bytesRead) break
+      length += bytesRead
     }
-    try {
-      let directory = await open(parse(rootPath).root, directoryFlags)
-      handles.push(directory)
-      for (const part of rootPath.slice(parse(rootPath).root.length).split('/').filter(Boolean)) directory = await descend(directory, part, createWorkspace)
-      directory = await descend(directory, requireUuid(accountId).toLowerCase(), createWorkspace)
-      // Never fall back to the account root: legacy files stay untouched outside chat scopes.
-      directory = await descend(directory, workspaceId === null ? '_default' : requireUuid(workspaceId).toLowerCase(), createWorkspace)
-      for (const part of parts) directory = await descend(directory, part, createParents)
-      signal.throwIfAborted()
-      return await operation(`/proc/self/fd/${directory.fd}`)
-    } finally {
-      for (const handle of handles.reverse()) await handle.close().catch(() => {})
-    }
-  }
-
-  const read = async (path, signal) => {
-    const handle = await open(path, fileFlags)
-    try {
-      const stat = await handle.stat()
-      if (!stat.isFile() || stat.nlink !== 1) throw invalid('Only regular files without hard links are supported')
-      if (stat.size > FILE_LIMIT) throw invalid('Files are limited to 1 MiB')
-      const buffer = Buffer.alloc(FILE_LIMIT + 1)
-      let length = 0
-      while (length < buffer.length) {
-        signal.throwIfAborted()
-        const { bytesRead } = await handle.read(buffer, length, buffer.length - length, length)
-        if (!bytesRead) break
-        length += bytesRead
-      }
-      signal.throwIfAborted()
-      if (length > FILE_LIMIT) throw invalid('Files are limited to 1 MiB')
-      const after = await handle.stat()
-      if (!after.isFile() || after.nlink !== 1 || after.size !== stat.size || after.mtimeMs !== stat.mtimeMs || after.ctimeMs !== stat.ctimeMs) throw invalid('The file changed while it was being read')
-      const bytes = buffer.subarray(0, length)
-      return { content: decode(bytes), bytes }
-    } finally {
-      await handle.close()
-    }
+    signal.throwIfAborted()
+    if (length > FILE_LIMIT) throw invalid('Files are limited to 1 MiB')
+    const after = await handle.stat()
+    if (!after.isFile() || after.nlink !== 1 || after.size !== stat.size || after.mtimeMs !== stat.mtimeMs || after.ctimeMs !== stat.ctimeMs) throw invalid('The file changed while it was being read')
+    const bytes = buffer.subarray(0, length)
+    return { content: decode(bytes), bytes }
   }
 
   const atomicWrite = async (directory, path, bytes, signal, { create = false, beforeCommit } = {}) => {
@@ -201,14 +167,20 @@ export const createFiles = root => {
             const skip = reason => {
               report.skipped[reason] = (report.skipped[reason] || 0) + 1
             }
-            const walk = async (directory, currentParts) => {
+            const walk = async (target, currentParts, access, ancestors = new Set()) => {
               searchSignal.throwIfAborted()
+              const identity = `${target.stat.dev}:${target.stat.ino}`
+              if (ancestors.has(identity)) {
+                skip('directory_cycle')
+                return
+              }
+              const visited = new Set([...ancestors, identity])
               if (report.scanned.directories >= searchLimits.directories) {
                 report.limit_reached.push('directories')
                 return
               }
               report.scanned.directories += 1
-              const listing = await opendir(directory)
+              const listing = await opendir(target.path)
               for await (const entry of listing) {
                 searchSignal.throwIfAborted()
                 if (report.limit_reached.length) break
@@ -225,30 +197,26 @@ export const createFiles = root => {
                   skip('excluded_path')
                   continue
                 }
-                const path = `${directory}/${entry.name}`
                 try {
-                  const stat = await lstat(path)
-                  searchSignal.throwIfAborted()
-                  if (stat.isDirectory()) {
-                    const handle = await open(path, directoryFlags)
-                    try {
-                      await walk(`/proc/self/fd/${handle.fd}`, nextParts)
-                    } finally {
-                      await handle.close()
-                    }
-                  } else if (stat.isFile() && stat.nlink === 1) {
-                    report.scanned.files += 1
-                    // Reserve the maximum read size before reading a file that may grow.
-                    if (report.scanned.read_budget_bytes + FILE_LIMIT > searchLimits.input_bytes) {
-                      report.limit_reached.push('input_bytes')
-                      break
-                    }
-                    // Charge attempted reads too, so invalid files cannot bypass the work budget.
-                    report.scanned.read_budget_bytes += FILE_LIMIT
-                    const value = await read(path, searchSignal)
-                    report.scanned.read_budget_bytes -= FILE_LIMIT - value.bytes.length
-                    await submit(relative, value.bytes)
-                  } else skip('unsafe_type_or_hardlink')
+                  await access(nextParts, { intent: 'inspect', signal: searchSignal }, async next => {
+                    const stat = next.stat
+                    searchSignal.throwIfAborted()
+                    if (stat.isDirectory()) {
+                      await walk(next, nextParts, access, visited)
+                    } else if (stat.isFile() && stat.nlink === 1) {
+                      report.scanned.files += 1
+                      // Reserve the maximum read size before reading a file that may grow.
+                      if (report.scanned.read_budget_bytes + FILE_LIMIT > searchLimits.input_bytes) {
+                        report.limit_reached.push('input_bytes')
+                        return
+                      }
+                      // Charge attempted reads too, so invalid files cannot bypass the work budget.
+                      report.scanned.read_budget_bytes += FILE_LIMIT
+                      const value = await read(next, searchSignal)
+                      report.scanned.read_budget_bytes -= FILE_LIMIT - value.bytes.length
+                      await submit(relative, value.bytes)
+                    } else skip('unsafe_type_or_hardlink')
+                  })
                 } catch (error) {
                   searchSignal.throwIfAborted()
                   if (report.limit_reached.length) break
@@ -257,15 +225,15 @@ export const createFiles = root => {
                 }
               }
             }
-            await within(accountId, workspaceId, parts, false, searchSignal, directory => walk(directory, parts), false)
+            await within(accountId, workspaceId, parts, false, searchSignal, (target, access) => walk(target, parts, access), false)
           })
         }
         if (name === 'list_files') {
-          return await within(accountId, workspaceId, parts, false, signal, async directory => {
+          return await within(accountId, workspaceId, parts, false, signal, async (target, access) => {
             const entries = []
             let scanned = 0
             let truncated = false
-            const listing = await opendir(directory)
+            const listing = await opendir(target.path)
             for await (const entry of listing) {
               signal.throwIfAborted()
               scanned += 1
@@ -279,46 +247,46 @@ export const createFiles = root => {
               } catch {
                 continue
               }
-              const stat = await lstat(`${directory}/${entry.name}`)
-              if (!stat.isDirectory() && (!stat.isFile() || stat.nlink !== 1)) continue
-              entries.push({ path: [...parts, entry.name].join('/'), type: stat.isDirectory() ? 'directory' : 'file', mtime: stat.mtimeMs, ...(stat.isFile() ? { bytes: stat.size } : {}) })
+              try {
+                await access([...parts, entry.name], { intent: 'inspect' }, async next => {
+                  const stat = next.stat
+                  entries.push({ path: [...parts, entry.name].join('/'), type: stat.isDirectory() ? 'directory' : 'file', mtime: stat.mtimeMs, ...(stat.isFile() ? { bytes: stat.size } : {}) })
+                })
+              } catch (error) {
+                signal.throwIfAborted()
+                if (!error.safe && !['ENOENT', 'ENOTDIR', 'ELOOP', 'EACCES', 'EPERM', 'EINVAL'].includes(error.code)) throw error
+              }
             }
             entries.sort((left, right) => left.path.localeCompare(right.path))
             return { ok: true, path: args.path, entries, truncated }
           })
         }
-        const basename = parts.pop()
-        return await within(accountId, workspaceId, parts, name === 'write_file' && args.mode === 'create', signal, async directory => {
-          const path = `${directory}/${basename}`
+        if (name === 'write_file' && !['create', 'replace', 'append'].includes(args.mode)) throw invalid('Choose create, replace, or append')
+        return await within(accountId, workspaceId, parts, name === 'write_file' && args.mode === 'create', signal, async target => {
+          const { directory, path } = target
           if (name === 'read_file') {
-            const value = await read(path, signal)
-            reads.set(args.path, digest(value.bytes))
+            const value = await read(target, signal)
+            reads.set(args.path, { revision: digest(value.bytes), signature: target.signature })
             return { ok: true, path: args.path, content: value.content, bytes: value.bytes.length, revision: digest(value.bytes) }
           }
-          if (!['create', 'replace', 'append'].includes(args.mode)) throw invalid('Choose create, replace, or append')
           let bytes = textBuffer(args.content)
           let original
-          if (args.mode === 'create') {
-            const existing = await lstat(path).catch(error => {
-              if (error.code !== 'ENOENT') throw error
-              return null
-            })
-            if (existing) throw invalid('The path already exists. Read the file before replacing or appending.')
-          } else {
-            original = await read(path, signal)
-            if (args.mode === 'replace' && reads.get(args.path) !== digest(original.bytes)) throw invalid('Read the current file in this turn before replacing it')
+          if (args.mode !== 'create') {
+            original = await read(target, signal)
+            const previous = reads.get(args.path)
+            if (args.mode === 'replace' && (previous?.revision !== digest(original.bytes) || previous?.signature !== target.signature)) throw invalid('Read the current file in this turn before replacing it')
             if (args.mode === 'append') bytes = Buffer.concat([original.bytes, bytes])
           }
           if (bytes.length > FILE_LIMIT) throw invalid('Files are limited to 1 MiB including appended content')
           await atomicWrite(directory, path, bytes, signal, {
             create: args.mode === 'create',
-            beforeCommit: async () => {
-              if (original && digest((await read(path, signal)).bytes) !== digest(original.bytes)) throw invalid('The file changed during this write. Read it again before retrying.')
-            }
+            beforeCommit: () => target.revalidate(async current => {
+              if (original && digest((await read(current, signal)).bytes) !== digest(original.bytes)) throw invalid('The file changed during this write. Read it again before retrying.')
+            })
           })
           reads.delete(args.path)
           return { ok: true, path: args.path, mode: args.mode, bytes: bytes.length }
-        })
+        }, true, name === 'write_file' && args.mode === 'create' ? 'create' : 'read')
       } catch (error) {
         if (signal.aborted) throw error
         return { ok: false, error: fileError(error) }
@@ -377,21 +345,21 @@ export const createFiles = root => {
       if (typeof revision !== 'string' || revision.length !== 64 || !/^[0-9a-f]{64}$/.test(revision)) throw invalid('A valid file revision is required')
       const parts = pathParts(path)
       const bytes = textBuffer(content)
-      const basename = parts.pop()
-      return await within(accountId, workspaceId, parts, false, signal, async directory => {
-        const target = `${directory}/${basename}`
-        const checkRevision = async () => {
-          const original = await read(target, signal).catch(error => {
+      return await within(accountId, workspaceId, parts, false, signal, async target => {
+        const checkRevision = async current => {
+          const original = await read(current, signal).catch(error => {
             if (signal.aborted) throw error
             if (error.safe || ['ENOENT', 'ELOOP', 'ENOTDIR'].includes(error.code)) throw conflict()
             throw error
           })
           if (digest(original.bytes) !== revision) throw conflict()
         }
-        await checkRevision()
-        await atomicWrite(directory, target, bytes, signal, { beforeCommit: checkRevision })
+        await checkRevision(target)
+        await atomicWrite(target.directory, target.path, bytes, signal, {
+          beforeCommit: () => target.revalidate(checkRevision)
+        })
         return { path, bytes: bytes.length, revision: digest(bytes) }
-      }, false)
+      }, false, 'read')
     } catch (error) {
       if (signal.aborted || error.safe) throw error
       if (error.code === 'ENOENT') throw conflict()
@@ -404,11 +372,11 @@ export const createFiles = root => {
     try {
       const parts = pathParts(path)
       const bytes = textBuffer(decode(buffer))
-      const basename = parts.pop()
-      return await within(accountId, workspaceId, parts, true, signal, async directory => {
-        await atomicWrite(directory, `${directory}/${basename}`, bytes, signal)
+      return await within(accountId, workspaceId, parts, true, signal, async target => {
+        if (target.stat && !target.stat.isFile()) throw invalid('Only regular files without hard links are supported')
+        await atomicWrite(target.directory, target.path, bytes, signal, { beforeCommit: () => target.revalidate() })
         return { path, bytes: bytes.length }
-      })
+      }, true, 'upsert')
     } catch (error) {
       if (signal.aborted) throw error
       throw failure(400, fileError(error), 'file_error')
