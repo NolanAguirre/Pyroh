@@ -53,6 +53,7 @@ const sanitizeSpeechText = async (prompt, withSource = false) => {
   source.replace(/ +(?=[,.;!?])/g, '')
   source.replace(/^\s+|\s+$/g, '')
   source.replace(/\uE000(\d+)\uE001/g, (token, index) => labels[Number(index)] ?? token)
+  source.replace(/`/g, '')
   return withSource ? source.snapshot() : source.snapshot().text
 }
 
