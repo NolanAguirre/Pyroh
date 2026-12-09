@@ -10,11 +10,29 @@ const { isDelegatedChild, detachDelegation } = require('./delegationBoundary')
 const { writeRun } = require('./runLifecycle')
 const { recoverNativeOutbox } = require('../distributed/storage/native')
 
+const validateSpawnBatchDelivery = (sessionId, delivery, writeDir) => {
+  if (!delivery?.spawnBatchId) return
+  const runs = listRuns(sessionId, writeDir)
+  const states = runs.map(run => readJson(path.join(paths.sessionDir(sessionId, writeDir), 'delegation', `${run.id}.json`)))
+  const state = states.find(item => item?.spawnBatches?.[delivery.spawnBatchId])
+  const batch = state?.spawnBatches?.[delivery.spawnBatchId]
+  const members = batch?.childKeys.map(key => state.children?.[key]) || []
+  const pending = members.filter(child => child?.dontReturn !== true && child?.delivery?.status === 'pending')
+  const ids = delivery.resultIds
+  if (!batch || state.cancelledAt || !members.length || members.some(child => !child?.terminalAt || child.spawnBatchId !== batch.id)
+    || !Array.isArray(ids) || !ids.length || new Set(ids).size !== ids.length || ids.length !== pending.length
+    || pending.some(child => !child.result?.done || !ids.includes(child.resultId))
+    || runs.some(run => run.delegationDelivery?.resultIds?.some(id => ids.includes(id)))) {
+    throw new Error('Invalid automatic spawn batch delivery')
+  }
+}
+
 const createRun = (sessionId, { mode, prompt, images, promptProvenance, handoff, plugin, delegationDelivery, queuedMessage, localCommand, userSentAt }, writeDir) => {
   const prepared = require('./promptAutomations').prepare(sessionId, require('../prompt/provenance').supplied(prompt, promptProvenance), writeDir)
   prompt = prepared.prompt.text
   promptProvenance = prepared.prompt
   let session = loadSession(sessionId, writeDir)
+  validateSpawnBatchDelivery(sessionId, delegationDelivery, writeDir)
   if (isDelegatedChild(session) && !localCommand) {
     const runs = listRuns(sessionId, writeDir).filter(run => !run.localCommand)
     if (runs.length && !delegationDelivery) {

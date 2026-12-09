@@ -23,11 +23,11 @@ const schemas = {
     command: { ...string, minLength: 1, maxLength: 65536 }, cwd: string, name: authorName,
     retryKey: { ...string, minLength: 1, maxLength: 256 },
   }, ['command', 'retryKey']),
-  spawn: schema({
+  spawn: schema({ agents: { type: 'array', minItems: 1, maxItems: 4, items: { type: 'object', ...schema({
     task: { ...string, minLength: 1 }, retryKey: { ...string, minLength: 1, maxLength: 256 },
     dontReturn: boolean, model: string, provider: { ...string, enum: ['claude', 'codex', 'cursor', 'grok'] },
     mode: { ...string, enum: ['agent', 'plan', 'ask'] },
-  }, ['task', 'retryKey']),
+  }, ['task', 'retryKey']), additionalProperties: false } } }, ['agents']),
   status: schema(child, childRequired),
   wait: schema({ ...child, seconds: { type: 'number', minimum: 0, maximum: 20 } }, childRequired),
   stop: schema(child, childRequired),
@@ -99,6 +99,13 @@ const validateValue = (property, value, key) => {
       || (property.maxItems !== undefined && value.length > property.maxItems)
       || (property.uniqueItems && new Set(value).size !== value.length)) throw invalid(`Invalid ${key}`)
     for (const item of value) validateValue(property.items, item, key)
+  }
+  if (property.type === 'object') {
+    fields(value, Object.keys(property.properties), key)
+    for (const name of property.required || []) {
+      if (!Object.hasOwn(value, name)) throw invalid(`${key}.${name} is required`)
+    }
+    for (const [name, item] of Object.entries(value)) validateValue(property.properties[name], item, `${key}.${name}`)
   }
 }
 

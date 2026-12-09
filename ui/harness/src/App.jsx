@@ -35,6 +35,7 @@ import useNewChatHotkey from './useNewChatHotkey'
 import useNavigationHotkeys from './useNavigationHotkeys'
 import Notepad from './components/Notepad/Notepad'
 import Briefing from './components/Briefing/Briefing'
+import SpeechCommandPage from '../../chatgpt/src/pages/SpeechCommandPage.jsx'
 import useBriefing from './components/Briefing/useBriefing'
 import api from './api'
 import './App.css'
@@ -70,6 +71,7 @@ const App = () => {
   const [sessionSearchQuery, setSessionSearchQuery] = useState('')
   const [kanbanOpen, setKanbanOpen] = useState(false)
   const [notesOpen, setNotesOpen] = useState(false)
+  const [recordingOpen, setRecordingOpen] = useState(false)
   const briefing = useBriefing()
   const [workspaceShortcutRequest, setWorkspaceShortcutRequest] = useState(0)
   const searchingSessionId = sessionSearchQuery.trim().toLowerCase().startsWith('s_')
@@ -364,6 +366,7 @@ const App = () => {
       onWorkspaceShortcutOpened={() => setWorkspaceShortcutRequest(0)}
       onOpenNotes={() => setNotesOpen(true)}
       onOpenBriefing={briefing.open}
+      onOpenRecording={() => setRecordingOpen(true)}
     />
   )
 
@@ -468,6 +471,15 @@ const App = () => {
         {activeTool && createPortal(PANEL_COMPONENTS[activeTool.id](), toolHost)}
         <PopupDisplay devId="yxkyepe" isOpen={notesOpen} close={() => setNotesOpen(false)} panelClassName="notepad-panel sidebar__toolbar-popup">
           <Notepad devId="x72v4pe" />
+        </PopupDisplay>
+        <PopupDisplay isOpen={recordingOpen} close={() => setRecordingOpen(false)} lockScroll panelClassName="session-recording__popup sidebar__toolbar-popup">
+          <SpeechCommandPage embedded workspaceId={workspace?.id || null} onNavigate={href => {
+            const selection = selectionFromUrl(new URL(href, window.location.origin))
+            if (!go(selection.workspaceId, selection.sessionId, { view: null })) return false
+            showChat()
+            setRecordingOpen(false)
+            return true
+          }} />
         </PopupDisplay>
         <PopupDisplay devId="b8r2f6g" isOpen={briefing.isOpen} close={briefing.close} showClose={false} lockScroll panelClassName="briefing__popup sidebar__toolbar-popup">
           <Briefing briefing={briefing} onOpenSession={(workspaceId, sessionId) => {

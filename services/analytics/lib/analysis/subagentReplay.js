@@ -28,10 +28,15 @@ const delegationCall = block => {
     && /^(?:spawn|status|wait|stop)$/.test(input.toolName)) return { method: input.toolName, input: parsed(input.args) }
   // Codex records MCP tools by bare name, so also require the harness argument shape.
   const bare = /^(?:spawn|status|wait|stop)$/.test(block.name || '') && input && typeof input === 'object'
-  if (bare && (block.name === 'spawn' ? typeof input.task === 'string'
+  if (bare && (block.name === 'spawn' ? (typeof input.task === 'string' || Array.isArray(input.agents))
     : typeof input.sessionId === 'string' && typeof input.runId === 'string')) return { method: block.name, input }
   return null
 }
+const spawnAgents = value => {
+  const result = unpack(value)
+  return Array.isArray(result?.agents) ? result.agents : result ? [result] : []
+}
+const spawnTasks = input => Array.isArray(input?.agents) ? input.agents : input ? [input] : []
 const delegation = block => delegationCall(block)?.method || null
 const pureRead = block => /^(?:Read|read_file|read_file_text|mcp__filesystem__read_file)$/.test(block.name || '')
 const relayText = value => value.replace(/^\s*(?:[-*#>]\s+|\d+[.)]\s+)/gm, '').replace(/[*`]/g, '').replace(/\s+/g, ' ').trim()
@@ -124,7 +129,7 @@ const createSubagentReplay = (data, assumptions = {}) => {
     if (!candidates.length && child.session.parentSessionId) candidates.push({ sessionId: child.id,
       parentSessionId: child.session.parentSessionId, parentRunId: child.session.parentRunId })
     for (const call of evidence.blocks.filter(block => block.kind === 'tool_call' && delegation(block) === 'spawn'
-      && unpack(blocks.get(block.resultId)?.content)?.sessionId === child.id)) {
+      && spawnAgents(blocks.get(block.resultId)?.content).some(agent => agent.sessionId === child.id))) {
       if (!candidates.some(link => link.parentSessionId === call.sessionId && link.parentRunId === call.runId)) {
         candidates.push({ sessionId: child.id, parentSessionId: call.sessionId, parentRunId: call.runId, source: call.sources[0] })
       }
@@ -133,8 +138,8 @@ const createSubagentReplay = (data, assumptions = {}) => {
     for (const link of candidates) {
       const calls = evidence.blocks.filter(block => block.sessionId === link.parentSessionId
         && (!link.parentRunId || block.runId === link.parentRunId) && delegation(block) === 'spawn')
-      const direct = calls.filter(call => unpack(blocks.get(call.resultId)?.content)?.sessionId === child.id)
-      const taskMatches = calls.filter(call => link.task && delegationCall(call)?.input?.task === link.task
+      const direct = calls.filter(call => spawnAgents(blocks.get(call.resultId)?.content).some(agent => agent.sessionId === child.id))
+      const taskMatches = calls.filter(call => link.task && spawnTasks(delegationCall(call)?.input).some(agent => agent.task === link.task)
         && (!link.createdAt || call.ts <= link.createdAt))
         .sort((a, b) => b.order - a.order || a.id.localeCompare(b.id))
       const matches = direct.length ? direct : taskMatches
@@ -225,7 +230,7 @@ const createSubagentReplay = (data, assumptions = {}) => {
       'depth', 'lineage', 'usage', 'normalizedUsage', 'durationMs', 'done', 'state', 'status', 'finalResponse',
       'name', 'provider', 'model', 'mode', 'createdAt', 'startedAt', 'endedAt', 'dontReturn', 'childKind',
       'delivery', 'questions', 'pendingQuestions', 'error', 'collectedAt', 'workflow', 'workspaceId',
-      'transcriptLink', 'nativeSpawningBlocked', 'warning'])
+      'transcriptLink', 'nativeSpawningBlocked', 'warning', 'spawnBatchId'])
     if (Object.keys(result).some(key => !permitted.has(key))) return null
     if (result.warning != null && result.warning !== 'Native spawning cannot be fully blocked by Grok; the child is instructed to use only harness delegation.') return null
     if (['questions', 'pendingQuestions'].some(key => result[key] != null
@@ -260,14 +265,22 @@ const createSubagentReplay = (data, assumptions = {}) => {
     const input = delegationCall(block)?.input
     const children = insertions.get(block.id) || []
     if (method === 'spawn') {
-      const child = children.length === 1 ? children[0] : null
-      const task = child && taskBlocks.get(child.sessionId)?.find(item => input?.task && content(item).trim() === input.task.trim())
-      if (!task || task.fallback || !child.proven || !visited.has(child.sessionId) || !completeChild(child.sessionId) || !result || result.error) continue
-      // Removal substitutes the explicit child task at this spawn point.
-      const dependencies = result ? replacement(unpack(result.content), position.get(result.id), method) : []
-      if (dependencies === null) continue
-      remove(block, 'Delegation spawn is replaced by child work and its intact task.', [task.id])
-      if (result) remove(result, 'Delegation receipt is replaced by inserted child work.', [...new Set([task.id, ...dependencies])])
+      const requests = spawnTasks(input)
+      const receipts = spawnAgents(result?.content)
+      const envelope = unpack(result?.content)
+      if (!result || result.error || !children.length || children.length !== requests.length || receipts.length !== children.length) continue
+      if (Array.isArray(envelope?.agents) && Object.keys(envelope).some(key => !['batchId', 'agents'].includes(key))) continue
+      const tasks = children.map(child => {
+        const task = taskBlocks.get(child.sessionId)?.find(item => requests.some(request =>
+          request.task && content(item).trim() === request.task.trim()))
+        return task && !task.fallback && child.proven && visited.has(child.sessionId) && completeChild(child.sessionId) ? task : null
+      })
+      if (tasks.some(task => !task)) continue
+      const replacements = receipts.map(receipt => replacement(receipt, position.get(result.id), method))
+      if (replacements.some(item => item === null)) continue
+      const taskIds = tasks.map(task => task.id)
+      remove(block, 'Delegation spawn is replaced by child work and its intact tasks.', taskIds)
+      remove(result, 'Delegation receipt is replaced by inserted child work.', [...new Set([...taskIds, ...replacements.flat()])])
     } else if (result && !result.error) {
       const dependencies = replacement(unpack(result.content), position.get(result.id), method)
       if (dependencies === null) continue

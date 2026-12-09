@@ -27,25 +27,15 @@ const recoverParent = (sessionId, { withLock, statesFor, describe, retryableDeli
   }
   const collect = (receipts = new Map()) => {
     const pending = []
-    // Children that ran three or more at a time are held until all finish.
-    const batches = []
-    const open = new Set()
+    const blockedBatches = new Set()
     for (const { runId } of statesFor(sessionId)) {
       withLock(sessionId, runId, (file) => {
         const state = readJson(file)
         if (!state) return
         let changed = false
+        const terminal = new Set()
         for (const [key, child] of Object.entries(state.children || {})) {
           if (child.childKind === 'workflow') continue
-          if (Array.isArray(child.batchReturn)) batches.push(child.batchReturn)
-          if (child.dontReturn === true || (child.sessionId && store.loadSession(child.sessionId, config.writeDir)?.delegationDetached?.suppressReturn)) {
-            if (child.delivery?.status !== 'suppressed') {
-              child.delivery = { status: 'suppressed', suppressedAt: Date.now() }
-              changed = true
-            }
-            continue
-          }
-          if (['delivered', 'suppressed'].includes(child.delivery?.status)) continue
           if (!child.resultId) {
             Object.assign(child, { resultId: `${runId}:${key}`, parentSessionId: sessionId, parentRunId: runId })
             changed = true
@@ -54,42 +44,58 @@ const recoverParent = (sessionId, { withLock, statesFor, describe, retryableDeli
             child.error = 'Spawn was interrupted before launch; retry with a new key.'
             changed = true
           }
-          if (!child.result) {
-            const result = finishedResult(child)
-            if (result?.done) {
-              child.result = { ...result, resultId: child.resultId, parentSessionId: sessionId, parentRunId: runId,
-                task: child.task || null, collectedAt: Date.now() }
+          const suppressed = child.dontReturn === true || state.cancelledAt ||
+            (child.sessionId && store.loadSession(child.sessionId, config.writeDir)?.delegationDetached?.suppressReturn)
+          // Suppressed output still participates in its explicit batch barrier.
+          // Legacy records have no batch and return independently.
+          const result = child.result || finishedResult(child)
+          if (result?.done) {
+            terminal.add(key)
+            if (!child.terminalAt) {
+              child.terminalAt = Date.now()
               changed = true
             }
+          }
+          if (suppressed) {
+            if (child.delivery?.status !== 'suppressed') {
+              child.delivery = { status: 'suppressed', suppressedAt: state.cancelledAt || Date.now() }
+              changed = true
+            }
+            continue
+          }
+          if (['delivered', 'suppressed'].includes(child.delivery?.status)) continue
+          if (!child.result && result?.done) {
+            child.result = { ...result, resultId: child.resultId, parentSessionId: sessionId, parentRunId: runId,
+              task: child.task || null, collectedAt: Date.now() }
+            changed = true
           }
           const receipt = receipts.get(child.resultId)
           if (receipt && child.delivery?.status !== 'delivered') {
             child.delivery = { status: 'delivered', batchId: receipt.batchId, runId: receipt.runId, deliveredAt: Date.now() }
             changed = true
-          } else if (!receipt && state.cancelledAt && child.delivery?.status !== 'suppressed') {
-            child.delivery = { status: 'suppressed', suppressedAt: state.cancelledAt }
-            changed = true
           } else if (child.result && !child.delivery) {
             child.delivery = { status: 'pending', queuedAt: Date.now() }
             changed = true
           }
-          if (child.result && child.delivery?.status === 'pending' && !state.cancelledAt) pending.push(child.result)
-          if (!child.result && !['delivered', 'suppressed'].includes(child.delivery?.status)) open.add(child.resultId)
+          if (child.result && child.delivery?.status === 'pending') {
+            pending.push({ ...child.result, spawnBatchId: child.spawnBatchId || null })
+            if (child.spawnBatchId && !state.spawnBatches?.[child.spawnBatchId]?.childKeys?.includes(key)) {
+              blockedBatches.add(child.spawnBatchId)
+            }
+          }
+        }
+        for (const batch of Object.values(state.spawnBatches || {})) {
+          if (!batch.childKeys.every(key => terminal.has(key))) blockedBatches.add(batch.id)
         }
         if (changed) writeJson(file, state)
       })
     }
-    // Overlapping batches merge, so a held result waits for every linked child.
-    const held = new Set(open)
-    for (let grew = true; grew;) {
-      grew = false
-      for (const ids of batches) {
-        if (!ids.some(id => held.has(id)) || ids.every(id => held.has(id))) continue
-        for (const id of ids) held.add(id)
-        grew = true
-      }
-    }
-    return pending.filter(result => !held.has(result.resultId))
+    const ready = pending.filter(result => !blockedBatches.has(result.spawnBatchId))
+    if (!ready.length) return []
+    // A continuation contains exactly one spawn batch, even when several finish
+    // together. Each ready batch can proceed while unrelated batches stay open.
+    const group = result => result.spawnBatchId || result.resultId
+    return ready.filter(result => group(result) === group(ready[0]))
   }
   const receiptsFor = (runs = store.listRuns(sessionId, config.writeDir)) => {
     const receipts = new Map()
@@ -147,6 +153,7 @@ const recoverParent = (sessionId, { withLock, statesFor, describe, retryableDeli
     const mode = source?.mode || parent.mode || 'agent'
     const results = pending.map(result => ({
       task: result.task,
+      spawnBatchId: result.spawnBatchId,
       sessionId: result.sessionId, runId: result.runId, latestRunId: result.latestRunId,
       depth: result.depth, lineage: result.lineage,
       usage: result.normalizedUsage,
@@ -164,7 +171,7 @@ const recoverParent = (sessionId, { withLock, statesFor, describe, retryableDeli
     try {
       require('./Harness').spawnRun(sessionId, mode === 'plan' ? 'plan' : 'run', {
         mode, prompt, promptProvenance, plugin: source?.plugin,
-        delegationDelivery: { batchId, resultIds },
+        delegationDelivery: { batchId, spawnBatchId: pending[0].spawnBatchId, resultIds },
         onPrepared: source?.outputSchema
           ? (run) => store.updateRun(sessionId, run.id, { outputSchema: source.outputSchema }, config.writeDir)
           : undefined,

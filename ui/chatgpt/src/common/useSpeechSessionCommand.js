@@ -11,8 +11,13 @@ const save = (key, value) => {
   else sessionStorage.removeItem(key)
 }
 
-const useSpeechSessionCommand = ({ draft, scope, onSubmitted, defaultWorkspace = null }) => {
+const useSpeechSessionCommand = ({ draft, scope, onSubmitted, onNavigate, defaultWorkspace = null }) => {
   const key = `chatgpt.speechCommand.${scope}`
+  const mounted = useRef(false)
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
   const [, setRevision] = useState(0)
   const state = useRef(null)
   if (state.current?.key !== key) state.current = { key, saved: readSaved(key), busy: false }
@@ -76,9 +81,12 @@ const useSpeechSessionCommand = ({ draft, scope, onSubmitted, defaultWorkspace =
   }, [workspaceKey])
 
   const navigate = pending => {
+    if (!mounted.current) return
+    const href = api.sessionUrl(pending.workspace, pending.session)
+    if (onNavigate?.(href) === false) throw new Error('Session started. Save or discard editor changes, then open the session to review it.')
     onSubmitted(pending.text)
     update(null)
-    window.location.assign(api.sessionUrl(pending.workspace, pending.session))
+    if (!onNavigate) window.location.assign(href)
   }
 
   const transmit = async pending => {

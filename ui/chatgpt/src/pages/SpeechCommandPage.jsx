@@ -3,12 +3,13 @@ import { Button, TextArea } from 'component-library'
 import useDictation from '../common/useDictation.js'
 import useSpeechSessionCommand from '../common/useSpeechSessionCommand.js'
 import { ICONS, Icon } from '../../../harness/src/components/Sidebar/icons.jsx'
+import './SpeechCommandPage.css'
 
 const DRAFT_KEY = 'harness-speech-command-draft'
 
-const SpeechCommandPage = () => {
+const SpeechCommandPage = ({ embedded = false, workspaceId: selectedWorkspaceId, onNavigate }) => {
   const [defaultWorkspace] = useState(() => {
-    const workspaceId = new URLSearchParams(window.location.search).get('workspace')
+    const workspaceId = selectedWorkspaceId === undefined ? new URLSearchParams(window.location.search).get('workspace') : selectedWorkspaceId
     if (!workspaceId) return null
     const separator = workspaceId.lastIndexOf('@')
     return separator < 0
@@ -33,6 +34,7 @@ const SpeechCommandPage = () => {
     draft,
     scope: DRAFT_KEY,
     defaultWorkspace,
+    onNavigate,
     onSubmitted: () => updateDraft(''),
   })
   const submit = async text => {
@@ -64,17 +66,20 @@ const SpeechCommandPage = () => {
     void submit(draftRef.current)
   }
 
+  const Container = embedded ? 'section' : 'main'
+  const prefix = embedded ? 'session-recording' : 'composer'
+
   return (
-    <main className="chatgpt__shell column">
-      <form className="composer column card-section" onSubmit={send}>
-        <h1>Record a new session</h1>
-        <p className="composer__command-hint">Say your prompt to start a session with default settings in the selected workspace. To choose another workspace, say “new session in workspace name” followed by your prompt.</p>
-        <label className="composer__label" htmlFor="speech-command">Prompt</label>
-        <TextArea id="speech-command" className="composer__input" value={draft} highlights={command.highlights} onChange={event => {
+    <Container className={embedded ? 'session-recording column' : 'chatgpt__shell column'} role={embedded ? 'dialog' : undefined} aria-modal={embedded ? true : undefined} aria-labelledby="speech-command-title">
+      <form className={`${embedded ? 'session-recording__form' : 'composer'} column card-section`} onSubmit={send}>
+        <h1 id="speech-command-title">Record a new session</h1>
+        <p className={`${prefix}__command-hint`}>Say your prompt to start a session with default settings in the selected workspace. To choose another workspace, say “new session in workspace name” followed by your prompt.</p>
+        <label className={`${prefix}__label`} htmlFor="speech-command">Prompt</label>
+        <TextArea id="speech-command" className={`${prefix}__input`} value={draft} highlights={command.highlights} onChange={event => {
           command.markSpeech()
           updateDraft(event.target.value)
         }} onSubmit={send} rows={3} maxLength={100000} disabled={command.busy || command.locked} />
-        <div className="row composer__actions">
+        <div className={`row ${prefix}__actions`}>
           <Button type="button" variant={dictation.recording ? 'danger' : 'secondary'} size="sm" onClick={dictation.recording ? send : dictation.toggle} onPointerDown={dictation.prepareMicrophone} disabled={command.busy || command.locked || dictation.pending || dictation.recoverable || !dictation.supported} aria-label={dictation.recording ? 'Stop and start session' : 'Start dictation'} aria-pressed={dictation.recording}>
             <Icon d={ICONS.microphone} />
             {dictation.recording ? 'Stop and start session' : 'Start dictation'}
@@ -89,14 +94,17 @@ const SpeechCommandPage = () => {
             updateDraft('')
           }}>Clear command</Button>
         </div>
-        <p className="composer__dictation-status" role="status">{dictation.status}</p>
-        {dictation.error && <p className="composer__dictation-error" role="alert">{dictation.error}</p>}
+        <p className={`${prefix}__dictation-status`} role="status">{dictation.status}</p>
+        {dictation.error && <p className={`${prefix}__dictation-error`} role="alert">{dictation.error}</p>}
         {dictation.downloads?.map(download => <a key={download.url} href={download.url} download={download.name}>Save audio part {download.part}</a>)}
-        <p className="composer__command-status" role="status">{command.busy ? 'Starting Harness session…' : error || command.feedback || command.summary}</p>
-        {command.sessionUrl && <a href={command.sessionUrl}>Open Harness to review</a>}
-        <a href="/chatgpt/chat">Open ChatGPT</a>
+        <p className={`${prefix}__command-status`} role="status">{command.busy ? 'Starting Harness session…' : error || command.feedback || command.summary}</p>
+        {command.sessionUrl && <a href={command.sessionUrl} onClick={onNavigate ? event => {
+          event.preventDefault()
+          onNavigate(command.sessionUrl)
+        } : undefined}>Open Harness to review</a>}
+        {!embedded && <a href="/chatgpt/chat">Open ChatGPT</a>}
       </form>
-    </main>
+    </Container>
   )
 }
 

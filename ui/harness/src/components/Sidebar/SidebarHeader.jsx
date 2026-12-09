@@ -234,6 +234,7 @@ const SidebarHeader = ({
   hotkeySettings,
   onOpenNotes,
   onOpenBriefing,
+  onOpenRecording,
 }) => {
   return (
   <DevScope id="t8w3n6p">
@@ -250,11 +251,7 @@ const SidebarHeader = ({
             <span className="button__label"><Icon d={ICONS.chat} /></span>
           </a>
         </DevScope>
-        <Button variant="secondary" size="sm" devId="569gfn7" title="Record a new session" aria-label="Record a new session" onClick={() => {
-          const query = new URLSearchParams({ speech: 'commands' })
-          if (workspace?.id) query.set('workspace', workspace.id)
-          window.open(`/chatgpt/chat?${query}`, '_blank', 'noopener,noreferrer')
-        }}>
+        <Button variant="secondary" size="sm" devId="569gfn7" title="Record a new session" aria-label="Record a new session" aria-haspopup="dialog" onClick={onOpenRecording}>
           <Icon d={ICONS.microphone} />
         </Button>
         {panels.map((panel) => {

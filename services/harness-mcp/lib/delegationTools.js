@@ -10,12 +10,14 @@ const tools = [
       retryKey: { type: 'string', minLength: 1, maxLength: 256, description: 'Stable key for this preparation. Reuse only for the same request.' },
     }, required: ['command', 'retryKey'], additionalProperties: false,
   } },
-  { name: 'spawn', description: 'Delegate a bounded task with context, scope, expected output, and stopping point. Assign separate files for parallel edits. Provider is chosen from the model unless given; mode defaults to the parent. At most four active children. The harness enforces depth limits. Continue independent work or end your turn; results resume you automatically.', inputSchema: {
-    type: 'object', properties: { task: { type: 'string', minLength: 1 }, retryKey: { type: 'string', minLength: 1, maxLength: 256, description: 'Stable task key; reuse only when retrying the same task.' },
+  { name: 'spawn', description: 'Delegate one explicit batch of agents, each with a bounded task, context, scope, expected output, and stopping point. Supply an agents array, including for one agent. Results return together only after every member is terminal, including dontReturn members; other batches do not delay them. Assign separate files for parallel edits. Provider is chosen from the model unless given; mode defaults to the parent. At most four active children. The harness enforces depth limits. Retry with the same complete batch and unchanged per-agent arguments. Returns batchId and agents in request order. Continue independent work or end your turn; returning results resume you automatically.', inputSchema: {
+    type: 'object', properties: { agents: { type: 'array', minItems: 1, maxItems: 4, items: {
+    type: 'object', properties: { task: { type: 'string', minLength: 1 }, retryKey: { type: 'string', minLength: 1, maxLength: 256, description: 'Stable task key, unique within this batch. Reuse only when retrying the same complete batch.' },
       dontReturn: { type: 'boolean', description: 'Default false. True suppresses automatic results and parent resumption. Use only when neither results nor completion notice are needed; status/wait remain available.' },
       model: { type: 'string', description: 'Default inherit preserves parent provider, model, and settings. Use grok-4.7 only for fact-finding; inherit for all judgment and implementation, including read-only review. Omit when provider is given to use that provider default.' },
       provider: { type: 'string', enum: ['claude', 'codex', 'cursor', 'grok'], description: 'Optional. Without model, uses the provider default model. claude or codex defaults are also suitable for judgment and implementation, for example when inherit fails.' }, mode: { type: 'string', enum: ['agent', 'plan', 'ask'] } },
     required: ['task', 'retryKey'], additionalProperties: false,
+    } } }, required: ['agents'], additionalProperties: false,
   } },
   { name: 'status', description: 'Read child state, pending user questions, and errors, including earlier turns. Do not poll; results arrive automatically unless dontReturn is true.', inputSchema: childSchema },
   { name: 'wait', description: 'Read the current child result immediately. Does not wait. Do not poll; continue independent work or end your turn while the child runs.', inputSchema: {
