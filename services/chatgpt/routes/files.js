@@ -10,7 +10,8 @@ const files = (sessions, files, workspaces, conversations) => route(async (reque
     const requested = await workspaces.resolve(account.id, request.query.workspace_id)
     if (requested !== workspaceId) throw failure(409, 'The files workspace does not match the chat')
   }
-  const result = await files.createSession(account.id, workspaceId).execute('list_files', { path: request.query.path ?? '' }, AbortSignal.timeout(30000))
+  const batch = await files.createSession(account.id, workspaceId).execute('list_files', { items: [{ path: request.query.path ?? '' }] }, AbortSignal.timeout(30000))
+  const result = batch.results?.[0] ?? batch
   if (!result.ok) throw failure(400, result.error, 'file_error')
   response.json({
     workspace_id: workspaceId,
