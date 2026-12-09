@@ -1,11 +1,12 @@
 import { useAudioDictation } from 'component-library'
 import api from '../../api'
 
-const useDictation = ({ sessionId, mode, onFinal }) => {
+const useDictation = ({ sessionId, mode, onProgress, onFinal }) => {
   return useAudioDictation({
     scopeKey: sessionId,
     contextKey: mode,
     transcribeAudio: api.transcribeAudio,
+    onProgress,
     onFinal,
   })
 }

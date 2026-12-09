@@ -3,11 +3,12 @@ import { Button, TextArea } from 'component-library'
 import useDictation from '../common/useDictation.js'
 import useSpeechSessionCommand from '../common/useSpeechSessionCommand.js'
 import { ICONS, Icon } from '../../../harness/src/components/Sidebar/icons.jsx'
+import WorkList from '../../../harness/src/components/WorkList/WorkList.jsx'
 import './SpeechCommandPage.css'
 
 const DRAFT_KEY = 'harness-speech-command-draft'
 
-const SpeechCommandPage = ({ embedded = false, workspaceId: selectedWorkspaceId, onNavigate }) => {
+const SessionCommandPage = ({ embedded = false, workspaceId: selectedWorkspaceId, onNavigate }) => {
   const [defaultWorkspace] = useState(() => {
     const workspaceId = selectedWorkspaceId === undefined ? new URLSearchParams(window.location.search).get('workspace') : selectedWorkspaceId
     if (!workspaceId) return null
@@ -21,14 +22,16 @@ const SpeechCommandPage = ({ embedded = false, workspaceId: selectedWorkspaceId,
   })
   const draftRef = useRef(draft)
   const [error, setError] = useState('')
-  const updateDraft = value => {
-    draftRef.current = value
-    setDraft(value)
-    setError('')
+  const updateDraft = (value, requireSaved = false) => {
     try {
       if (value) sessionStorage.setItem(DRAFT_KEY, value)
       else sessionStorage.removeItem(DRAFT_KEY)
-    } catch { /* Keep dictation usable when draft storage is unavailable. */ }
+    } catch (failure) {
+      if (requireSaved) throw failure
+    }
+    draftRef.current = value
+    setDraft(value)
+    setError('')
   }
   const command = useSpeechSessionCommand({
     draft,
@@ -41,16 +44,22 @@ const SpeechCommandPage = ({ embedded = false, workspaceId: selectedWorkspaceId,
     command.markSpeech()
     if (!await command.submit(text)) setError('Select a Harness workspace before recording, or say “new session in workspace name” followed by your prompt.')
   }
+  const appendDictation = text => {
+    const current = draftRef.current
+    if (!text.trim()) return current
+    const combined = current && !/\s$/.test(current) ? `${current} ${text}` : `${current}${text}`
+    command.markSpeech()
+    updateDraft(combined, true)
+    return combined
+  }
   const dictation = useDictation({
     sessionId: DRAFT_KEY,
     mode: 'speech-commands',
     deferRewrite: true,
-    onFinal: (text, delivery) => {
-      const current = draftRef.current
-      const combined = current && !/\s$/.test(current) ? `${current} ${text}` : `${current}${text}`
-      command.markSpeech()
-      updateDraft(combined)
-      if (delivery) void submit(combined)
+    onProgress: appendDictation,
+    onFinal: (text, delivery, { autoSubmit = true } = {}) => {
+      const combined = appendDictation(text)
+      if (delivery && autoSubmit) void submit(combined)
     },
   })
 
@@ -106,6 +115,19 @@ const SpeechCommandPage = ({ embedded = false, workspaceId: selectedWorkspaceId,
         {!embedded && <a href="/chatgpt/chat">Open ChatGPT</a>}
       </form>
     </Container>
+  )
+}
+
+const SpeechCommandPage = props => {
+  const [mode, setMode] = useState('work-list')
+  return (
+    <div className="speech-window column">
+      <nav className="speech-window__modes row" aria-label="Speech window mode">
+        <Button type="button" size="sm" variant={mode === 'work-list' ? 'primary' : 'secondary'} aria-pressed={mode === 'work-list'} onClick={() => setMode('work-list')}>Work list</Button>
+        <Button type="button" size="sm" variant={mode === 'session' ? 'primary' : 'secondary'} aria-pressed={mode === 'session'} onClick={() => setMode('session')}>New session</Button>
+      </nav>
+      {mode === 'work-list' ? <WorkList workspaceId={props.workspaceId} onNavigate={props.onNavigate} /> : <SessionCommandPage {...props} />}
+    </div>
   )
 }
 

@@ -474,7 +474,14 @@ const App = () => {
         </PopupDisplay>
         <PopupDisplay isOpen={recordingOpen} close={() => setRecordingOpen(false)} lockScroll panelClassName="session-recording__popup sidebar__toolbar-popup">
           <SpeechCommandPage embedded workspaceId={workspace?.id || null} onNavigate={href => {
-            const selection = selectionFromUrl(new URL(href, window.location.origin))
+            const target = new URL(href, window.location.origin)
+            const selection = selectionFromUrl(target)
+            if (selection.view === 'kanban') {
+              if (editorNavigationGuard.current && !editorNavigationGuard.current()) return false
+              navigate(target.href)
+              setRecordingOpen(false)
+              return true
+            }
             if (!go(selection.workspaceId, selection.sessionId, { view: null })) return false
             showChat()
             setRecordingOpen(false)

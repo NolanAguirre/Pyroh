@@ -1,3 +1,15 @@
+.speech-window {
+  width: 100%;
+  max-width: 44rem;
+  margin: auto;
+  gap: 0.75rem;
+}
+
+.speech-window__modes {
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
 .session-recording {
   width: 100%;
   max-width: 44rem;

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { AudioDictationRecovery, Button, useAudioDictation } from 'component-library'
+import { AudioDictationRecovery, Button, readDictationDraft, writeDictationDraft, useAudioDictation } from 'component-library'
 import api from '../../api'
 import { Icon, ICONS } from '../Session/icons'
 import { client } from './client'
@@ -20,7 +20,17 @@ const saveRequest = (boardId, value) => {
 
 const RequestForm = ({ board, workspaceId }) => {
   const [submission, setSubmission] = useState(() => readRequest(board.id))
-  const [prompt, setPrompt] = useState(submission?.prompt || '')
+  const draftKey = `harness.kanban-request-draft.${board.id}`
+  const [prompt, setPromptState] = useState(() => submission?.prompt || readDictationDraft(draftKey))
+  const promptRef = useRef(prompt)
+  const setPrompt = (value, requireSaved = false) => {
+    writeDictationDraft(draftKey, value, requireSaved)
+    promptRef.current = value
+    setPromptState(value)
+  }
+  const appendDictation = text => {
+    if (text.trim()) setPrompt([promptRef.current.trim(), text].filter(Boolean).join(' '), true)
+  }
   const [job, setJob] = useState(null)
   const [sending, setSending] = useState(false)
   const [rejected, setRejected] = useState(false)
@@ -39,7 +49,8 @@ const RequestForm = ({ board, workspaceId }) => {
     enabled: !submission && !sending,
     transcribeAudio: api.transcribeAudio,
     rewriteTranscript: api.rewriteTranscript,
-    onFinal: text => setPrompt(value => [value.trim(), text].filter(Boolean).join('\n\n')),
+    onProgress: appendDictation,
+    onFinal: appendDictation,
   })
 
   useEffect(() => {

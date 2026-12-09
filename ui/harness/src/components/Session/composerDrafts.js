@@ -9,10 +9,11 @@ export const readDrafts = () => {
   }
 }
 
-const writeDrafts = (drafts) => {
+const writeDrafts = (drafts, requireSaved = false) => {
   try {
     sessionStorage.setItem(DRAFTS_KEY, JSON.stringify(drafts))
-  } catch {
+  } catch (error) {
+    if (requireSaved) throw error
     // ignore quota and private-mode failures
   }
 }
@@ -48,11 +49,11 @@ export const clearComposer = (sessionId) => {
   writeDrafts(drafts)
 }
 
-export const saveComposer = (sessionId, mode, prompt, fallbackMode, attachments = [], imageError = '', speechToText = false) => {
+export const saveComposer = (sessionId, mode, prompt, fallbackMode, attachments = [], imageError = '', speechToText = false, requireSaved = false) => {
   if (!sessionId) return
   const drafts = readDrafts()
   const text = typeof prompt === 'string' ? prompt : ''
   if (!text && !attachments.length && !imageError && mode === fallbackMode) delete drafts[sessionId]
   else drafts[sessionId] = { mode, prompt: text, attachments, imageError, speechToText: Boolean(text && speechToText) }
-  writeDrafts(drafts)
+  writeDrafts(drafts, requireSaved)
 }

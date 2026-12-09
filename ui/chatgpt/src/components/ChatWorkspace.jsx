@@ -40,12 +40,13 @@ const readComposerDraft = (workspaceId, conversationId) => {
   }
 }
 
-const writeComposerDraft = (workspaceId, conversationId, value) => {
+const writeComposerDraft = (workspaceId, conversationId, value, requireSaved = false) => {
   try {
     const key = composerDraftKey(workspaceId, conversationId)
     if (value) localStorage.setItem(key, value)
     else localStorage.removeItem(key)
-  } catch {
+  } catch (error) {
+    if (requireSaved) throw error
     return
   }
 }
@@ -199,11 +200,11 @@ const ChatWorkspace = ({ auth, setAuth, modelCatalog, workspaceId, defaultsVersi
     draftRef.current = value
     setDraftState(value)
   }
-  const setDraft = value => {
+  const setDraft = (value, requireSaved = false) => {
+    const scope = draftScopeRef.current
+    writeComposerDraft(scope.workspaceId, scope.conversationId, value, requireSaved)
     draftRef.current = value
     setDraftState(value)
-    const scope = draftScopeRef.current
-    writeComposerDraft(scope.workspaceId, scope.conversationId, value)
   }
   const [search, setSearch] = useState('')
   const [error, setError] = useState('')
@@ -458,17 +459,24 @@ const ChatWorkspace = ({ auth, setAuth, modelCatalog, workspaceId, defaultsVersi
     }
   }, [accountId, workspaceId, showArchived, sending, loading, acting])
 
+  const appendDictation = text => {
+    if (requests.current?.signal.aborted) throw new Error('The composer is no longer available.')
+    const current = draftRef.current
+    if (!text.trim()) return current
+    const combined = current && !/\s$/.test(current) ? `${current} ${text}` : `${current}${text}`
+    if (!current.trim()) speechCommand.markSpeech()
+    setDraft(combined, true)
+    return combined
+  }
+
   const dictation = useDictation({
     sessionId: conversation?.id || 'new',
     deferRewrite: speechCommand.active,
     mode: `${accountId}:${workspaceId || '_default'}:${planEnabled}`,
-    onFinal: (text, delivery) => {
-      if (requests.current?.signal.aborted) return
-      const current = draftRef.current
-      const combined = current && !/\s$/.test(current) ? `${current} ${text}` : `${current}${text}`
-      if (!current.trim()) speechCommand.markSpeech()
-      setDraft(combined)
-      if (delivery || (audioAutoSubmit && text.trim())) void send(null, combined)
+    onProgress: appendDictation,
+    onFinal: (text, delivery, { autoSubmit = true } = {}) => {
+      const combined = appendDictation(text)
+      if (autoSubmit && combined.trim() && (delivery || audioAutoSubmit)) void send(null, combined)
     },
   })
 

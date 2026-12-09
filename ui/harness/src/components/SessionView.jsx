@@ -97,24 +97,31 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
   const [runAfterOn, setRunAfterOn] = useState(false)
   const [runAfterSessionId, setRunAfterSessionId] = useState('')
   const [runsKnown, setRunsKnown] = useState(false)
-  const setPrompt = (value) => {
+  const setPrompt = (value, requireSaved = false) => {
     const next = typeof value === 'function' ? value(promptRef.current) : value
     if (!next) speechToText.current = false
+    saveComposer(sessionId, mode, next, defaultMode, attachments.draftItems, attachments.error, speechToText.current, requireSaved)
     promptRef.current = next
     setPromptState(next)
+  }
+
+  const appendDictation = text => {
+    if (composerBusy || promptLocked.current) throw new Error('The composer is busy.')
+    const previous = promptRef.current
+    if (!text.trim()) return previous
+    const combined = previous && !/\s$/.test(previous) ? `${previous} ${text.trim()}` : `${previous}${text.trim()}`
+    speechToText.current = true
+    setPrompt(combined, true)
+    return combined
   }
 
   const dictation = useDictation({
     sessionId,
     mode,
+    onProgress: appendDictation,
     onFinal: (text, delivery, { autoSubmit = true } = {}) => {
-      if (composerBusy || promptLocked.current) throw new Error('The composer is busy.')
-      if (!text.trim()) return
-      const prev = promptRef.current
-      const combined = prev && !/\s$/.test(prev) ? `${prev} ${text.trim()}` : `${prev}${text.trim()}`
-      speechToText.current = true
-      setPrompt(combined)
-      if (autoSubmit && (delivery || audioAutoSubmit)) submitMessage(delivery || 'send', combined, true)
+      const combined = appendDictation(text)
+      if (combined.trim() && autoSubmit && (delivery || audioAutoSubmit)) submitMessage(delivery || 'send', combined, true)
     },
   })
 

@@ -155,9 +155,9 @@ const createKanban = () => {
     return page(data.allBoards, offset, limit)
   }
   const getSystemBoard = async ({ create = false } = {}) => {
-    const data = await request(`query SystemBoard($key: String!) {
-      allBoards(condition: { externalId: $key }, first: 1) { nodes { ${boardFields} } }
-    }`, { key: workspaces.SYSTEM_WORKSPACE_ID })
+    const data = await request(`query SystemBoard($condition: BoardCondition!) {
+      allBoards(condition: $condition, first: 1) { nodes { ${boardFields} } }
+    }`, { condition: { externalId: workspaces.SYSTEM_WORKSPACE_ID } })
     const board = data.allBoards.nodes[0] || null
     if (board || !create) return board
     return mutate('getOrCreateBoard', 'GetOrCreateBoardInput',

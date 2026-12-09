@@ -9,7 +9,7 @@ import EpicModeActions, { EpicRunNotice } from './EpicModeActions'
 import EpicExecution from './EpicExecution'
 import useEpicModes from './useEpicModes'
 import { createCardHierarchy } from './hierarchy'
-import { AudioDictationRecovery, Button, PopupDisplay, Matrix, FormInput, DevScope, Fold, FoldTrigger, FoldContent, SplitPane, useAudioDictation, useBrowserLocation } from 'component-library'
+import { AudioDictationRecovery, Button, PopupDisplay, Matrix, FormInput, DevScope, Fold, FoldTrigger, FoldContent, SplitPane, readDictationDraft, writeDictationDraft, useAudioDictation, useBrowserLocation } from 'component-library'
 import api from '../../api'
 import { Icon, ICONS } from '../Session/icons'
 import KanbanQuery from './KanbanQuery'
@@ -18,11 +18,31 @@ import KanbanAssistant from './KanbanAssistant'
 import useCardDrag from './useCardDrag'
 import AttachmentDropCard, { rejectFileDrop } from './AttachmentDropCard'
 
+const descriptionDraftKey = editor => `harness.kanban-description-draft:${JSON.stringify([editor.boardId, editor.kind, editor.item.id || 'new'])}`
 
+const readDescriptionDraft = editor => {
+  const original = editor.item.description || ''
+  try {
+    const saved = JSON.parse(readDictationDraft(descriptionDraftKey(editor), 'null'))
+    return saved?.original === original && typeof saved.text === 'string' ? saved.text : original
+  } catch {
+    return original
+  }
+}
 
 const Editor = ({ devId, user, editor, boards, hierarchy, busy, error, onSave, onDelete, onArchive, onOpenCard, onCommentChange, onSaveAndSpawn, workspace, epicModes, epicWorkspace, epicRun, onRunEpic, onOpenSession, popup }) => {
   const [title, setTitle] = useState(editor.item.title || '')
-  const [description, setDescription] = useState(editor.item.description || '')
+  const draftKey = descriptionDraftKey(editor)
+  const [description, setDescriptionState] = useState(() => readDescriptionDraft(editor))
+  const descriptionRef = useRef(description)
+  const setDescription = (value, requireSaved = false) => {
+    writeDictationDraft(draftKey, JSON.stringify({ original: editor.item.description || '', text: value }), requireSaved)
+    descriptionRef.current = value
+    setDescriptionState(value)
+  }
+  const appendDictation = text => {
+    if (text.trim()) setDescription([descriptionRef.current.trim(), text].filter(Boolean).join(' '), true)
+  }
   const [boardId, setBoardId] = useState(editor.boardId || '')
   const [columnId, setColumnId] = useState(editor.item.columnId || '')
   const [parentId, setParentId] = useState(editor.item.parentId || '')
@@ -33,7 +53,8 @@ const Editor = ({ devId, user, editor, boards, hierarchy, busy, error, onSave, o
     enabled: editor.kind === 'card' && !busy,
     transcribeAudio: api.transcribeAudio,
     rewriteTranscript: api.rewriteTranscript,
-    onFinal: text => setDescription(value => [value.trim(), text].filter(Boolean).join('\n\n')),
+    onProgress: appendDictation,
+    onFinal: appendDictation,
   })
   const descriptionBlocked = dictation.recording || dictation.pending || dictation.recoverable || description.length > 20000
   const columns = boards.find((board) => board.id === boardId)?.boardColumnsByBoardId.nodes || []
@@ -426,6 +447,7 @@ const BoardWorkspace = ({ devId, user, onSwitchUser, allBoards, scopedBoardId = 
     }
   }
   const save = async ({ title, description, columnId, parentId, epic }, { spawn = false } = {}) => {
+    const draftKey = descriptionDraftKey(editor)
     if (spawn && (epic || hierarchy.getChildren(editor.item.id).length)) {
       setError('Epic execution is not supported. Spawn an agent for a non-epic task.')
       return
@@ -451,6 +473,7 @@ const BoardWorkspace = ({ devId, user, onSwitchUser, allBoards, scopedBoardId = 
       if (item.id) return mutate(`update${type}ById`, `Update${type}ByIdInput`, { id: item.id, [`${kind}Patch`]: { title } }, undefined, kind === 'board' ? undefined : activeId)
       return mutate(`create${type}`, `Create${type}Input`, { [kind]: { title, ...(kind === 'boardColumn' ? { boardId: activeId } : {}) } }, undefined, kind === 'board' ? undefined : activeId)
     }, { close: true, boardId: destination?.id })
+    if (result) writeDictationDraft(draftKey, '')
     if (spawn && result) {
       const card = result.saveCardWithParent?.card || result.createCard?.card
       if (card) openSpawn(card)
