@@ -8,6 +8,7 @@ const useDictation = ({ sessionId, mode, onFinal }) => {
     scopeKey: sessionId,
     contextKey: mode,
     transcribeAudio: api.transcribeAudio,
+    rewriteTranscript: api.rewriteTranscript,
     onFinal,
   })
 }

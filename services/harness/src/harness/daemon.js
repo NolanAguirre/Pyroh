@@ -239,7 +239,7 @@ const runDaemon = async ({ sessionId, runId, action, mode }) => {
   try {
     if (session.parentRunId && !terminating) require('./delegation').assertChildRun(session, driverMode)
     // Register the worker and its running status before snapshot work can block.
-    if (!terminating && !require('./internalReadOnly').isReadOnly(session) && session.internalRole !== 'kanban-assistant' && entry?.snapshot && (!session.parentRunId || session.childKind === 'workflow' || session.delegationDetached)) {
+    if (!terminating && !require('./internalReadOnly').isReadOnly(session) && !['kanban-assistant', 'speech-rewrite'].includes(session.internalRole) && entry?.snapshot && (!session.parentRunId || session.childKind === 'workflow' || session.delegationDetached)) {
       const cwd = require('../store/workspaceStore').resolveSessionCwd(session, writeDir)
       try {
         const snap = require('../store/gitSnapshot').snapshotIfGitRepo(cwd, {
@@ -276,7 +276,7 @@ const runDaemon = async ({ sessionId, runId, action, mode }) => {
       askUser,
       harnessTools,
       signal: abortController.signal,
-      steering: ['session-summarizer', 'harness-briefing', 'harness-briefing-prune', 'kanban-assistant'].includes(session.internalRole) ? undefined : {
+      steering: ['session-summarizer', 'harness-briefing', 'harness-briefing-prune', 'kanban-assistant', 'speech-rewrite'].includes(session.internalRole) ? undefined : {
         watch: (onSteer) => steerStore.watch(sessionId, writeDir, onSteer),
         take: () => steerStore.takePending(sessionId, writeDir),
         onSteer: () => {

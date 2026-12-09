@@ -33,6 +33,7 @@ router.put('/push/subscriptions', require('../routes/savePushSubscription'))
 router.delete('/push/subscriptions', require('../routes/deletePushSubscription'))
 
 router.get('/usage', require('../routes/getUsage'))
+router.post('/speech-rewrite', require('../routes/rewriteSpeech'))
 
 router.get('/briefing', require('../routes/getBriefing'))
 router.post('/briefing', require('../routes/requestBriefing'))

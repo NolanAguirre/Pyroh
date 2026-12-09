@@ -32,6 +32,7 @@ const Editor = ({ devId, user, editor, boards, hierarchy, busy, error, onSave, o
     contextKey: 'card-description',
     enabled: editor.kind === 'card' && !busy,
     transcribeAudio: api.transcribeAudio,
+    rewriteTranscript: api.rewriteTranscript,
     onFinal: text => setDescription(value => [value.trim(), text].filter(Boolean).join('\n\n')),
   })
   const descriptionBlocked = dictation.recording || dictation.pending || dictation.recoverable || description.length > 20000

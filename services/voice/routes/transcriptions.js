@@ -2,7 +2,6 @@ const express = require('express')
 const { Blob } = require('node:buffer')
 const config = require('../config')
 const { recordTranscription } = require('../usageStore')
-const cleanTranscript = require('../cleanTranscript')
 
 const createTranscriptionsRoute = () => {
   const TRANSCRIPTION_TIMEOUT_MS = 120000
@@ -114,9 +113,7 @@ const createTranscriptionsRoute = () => {
         return res.status(502).json({ error: 'OpenAI returned an invalid transcription response' })
       }
       clearTimeout(timeout)
-      const text = req.get('X-Voice-Raw') === 'true' ? payload.text : await cleanTranscript(payload.text, controller.signal)
-      if (req.aborted || res.destroyed) return
-      return res.json({ text })
+      return res.json({ text: payload.text })
     } catch {
       if (req.aborted || res.destroyed) return
       return res.status(timedOut ? 504 : 502).json({ error: timedOut

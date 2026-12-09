@@ -14,6 +14,7 @@ const createVoiceService = () => {
   app.get('/api/voice/config', voiceConfig)
   app.get('/api/voice/voices', voices)
   app.post('/api/voice/transcriptions', transcriptions)
+  app.post('/api/voice/rewrite', require('./routes/rewrite'))
   app.post('/api/voice/speech', speech)
   app.post('/api/voice/wavenet/speech', wavenetSpeech)
   app.post('/api/voice/speech/aligned', speechAligned)

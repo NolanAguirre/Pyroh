@@ -38,6 +38,7 @@ const RequestForm = ({ board, workspaceId }) => {
     contextKey: 'kanban',
     enabled: !submission && !sending,
     transcribeAudio: api.transcribeAudio,
+    rewriteTranscript: api.rewriteTranscript,
     onFinal: text => setPrompt(value => [value.trim(), text].filter(Boolean).join('\n\n')),
   })
 
