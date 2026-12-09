@@ -230,7 +230,7 @@ const createSubagentReplay = (data, assumptions = {}) => {
       'depth', 'lineage', 'usage', 'normalizedUsage', 'durationMs', 'done', 'state', 'status', 'finalResponse',
       'name', 'provider', 'model', 'mode', 'createdAt', 'startedAt', 'endedAt', 'dontReturn', 'childKind',
       'delivery', 'questions', 'pendingQuestions', 'error', 'collectedAt', 'workflow', 'workspaceId',
-      'transcriptLink', 'nativeSpawningBlocked', 'warning', 'spawnBatchId'])
+      'transcriptLink', 'nativeSpawningBlocked', 'warning', 'spawnBatchId', 'returnMode'])
     if (Object.keys(result).some(key => !permitted.has(key))) return null
     if (result.warning != null && result.warning !== 'Native spawning cannot be fully blocked by Grok; the child is instructed to use only harness delegation.') return null
     if (['questions', 'pendingQuestions'].some(key => result[key] != null
@@ -269,7 +269,7 @@ const createSubagentReplay = (data, assumptions = {}) => {
       const receipts = spawnAgents(result?.content)
       const envelope = unpack(result?.content)
       if (!result || result.error || !children.length || children.length !== requests.length || receipts.length !== children.length) continue
-      if (Array.isArray(envelope?.agents) && Object.keys(envelope).some(key => !['batchId', 'agents'].includes(key))) continue
+      if (Array.isArray(envelope?.agents) && Object.keys(envelope).some(key => !['batchId', 'returnMode', 'agents'].includes(key))) continue
       const tasks = children.map(child => {
         const task = taskBlocks.get(child.sessionId)?.find(item => requests.some(request =>
           request.task && content(item).trim() === request.task.trim()))

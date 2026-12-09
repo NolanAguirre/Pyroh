@@ -23,7 +23,8 @@ const schemas = {
     command: { ...string, minLength: 1, maxLength: 65536 }, cwd: string, name: authorName,
     retryKey: { ...string, minLength: 1, maxLength: 256 },
   }, ['command', 'retryKey']),
-  spawn: schema({ agents: { type: 'array', minItems: 1, maxItems: 4, items: { type: 'object', ...schema({
+  spawn: schema({ returnMode: { ...string, enum: ['results', 'completion', 'silent'] },
+    agents: { type: 'array', minItems: 1, maxItems: 4, items: { type: 'object', ...schema({
     task: { ...string, minLength: 1 }, retryKey: { ...string, minLength: 1, maxLength: 256 },
     dontReturn: boolean, model: string, provider: { ...string, enum: ['claude', 'codex', 'cursor', 'grok'] },
     mode: { ...string, enum: ['agent', 'plan', 'ask'] },

@@ -240,7 +240,8 @@ const describeRecords = (child, session, run, pendingQuestions, runs = run ? [ru
     workspaceId: session?.workspaceId, parentRunId: session?.parentRunId,
     transcriptLink: session ? `/?workspace=${encodeURIComponent(session.workspaceId)}&session=${encodeURIComponent(session.id)}` : null,
     state: cancelled ? 'cancelled' : child.error ? 'error' : done ? run?.status || 'detached' : session?.status === 'awaiting_input' ? 'awaiting_input' : waiting && run?.endedAt ? 'subagent' : run?.status || 'starting',
-    done, spawnBatchId: child.spawnBatchId || null, dontReturn: child.dontReturn === true, provider: session?.provider, model: session?.model, mode: run?.mode,
+    done, spawnBatchId: child.spawnBatchId || null, returnMode: child.returnMode || 'results',
+    dontReturn: child.dontReturn === true, provider: session?.provider, model: session?.model, mode: run?.mode,
     pendingQuestions: pendingQuestions.filter(q => q.runId === run?.id && q.status === 'pending'),
     error: child.error || run?.error || null,
     nativeSpawningBlocked: session ? session.provider !== 'grok' : null,
@@ -271,6 +272,8 @@ const describeAsync = async (child, readQuestions = loadQuestionsAsync) => {
 
 const spawn = (context, args) => withLock(context.sessionId, context.runId, (file) => {
   const state = stateFor(context)
+  const returnMode = args.returnMode === undefined ? 'results' : args.returnMode
+  if (!['results', 'completion', 'silent'].includes(returnMode)) fail('returnMode must be results, completion, or silent')
   if (!Array.isArray(args.agents) || !args.agents.length || args.agents.length > 4) fail('agents must contain one to four agents')
   const requests = args.agents.map(agent => {
     if (!agent || typeof agent !== 'object' || Array.isArray(agent)) fail('Each agent must be an object')
@@ -284,7 +287,12 @@ const spawn = (context, args) => withLock(context.sessionId, context.runId, (fil
   if (new Set(keys).size !== keys.length) fail('Each agent must have a unique retryKey')
   const batchId = hashOf(JSON.stringify([context.runId, [...keys].sort()]))
   const previous = state.spawnBatches?.[batchId]
-  const response = () => ({ batchId, agents: keys.map(key => describe(state.children[key])) })
+  if (previous && (previous.returnMode || 'results') !== returnMode) fail('Retry the complete original batch with the same returnMode')
+  const response = () => ({ batchId, returnMode, agents: keys.map(key => {
+    const result = describe(state.children[key])
+    if (returnMode !== 'results') delete result.finalResponse
+    return result
+  }) })
   for (const request of requests) {
     const prior = state.children[request.key]
     if (!prior) {
@@ -315,17 +323,18 @@ const spawn = (context, args) => withLock(context.sessionId, context.runId, (fil
   assertSpawnDepth(parent)
   // Validate every member before reserving any keys or starting any workers.
   const prepared = requests.map(request => {
-    if (internalReadOnly.isReadOnly(parent) && request.dontReturn) fail('Digest exploration must return child results before publication')
+    if (internalReadOnly.isReadOnly(parent) && (returnMode !== 'results' || request.dontReturn)) fail('Digest exploration must return child results before publication')
     return { ...request, target: targetFor(parent, state, request.args) }
   })
   const createdAt = Date.now()
   state.spawnBatches ||= {}
-  state.spawnBatches[batchId] = { id: batchId, childKeys: keys, createdAt }
+  state.spawnBatches[batchId] = { id: batchId, childKeys: keys, returnMode, createdAt }
   for (const request of prepared) {
     state.children[request.key] = { childKind: 'delegation', requestHash: request.requestHash, task: request.args.task,
-      dontReturn: request.dontReturn, spawnBatchId: batchId, parentSessionId: parent.id, parentRunId: context.runId,
+      dontReturn: request.dontReturn, returnMode, spawnBatchId: batchId, parentSessionId: parent.id, parentRunId: context.runId,
       resultId: `${context.runId}:${request.key}`, createdAt,
-      ...(request.dontReturn ? { delivery: { status: 'suppressed', suppressedAt: createdAt } } : {}),
+      ...(returnMode === 'silent' || (returnMode === 'results' && request.dontReturn)
+        ? { delivery: { status: 'suppressed', suppressedAt: createdAt } } : {}),
     }
   }
   // Commit immutable membership and every reservation together before launch.
@@ -469,8 +478,9 @@ const stopChildren = (sessionId, runId) => {
   })
 }
 
+const suppressesReturn = child => child.returnMode === 'silent' || (child.returnMode !== 'completion' && child.dontReturn === true)
 const retryableDelivery = (child) => {
-  if (child.dontReturn === true) return false
+  if (suppressesReturn(child)) return false
   if (child.delivery?.status !== 'delivered' || !child.delivery.runId) return false
   const run = store.loadRun(child.parentSessionId, child.delivery.runId, config.writeDir)
   if (!run?.delegationDelivery || run.pid || run.providerRunId ||
@@ -690,7 +700,7 @@ const recover = ({ sessionIds } = {}) => {
 }
 
 const hasPendingChildren = (sessionId) => statesFor(sessionId).some(({ state }) =>
-  Object.values(state.children || {}).some(child => child.childKind !== 'workflow' && child.dontReturn !== true && childPending(child)))
+  Object.values(state.children || {}).some(child => child.childKind !== 'workflow' && !suppressesReturn(child) && childPending(child)))
 
 const workflowDescription = (session, run, pendingQuestions) => {
   const description = describeRecords({
