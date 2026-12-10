@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Badge, Button, DevScope, DropdownTypeahead, DropdownTypeaheadMenu, DropdownTypeaheadTrigger, Popup, Skeleton } from 'component-library'
+import { createPortal } from 'react-dom'
+import { Badge, Button, DevScope, DropdownTypeahead, DropdownTypeaheadMenu, DropdownTypeaheadTrigger, Skeleton } from 'component-library'
 import createChatApi, { CHATGPT_FONT_SIZE_EVENT, CHATGPT_AUDIO_AUTO_SUBMIT_EVENT } from '../common/chatApi.js'
 import { REASONING_EFFORTS, getReasoningEfforts, isClaudeModel, settingsPath } from '../common/chatDefaults.js'
 import { attachmentType } from '../../../../services/chatgpt/lib/attachmentTypes.js'
@@ -50,15 +51,9 @@ const writeComposerDraft = (workspaceId, conversationId, value, requireSaved = f
   }
 }
 
-const AccountTrigger = ({ accountName, connectionTone, connectionLabel, popup, onClick }) => {
+const AccountTrigger = ({ accountName, connectionTone, connectionLabel }) => {
   return (
-    <button
-      type="button"
-      className="account__trigger row"
-      onClick={onClick}
-      aria-haspopup="dialog"
-      aria-expanded={Boolean(popup?.isOpen)}
-    >
+    <summary className="account__trigger row">
       <div className="row account__summary">
         <span className={`account__dot account__dot--${connectionTone}`} aria-hidden="true" />
         <div className="column account__identity">
@@ -67,11 +62,11 @@ const AccountTrigger = ({ accountName, connectionTone, connectionLabel, popup, o
         </div>
       </div>
       <span className="account__manage">Options</span>
-    </button>
+    </summary>
   )
 }
 
-const AccountPopup = ({
+const AccountOptions = ({
   auth,
   accountId,
   accountName,
@@ -173,7 +168,7 @@ const groupConversations = items => {
   return groups
 }
 
-const ChatWorkspace = ({ auth, setAuth, modelCatalog, workspaceId, defaultsVersion = 0, onBusy, beforeAccountChange }) => {
+const ChatWorkspace = ({ auth, setAuth, modelCatalog, workspaceId, defaultsVersion = 0, onBusy, beforeAccountChange, navigationTarget, onSelectChat }) => {
   const [models, setModels] = useState([])
   const [turnSelections, setTurnSelections] = useState(() => new Map())
   const [defaultsState, setDefaultsState] = useState(null)
@@ -966,7 +961,7 @@ const ChatWorkspace = ({ auth, setAuth, modelCatalog, workspaceId, defaultsVersi
   return (
     <DevScope id="tzqky7w" state={{ accountId, loading, sending, acting }}>
       <main className="chatgpt">
-        <DevScope id="5hd37gr" state={{ accountId, chatCount: conversations.length }}>
+        {navigationTarget && createPortal(<DevScope id="5hd37gr" state={{ accountId, chatCount: conversations.length }}>
           <aside className="chatgpt__sidebar column">
             <div className="chatgpt__sidebar-top column">
               <header className="chatgpt__brand row">
@@ -974,12 +969,19 @@ const ChatWorkspace = ({ auth, setAuth, modelCatalog, workspaceId, defaultsVersi
                   <span className="chatgpt__eyebrow">Personal workspace</span>
                   <h1>ChatGPT</h1>
                 </div>
-                <Button devId="p5afy22" type="button" variant="primary" size="sm" onClick={newConversation} disabled={!accountId || acting}>New chat</Button>
+                <Button devId="p5afy22" type="button" variant="primary" size="sm" onClick={() => {
+                  if (onSelectChat()) newConversation()
+                }} disabled={!accountId || acting}>New chat</Button>
               </header>
               <DevScope id="13vxs3u" state={{ accountId, authenticated: Boolean(auth?.authenticated), planEnabled, acting }}>
                 <section className="account" aria-label="ChatGPT account">
-                  <Popup devId="ac8p2m4" triggerDevId="ac4t9k2" panelClassName="account__popup">
-                    <AccountPopup
+                  <details className="account__options">
+                    <AccountTrigger
+                      accountName={accountName}
+                      connectionTone={connectionTone}
+                      connectionLabel={connectionLabel}
+                    />
+                    <AccountOptions
                       auth={auth}
                       accountId={accountId}
                       accountName={accountName}
@@ -995,15 +997,13 @@ const ChatWorkspace = ({ auth, setAuth, modelCatalog, workspaceId, defaultsVersi
                       onRefreshAuth={refreshAuth}
                       onSignOut={signOut}
                     />
-                    <AccountTrigger
-                      accountName={accountName}
-                      connectionTone={connectionTone}
-                      connectionLabel={connectionLabel}
-                    />
-                  </Popup>
+                  </details>
                 </section>
               </DevScope>
             </div>
+            {error && <p className="chatgpt-settings__error" role="alert">{error}</p>}
+            {notice && <p className="chatgpt__hint" role="status">{notice}</p>}
+            {loginUrl && <a className="account__signin-link" href={loginUrl} target="_blank" rel="noreferrer">Open sign-in page</a>}
             <div className="chatgpt__history column">
               <div className="row chatgpt__history-header">
                 <h2 className="chatgpt__section-title">{showArchived ? 'Archived chats' : 'Saved chats'}</h2>
@@ -1033,7 +1033,9 @@ const ChatWorkspace = ({ auth, setAuth, modelCatalog, workspaceId, defaultsVersi
                           return (
                             <DevScope id="rnpvzst" key={chat.id} state={{ chatId: chat.id, active: isActive, archived: Boolean(chat.archived), pinned: Boolean(chat.pinned) }}>
                               <div className={`chat-list__entry${chat.archived ? ' chat-list__entry--archived' : ''}${isActive ? ' chat-list__entry--active' : ''}${chat.pinned ? ' chat-list__entry--pinned' : ''}`}>
-                                <button type="button" className={`chat-list__item column${isActive ? ' chat-list__item--active' : ''}${chat.pinned ? ' chat-list__item--pinned' : ''}`} aria-current={isActive ? 'page' : undefined} onClick={() => openConversation(chat.id)} disabled={acting}>
+                                <button type="button" className={`chat-list__item column${isActive ? ' chat-list__item--active' : ''}${chat.pinned ? ' chat-list__item--pinned' : ''}`} aria-current={isActive ? 'page' : undefined} onClick={() => {
+                                  if (onSelectChat()) openConversation(chat.id)
+                                }} disabled={acting}>
                                   <div className="row chat-list__row">
                                     <span className="chat-list__title">{chat.title || 'New chat'}</span>
                                   </div>
@@ -1121,7 +1123,7 @@ const ChatWorkspace = ({ auth, setAuth, modelCatalog, workspaceId, defaultsVersi
               </DevScope>
             </div>
           </aside>
-        </DevScope>
+        </DevScope>, navigationTarget)}
         <DevScope id="dozi20a" state={{ conversationId: conversation?.id || null, sending, loading }}>
           <section
             className="chatgpt__conversation column"

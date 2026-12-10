@@ -153,9 +153,8 @@ select:focus,
 }
 
 .chatgpt__header {
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
   gap: 0.5rem 1rem;
   padding: 0.4rem 0.85rem;
   background: var(--bg-sidebar);
@@ -361,7 +360,7 @@ select:focus,
 /* Workspace Shell */
 .chatgpt {
   display: grid;
-  grid-template-columns: 20.5rem minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   height: 100%;
   width: 100%;
   overflow: hidden;
@@ -1639,9 +1638,6 @@ select:focus,
 }
 
 @media (max-width: 60rem) {
-  .chatgpt {
-    grid-template-columns: 17.5rem minmax(0, 1fr);
-  }
   .chatgpt__topbar,
   .transcript,
   .chatgpt__composer-shell,
@@ -1651,30 +1647,61 @@ select:focus,
 }
 
 @media (max-width: 44rem) {
-  .chatgpt__shell {
-    height: auto;
-    min-height: 100dvh;
-    overflow: visible;
-  }
-  .chatgpt {
-    display: flex;
-    flex-direction: column;
-    height: auto;
-    min-height: 100dvh;
-    overflow: visible;
-  }
-  .chatgpt__sidebar {
-    border-right: 0;
-    border-bottom: 0.0625rem solid var(--border);
-  }
-  .chat-list {
-    max-height: 11rem;
-  }
   .chatgpt__conversation {
-    min-height: 78dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
   .transcript {
-    min-height: 18rem;
+    flex: 1 0 auto;
+    min-height: 12rem;
+    overflow: visible;
+  }
+  .chatgpt__topbar {
+    padding: 0.75rem;
+    gap: 0.65rem;
+  }
+  .chatgpt__toolbar {
+    width: 100%;
+    justify-content: flex-start;
+    min-width: 0;
+  }
+  .chatgpt__model {
+    max-width: 100%;
+  }
+  .chatgpt__model .form-dropdown {
+    min-width: 0;
+    max-width: 100%;
+    flex: 1;
+  }
+  .chatgpt__composer-shell {
+    padding: 0.5rem 0.75rem max(0.75rem, env(safe-area-inset-bottom));
+  }
+  .composer {
+    padding: 0.75rem;
+  }
+  .composer__input,
+  .chatgpt__search-input,
+  .navigation-menu select {
+    font-size: 1rem;
+  }
+  .composer__top,
+  .composer__details,
+  .message__header,
+  .message__author,
+  .message__tools,
+  .chatgpt__alert,
+  .chatgpt__welcome {
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .composer__details {
+    overflow-wrap: anywhere;
+  }
+  .composer__actions {
+    justify-content: flex-start;
+  }
+  .chatgpt-settings {
+    padding: 1rem;
   }
   .composer__shortcut {
     display: none;
@@ -1776,4 +1803,200 @@ select:focus,
   width: 1rem;
   height: 1rem;
   flex-shrink: 0;
+}
+
+
+/* Shared workspace navigation */
+.chatgpt__header-title {
+  justify-content: flex-start;
+  min-width: 0;
+}
+
+.chatgpt__header-title span {
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+
+.navigation-menu {
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: min(26rem, 100%);
+  max-width: 100%;
+  height: 100dvh;
+  max-height: 100dvh;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-left: 0.0625rem solid var(--border-strong);
+  background: var(--bg-sidebar);
+  color: var(--text);
+  box-shadow: var(--shadow-md);
+  overflow: hidden;
+}
+
+.navigation-menu::backdrop {
+  background: rgba(0, 0, 0, 0.65);
+}
+
+.navigation-menu__layout {
+  height: 100%;
+  min-height: 0;
+  gap: 0;
+}
+
+.navigation-menu__header {
+  flex-shrink: 0;
+  padding: max(0.75rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) 0.75rem max(1rem, env(safe-area-inset-left));
+  border-bottom: 0.0625rem solid var(--border);
+}
+
+.navigation-menu__header h2 {
+  font-size: 1rem;
+}
+
+.navigation-menu__button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0.65rem;
+  border: 0.0625rem solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elev);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.navigation-menu__button svg {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.navigation-menu__button:hover,
+.navigation-menu__link:hover {
+  background: var(--bg-hover);
+}
+
+.navigation-menu__button:focus-visible,
+.navigation-menu__link:focus-visible,
+.account__trigger:focus-visible {
+  outline: 0.125rem solid var(--accent-bright);
+}
+
+.navigation-menu__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 1rem max(1rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+}
+
+.navigation-menu__body > * {
+  flex-shrink: 0;
+}
+
+.navigation-menu__links {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 0.5rem;
+}
+
+.navigation-menu__link {
+  flex: 1;
+  padding: 0.65rem 0.75rem;
+  border: 0.0625rem solid var(--border);
+  border-radius: var(--radius-sm);
+  text-align: center;
+  color: var(--text);
+  font-size: 0.875rem;
+}
+
+.navigation-menu__link[aria-current="page"] {
+  border-color: var(--accent-bright);
+  background: var(--accent-subtle);
+}
+
+.navigation-menu .workspace-picker {
+  flex: none;
+  align-items: stretch;
+  padding-bottom: 1rem;
+  border-bottom: 0.0625rem solid var(--border);
+}
+
+.navigation-menu .workspace-picker__controls,
+.navigation-menu .workspace-picker__field {
+  width: 100%;
+}
+
+.navigation-menu .workspace-picker__field select {
+  width: 100%;
+  max-width: 100%;
+}
+
+.navigation-menu .chatgpt__sidebar {
+  padding: 0;
+  border: 0;
+  overflow: visible;
+}
+
+.navigation-menu .chatgpt__history,
+.navigation-menu .chat-list {
+  flex: none;
+  overflow: visible;
+}
+
+.navigation-menu .account__popup-body {
+  padding: 0.85rem 0.25rem 0.25rem;
+}
+
+.account__trigger {
+  list-style: none;
+}
+
+.account__trigger::-webkit-details-marker {
+  display: none;
+}
+
+.account__options[open] .account__manage {
+  color: var(--accent-bright);
+}
+
+.chat-list__row {
+  padding-right: calc(var(--chat-action-size) * 4 + 0.75rem);
+}
+
+@media (max-width: 44rem) {
+  .navigation-menu {
+    width: 100%;
+    border: 0;
+  }
+}
+
+@media (max-width: 44rem), (hover: none), (pointer: coarse) {
+  .chat-list__entry {
+    --chat-action-size: 2.75rem;
+  }
+
+  .chat-list__actions {
+    position: static;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    pointer-events: auto;
+  }
+
+  .chat-list__action {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .chat-list__row {
+    padding-right: 0;
+  }
+
+  .chat-list__action svg {
+    width: 1rem;
+    height: 1rem;
+  }
 }

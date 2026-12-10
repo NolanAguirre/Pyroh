@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Button, createHarnessPlugin, DevInspector, DevScope, TabsDisplay, TabList, Tab } from 'component-library'
+import { Button, createHarnessPlugin, DevInspector, DevScope } from 'component-library'
 import ChatPage from './pages/ChatPage.jsx'
 import FilesPage from './pages/FilesPage.jsx'
 import SettingsPage from './pages/SettingsPage.jsx'
 import SpeechCommandPage from './pages/SpeechCommandPage.jsx'
 import WorkspacePicker from './components/WorkspacePicker.jsx'
 import createChatApi from './common/chatApi.js'
-import { ICONS } from '../../harness/src/components/Sidebar/icons.jsx'
+import NavigationMenu from './common/NavigationMenu.jsx'
 
 const HARNESS_WORKSPACE = { name: 'Pyroh', cwdPatterns: [/\/Pyroh\/?$/], label: 'Pyroh' }
 const harnessPlugin = createHarnessPlugin({ baseUrl: '/harness/api', workspace: HARNESS_WORKSPACE })
@@ -28,6 +28,8 @@ const tabUrl = tab => `${ROUTE_BASE}/${tab}${window.location.search}${window.loc
 const AccountWorkspace = ({ auth, setAuth }) => {
   const accountId = auth?.authenticated ? auth.account?.id : null
   const [tab, setTab] = useState(() => tabFromPath(window.location.pathname))
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [navigationTarget, setNavigationTarget] = useState(null)
   const [workspaceId, setWorkspaceId] = useState(null)
   const [chatBusy, setChatBusy] = useState(false)
   const [defaultsVersion, setDefaultsVersion] = useState(0)
@@ -66,6 +68,7 @@ const AccountWorkspace = ({ auth, setAuth }) => {
   const selectWorkspace = next => {
     if (next === workspaceId || !beforeAccountChange()) return
     setWorkspaceId(next)
+    setMenuOpen(false)
   }
 
   useEffect(() => {
@@ -88,7 +91,10 @@ const AccountWorkspace = ({ auth, setAuth }) => {
   }, [accountId, reload])
 
   useEffect(() => {
-    const apply = () => setTab(tabFromPath(window.location.pathname))
+    const apply = () => {
+      setTab(tabFromPath(window.location.pathname))
+      setMenuOpen(false)
+    }
     const current = window.location.pathname.replace(/\/+$/, '') || '/'
     const next = `${ROUTE_BASE}/${tabFromPath(window.location.pathname)}`
     if (current !== next) window.history.replaceState(null, '', tabUrl(tabFromPath(window.location.pathname)))
@@ -96,30 +102,35 @@ const AccountWorkspace = ({ auth, setAuth }) => {
     return () => window.removeEventListener('popstate', apply)
   }, [])
 
-  const selectTab = index => {
-    const next = TABS[index] || 'chat'
+  const selectTab = next => {
+    if (next !== tab && !beforeAccountChange()) return false
     setTab(next)
+    setMenuOpen(false)
     const current = window.location.pathname.replace(/\/+$/, '') || '/'
     if (current !== `${ROUTE_BASE}/${next}`) window.history.pushState(null, '', tabUrl(next))
+    return true
   }
 
   return (
     <div className="chatgpt__shell column">
       <DevScope id="0ch1lkg" state={{ tab, workspaceId: workspaceId || '', chatBusy }}>
         <header className="chatgpt__header row">
-          <TabsDisplay index={TABS.indexOf(tab)} select={selectTab}>
-            <TabList>
-              <Tab>Chat</Tab>
-              <Tab>Files</Tab>
-              <Tab>
-                <span className="chatgpt-settings__tab row">
-                  <svg className="chatgpt-settings__icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={ICONS.settings} /></svg>
-                  <span>Settings</span>
-                </span>
-              </Tab>
-            </TabList>
-          </TabsDisplay>
-          {accountId && ready && <WorkspacePicker devId="5v41utr" accountId={accountId} workspaceId={workspaceId} onSelect={selectWorkspace} disabled={chatBusy} />}
+          <div className="chatgpt__header-title row">
+            <strong>ChatGPT</strong>
+            <span>{tab === 'chat' ? 'Chat' : tab === 'files' ? 'Files' : 'Settings'}</span>
+          </div>
+          <NavigationMenu open={menuOpen} onOpen={() => setMenuOpen(true)} onClose={() => setMenuOpen(false)}>
+            <nav className="navigation-menu__links row" aria-label="Workspace navigation">
+              {TABS.map(name => <a key={name} className="navigation-menu__link" href={tabUrl(name)} aria-current={tab === name ? 'page' : undefined} onClick={event => {
+                if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+                event.preventDefault()
+                selectTab(name)
+              }}>{name === 'chat' ? 'Chat' : name === 'files' ? 'Files' : 'Settings'}</a>)}
+            </nav>
+            {accountId && ready && <WorkspacePicker devId="5v41utr" accountId={accountId} workspaceId={workspaceId} onSelect={selectWorkspace} disabled={chatBusy} />}
+            <div className="navigation-menu__chats" ref={setNavigationTarget} />
+            {!ready && <p className="chatgpt__hint" role="status">Chats will be available when the workspace finishes loading.</p>}
+          </NavigationMenu>
         </header>
       </DevScope>
       {!ready && tab !== 'settings' && (
@@ -132,7 +143,7 @@ const AccountWorkspace = ({ auth, setAuth }) => {
       )}
       {ready && <>
         <div className="chatgpt__pane" hidden={tab !== 'chat'}>
-          <ChatPage auth={auth} setAuth={setAuth} modelCatalog={modelCatalog} workspaceId={workspaceId} defaultsVersion={defaultsVersion} onBusy={setChatBusy} beforeAccountChange={beforeAccountChange} />
+          <ChatPage auth={auth} setAuth={setAuth} modelCatalog={modelCatalog} workspaceId={workspaceId} defaultsVersion={defaultsVersion} onBusy={setChatBusy} beforeAccountChange={beforeAccountChange} navigationTarget={navigationTarget} onSelectChat={() => selectTab('chat')} />
         </div>
         <div className="chatgpt__pane" hidden={tab !== 'files'}>
           <FilesPage active={tab === 'files'} accountId={accountId} workspaceId={workspaceId} navigationGuard={fileNavigationGuard} />
