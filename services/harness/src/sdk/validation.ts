@@ -236,7 +236,7 @@ export const validatePromptOverlay = (value: unknown): PromptOverlay => {
       if (!/^[a-zA-Z][a-zA-Z0-9_-]*$/.test(key)) throw validationError(`invalid prompt id: ${key}`)
       if (typeof value === 'string') continue
       const template = record(value, `prompts.templates.${key}`)
-      for (const field of Object.keys(template)) if (!['template', 'name', 'group', 'description', 'usedBy', 'vars', 'activation', 'applicableProviders', 'firstMessage', 'messageTypes'].includes(field)) throw validationError(`unknown prompt template field: ${field}`)
+      for (const field of Object.keys(template)) if (!['template', 'name', 'group', 'description', 'usedBy', 'vars', 'activation', 'applicableProviders', 'firstMessage', 'includeOnce', 'messageTypes'].includes(field)) throw validationError(`unknown prompt template field: ${field}`)
       for (const field of ['template', 'name', 'group', 'description']) if (template[field] !== undefined) string(template[field], `${key}.${field}`)
       for (const field of ['usedBy', 'applicableProviders']) {
         if (template[field] !== undefined && (!Array.isArray(template[field]) || template[field].some(item => typeof item !== 'string' || !item))) throw validationError(`${key}.${field} must be an array of strings`)
@@ -259,7 +259,7 @@ export const validatePromptOverlay = (value: unknown): PromptOverlay => {
         string(activation.kind, `${key}.activation.kind`, true)
         string(activation.condition, `${key}.activation.condition`)
       }
-      if (template.firstMessage !== undefined && typeof template.firstMessage !== 'boolean') throw validationError(`${key}.firstMessage must be a boolean`)
+      for (const field of ['firstMessage', 'includeOnce']) if (template[field] !== undefined && typeof template[field] !== 'boolean') throw validationError(`${key}.${field} must be a boolean`)
       if (template.messageTypes !== undefined && (!Array.isArray(template.messageTypes) || template.messageTypes.some(type => type !== 'user' && type !== 'agent'))) throw validationError(`${key}.messageTypes must contain only user or agent`)
     }
   }

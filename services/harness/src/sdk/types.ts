@@ -275,6 +275,7 @@ export interface PromptTemplate {
   template?: string
   name?: string
   firstMessage?: boolean
+  includeOnce?: boolean
   messageTypes?: ('user' | 'agent')[]
 }
 export interface McpServiceSettings {

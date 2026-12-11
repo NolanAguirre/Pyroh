@@ -24,7 +24,7 @@ test('external global and workspace plugins can use the host SDK', t => {
     export default definePlugin({
       manifest: { id: 'external-global', version: '1.0.0', sdkVersion: 1 },
       prompts: {
-        templates: { externalGlobal: { template: 'Global instructions', messageTypes: ['user'] } },
+        templates: { externalGlobal: { template: 'Global instructions', messageTypes: ['user'], includeOnce: true } },
         triggers: { externalGlobal: { scope: 'message', patterns: [/external global/gi] } },
       },
     } satisfies PluginDefinition)
@@ -52,6 +52,14 @@ test('external global and workspace plugins can use the host SDK', t => {
   assert.equal(overlay.entries.get('externalGlobal').template, 'Global instructions')
   assert.equal(overlay.triggers.get('externalGlobal').patterns[0].test('external global'), true)
   assert.equal(overlay.entries.get('externalWorkspace').template, 'Workspace instructions')
+
+  const { evaluateConditions } = require('../src/prompt/conditions')
+  const externalEffect = (appliedPromptIds, messageType = 'user') => evaluateConditions('external global', {
+    workspace, first: false, skipMcp: true, appliedPromptIds, messageType,
+  }).find(entry => entry.id === 'externalGlobal')?.effect
+  assert.equal(externalEffect([], 'agent'), undefined)
+  assert.equal(externalEffect(['externalWorkspace']), 'applied')
+  assert.equal(externalEffect(['externalGlobal']), 'excluded')
 
   writeHelper('Updated workspace instructions')
   assert.equal(resolve({ workspace }).entries.get('externalWorkspace').template, 'Updated workspace instructions')

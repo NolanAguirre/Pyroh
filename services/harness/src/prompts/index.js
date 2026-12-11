@@ -142,7 +142,7 @@ const defaultMessageTypes = (id, provider, context = {}) => {
   return types
 }
 const supportsIncludeOnce = (id, provider, context = {}) => !['bootstrapServices', 'devIds', 'devIdPaths', 'sessionIdPaths', 'newWorkspace', 'kanbanIds', 'kanbanReferences'].includes(id)
-  && (get(id, context, provider).firstMessage === true || TRIGGERS.some(trigger => trigger.id === id)
+  && (overlays.resolve(context, provider).entries.get(id)?.firstMessage === true || triggerIds.has(id)
     || overlays.resolve(context, provider).triggers.has(id))
 const defaultIncludeOnce = (id, provider, context = {}) => {
   const { model, mode } = context
@@ -153,7 +153,8 @@ const defaultIncludeOnce = (id, provider, context = {}) => {
   return once
 }
 const includeOnce = (id, provider, context = {}) => supportsIncludeOnce(id, provider, context)
-  && (selectedEdit(id, provider, context)?.includeOnce ?? defaultIncludeOnce(id, provider, context))
+  && (overlays.resolve(context, provider).edits.get(id)?.includeOnce
+    ?? selectedEdit(id, provider, context)?.includeOnce ?? defaultIncludeOnce(id, provider, context))
 const supportsIncludeOncePerReference = id => id === 'kanbanReferences'
 const defaultIncludeOncePerReference = (id, provider, { model, mode } = {}) => {
   if (!supportsIncludeOncePerReference(id)) return false
@@ -244,7 +245,8 @@ const describe = ({ id, name, group, description, usedBy, vars, activation, appl
     messageTypes: messageTypes(id, provider, context), defaultMessageTypes: defaultMessageTypes(id, provider, context),
     supportsIncludeOnce: supportsIncludeOnce(id, provider, context),
     includeOnce: includeOnce(id, provider, context),
-    defaultIncludeOnce: supportsIncludeOnce(id, provider, context) ? defaultIncludeOnce(id, provider, context) : false,
+    defaultIncludeOnce: supportsIncludeOnce(id, provider, context)
+      && (overlay.edits.get(id)?.includeOnce ?? defaultIncludeOnce(id, provider, context)),
     supportsIncludeOncePerReference: supportsIncludeOncePerReference(id),
     includeOncePerReference: includeOncePerReference(id, provider, context),
     defaultIncludeOncePerReference: defaultIncludeOncePerReference(id, provider, context),
@@ -252,7 +254,8 @@ const describe = ({ id, name, group, description, usedBy, vars, activation, appl
     triggerConditions: triggerConditions(id, provider, context),
     defaultTriggerConditions: defaultTriggerConditions(id, provider, context),
     enabled: overlay.enabled(id), pluginSource: overlay.sources.get(id),
-    pluginOverride: overlay.edits.get(id)?.template !== undefined || overlay.edits.get(id)?.messageTypes !== undefined,
+    pluginOverride: overlay.edits.get(id)?.template !== undefined || overlay.edits.get(id)?.messageTypes !== undefined
+      || overlay.edits.get(id)?.includeOnce !== undefined,
     edited, builtIn: model == null && version != null,
     customized: model != null ? edited || inheritedModelEdit : provider != null && (version != null || edited),
   }
