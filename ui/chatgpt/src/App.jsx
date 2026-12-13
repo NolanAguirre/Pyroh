@@ -10,7 +10,7 @@ import NavigationMenu from './common/NavigationMenu.jsx'
 import { readChatSelection, writeChatSelection } from './common/chatSelection.js'
 
 const HARNESS_WORKSPACE = { name: 'harness', cwdPatterns: [/\/harness\/?$/], label: 'harness' }
-const harnessPlugin = createHarnessPlugin({ baseUrl: '/harness/api', workspace: HARNESS_WORKSPACE })
+const harnessPlugin = createHarnessPlugin({ baseUrl: '/harness/api', workspace: HARNESS_WORKSPACE, uiName: 'ChatGPT' })
 const api = createChatApi()
 const ROUTE_BASE = '/chatgpt'
 const TABS = ['chat', 'files', 'settings']

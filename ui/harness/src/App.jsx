@@ -41,7 +41,7 @@ import api from './api'
 import './App.css'
 
 const HARNESS_WORKSPACE = { name: 'Pyroh', cwdPatterns: [/\/Pyroh\/?$/], label: 'Pyroh' }
-const harnessPlugin = createHarnessPlugin({ client: api, workspace: HARNESS_WORKSPACE })
+const harnessPlugin = createHarnessPlugin({ client: api, workspace: HARNESS_WORKSPACE, uiName: 'Harness' })
 const SIDEBAR_TOOLS = ['editor', 'terminal', 'git']
 const MOBILE_QUERY = '(max-width: 768px)'
 
