@@ -3,11 +3,11 @@ import { fileTools, fileInstructions } from './files.js'
 import { web, webTools, webInstructions } from './web.js'
 import { chatTools, chatInstructions } from './chats.js'
 import { toolArguments, toolResultMetadata } from './tool-activity.js'
+import { applyStoryInstructions } from './story-instructions.js'
 
 const ROUND_LIMIT = 30
 const CALL_LIMIT = 32
 const INPUT_LIMIT = 36 * 1024 * 1024
-const generalInstructions = 'Before answering, carefully consider the user’s goal, relevant conversation context, and latest corrections. For questions that need reasoning, work through the constraints, check assumptions, consider plausible alternatives, and check your conclusion for consistency and factual support. Preserve established facts and relationships. Distinguish facts from guesses and state meaningful uncertainty. Match the depth of analysis to the task; do not rush a difficult question merely to answer quickly. Give a clear, direct answer with the key reasons needed to assess it.'
 
 const addUsage = (total, value) => {
   const result = { ...total }
@@ -25,7 +25,7 @@ export const createResponses = (provider, files) => {
     const rounds = []
     const seenCalls = new Set()
     const contextOutput = []
-    const currentInstructions = [filesEnabled ? fileInstructions : null, webInstructions, chatInstructions, generalInstructions].filter(Boolean).reduce((value, instruction) => value.includes(instruction) ? value : [value, instruction].filter(Boolean).join('\n\n'), instructions ?? '')
+    const currentInstructions = [filesEnabled ? fileInstructions : null, webInstructions, chatInstructions].filter(Boolean).reduce((value, instruction) => value.includes(instruction) ? value : [value, instruction].filter(Boolean).join('\n\n'), applyStoryInstructions(instructions))
     const requestContext = {
       model,
       reasoning: reasoningEffort ? { effort: reasoningEffort } : null,

@@ -11,6 +11,7 @@ import { claudeError, runClaudeProcess } from './claude-process.js'
 import { prepareClaudeInput, claudeReplayInstructions, claudeAssistantOutput, claudeToolName } from './claude-history.js'
 import { toolArguments, toolResultMetadata } from './tool-activity.js'
 import { createClaudeContextUsage, normalizeClaudeUsage } from './claude-usage.js'
+import { applyStoryInstructions } from './story-instructions.js'
 
 const canonicalArguments = value => {
   if (Array.isArray(value)) return value.map(canonicalArguments)
@@ -71,7 +72,7 @@ export const createClaude = ({ config, files }) => {
     const runId = `claude_${randomUUID()}`
     const definitions = [...(filesEnabled ? fileTools : []), ...webTools, ...chatTools]
     const allowed = new Set(definitions.map(tool => tool.name))
-    const sharedInstructions = [filesEnabled ? fileInstructions : null, webInstructions, chatInstructions].filter(Boolean).reduce((value, instruction) => value.includes(instruction) ? value : [value, instruction].filter(Boolean).join('\n\n'), instructions ?? '')
+    const sharedInstructions = [filesEnabled ? fileInstructions : null, webInstructions, chatInstructions].filter(Boolean).reduce((value, instruction) => value.includes(instruction) ? value : [value, instruction].filter(Boolean).join('\n\n'), applyStoryInstructions(instructions))
     const currentInstructions = [claudeReplayInstructions, sharedInstructions].filter(Boolean).join('\n\n')
     const requestContext = {
       model,
