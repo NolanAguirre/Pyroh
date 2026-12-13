@@ -169,7 +169,7 @@ const groupConversations = items => {
   return groups
 }
 
-const ChatWorkspace = ({ auth, setAuth, modelCatalog, workspaceId, defaultsVersion = 0, onBusy, beforeAccountChange, navigationTarget, onSelectChat, onSelectWorkspace }) => {
+const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalog, workspaceId, defaultsVersion = 0, onBusy, beforeAccountChange, navigationTarget, onSelectChat }) => {
   const [models, setModels] = useState([])
   const [turnSelections, setTurnSelections] = useState(() => new Map())
   const [defaultsState, setDefaultsState] = useState(null)
@@ -186,12 +186,13 @@ const ChatWorkspace = ({ auth, setAuth, modelCatalog, workspaceId, defaultsVersi
   const [draft, setDraftState] = useState(() => readComposerDraft(workspaceId, null))
   const draftRef = useRef(draft)
   const speechRef = useRef(null)
-  const loadDraft = conversationId => {
+  const loadDraft = (conversationId, persist = true) => {
     const id = conversationId || null
     draftScopeRef.current = { workspaceId, conversationId: id }
     const value = readComposerDraft(workspaceId, id)
     draftRef.current = value
     setDraftState(value)
+    if (persist) onChatChange?.(id)
   }
   const setDraft = (value, requireSaved = false) => {
     const scope = draftScopeRef.current
@@ -502,7 +503,7 @@ const ChatWorkspace = ({ auth, setAuth, modelCatalog, workspaceId, defaultsVersi
   useEffect(() => {
     let active = true
     const signal = requests.current.signal
-    selection.current += 1
+    const version = ++selection.current
     newDraft.current = {}
     setConversation(null)
     setMessages([])
@@ -514,7 +515,7 @@ const ChatWorkspace = ({ auth, setAuth, modelCatalog, workspaceId, defaultsVersi
     setMetrics(null)
     setWelcome(false)
     setShowArchived(false)
-    loadDraft(null)
+    loadDraft(null, false)
     if (!accountId) {
       setLoading(false)
       return () => { active = false }
@@ -525,11 +526,26 @@ const ChatWorkspace = ({ auth, setAuth, modelCatalog, workspaceId, defaultsVersi
       const results = await Promise.allSettled([
         api.get(listPath(false, workspaceId), { signal }),
       ])
-      if (!active || signal.aborted) return
+      if (!active || signal.aborted || version !== selection.current) return
       const [chats] = results
       if (chats.status === 'fulfilled') setConversations(chats.value.conversations)
       const failed = results.find(result => result.status === 'rejected')
       if (failed) setError(failed.reason.message)
+      if (chatSelection?.chatId) {
+        try {
+          const result = await readConversation(chatSelection.chatId, { signal })
+          if (!active || signal.aborted || version !== selection.current) return
+          if (result.conversation.account_id !== accountId || (result.conversation.workspace_id || null) !== (workspaceId || null)) {
+            throw new Error('The saved chat is unavailable in this account or workspace.')
+          }
+          applySavedConversation(result)
+          loadDraft(result.conversation.id)
+        } catch (failure) {
+          if (!active || signal.aborted || version !== selection.current) return
+          setError(failure.message)
+          onChatChange?.(null)
+        }
+      }
       setLoading(false)
       if (planEnabled) {
         try {
@@ -541,7 +557,7 @@ const ChatWorkspace = ({ auth, setAuth, modelCatalog, workspaceId, defaultsVersi
     }
     load()
     return () => { active = false }
-  }, [accountId, workspaceId])
+  }, [accountId, workspaceId, chatSelection])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -663,6 +679,9 @@ const ChatWorkspace = ({ auth, setAuth, modelCatalog, workspaceId, defaultsVersi
     try {
       const result = await readConversation(id, { signal })
       if (signal.aborted || version !== selection.current) return
+      if (result.conversation.account_id !== accountId || (result.conversation.workspace_id || null) !== (workspaceId || null)) {
+        throw new Error('This chat is unavailable in the selected account or workspace.')
+      }
       applySavedConversation(result)
       setView('chat')
       loadDraft(result.conversation.id)
@@ -1137,7 +1156,7 @@ const ChatWorkspace = ({ auth, setAuth, modelCatalog, workspaceId, defaultsVersi
                 <DevScope id="3yj7oam" state={{ conversationId: conversation?.id || null }}>
                   <div className="row chatgpt__title-row">
                     <h2>{conversation?.title || 'New conversation'}</h2>
-                    {accountId && onSelectWorkspace && <WorkspacePicker devId="c9hdrws" accountId={accountId} workspaceId={workspaceId} onSelect={onSelectWorkspace} disabled={acting} inline />}
+                    {accountId && <WorkspacePicker devId="c9hdrws" accountId={accountId} workspaceId={workspaceId} inline />}
                     {conversation && <DevScope id="vejyyyp" state={{ conversationId: conversation.id }}><RenameConversation key={conversation.id} conversation={conversation} disabled={sending || acting || loading} onRename={renameConversation} /></DevScope>}
                     {activeModelName && <Badge variant="neutral" size="small">{activeModelName}</Badge>}
                     {turnLabel && <Badge variant="info" size="small">{turnLabel}</Badge>}
