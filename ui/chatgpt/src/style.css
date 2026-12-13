@@ -1565,6 +1565,31 @@ select:focus,
   gap: 0.65rem;
 }
 
+.transcript__speech-selection {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  align-self: center;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  width: min(100%, 48rem);
+  padding: 0.65rem;
+  background: var(--bg-card, var(--bg-base));
+  border: 0.0625rem solid var(--border);
+  border-radius: 0.5rem;
+}
+
+.transcript__speech-preview {
+  flex: 1 1 10rem;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
 .composer__details {
   justify-content: flex-start;
   flex-wrap: wrap;

@@ -321,7 +321,7 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
     conversationId: conversation?.id,
     accountId,
     workspaceId,
-    message: messages.at(-1),
+    messages,
     speechRef,
   })
 
@@ -1271,6 +1271,7 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
               accountId={accountId}
               workspaceId={conversation ? conversation.workspace_id : workspaceId}
               speechRef={speechRef}
+              speech={speech}
               conversationId={conversation?.id}
               devId="kt89bkl"
               key={conversation?.id || 'new'}

@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { AIOutput, Badge, DevScope } from 'component-library'
+import { AIOutput, Badge, Button, DevScope } from 'component-library'
 import ChatFileLinks from '../components/ChatFileLinks.jsx'
 import ToolActivity from './ToolActivity.jsx'
 import AttachmentList from './AttachmentList.jsx'
 import { messageSpeechId } from './useSpeech.js'
 import { messageReference } from '../../../../services/chatgpt/lib/references.js'
 import ReferenceCopy from './ReferenceCopy.jsx'
+import useSpeechSelection from './useSpeechSelection.js'
 
 const SUGGESTIONS = [
   {
@@ -87,9 +88,10 @@ const MessageCopy = ({ text }) => {
   )
 }
 
-const Transcript = ({ devId, messages, busy, modelName, filesEnabled, onSuggestion, accountId, workspaceId, conversationId, speechRef }) => {
+const Transcript = ({ devId, messages, busy, modelName, filesEnabled, onSuggestion, accountId, workspaceId, conversationId, speechRef, speech }) => {
   const end = useRef(null)
   const follow = useRef(true)
+  const selection = useSpeechSelection({ speechRef, messages, conversationId, accountId, workspaceId })
 
   useEffect(() => {
     if (follow.current) end.current?.scrollIntoView({ block: 'nearest' })
@@ -167,6 +169,16 @@ const Transcript = ({ devId, messages, busy, modelName, filesEnabled, onSuggesti
           })}
           <div ref={end} />
         </div>
+        {selection.target && (
+          <div ref={selection.toolbarRef} className="transcript__speech-selection row card-section" role="group" aria-label="Read selected text">
+            <span className="transcript__speech-preview" title={selection.target.preview}>{selection.target.preview}</span>
+            <Button type="button" variant="secondary" size="sm" onPointerDown={event => event.preventDefault()} onClick={() => {
+              speech.readFrom(selection.target)
+              selection.clear()
+            }}>Read from here</Button>
+            <Button type="button" variant="ghost" size="sm" onPointerDown={event => event.preventDefault()} onClick={selection.clear}>Dismiss</Button>
+          </div>
+        )}
       </div>
     </DevScope>
     </ChatFileLinks>

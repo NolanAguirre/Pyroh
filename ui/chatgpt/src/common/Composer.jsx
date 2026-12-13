@@ -59,7 +59,7 @@ const Composer = ({
     if (dictationDisabled || sending) dictation.discard()
   }, [dictationDisabled, sending, dictation.discard])
 
-  const speechLabel = speech.active ? speech.paused ? 'Resume reading' : 'Pause reading' : 'Read last message'
+  const speechLabel = speech.active ? speech.paused ? 'Resume reading' : 'Pause reading' : speech.canResume ? 'Resume reading' : 'Read last message'
 
   return (
     <DevScope id={devId} state={{ disabled, sending, planEnabled }}>
@@ -137,12 +137,13 @@ const Composer = ({
                 title={speechLabel}
                 aria-describedby="chat-speech-status chat-speech-error"
               >
-                Read
+                {speech.canResume ? 'Resume reading' : 'Read'}
               </Button>
             )}
+            {(speech.active || speech.canResume) && <Button type="button" variant="ghost" size="sm" onClick={speech.restart}>Restart from beginning</Button>}
             {speech.active && (
               <span className="composer__icon-btn">
-                <Button type="button" variant="danger" size="sm" onClick={speech.stop} aria-label="Stop reading and discard playback" title="Stop reading">
+                <Button type="button" variant="danger" size="sm" onClick={speech.stop} aria-label="Stop reading and save position" title="Stop reading and save position">
                   <StopIcon />
                 </Button>
               </span>
