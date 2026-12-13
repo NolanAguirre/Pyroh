@@ -45,7 +45,7 @@ const createSpeechSource = source => {
     if (end > start) highlightExclusions.push({ start: spans[start].start, end: spans[end - 1].end })
   }
 
-  const snapshot = () => ({ text, spans, protectedRanges,
+  const snapshot = () => ({ text, spans, protectedRanges, sourceLength: source.length,
     highlightExclusions: [...highlightExclusions].sort((left, right) => left.start - right.start) })
   return { edit, replace, protect, exclude, snapshot }
 }

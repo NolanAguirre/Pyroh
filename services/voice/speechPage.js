@@ -11,11 +11,13 @@ const nextSpokenStart = (text, cursor) => {
 
 // Page processed speech only after resolving the complete raw source.
 const speechPage = (source, cursor) => {
-  const { text, spans, protectedRanges } = source
-  if (!Number.isSafeInteger(cursor) || cursor < 0 || cursor >= text.length) {
+  const { text, spans, protectedRanges, sourceLength } = source
+  if (!Number.isSafeInteger(cursor) || cursor < 0 || cursor >= sourceLength) {
     throw Object.assign(new Error('cursor must identify a speech page'), { status: 400 })
   }
-  const start = nextSpokenStart(text, cursor)
+  // Resume inside a replacement at its beginning, or after removed source text.
+  const offset = spans.findIndex(span => span.end > cursor || span.start >= cursor)
+  const start = offset === -1 ? -1 : nextSpokenStart(text, offset)
   if (start === -1) {
     throw Object.assign(new Error('cursor must identify a speech page'), { status: 400 })
   }
@@ -26,6 +28,7 @@ const speechPage = (source, cursor) => {
   const safeBoundary = index => index === text.length || (
     !(/[\uD800-\uDBFF]/.test(text[index - 1]) && /[\uDC00-\uDFFF]/.test(text[index]))
     && spans[index - 1].end <= spans[index].start
+    && spans[index - 1].start < spans[index].start
     && !protectedRanges.some(range => spans[index - 1].end > range.start && spans[index].start < range.end)
   )
   let end = limit
@@ -36,8 +39,9 @@ const speechPage = (source, cursor) => {
     const next = start + sentence.index + sentence.segment.length
     if (next > limit) break
     sentences += 1
-    if (safeBoundary(next)) boundary = next
-    if (sentences === sentenceLimit) {
+    if (!safeBoundary(next)) continue
+    boundary = next
+    if (sentences >= sentenceLimit) {
       end = next
       break
     }
@@ -52,16 +56,14 @@ const speechPage = (source, cursor) => {
     }
     if (cut > start) end = cut
     else {
-      // Keep an atomic replacement whole when it fits within the character cap.
-      while (end < limit && !safeBoundary(end)) end += 1
-      // Oversized atomic replacements still need bounded provider requests.
-      if (/[\uD800-\uDBFF]/.test(text[end - 1]) && /[\uDC00-\uDFFF]/.test(text[end])) end -= 1
+      // An original-text cursor cannot resume partway through an atomic replacement.
+      while (end < text.length && !safeBoundary(end)) end += 1
     }
   }
   const nextSpokenIndex = nextSpokenStart(text, end)
   return {
     source: { ...source, text: text.slice(start, end), spans: spans.slice(start, end) },
-    nextCursor: nextSpokenIndex === -1 ? null : nextSpokenIndex,
+    nextCursor: nextSpokenIndex === -1 ? null : spans[nextSpokenIndex].start,
   }
 }
 
