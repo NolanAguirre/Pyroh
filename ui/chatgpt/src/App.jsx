@@ -45,6 +45,18 @@ const AccountWorkspace = ({ auth, setAuth }) => {
   const fileNavigationGuard = useRef(null)
   const beforeAccountChange = useCallback(() => fileNavigationGuard.current?.() ?? true, [])
 
+  const applySelection = next => {
+    currentSelection.current = next
+    setSelectionTarget(next)
+    writeChatSelection(accountId, next)
+  }
+
+  const rememberChat = useCallback(chatId => {
+    const next = { workspaceId, chatId: chatId || null }
+    currentSelection.current = next
+    writeChatSelection(accountId, next)
+  }, [accountId, workspaceId])
+
   useEffect(() => {
     const controller = new AbortController()
     connectionRequests.current = controller
