@@ -69,6 +69,10 @@
       "displayName": "Claude Fable 5.2"
     },
     {
+      "id": "gpt-6.3-astra",
+      "displayName": "GPT-6.3 Astra"
+    },
+    {
       "id": "gpt-6.2-astra",
       "displayName": "GPT-6.2 Astra"
     },
@@ -177,10 +181,6 @@
       "displayName": "Claude Haiku 4.5"
     },
     {
-      "id": "claude-sonnet-4-5",
-      "displayName": "Claude Sonnet 4.5"
-    },
-    {
       "id": "gpt-5.1",
       "displayName": "GPT-5.1"
     },
@@ -195,10 +195,6 @@
     {
       "id": "claude-sonnet-4",
       "displayName": "Claude Sonnet 4"
-    },
-    {
-      "id": "gpt-5-mini",
-      "displayName": "GPT-5 Mini"
     },
     {
       "id": "gemini-2.5-flash",

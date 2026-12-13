@@ -22,6 +22,7 @@ for (const { address } of Object.values(networkInterfaces()).flat().filter(Boole
   if (!address.includes('%')) localHosts.add(address.includes(':') ? `[${address}]` : address)
 }
 const defaultOrigins = [
+  'http://app.home',
   ...[...localHosts].flatMap(host => [6060, 6015].map(port => `http://${host}:${port}`)),
   ...['app.home', 'localhost', '127.0.0.1', '[::1]'].flatMap(host => [`https://${host}:6443`, `https://${host}`])
 ]
