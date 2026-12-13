@@ -1007,6 +1007,8 @@ select:focus,
 }
 
 .chatgpt__topbar {
+  position: relative;
+  z-index: 2;
   padding: 0.9rem 1.5rem;
   border-bottom: 0.0625rem solid var(--border);
   background: rgba(15, 21, 32, 0.82);
@@ -1022,35 +1024,71 @@ select:focus,
   flex: 1 1 16rem;
 }
 
-.chatgpt__topbar .workspace-picker {
-  align-self: flex-start;
-  align-items: stretch;
-  flex: 0 1 18rem;
-  width: 18rem;
+.workspace-picker.workspace-picker--inline {
+  flex: 0 1 auto;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  align-self: center;
+  width: auto;
   max-width: 100%;
-  gap: 0.2rem;
-  margin-bottom: 0.35rem;
-}
-
-.chatgpt__topbar .workspace-picker__controls {
   gap: 0.35rem;
+  margin: 0;
 }
 
-.chatgpt__topbar .workspace-picker__hint {
-  display: none;
+.workspace-picker--inline .workspace-picker__controls {
+  gap: 0;
+  width: auto;
 }
 
-.chatgpt__topbar .workspace-picker__dropdown {
+.workspace-picker--inline .workspace-picker__field {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.45rem;
+  width: auto;
+  padding: 0.15rem 0.35rem 0.15rem 0.6rem;
+  background: var(--bg-elev);
+  border: 0.0625rem solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 0.8125rem;
+}
+
+.workspace-picker--inline .workspace-picker__field > label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.workspace-picker--inline .workspace-picker__dropdown {
   position: relative;
+  width: auto;
+  gap: 0;
 }
 
-.chatgpt__topbar .workspace-picker__menu {
+.workspace-picker--inline .workspace-picker__input-wrap {
+  width: 9rem;
+}
+
+.workspace-picker--inline .workspace-picker__input-wrap .workspace-picker__input {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 0.2rem 1.35rem 0.2rem 0;
+  font-size: inherit;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.workspace-picker--inline .workspace-picker__menu {
   position: absolute;
   z-index: 2;
-  top: 100%;
+  top: calc(100% + 0.35rem);
   left: 0;
-  right: 0;
-  margin-top: 0.25rem;
+  width: 16rem;
+}
+
+.workspace-picker--inline .workspace-picker__error {
+  flex-basis: 100%;
 }
 
 .chat-rename {

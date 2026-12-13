@@ -1134,10 +1134,10 @@ const ChatWorkspace = ({ auth, setAuth, modelCatalog, workspaceId, defaultsVersi
             <DevScope id="ami0shc" state={{ conversationId: conversation?.id || null, view, sending, workspaceId: workspaceId || '' }}>
               <header className="chatgpt__topbar row">
               <div className="column chatgpt__heading">
-                {accountId && onSelectWorkspace && <WorkspacePicker devId="c9hdrws" accountId={accountId} workspaceId={workspaceId} onSelect={onSelectWorkspace} disabled={acting} />}
                 <DevScope id="3yj7oam" state={{ conversationId: conversation?.id || null }}>
                   <div className="row chatgpt__title-row">
                     <h2>{conversation?.title || 'New conversation'}</h2>
+                    {accountId && onSelectWorkspace && <WorkspacePicker devId="c9hdrws" accountId={accountId} workspaceId={workspaceId} onSelect={onSelectWorkspace} disabled={acting} inline />}
                     {conversation && <DevScope id="vejyyyp" state={{ conversationId: conversation.id }}><RenameConversation key={conversation.id} conversation={conversation} disabled={sending || acting || loading} onRename={renameConversation} /></DevScope>}
                     {activeModelName && <Badge variant="neutral" size="small">{activeModelName}</Badge>}
                     {turnLabel && <Badge variant="info" size="small">{turnLabel}</Badge>}

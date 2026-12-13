@@ -4,7 +4,7 @@ import createChatApi from '../common/chatApi.js'
 
 const api = createChatApi()
 
-const WorkspacePicker = ({ devId, accountId, workspaceId, onSelect, disabled }) => {
+const WorkspacePicker = ({ devId, accountId, workspaceId, onSelect, disabled, inline = false }) => {
   const [workspaces, setWorkspaces] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -179,7 +179,7 @@ const WorkspacePicker = ({ devId, accountId, workspaceId, onSelect, disabled }) 
 
   return (
     <DevScope id={devId} state={{ workspaceId: workspaceId || '', loading, disabled, error: Boolean(error), creating }}>
-      <section className="workspace-picker column" aria-label="Workspace" onBlur={event => {
+      <section className={`workspace-picker column${inline ? ' workspace-picker--inline' : ''}`} aria-label="Workspace" onBlur={event => {
         if (event.currentTarget.contains(event.relatedTarget) || creating) return
         close()
         setAdding(false)
@@ -205,7 +205,7 @@ const WorkspacePicker = ({ devId, accountId, workspaceId, onSelect, disabled }) 
                     aria-expanded={expanded && !adding}
                     aria-controls={expanded && !adding ? `${id}-list` : undefined}
                     aria-activedescendant={active ? `${id}-option-${active.id || 'default'}` : undefined}
-                    aria-describedby={`${id}-hint`}
+                    aria-describedby={inline ? undefined : `${id}-hint`}
                     autoComplete="off"
                     placeholder="Search workspaces…"
                     value={expanded && !adding ? query : selected?.name || (workspaceId ? 'Selected workspace' : 'Default (no workspace)')}
@@ -266,7 +266,7 @@ const WorkspacePicker = ({ devId, accountId, workspaceId, onSelect, disabled }) 
             </div>
           </DevScope>
         </div>
-        <p id={`${id}-hint`} className="workspace-picker__hint">{loading ? 'Loading workspaces…' : disabled ? 'Finish the current chat action before switching workspaces.' : 'Chat and Files share this workspace. Switching opens a fresh chat view.'}</p>
+        {!inline && <p id={`${id}-hint`} className="workspace-picker__hint">{loading ? 'Loading workspaces…' : disabled ? 'Finish the current chat action before switching workspaces.' : 'Chat and Files share this workspace. Switching opens a fresh chat view.'}</p>}
         {error && (
           <DevScope id="obi80t7">
             <div className="workspace-picker__error row" role="alert">
