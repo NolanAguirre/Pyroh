@@ -91,6 +91,10 @@ const SessionsSidebar = ({
     showArchived,
     workspaceId: workspace?.id,
   })
+  const topLevelCount = useMemo(() => sessions.filter(session => (
+    (!session.parentSessionId || session.childKind === 'fork') &&
+    !(session.mode === 'token-waste' && session.sourceSessionId)
+  )).length, [sessions])
 
   // Rows are memoized, so they get stable handlers that call the latest props.
   const handlers = useRef(null)
@@ -260,7 +264,9 @@ const SessionsSidebar = ({
                     <Icon d={ICONS.archive} />
                   </Button>
                 </DevScope>
-                <Badge size="small" variant="neutral" count={sessions.length} showZero />
+                <span title={`${topLevelCount} top-level sessions / ${sessions.length} total sessions`}>
+                  <Badge size="small" variant="neutral">{topLevelCount} / {sessions.length}</Badge>
+                </span>
               </div>
             </div>
           </DevScope>
