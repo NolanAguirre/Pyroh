@@ -115,13 +115,13 @@ const AccountWorkspace = ({ auth, setAuth }) => {
     <div className="chatgpt__shell column">
       <DevScope id="0ch1lkg" state={{ tab, workspaceId: workspaceId || '', chatBusy }}>
         <header className="chatgpt__header row">
-          <NavigationMenu open={menuOpen} onOpen={() => setMenuOpen(true)} onClose={() => setMenuOpen(false)}>
+          <NavigationMenu devId="4zs3lte" open={menuOpen} onOpen={() => setMenuOpen(true)} onClose={() => setMenuOpen(false)}>
             <nav className="navigation-menu__links row" aria-label="Workspace navigation">
-              {TABS.map(name => <a key={name} className="navigation-menu__link" href={tabUrl(name)} aria-current={tab === name ? 'page' : undefined} onClick={event => {
+              {TABS.map(name => <DevScope id="mwyxuim" key={name} state={{ tabId: name, active: tab === name }}><a className="navigation-menu__link" href={tabUrl(name)} aria-current={tab === name ? 'page' : undefined} onClick={event => {
                 if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
                 event.preventDefault()
                 selectTab(name)
-              }}>{name === 'chat' ? 'Chat' : name === 'files' ? 'Files' : 'Settings'}</a>)}
+              }}>{name === 'chat' ? 'Chat' : name === 'files' ? 'Files' : 'Settings'}</a></DevScope>)}
             </nav>
             {accountId && ready && <WorkspacePicker devId="5v41utr" accountId={accountId} workspaceId={workspaceId} onSelect={selectWorkspace} disabled={chatBusy} />}
             <div className="navigation-menu__chats" ref={setNavigationTarget} />
