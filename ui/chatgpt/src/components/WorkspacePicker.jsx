@@ -4,7 +4,7 @@ import createChatApi from '../common/chatApi.js'
 
 const api = createChatApi()
 
-const WorkspacePicker = ({ devId, accountId, workspaceId, inline = false }) => {
+const WorkspacePicker = ({ devId, accountId, workspaceId, onWorkspaceChange, disabled = false, inline = false }) => {
   const [workspaces, setWorkspaces] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -49,12 +49,24 @@ const WorkspacePicker = ({ devId, accountId, workspaceId, inline = false }) => {
     <DevScope id={devId} state={{ workspaceId: workspaceId || '', loading, error: Boolean(error) }}>
       <section className={`workspace-picker column${inline ? ' workspace-picker--inline' : ''}`} aria-label="Workspace">
         <div className="workspace-picker__controls row">
-          <DevScope id="yn8wqbw" state={{ workspaceId: workspaceId || '' }}>
+          {inline ? (
             <div className="workspace-picker__field column">
               <span className="workspace-picker__label" id={`${id}-label`}>Workspace</span>
               <p className="workspace-picker__name" aria-labelledby={`${id}-label`}>{name}</p>
             </div>
-          </DevScope>
+          ) : (
+            <DevScope id="a1cz46v" state={{ workspaceId: workspaceId || '' }}>
+              <div className="workspace-picker__field column">
+                <label className="workspace-picker__label" htmlFor={`${id}-select`}>Workspace</label>
+                <select id={`${id}-select`} value={workspaceId || ''} onChange={event => onWorkspaceChange(event.target.value || null)} disabled={disabled || loading || Boolean(error)}>
+                  {loading ? <option value={workspaceId || ''}>Loading workspace…</option> : <>
+                    <option value="">Default (no workspace)</option>
+                    {workspaces.map(workspace => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
+                  </>}
+                </select>
+              </div>
+            </DevScope>
+          )}
         </div>
         {!inline && !loading && <p className="workspace-picker__hint">Chat and Files share this workspace.</p>}
         {error && (

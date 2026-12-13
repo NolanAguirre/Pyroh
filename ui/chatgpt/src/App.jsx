@@ -138,6 +138,12 @@ const AccountWorkspace = ({ auth, setAuth }) => {
     return true
   }
 
+  const selectWorkspace = next => {
+    if (next === workspaceId || chatBusy || !beforeAccountChange()) return
+    selectionVersion.current += 1
+    applySelection({ workspaceId: next, chatId: null })
+  }
+
   return (
     <div className="chatgpt__shell column">
       <DevScope id="0ch1lkg" state={{ tab, workspaceId: workspaceId || '', chatBusy }}>
@@ -150,7 +156,7 @@ const AccountWorkspace = ({ auth, setAuth }) => {
                 selectTab(name)
               }}>{name === 'chat' ? 'Chat' : name === 'files' ? 'Files' : 'Settings'}</a></DevScope>)}
             </nav>
-            {accountId && ready && <WorkspacePicker devId="5v41utr" accountId={accountId} workspaceId={workspaceId} />}
+            {accountId && ready && <WorkspacePicker devId="5v41utr" accountId={accountId} workspaceId={workspaceId} onWorkspaceChange={selectWorkspace} disabled={chatBusy} />}
             <div className="navigation-menu__chats" ref={setNavigationTarget} />
             {!ready && <p className="chatgpt__hint" role="status">Chats will be available when the workspace finishes loading.</p>}
           </NavigationMenu>
