@@ -8,7 +8,7 @@ import WorkspacePicker from './components/WorkspacePicker.jsx'
 import createChatApi from './common/chatApi.js'
 import NavigationMenu from './common/NavigationMenu.jsx'
 
-const HARNESS_WORKSPACE = { name: 'Pyroh', cwdPatterns: [/\/Pyroh\/?$/], label: 'Pyroh' }
+const HARNESS_WORKSPACE = { name: 'harness', cwdPatterns: [/\/harness\/?$/], label: 'harness' }
 const harnessPlugin = createHarnessPlugin({ baseUrl: '/harness/api', workspace: HARNESS_WORKSPACE })
 const api = createChatApi()
 const ROUTE_BASE = '/chatgpt'
