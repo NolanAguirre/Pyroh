@@ -115,10 +115,6 @@ const AccountWorkspace = ({ auth, setAuth }) => {
     <div className="chatgpt__shell column">
       <DevScope id="0ch1lkg" state={{ tab, workspaceId: workspaceId || '', chatBusy }}>
         <header className="chatgpt__header row">
-          <div className="chatgpt__header-title row">
-            <strong>ChatGPT</strong>
-            <span>{tab === 'chat' ? 'Chat' : tab === 'files' ? 'Files' : 'Settings'}</span>
-          </div>
           <NavigationMenu open={menuOpen} onOpen={() => setMenuOpen(true)} onClose={() => setMenuOpen(false)}>
             <nav className="navigation-menu__links row" aria-label="Workspace navigation">
               {TABS.map(name => <a key={name} className="navigation-menu__link" href={tabUrl(name)} aria-current={tab === name ? 'page' : undefined} onClick={event => {
@@ -131,6 +127,10 @@ const AccountWorkspace = ({ auth, setAuth }) => {
             <div className="navigation-menu__chats" ref={setNavigationTarget} />
             {!ready && <p className="chatgpt__hint" role="status">Chats will be available when the workspace finishes loading.</p>}
           </NavigationMenu>
+          <div className="chatgpt__header-title row">
+            <strong>ChatGPT</strong>
+            <span>{tab === 'chat' ? 'Chat' : tab === 'files' ? 'Files' : 'Settings'}</span>
+          </div>
         </header>
       </DevScope>
       {!ready && tab !== 'settings' && (
