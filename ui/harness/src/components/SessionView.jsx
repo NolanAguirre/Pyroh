@@ -730,18 +730,18 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
                       </span>
                     )}
                     type="button"
-                    variant={dictation.recording ? 'danger' : 'secondary'}
+                    variant={dictation.recording ? 'danger' : 'primary'}
                     size="sm"
                     onClick={dictation.toggle}
                     onPointerDown={dictation.prepareMicrophone}
                     disabled={composerBusy || dictation.pending || dictation.recoverable || !dictation.supported}
                     aria-pressed={dictation.recording}
                     devId="hr5v2m8"
-                    title={dictation.status || (dictation.recording ? 'Stop and transcribe' : 'Start dictation')}
-                    aria-label={dictation.pending ? dictation.status : dictation.recording ? 'Stop and transcribe' : 'Start dictation'}
+                    title={dictation.recording ? 'Stop dictation' : 'Start dictation'}
+                    aria-label={dictation.recording ? 'Stop dictation' : 'Start dictation'}
                     aria-busy={dictation.pending}
                   >
-                    {dictation.pending ? dictation.status : dictation.recording ? 'Stop and transcribe' : 'Start dictation'}
+                    {dictation.recording ? 'Stop' : 'Start'}
                   </IconButton>
               </div>
               </DevScope>

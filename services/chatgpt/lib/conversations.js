@@ -25,6 +25,7 @@ export const publicConversation = row => {
   const state = conversationState(row)
   return {
     id: row.id,
+    account_id: row.account_id,
     reference_id: conversationReference(row.id),
     workspace_id: row.workspace_id ?? null,
     title: row.title,

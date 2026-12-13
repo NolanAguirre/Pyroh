@@ -39,12 +39,13 @@
       holding: false,
       greeting: null,
       expiryTimer: null,
-      intentUntil: 0,
+      intents: new WeakMap(),
       pendingRequests: 0,
       rateStart: 0,
       rateCount: 0,
       scanQueued: false,
       optedOut: new WeakSet(),
+      resumeBlocked: new WeakSet(),
       media: new Map(),
       roots: new Map(),
       paused: new Map(),
@@ -87,18 +88,12 @@
         source.getAttribute('src'), source.getAttribute('type'), source.getAttribute('media')
       ])),
       tracks: media.srcObject && globalThis.MediaStream && media.srcObject instanceof MediaStream
-        ? media.srcObject.getTracks().map(track => `${track.id}:${track.enabled}:${track.readyState}:${track.muted}`).join('|')
-        : '',
-      time: media.currentTime,
-      rate: media.playbackRate,
-      defaultRate: media.defaultPlaybackRate,
-      volume: media.volume,
-      muted: media.muted,
-      loop: media.loop
+        ? media.srcObject.getTracks().map(track => track.id).join('|')
+        : ''
     })
 
     const unchanged = (media, record) => {
-      if (!media.isConnected || media.ended || media.seeking || media.error) return false
+      if (!media.isConnected || media.ended || media.error) return false
       const current = fingerprint(media)
       return Object.keys(record.fingerprint).every(key => record.fingerprint[key] === current[key])
     }
@@ -109,34 +104,58 @@
       state.optedOut.add(media)
     }
 
+    const invalidate = media => {
+      const resuming = state.resuming.has(media)
+      state.paused.delete(media)
+      state.resuming.delete(media)
+      state.resumeBlocked.add(media)
+      // Cancel our pending play before its old source or detached element can resume.
+      if (resuming) {
+        try {
+          media.pause()
+        } catch {}
+      }
+    }
+
     const pause = media => {
       if (!state.holding || state.suspended || state.disposed || state.optedOut.has(media) ||
-        state.paused.has(media) || !media.isConnected || media.paused || media.ended) return
-      if (performance.now() < state.intentUntil) {
-        state.optedOut.add(media)
+        !media.isConnected || media.ended) return
+      if (!media.paused && performance.now() < (state.intents.get(media) || 0)) {
+        surrender(media)
         return
       }
+      const previous = state.paused.get(media) || state.resuming.get(media)?.record
+      if (previous && !unchanged(media, previous)) invalidate(media)
+      const record = state.paused.get(media) || state.resuming.get(media)?.record
+      // A new lease takes ownership back from any pending automatic resume.
+      state.resuming.delete(media)
+      if (media.paused && !record) return
       try {
-        media.pause()
+        if (!media.paused) media.pause()
         if (!media.paused) {
           report('A media element refused to pause')
           return
         }
-        state.paused.set(media, { fingerprint: fingerprint(media), expectingPause: true })
+        state.paused.set(media, record || { fingerprint: fingerprint(media) })
       } catch {
         report('A media element could not be paused')
       }
     }
 
     const resume = (media, record) => {
+      flushMutations()
+      if (state.paused.get(media) !== record) return
       state.paused.delete(media)
-      if (!media.paused || !unchanged(media, record) || state.optedOut.has(media)) return
+      if (!media.paused || !unchanged(media, record) || state.optedOut.has(media) ||
+        state.resumeBlocked.has(media)) return
       const token = { record }
       state.resuming.set(media, token)
       const task = new Promise(resolve => {
         const finish = warning => {
-          if (state.resuming.get(media) === token) state.resuming.delete(media)
-          if (warning) report(warning)
+          if (state.resuming.get(media) === token) {
+            state.resuming.delete(media)
+            if (warning) report(warning)
+          }
           resolve()
         }
         const timer = setTimeout(() => {
@@ -166,6 +185,7 @@
     }
 
     const reconcile = () => {
+      flushMutations()
       clearTimeout(state.expiryTimer)
       const now = performance.now()
       state.leases = state.leases.filter(lease => lease.deadline > now)
@@ -173,6 +193,7 @@
         !state.leases.some(lease => lease.tabId === state.tabId)
       if (holding && !state.holding) {
         state.optedOut = new WeakSet()
+        state.resumeBlocked = new WeakSet()
         state.warnings.clear()
       }
       state.holding = holding
@@ -188,22 +209,17 @@
 
     const onMediaEvent = event => {
       const media = event.currentTarget
-      const record = state.paused.get(media)
+      flushMutations()
+      const record = state.paused.get(media) || state.resuming.get(media)?.record
+      if (record && (!unchanged(media, record) ||
+        ['loadstart', 'emptied', 'ended', 'abort', 'error'].includes(event.type))) invalidate(media)
       if (event.type === 'play' || event.type === 'playing') {
         if (media.paused) return
-        if (state.resuming.has(media)) {
-          if (state.holding) pause(media)
-        } else if (record) {
+        // Media events are trusted even when play() was called by site code.
+        if (performance.now() < (state.intents.get(media) || 0)) {
           surrender(media)
-          report('Playback changed during speech; that media was left under manual control')
         } else pause(media)
-        return
       }
-      if (event.type === 'pause' && record?.expectingPause) {
-        record.expectingPause = false
-        return
-      }
-      if (record || state.resuming.has(media)) surrender(media)
     }
 
     const track = media => {
@@ -223,18 +239,42 @@
       const events = state.media.get(media) || []
       events.forEach(type => media.removeEventListener(type, onMediaEvent))
       state.media.delete(media)
-      surrender(media)
+      invalidate(media)
     }
 
     const onIntent = event => {
       if (!event.isTrusted || (!state.holding && !state.resuming.size)) return
+      if (event.type === 'pointerdown' && event.button !== 0) return
+      if (event.altKey || event.ctrlKey || event.metaKey) return
       if (event.type === 'keydown' && ![' ', 'Enter', 'k', 'K', 'MediaPlayPause', 'MediaPlay', 'MediaPause',
-        'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return
-      // Custom player controls cannot be identified reliably from an isolated world.
-      // Conservatively abandon automatic resume after a trusted playback-capable gesture.
-      state.intentUntil = performance.now() + 1500
-      state.paused.forEach((record, media) => surrender(media))
-      state.resuming.forEach((record, media) => surrender(media))
+        'MediaStop'].includes(event.key)) return
+      const path = event.composedPath().filter(node => node instanceof Element)
+      if (path.some(node => node.isContentEditable || node.matches(
+        'textarea, select, input:not([type="button"]):not([type="submit"]), [role="textbox"], [role="slider"]'
+      ))) return
+      const control = path.find(node => node.matches('button, [role="button"], input[type="button"], input[type="submit"]'))
+      const label = control && (control.getAttribute('aria-label') || control.getAttribute('title') ||
+        control.value || control.textContent || '').trim()
+      const action = label?.match(/^(play|pause|resume|stop)\b/i)?.[1].toLowerCase()
+      const direct = path.find(node => node instanceof HTMLMediaElement)
+      const keyboard = event.type === 'keydown' && (event.key.startsWith('Media') ||
+        (!control && !path.some(node => node.matches(
+          'a[href], [role="link"], [role="checkbox"], [role="radio"], [role="switch"], [role="menuitem"]'
+        )) && [' ', 'k', 'K'].includes(event.key)))
+      if (!direct && !action && !keyboard) return
+      const controlled = control?.getAttribute('aria-controls')?.split(/\s+/)
+        .map(id => control.getRootNode().getElementById?.(id))
+        .filter(node => node instanceof HTMLMediaElement && node.isConnected) || []
+      const candidates = direct ? [direct] : controlled.length ? controlled
+        : [...state.media.keys()].filter(media => media.isConnected)
+      // Custom controls are only safe to associate when there is one media target.
+      if (candidates.length !== 1) return
+      const media = candidates[0]
+      state.intents.set(media, performance.now() + 1500)
+      // A native pointer gesture may be seeking or adjusting volume. Only a
+      // subsequent play event grants it control. Explicit playback controls and
+      // keyboard shortcuts also preserve a pause decision that emits no event.
+      if (action || keyboard || (direct && event.type === 'keydown')) surrender(media)
     }
 
     const scan = root => {
@@ -257,13 +297,18 @@
         const target = mutation.target
         const media = target instanceof HTMLMediaElement ? target
           : target instanceof Element ? target.closest('audio, video') : null
-        if (media && (state.paused.has(media) || state.resuming.has(media))) surrender(media)
+        const sourceChanged = mutation.type === 'attributes'
+          ? (target instanceof HTMLMediaElement && mutation.attributeName === 'src') ||
+            target instanceof HTMLSourceElement
+          : [...mutation.addedNodes, ...mutation.removedNodes].some(node =>
+            node instanceof Element && (node.matches('source') || node.querySelector('source')))
+        if (media && sourceChanged && (state.paused.has(media) || state.resuming.has(media))) invalidate(media)
         mutation.removedNodes.forEach(node => {
           state.paused.forEach((record, element) => {
-            if (isWithin(node, element)) surrender(element)
+            if (isWithin(node, element)) invalidate(element)
           })
           state.resuming.forEach((record, element) => {
-            if (isWithin(node, element)) surrender(element)
+            if (isWithin(node, element)) invalidate(element)
           })
         })
         mutation.addedNodes.forEach(node => {
@@ -286,6 +331,13 @@
       })
     }
 
+    const flushMutations = () => {
+      state.roots.forEach(observer => {
+        const mutations = observer.takeRecords()
+        if (mutations.length) onMutations(mutations)
+      })
+    }
+
     const observe = root => {
       if (state.roots.has(root)) return
       if (state.roots.size >= MAX_ROOTS) {
@@ -294,7 +346,7 @@
       }
       const observer = new MutationObserver(onMutations)
       observer.observe(root, { subtree: true, childList: true, attributes: true,
-        attributeFilter: ['src', 'type', 'media', 'loop'] })
+        attributeFilter: ['src', 'type', 'media'] })
       state.roots.set(root, observer)
       scan(root)
     }
@@ -462,6 +514,7 @@
 
     const onPageHide = () => {
       state.suspended = true
+      state.resuming.forEach((token, media) => invalidate(media))
       state.callers.forEach(caller => { caller.phase = 'ended' })
       send({ kind: 'music-control-depart' }).catch(() => {})
     }
@@ -483,6 +536,8 @@
       state.disposed = true
       state.holding = false
       clearTimeout(state.expiryTimer)
+      flushMutations()
+      state.resuming.forEach((token, media) => invalidate(media))
       state.roots.forEach(observer => observer.disconnect())
       window.removeEventListener('message', onWindowMessage)
       window.removeEventListener('pagehide', onPageHide)
