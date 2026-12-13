@@ -24,7 +24,12 @@ const FIRST_MESSAGE_TEMPLATES = [
   {
     id: 'codeOnly',
     name: 'Write code only',
-    template: 'Make the requested changes and stop. The user builds, runs, and verifies.\nRun database deployments and npm installs as needed, but do not run any other deployments, builds, servers, tests, linters, curl checks, or verification scripts unless the user asks in that message. Do not re-read the code in place of a lint pass.',
+    template: 'Make the requested changes, restart affected backend app services as described below, and stop. The user builds and verifies.\nRun database deployments and npm installs as needed, but do not run any other deployments, builds, servers, tests, linters, curl checks, or verification scripts unless the user asks in that message. Exception: after backend code or configured environment changes, restart the affected app services through their existing Makefile bounce targets without asking for permission. This exception does not authorize builds, tests, linting, or readiness checks. Do not re-read the code in place of a lint pass.',
+  },
+  {
+    id: 'backendRestart',
+    name: 'Restart backend after changes',
+    template: 'After completing backend code or configured environment changes, run make services.<name>.bounce from the project root for each affected backend app service, or make bounce in services/<name>. Do this before the final response without asking for permission, even when the write-code-only rule is active. Use the existing supervisor to restart only that app\'s registered start and consumer processes so changes take effect. Keep root make start, the supervisor, and other services running. Exclude UI, database, infrastructure, proxy, and cache services. If the bounce target or supervision is missing, or bounce fails, report the failure and stop; do not start another stack, register an absent service, or fall back to starting processes directly. Report the bounce result without running builds, tests, linters, curl checks, or verification scripts.',
   },
   {
     id: 'documentationOnRequest',
