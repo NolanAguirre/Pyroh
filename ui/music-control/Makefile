@@ -53,8 +53,8 @@ help:
 	  '  Automatic playback restarts are paused again while a speech lease remains active.' \
 	  '  Ordinary seeking, volume, rate, and DOM updates do not cancel the speech hold.' \
 	  '  Source changes or detachment discard automatic resume ownership for the old media.' \
-	  '  Trusted pointer/player-key gestures conservatively cancel automatic resume in that frame.' \
-	  '  User playback overrides a lease; it may remain audible during speech.' \
+	  '  Recognizable trusted playback gestures preserve user control.' \
+	  '  Recognized user playback can override a lease and remain audible during speech.' \
 	  '  Existing and discovered open shadow roots are supported; closed roots are not.' \
 	  '  Late open roots are discovered on DOM/lease updates; no DOM polling is used.' \
 	  '  No WebAudio, protected-player, browser/internal-page, or non-HTTP(S)-frame guarantees.' \
