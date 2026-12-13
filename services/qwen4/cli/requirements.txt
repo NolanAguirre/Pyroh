@@ -1,0 +1,7 @@
+# Qwen4 model support from the official Transformers source, pinned Dec 12 2026.
+transformers @ git+https://github.com/huggingface/transformers.git@3924b12e5eb50c905ddbca311c829b31e8b2707b
+torch>=2.6
+accelerate>=1.12
+huggingface_hub>=1.0
+tiktoken>=0.12
+safetensors>=0.6

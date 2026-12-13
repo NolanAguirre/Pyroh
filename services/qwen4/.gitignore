@@ -1,0 +1,5 @@
+node_modules/
+cli/.venv/
+__pycache__/
+*.pyc
+*.log

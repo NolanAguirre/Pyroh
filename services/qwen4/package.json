@@ -1,0 +1,20 @@
+{
+  "name": "qwen4",
+  "version": "1.0.0",
+  "description": "Background text Responses API with a filesystem Qwen4 worker",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "express": "^5.3.0"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  }
+}

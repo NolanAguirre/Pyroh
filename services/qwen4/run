@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+umask 0007
+cd "$(dirname "$0")"
+exec node index.js

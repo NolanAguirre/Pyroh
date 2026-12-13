@@ -1,0 +1,61 @@
+#!/bin/sh
+##<help>
+## package - Package the API and worker separately, without models or local state.
+## Usage: sh scripts/package [absolute-output-directory]
+##</help>
+set -eu
+[ "$#" -le 1 ] || {
+    printf '%s\n' 'usage: sh scripts/package [absolute-output-directory]' >&2
+    exit 2
+}
+service_dir="$(cd "$(dirname "$0")/.." && pwd)"
+project_dir="$(cd "$service_dir/../.." && pwd)"
+release_dir=${1:-"$project_dir/tmp/qwen4-release"}
+case "$release_dir" in
+    /*) ;;
+    *) printf '%s\n' 'output directory must be absolute' >&2; exit 2 ;;
+esac
+mkdir -p "$release_dir"
+staging_dir="$(mktemp -d "$release_dir/.package.XXXXXX")"
+trap 'rm -rf "$staging_dir"' 0
+trap 'exit 1' HUP INT TERM
+api_dir="$staging_dir/qwen4"
+consumer_dir="$staging_dir/qwen4-consumer"
+mkdir -p "$api_dir" "$consumer_dir/cli" "$consumer_dir/scripts"
+cp "$service_dir/package.json" "$service_dir/package-lock.json" "$service_dir/index.js" "$service_dir/run" "$api_dir/"
+cp -R "$service_dir/lib" "$service_dir/routes" "$api_dir/"
+(
+    cd "$api_dir"
+    npm ci --omit=dev
+)
+cp "$service_dir/cli/consumer.py" "$service_dir/cli/inference.py" "$service_dir/cli/fsqueue.py" \
+    "$service_dir/cli/requirements.txt" "$service_dir/cli/requirements-quant.txt" "$consumer_dir/cli/"
+cp "$service_dir/scripts/install-python" "$consumer_dir/scripts/"
+cp "$service_dir/run-consumer" "$consumer_dir/"
+cat > "$consumer_dir/run" <<'RUN'
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+QWEN4_PYTHON=${QWEN4_PYTHON:-/var/service-dir/harness-qwen4-consumer/venv/bin/python3}
+export QWEN4_PYTHON
+exec sh ./run-consumer "$@"
+RUN
+cat > "$consumer_dir/install" <<'INSTALL'
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+VENV_DIR=${VENV_DIR:-/var/service-dir/harness-qwen4-consumer/venv}
+export VENV_DIR
+exec sh scripts/install-python
+INSTALL
+cat > "$consumer_dir/install-model" <<'MODEL'
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+exec sh ./run --download
+MODEL
+chmod +x "$api_dir/run" "$consumer_dir/run" "$consumer_dir/install" "$consumer_dir/install-model" "$consumer_dir/run-consumer"
+chmod -R a+rX "$api_dir" "$consumer_dir"
+rm -rf "$release_dir/qwen4" "$release_dir/qwen4-consumer"
+mv "$api_dir" "$consumer_dir" "$release_dir/"
+printf 'Packaged qwen4 and qwen4-consumer in %s\n' "$release_dir"

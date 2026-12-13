@@ -1,0 +1,13 @@
+#!/bin/sh
+# Run explicitly on the inference host. No model files are installed here.
+set -eu
+cd "$(dirname "$0")/.."
+venv_dir=${VENV_DIR:-cli/.venv}
+"${PYTHON_BIN:-python3}" -m venv "$venv_dir"
+"$venv_dir/bin/python3" -m pip install --upgrade pip
+"$venv_dir/bin/python3" -m pip install -r cli/requirements.txt
+case "${LLM_QUANT:-none}" in
+    none) ;;
+    4bit|8bit) "$venv_dir/bin/python3" -m pip install -r cli/requirements-quant.txt ;;
+    *) printf '%s\n' 'LLM_QUANT must be none, 4bit or 8bit' >&2; exit 2 ;;
+esac

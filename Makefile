@@ -31,6 +31,8 @@
 .PHONY: services.voice.bounce
 
 help: ## Show this help
+	@printf '%s\n' '  services.qwen4.{help,install,install.python,install.quant,install.model,start,consumer,package,deploy}  Background text API on port 6021; local auto-start disabled'
+	@printf '%s\n' '  infrastructure.qwen4.help        Remote qwen4 setup and packaging notes'
 	@printf '%s\n' '  services.harness-mcp.{help,install,start,bounce}  Harness built-in MCP tools on port 6020'
 	@printf '%s\n' '  infrastructure.harness-mcp.{help,install,start,up,down,bounce}  Manage Harness MCP'
 	@printf '%s\n' '  services.agent-spawn.bounce      Restart supervised agent-spawn app processes; reread configured env'
@@ -736,3 +738,13 @@ services.kokoro.help services.kokoro.install services.kokoro.install.js services
 
 services.wavenet.help services.wavenet.install services.wavenet.start services.wavenet.bounce:
 	$(MAKE) -C services/wavenet $(patsubst services.wavenet.%,%,$@)
+
+.PHONY: services.qwen4.help services.qwen4.install services.qwen4.install.js services.qwen4.install.python services.qwen4.install.quant services.qwen4.install.model services.qwen4.build services.qwen4.start services.qwen4.consumer services.qwen4.package services.qwen4.deploy
+
+services.qwen4.help services.qwen4.install services.qwen4.install.js services.qwen4.install.python services.qwen4.install.quant services.qwen4.install.model services.qwen4.build services.qwen4.start services.qwen4.consumer services.qwen4.package services.qwen4.deploy:
+	$(MAKE) -C services/qwen4 $(patsubst services.qwen4.%,%,$@)
+
+.PHONY: infrastructure.qwen4.help infrastructure.qwen4.install infrastructure.qwen4.start infrastructure.qwen4.consumer infrastructure.qwen4.package infrastructure.qwen4.deploy
+
+infrastructure.qwen4.help infrastructure.qwen4.install infrastructure.qwen4.start infrastructure.qwen4.consumer infrastructure.qwen4.package infrastructure.qwen4.deploy:
+	$(MAKE) -C infrastructure/qwen4 $(patsubst infrastructure.qwen4.%,%,$@)

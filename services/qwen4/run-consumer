@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+umask 0007
+cd "$(dirname "$0")"
+exec "${QWEN4_PYTHON:-cli/.venv/bin/python3}" -u cli/consumer.py "$@"
