@@ -50,7 +50,9 @@ help:
 	  'Media and access limits:' \
 	  '  Uses explicit HTMLMediaElement.pause() and play(), never playback toggles.' \
 	  '  Resumes only connected, unchanged elements actually paused by this extension.' \
-	  '  Playback, seeking, source, volume, or rate changes relinquish resume ownership.' \
+	  '  Automatic playback restarts are paused again while a speech lease remains active.' \
+	  '  Ordinary seeking, volume, rate, and DOM updates do not cancel the speech hold.' \
+	  '  Source changes or detachment discard automatic resume ownership for the old media.' \
 	  '  Trusted pointer/player-key gestures conservatively cancel automatic resume in that frame.' \
 	  '  User playback overrides a lease; it may remain audible during speech.' \
 	  '  Existing and discovered open shadow roots are supported; closed roots are not.' \
