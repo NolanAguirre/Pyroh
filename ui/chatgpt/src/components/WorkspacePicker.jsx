@@ -24,6 +24,7 @@ const WorkspacePicker = ({ devId, accountId, workspaceId, onSelect, disabled }) 
   const addButton = useRef(null)
   const activeOption = useRef(null)
   const id = useId()
+  const missingReload = useRef('')
   const unavailable = disabled || loading || creating
   const options = [{ id: '', name: 'Default (no workspace)' }, ...workspaces]
   const filtered = options.filter(workspace => workspace.name.toLowerCase().includes(query.trim().toLowerCase()))
@@ -60,6 +61,17 @@ const WorkspacePicker = ({ devId, accountId, workspaceId, onSelect, disabled }) 
   useEffect(() => {
     if (disabled) setOpen(false)
   }, [disabled])
+
+  useEffect(() => {
+    if (loading || !workspaceId) return
+    if (workspaces.some(workspace => workspace.id === workspaceId)) {
+      missingReload.current = ''
+      return
+    }
+    if (missingReload.current === workspaceId) return
+    missingReload.current = workspaceId
+    setReload(current => current + 1)
+  }, [workspaceId, workspaces, loading])
 
   useEffect(() => {
     if (expanded && adding && !creating) nameInput.current?.focus()

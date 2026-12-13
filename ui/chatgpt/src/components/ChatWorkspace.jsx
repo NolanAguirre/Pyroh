@@ -18,6 +18,7 @@ import ContextSpend from './ContextSpend.jsx'
 import ForkConversation from './ForkConversation.jsx'
 import RenameConversation from '../common/RenameConversation.jsx'
 import ReferenceCopy from '../common/ReferenceCopy.jsx'
+import WorkspacePicker from './WorkspacePicker.jsx'
 
 const api = createChatApi()
 
@@ -168,7 +169,7 @@ const groupConversations = items => {
   return groups
 }
 
-const ChatWorkspace = ({ auth, setAuth, modelCatalog, workspaceId, defaultsVersion = 0, onBusy, beforeAccountChange, navigationTarget, onSelectChat }) => {
+const ChatWorkspace = ({ auth, setAuth, modelCatalog, workspaceId, defaultsVersion = 0, onBusy, beforeAccountChange, navigationTarget, onSelectChat, onSelectWorkspace }) => {
   const [models, setModels] = useState([])
   const [turnSelections, setTurnSelections] = useState(() => new Map())
   const [defaultsState, setDefaultsState] = useState(null)
@@ -1130,9 +1131,10 @@ const ChatWorkspace = ({ auth, setAuth, modelCatalog, workspaceId, defaultsVersi
             aria-label="Conversation"
             style={Number.isInteger(transcriptFontSize) ? { '--chatgpt-font-size': `${transcriptFontSize}px` } : undefined}
           >
-            <DevScope id="ami0shc" state={{ conversationId: conversation?.id || null, view, sending }}>
+            <DevScope id="ami0shc" state={{ conversationId: conversation?.id || null, view, sending, workspaceId: workspaceId || '' }}>
               <header className="chatgpt__topbar row">
               <div className="column chatgpt__heading">
+                {accountId && onSelectWorkspace && <WorkspacePicker devId="c9hdrws" accountId={accountId} workspaceId={workspaceId} onSelect={onSelectWorkspace} disabled={acting} />}
                 <DevScope id="3yj7oam" state={{ conversationId: conversation?.id || null }}>
                   <div className="row chatgpt__title-row">
                     <h2>{conversation?.title || 'New conversation'}</h2>

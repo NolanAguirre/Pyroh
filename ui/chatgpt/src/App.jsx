@@ -143,7 +143,7 @@ const AccountWorkspace = ({ auth, setAuth }) => {
       )}
       {ready && <>
         <div className="chatgpt__pane" hidden={tab !== 'chat'}>
-          <ChatPage auth={auth} setAuth={setAuth} modelCatalog={modelCatalog} workspaceId={workspaceId} defaultsVersion={defaultsVersion} onBusy={setChatBusy} beforeAccountChange={beforeAccountChange} navigationTarget={navigationTarget} onSelectChat={() => selectTab('chat')} />
+          <ChatPage auth={auth} setAuth={setAuth} modelCatalog={modelCatalog} workspaceId={workspaceId} defaultsVersion={defaultsVersion} onBusy={setChatBusy} beforeAccountChange={beforeAccountChange} navigationTarget={navigationTarget} onSelectChat={() => selectTab('chat')} onSelectWorkspace={selectWorkspace} />
         </div>
         <div className="chatgpt__pane" hidden={tab !== 'files'}>
           <FilesPage active={tab === 'files'} accountId={accountId} workspaceId={workspaceId} navigationGuard={fileNavigationGuard} />
