@@ -251,7 +251,7 @@ const SidebarHeader = ({
             <span className="button__label"><Icon d={ICONS.chat} /></span>
           </a>
         </DevScope>
-        <Button variant="secondary" size="sm" devId="569gfn7" title="Record a new session" aria-label="Record a new session" aria-haspopup="dialog" onClick={onOpenRecording}>
+        <Button variant="secondary" size="sm" devId="569gfn7" title="Dictate" aria-label="Dictate" aria-haspopup="dialog" onClick={onOpenRecording}>
           <Icon d={ICONS.microphone} />
         </Button>
         {panels.map((panel) => {

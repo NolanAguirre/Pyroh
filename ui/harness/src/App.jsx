@@ -472,7 +472,7 @@ const App = () => {
         <PopupDisplay devId="yxkyepe" isOpen={notesOpen} close={() => setNotesOpen(false)} panelClassName="notepad-panel sidebar__toolbar-popup">
           <Notepad devId="x72v4pe" />
         </PopupDisplay>
-        <PopupDisplay isOpen={recordingOpen} close={() => setRecordingOpen(false)} lockScroll panelClassName="session-recording__popup sidebar__toolbar-popup">
+        <PopupDisplay devId="vcdrfva" contentDevId="bjuewcf" isOpen={recordingOpen} close={() => setRecordingOpen(false)} lockScroll panelClassName="session-recording__popup sidebar__toolbar-popup">
           <SpeechCommandPage embedded workspaceId={workspace?.id || null} onNavigate={href => {
             const target = new URL(href, window.location.origin)
             const selection = selectionFromUrl(target)

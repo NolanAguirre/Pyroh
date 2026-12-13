@@ -1,19 +1,34 @@
 .speech-window {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
   width: 100%;
   max-width: 44rem;
-  margin: auto;
+  margin: 0 auto;
   gap: 0.75rem;
 }
 
-.speech-window__modes {
-  gap: 0.5rem;
+.speech-window--page {
+  padding: 1rem;
+}
+
+/* The shared row class draws a bordered card. These rows are layout only. */
+.speech-window__modes.row,
+.session-recording__actions.row {
+  display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.5rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
 }
 
 .session-recording {
   width: 100%;
-  max-width: 44rem;
-  margin: auto;
 }
 
 .session-recording__form {
@@ -58,12 +73,6 @@
   background: var(--bg-elev);
   color: var(--text);
   font: inherit;
-}
-
-.session-recording__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
 }
 
 .session-recording__dictation-error {

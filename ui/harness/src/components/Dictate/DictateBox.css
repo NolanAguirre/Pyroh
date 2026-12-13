@@ -1,0 +1,159 @@
+.dictate,
+.dictate__header,
+.dictate__form,
+.dictate__section,
+.dictate__notes,
+.dictate__note-body {
+  display: flex;
+  flex-direction: column;
+}
+
+.dictate {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  gap: 1rem;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.dictate__header {
+  gap: 0.375rem;
+}
+
+.dictate__title,
+.dictate__subtitle,
+.dictate__hint,
+.dictate__status,
+.dictate__error,
+.dictate__note-text {
+  margin: 0;
+}
+
+.dictate__title {
+  font-size: 1.25rem;
+}
+
+.dictate__subtitle {
+  font-size: 1rem;
+}
+
+.dictate__hint,
+.dictate__status,
+.dictate__error {
+  font-size: 0.875rem;
+}
+
+.dictate__hint,
+.dictate__status {
+  color: var(--text-dim);
+}
+
+.dictate__error {
+  color: var(--danger, #f87171);
+}
+
+.dictate__form,
+.dictate__section {
+  gap: 0.75rem;
+  padding: 1.25rem;
+  border: 0.0625rem solid var(--border);
+  border-radius: 0.875rem;
+  background: var(--bg-elev-2);
+}
+
+.dictate__label {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.dictate__input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 6rem;
+  padding: 0.75rem;
+  border: 0.0625rem solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--bg-elev);
+  color: var(--text);
+  font: inherit;
+  resize: vertical;
+}
+
+/* The shared row class draws a bordered card. These rows are layout only. */
+.dictate__actions.row,
+.dictate__section-header.row,
+.dictate__note.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+}
+
+.dictate__actions.row {
+  align-items: center;
+  justify-content: flex-start;
+}
+
+.dictate__actions .button__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.dictate__section-header.row {
+  align-items: center;
+  justify-content: space-between;
+}
+
+.dictate__summary {
+  font-size: 0.9375rem;
+}
+
+.dictate__summary > :first-child {
+  margin-top: 0;
+}
+
+.dictate__summary > :last-child {
+  margin-bottom: 0;
+}
+
+.dictate__notes {
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 24rem;
+  overflow-y: auto;
+}
+
+.dictate__note.row {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.625rem 0;
+}
+
+.dictate__note.row + .dictate__note.row {
+  border-top: 0.0625rem solid var(--border);
+}
+
+.dictate__note-body {
+  flex: 1;
+  min-width: 0;
+  gap: 0.25rem;
+}
+
+.dictate__note-time {
+  color: var(--text-dim);
+  font-size: 0.75rem;
+}
+
+.dictate__note-text {
+  white-space: pre-wrap;
+}

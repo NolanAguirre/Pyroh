@@ -12,28 +12,29 @@ Example: "I think we need this addition thing. No, actually that addition thing 
 Example: "Use the Claude Code app, actually the Claude Code provider, with Haiku. So yeah. So yeah." becomes "Use the Claude Code provider with Haiku."
 TRANSCRIPT (JSON):`
 
-const attempt = async (text, target, signal) => {
+const TARGETS = [{ provider: 'grok', model: 'grok-4.7' }, { provider: 'claude', model: 'haiku' }]
+
+const attempt = async (prompt, target, signal, { name = 'Prompt rewrite', label = 'Speech-to-text rewrite', timeoutMs = 25000 } = {}) => {
   signal?.throwIfAborted()
   const workspace = workspaces.ensureSystemWorkspace(config.writeDir)
   const session = sessions.createSession({ workspaceId: workspace.id, ...target }, config.writeDir)
-  sessions.updateSession(session.id, { name: 'Prompt rewrite', mode: 'ask', internalRole: 'speech-rewrite' }, config.writeDir)
+  sessions.updateSession(session.id, { name, mode: 'ask', internalRole: 'speech-rewrite' }, config.writeDir)
   const harness = require('./Harness')
-  const prompt = `${INSTRUCTION}\n${JSON.stringify(text)}`
   const controller = new AbortController()
   const abort = () => controller.abort()
   signal?.addEventListener('abort', abort, { once: true })
-  const timeout = setTimeout(abort, 25000)
+  const timeout = setTimeout(abort, timeoutMs)
   let completed = false
   try {
     signal?.throwIfAborted()
     const run = harness.spawnRun(session.id, 'run', { mode: 'ask', prompt,
-      promptProvenance: agentPrompt(prompt, 'Speech-to-text rewrite') })
+      promptProvenance: agentPrompt(prompt, label) })
     while (true) {
       controller.signal.throwIfAborted()
       const current = sessions.loadRun(session.id, run.id, config.writeDir)
       if (current && current.status !== 'running') {
         if (current.status !== 'completed' || typeof current.result !== 'string' || !current.result.trim()) {
-          throw new Error('Speech rewrite failed or returned empty text')
+          throw new Error(`${label} failed or returned empty text`)
         }
         completed = true
         return current.result.trim()
@@ -51,15 +52,32 @@ const attempt = async (text, target, signal) => {
 
 const rewriteText = async (text, { signal } = {}) => {
   if (typeof text !== 'string' || !text.trim()) return text
-  for (const target of [{ provider: 'grok', model: 'grok-4.7' }, { provider: 'claude', model: 'haiku' }]) {
+  const prompt = `${INSTRUCTION}\n${JSON.stringify(text)}`
+  for (const target of TARGETS) {
     signal?.throwIfAborted()
-    try { return await attempt(text, target, signal) }
+    try { return await attempt(prompt, target, signal) }
     catch (error) {
       signal?.throwIfAborted()
       process.stderr.write(`Speech rewrite ${target.provider}: ${error.message}\n`)
     }
   }
   return text
+}
+
+// One-shot text calls reuse the prompt-free speech-rewrite session role. Unlike
+// rewriteText, a failure on every target is reported to the caller.
+const completeText = async (prompt, { signal, ...options } = {}) => {
+  let failure
+  for (const target of TARGETS) {
+    signal?.throwIfAborted()
+    try { return await attempt(prompt, target, signal, options) }
+    catch (error) {
+      signal?.throwIfAborted()
+      failure = error
+      process.stderr.write(`${options.label || 'Text request'} ${target.provider}: ${error.message}\n`)
+    }
+  }
+  throw failure
 }
 
 const rewriteSpeech = async (prompt, options) => {
@@ -78,4 +96,4 @@ const rewriteSpeech = async (prompt, options) => {
   return assemble(sections, { ...prompt, speechRewritten: true, rewrittenText: rewritten })
 }
 
-module.exports = { rewriteText, rewriteSpeech }
+module.exports = { rewriteText, rewriteSpeech, completeText }

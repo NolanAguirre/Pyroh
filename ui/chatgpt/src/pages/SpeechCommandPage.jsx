@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { Button, TextArea } from 'component-library'
+import { Button, DevScope, TextArea } from 'component-library'
 import useDictation from '../common/useDictation.js'
 import useSpeechSessionCommand from '../common/useSpeechSessionCommand.js'
 import { ICONS, Icon } from '../../../harness/src/components/Sidebar/icons.jsx'
-import WorkList from '../../../harness/src/components/WorkList/WorkList.jsx'
+import DictateBox from '../../../harness/src/components/Dictate/DictateBox.jsx'
 import './SpeechCommandPage.css'
 
 const DRAFT_KEY = 'harness-speech-command-draft'
@@ -119,14 +119,16 @@ const SessionCommandPage = ({ embedded = false, workspaceId: selectedWorkspaceId
 }
 
 const SpeechCommandPage = props => {
-  const [mode, setMode] = useState('work-list')
+  const [mode, setMode] = useState('dictate')
   return (
-    <div className="speech-window column">
-      <nav className="speech-window__modes row" aria-label="Speech window mode">
-        <Button type="button" size="sm" variant={mode === 'work-list' ? 'primary' : 'secondary'} aria-pressed={mode === 'work-list'} onClick={() => setMode('work-list')}>Work list</Button>
-        <Button type="button" size="sm" variant={mode === 'session' ? 'primary' : 'secondary'} aria-pressed={mode === 'session'} onClick={() => setMode('session')}>New session</Button>
-      </nav>
-      {mode === 'work-list' ? <WorkList workspaceId={props.workspaceId} onNavigate={props.onNavigate} /> : <SessionCommandPage {...props} />}
+    <div className={`speech-window${props.embedded ? '' : ' speech-window--page'} column`}>
+      <DevScope id="z11yb8p" state={{ mode }}>
+        <nav className="speech-window__modes row" aria-label="Speech window mode">
+          <Button type="button" size="sm" variant={mode === 'dictate' ? 'primary' : 'secondary'} aria-pressed={mode === 'dictate'} onClick={() => setMode('dictate')}>Dictate</Button>
+          <Button type="button" size="sm" variant={mode === 'session' ? 'primary' : 'secondary'} aria-pressed={mode === 'session'} onClick={() => setMode('session')}>New session</Button>
+        </nav>
+      </DevScope>
+      {mode === 'dictate' ? <DictateBox /> : <SessionCommandPage {...props} />}
     </div>
   )
 }

@@ -154,15 +154,6 @@ const createKanban = () => {
     }`, { limit, offset })
     return page(data.allBoards, offset, limit)
   }
-  const getSystemBoard = async ({ create = false } = {}) => {
-    const data = await request(`query SystemBoard($condition: BoardCondition!) {
-      allBoards(condition: $condition, first: 1) { nodes { ${boardFields} } }
-    }`, { condition: { externalId: workspaces.SYSTEM_WORKSPACE_ID } })
-    const board = data.allBoards.nodes[0] || null
-    if (board || !create) return board
-    return mutate('getOrCreateBoard', 'GetOrCreateBoardInput',
-      { externalKey: workspaces.SYSTEM_WORKSPACE_ID, boardTitle: '_system' }, 'board', boardFields)
-  }
   const listColumns = async ({ boardId, limit = 50, offset = 0 }) => {
     const data = await request(`query Columns($id: UUID!, $limit: Int!, $offset: Int!) {
       boardById(id: $id) { boardColumnsByBoardId(first: $limit, offset: $offset, orderBy: [POSITION_ASC, ID_ASC]) {
@@ -266,7 +257,7 @@ const createKanban = () => {
 
   return {
     getWorkspaceKanban, listBoards, getBoard, getColumn, listColumns, searchItems, listItems, getItem, getEpic, createItem, updateItem, moveItem, listEpics,
-    listItemComments, addItemComment, getSystemBoard,
+    listItemComments, addItemComment,
     moveItemColumn: ({ itemId, columnId }) => mutate('moveCard', 'MoveCardInput',
       { cardId: itemId, targetColumnId: columnId, beforeCardId: null }, 'card', itemDetails),
     createBoard: ({ title }) => mutate('createBoard', 'CreateBoardInput', { board: { title: titleValue(title) } }, 'board', boardFields),
