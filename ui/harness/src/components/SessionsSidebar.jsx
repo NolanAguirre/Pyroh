@@ -6,6 +6,7 @@ import {
   DevScope,
   FormSearch,
   FormToggle,
+  Tooltip,
 } from 'component-library'
 import NewSessionForm from './NewSessionForm'
 import SessionRow from './Sidebar/SessionRow'
@@ -264,9 +265,12 @@ const SessionsSidebar = ({
                     <Icon d={ICONS.archive} />
                   </Button>
                 </DevScope>
-                <span title={`${topLevelCount} top-level sessions / ${sessions.length} total sessions`}>
-                  <Badge size="small" variant="neutral">{topLevelCount} / {sessions.length}</Badge>
-                </span>
+                <Tooltip placement="top-right">
+                  <span tabIndex={0} aria-label={`${topLevelCount} top-level sessions / ${sessions.length} total sessions`}>
+                    <Badge size="small" variant="neutral">{topLevelCount} / {sessions.length}</Badge>
+                  </span>
+                  <span>{topLevelCount} top-level sessions<br />{sessions.length} total sessions</span>
+                </Tooltip>
               </div>
             </div>
           </DevScope>
