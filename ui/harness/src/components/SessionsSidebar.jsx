@@ -183,8 +183,8 @@ const SessionsSidebar = ({
   }
 
   const archiveOlderTitle = sessionsToArchive.length
-    ? `Archive ${sessionsToArchive.length} session${sessionsToArchive.length === 1 ? '' : 's'} from older runs. Any run with a session in the ${LATEST_KEPT} latest is kept whole. Pinned sessions stay.`
-    : `No older runs to archive. Any run with a session in the ${LATEST_KEPT} latest is kept whole. Pinned sessions stay.`
+    ? `Archive ${sessionsToArchive.length} session${sessionsToArchive.length === 1 ? '' : 's'} from older runs. Keep the ${LATEST_KEPT} latest unpinned top-level sessions and their children. Pinned sessions stay and do not count toward the limit.`
+    : `No older runs to archive. Keep the ${LATEST_KEPT} latest unpinned top-level sessions and their children. Pinned sessions stay and do not count toward the limit.`
 
   return (
     <DevScope id={devId} state={{ workspace: workspace?.id, session: activeId, search: Boolean(searchQuery) }}>

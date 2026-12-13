@@ -39,10 +39,10 @@ const useSidebarSessions = ({ sessions, searchQuery, showArchived, workspaceId }
     const unpinned = sessions
       .filter(session => !session.pinned && !session.archived)
       .sort(byLatest)
-    const byId = new Map(unpinned.map(session => [session.id, session]))
+    const byId = new Map(sessions.map(session => [session.id, session]))
     const parentIdOf = (session) => {
-      if (session.mode === 'token-waste' && session.sourceSessionId && byId.has(session.sourceSessionId)) return session.sourceSessionId
-      if (session.childKind !== 'fork' && session.parentSessionId && byId.has(session.parentSessionId)) return session.parentSessionId
+      if (session.mode === 'token-waste' && session.sourceSessionId) return session.sourceSessionId
+      if (session.childKind !== 'fork' && session.parentSessionId) return session.parentSessionId
       return null
     }
     const rootOf = (session) => {
@@ -50,13 +50,19 @@ const useSidebarSessions = ({ sessions, searchQuery, showArchived, workspaceId }
       let current = session
       while (!seen.has(current.id)) {
         const parentId = parentIdOf(current)
-        if (!parentId || parentId === current.id) break
+        if (!parentId || parentId === current.id || !byId.has(parentId)) break
         seen.add(current.id)
         current = byId.get(parentId)
       }
       return current.id
     }
-    const keptRoots = new Set(unpinned.slice(0, LATEST_KEPT).map(rootOf))
+    const keptRoots = new Set(unpinned
+      .filter(session => !parentIdOf(session))
+      .slice(0, LATEST_KEPT)
+      .map(session => session.id))
+    for (const session of sessions) {
+      if (session.pinned && !parentIdOf(session)) keptRoots.add(session.id)
+    }
     return unpinned.filter(session => !keptRoots.has(rootOf(session)))
   }, [sessions])
 
