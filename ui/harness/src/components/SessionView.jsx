@@ -454,7 +454,6 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
           onToggleSide={() => setSideOpen((prev) => !prev)}
         />
 
-        {!session.internalRole && <CompletionNotification key={session.id} session={session} />}
         <SplitPane
           className="session-view__split"
           direction="vertical"
@@ -587,6 +586,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
                     disabled={composerBusy}
                   />
                 )}
+                {!session.internalRole && <CompletionNotification key={session.id} session={session} />}
               </div>
               <span className="composer__mode-hint">{inputCommand ? commandEntry?.description : modeHint}</span>
             </div>
