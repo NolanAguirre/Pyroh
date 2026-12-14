@@ -1,4 +1,7 @@
+import { prepareSpeechTables } from './speechTables.mjs'
+
 export const prepareSpeechMarkdown = (text, onEdits = () => {}) => {
+  text = prepareSpeechTables(text, onEdits)
   let inQuote = false
   let offset = 0
   const edits = []
