@@ -1,9 +1,10 @@
-import { definePlugin, type CycleContext, type CycleMember, type CycleUserInput, type PluginDefinition } from 'harness/sdk'
+import { definePlugin, type PluginDefinition } from 'harness/sdk'
+import type { CycleContext, CycleMember, CycleUserInput } from './types'
 
-// Recursive Vision mode. The host runs the cycles and enforces the gates:
-// one summarizer per council member, unanimous agreement on one exact
-// proposal, and a real change to current-status after each implementation.
-// This plugin owns what the agents are told and what counts as a handoff.
+const createVisionRuntime = require('./runtime')
+
+// The Vision runtime owns cycles, recovery, agreement and document gates.
+// These prompts and handoff rules are private helpers for that runtime.
 // The full vision and current-status documents never go into a prompt: agents
 // read them through the Vision MCP and the council only sees per-member briefs.
 
@@ -55,7 +56,7 @@ const priorInput = (userInput: CycleUserInput[]): string => {
   return `\n\nDirection and answers the user gave in this run, oldest first${omitted ? ` (${omitted} older omitted)` : ''}. Treat them as decisions already made, and do not ask them again:\n${kept.join('\n')}`
 }
 
-const deliberate = ({ cycle, cycleCount, earlier, userInput }: CycleContext): { prompt: string; guidance: string } => ({
+const deliberate = ({ cycle, cycleCount, earlier, userInput }: CycleContext): { prompt: string, guidance: string } => ({
   guidance,
   prompt: `Vision mode, cycle ${cycle} of ${cycleCount}. Decide the single next implementation step toward this workspace's vision.
 
@@ -129,6 +130,6 @@ export default definePlugin({
     placeholder: 'Optional direction for this run…',
     // Started from the Vision mode panel, which also shows cycles and questions.
     surfaces: ['panel'],
-    cycle: { summarize, deliberate, actionable, title, implement, refresh },
+    createRuntime: (host) => createVisionRuntime(host, { summarize, deliberate, actionable, title, implement, refresh }),
   }],
 } satisfies PluginDefinition)

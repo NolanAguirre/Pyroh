@@ -1,6 +1,6 @@
-const { runPipelineDaemon } = require('../../harness/pipelineDaemon')
+const { runWorkflowDaemon } = require('../../harness/workflowDaemon')
 
 const runDecomposeDaemon = ({ sessionId, resume = false }) =>
-  runPipelineDaemon({ sessionId, mode: 'decompose', resume })
+  runWorkflowDaemon({ sessionId, mode: 'decompose', resume })
 
 module.exports = { runDecomposeDaemon }

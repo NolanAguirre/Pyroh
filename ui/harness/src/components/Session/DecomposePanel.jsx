@@ -1,7 +1,7 @@
 import { Badge, Button, DevScope, ProgressBar } from 'component-library'
 import { urlWithSelection } from '../../appUrl'
 
-// Mirrors services/harness/src/modes/decompose/pipeline.js step order.
+// Native view of the decompose plugin's persisted phase cursors and step runs.
 const ONCE_STEPS = ['count']
 const EACH_PHASE_STEPS = ['plan', 'execute']
 
@@ -92,9 +92,9 @@ const DecomposePanel = ({ session, runs, filter, setFilter }) => {
   const barStatus =
     failed ? 'failed' : session.status === 'running' || session.status === 'awaiting_input' ? 'uploading' : 'done'
   const phases = Array.from({ length: total }, (_, i) => i + 1)
-  const chip = (p, s) => (
-    <StepChip key={s} session={session} runs={runs} phase={p} step={s} filter={filter} setFilter={setFilter} />
-  )
+  const chip = (p, s) => {
+    return <StepChip key={s} session={session} runs={runs} phase={p} step={s} filter={filter} setFilter={setFilter} />
+  }
 
   return (
     <DevScope id="dp1e4t6" state={{ phase, step, status: session.status, filter }}>
