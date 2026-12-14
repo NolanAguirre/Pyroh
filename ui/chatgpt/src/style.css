@@ -1281,6 +1281,15 @@ select:focus,
   background: var(--bg-hover);
 }
 
+.message__svg-preview {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+  padding: 1rem;
+  box-sizing: border-box;
+}
+
 .message__author {
   justify-content: flex-start;
   gap: 0.5rem;

@@ -60,7 +60,7 @@ const CheckIcon = () => {
   )
 }
 
-const MessageCopy = ({ text }) => {
+const MessageCopy = ({ text, label = 'Copy message' }) => {
   const [copied, setCopied] = useState(false)
 
   useEffect(() => {
@@ -79,12 +79,33 @@ const MessageCopy = ({ text }) => {
     <button
       type="button"
       className="message__copy"
-      aria-label={copied ? 'Copied' : 'Copy message'}
+      aria-label={copied ? 'Copied' : label}
       title={copied ? 'Copied' : 'Copy'}
       onClick={copy}
     >
       {copied ? <CheckIcon /> : <CopyIcon />}
     </button>
+  )
+}
+
+const SvgPreview = ({ source, fallback }) => {
+  const [failedSource, setFailedSource] = useState(null)
+
+  if (failedSource === source) return fallback
+
+  return (
+    <div className="ai-output__code">
+      <div className="ai-output__code-bar" data-speech-ignore>
+        <span className="ai-output__code-lang">svg</span>
+        <MessageCopy text={source} label="Copy SVG source" />
+      </div>
+      <img
+        className="message__svg-preview"
+        src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(source)}`}
+        alt="SVG preview"
+        onError={() => setFailedSource(source)}
+      />
+    </div>
   )
 }
 
@@ -159,7 +180,14 @@ const Transcript = ({ devId, messages, busy, modelName, filesEnabled, onSuggesti
                   <ToolActivity devId="9leqilq" activity={message.tool_activity} />
                   <div className="message__content" data-speech-source-id={isUser && message.content ? messageSpeechId(conversationId, message.id) : undefined}>
                     {message.content
-                      ? isUser ? message.content : <AIOutput text={message.content} sourceId={messageSpeechId(conversationId, message.id)} />
+                      ? isUser ? message.content : <AIOutput
+                        text={message.content}
+                        sourceId={messageSpeechId(conversationId, message.id)}
+                        renderCode={({ language, closed, start, end, fallback }) => {
+                          if (language.toLowerCase() !== 'svg' || !closed) return fallback
+                          return <SvgPreview source={message.content.slice(start, end)} fallback={fallback} />
+                        }}
+                      />
                       : (isUser && message.attachments?.length ? 'Attached files' : message.status === 'pending' ? 'Queued. Waiting to start…' : message.status === 'streaming' ? 'Working on your reply…' : message.tool_activity?.length ? 'Tool activity is shown above.' : 'No text was returned.')}
                   </div>
                   {message.error && <p className="message__error">{message.error}</p>}
