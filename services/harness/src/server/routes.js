@@ -305,15 +305,7 @@ router.get('/prompts', async (req, res) => {
 
 // Model versions replace text across providers; provider selects the preview
 // fallback. An optional mode narrows a model edit. Null resets only that scope.
-router.put('/prompts/:id', (req, res) => {
-  try {
-    const { provider, model, mode } = promptQuery(req)
-    const { template, messageTypes, includeOnce, triggerConditions, includeOncePerReference } = req.body || {}
-    res.json({ prompt: prompts.setOverride(req.params.id, template, provider, { model, mode }, messageTypes, includeOnce, triggerConditions, includeOncePerReference) })
-  } catch (err) {
-    sendError(res, err)
-  }
-})
+router.put('/prompts/:id', require('../routes/savePrompt'))
 
 router.get('/registry/rules', (_req, res) => {
   res.json(registry.readRules(null))
