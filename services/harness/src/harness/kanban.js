@@ -5,10 +5,18 @@ const workspaces = require('../store/workspaceStore')
 const createKanban = () => {
   const boardFields = 'id title externalId'
   const columnFields = 'id boardId title position'
-  const itemFields = 'id title columnId parentId epic position archivedAt userByAuthorId { id name }'
+  const itemFields = 'id referenceNumber title columnId parentId epic position archivedAt userByAuthorId { id name }'
   const itemDetails = `${itemFields} description boardColumnByColumnId { boardId }`
   const commentFields = 'id cardId body createdAt userByAuthorId { id name }'
   const pageFields = 'pageInfo { hasNextPage }'
+
+  const withReferences = value => {
+    if (Array.isArray(value)) return value.map(withReferences)
+    if (!value || typeof value !== 'object') return value
+    const out = Object.fromEntries(Object.entries(value).map(([key, item]) => [key, withReferences(item)]))
+    if (Number.isInteger(out.referenceNumber) && out.referenceNumber > 0) out.reference = `Harness ${out.referenceNumber}`
+    return out
+  }
 
   const request = async (query, variables = {}) => {
     let response
@@ -26,7 +34,7 @@ const createKanban = () => {
     const result = await response.json()
     if (result.errors?.length) throw new Error(result.errors.map(error => error.message).join('\n'))
     if (!result.data) throw new Error('Kanban API returned no data')
-    return result.data
+    return withReferences(result.data)
   }
 
   const required = (value, label) => {
@@ -73,6 +81,9 @@ const createKanban = () => {
     if (boardId && epic.boardId !== boardId.toLowerCase()) throw new Error('Epic does not belong to the specified board')
     if (!includeTasks) return epic
 
+    return { ...epic, tasks: await getEpicTasks(epic.id, boardId) }
+  }
+  const getEpicTasks = async (epicId, boardId) => {
     const tasks = []
     let next = { offset: 0 }
     while (next) {
@@ -80,7 +91,7 @@ const createKanban = () => {
         allCards(condition: { parentId: $id }, first: 100, offset: $offset, orderBy: [COLUMN_ID_ASC, POSITION_ASC, ID_ASC]) {
           nodes { ${itemDetails} } ${pageFields}
         }
-      }`, { id: epic.id, offset: next.offset })
+      }`, { id: epicId, offset: next.offset })
       const resultPage = page(result.allCards, next.offset, 100)
       for (const { boardColumnByColumnId, ...task } of resultPage.items) {
         const taskBoardId = boardColumnByColumnId.boardId
@@ -88,7 +99,20 @@ const createKanban = () => {
       }
       next = resultPage.next
     }
-    return { ...epic, tasks }
+    return tasks
+  }
+  const getReference = async ({ referenceNumber, boardId }) => {
+    if (!Number.isInteger(referenceNumber) || referenceNumber < 1 || referenceNumber > 2147483647) throw new Error('Invalid Kanban reference number')
+    const data = await request(`query Reference($referenceNumber: Int!) {
+      allCards(condition: { referenceNumber: $referenceNumber }, first: 1) {
+        nodes { ${itemDetails} }
+      }
+    }`, { referenceNumber })
+    const found = data.allCards.nodes[0]
+    if (!found || (boardId && found.boardColumnByColumnId.boardId !== boardId.toLowerCase())) return null
+    const { boardColumnByColumnId, ...item } = found
+    return { ...item, boardId: boardColumnByColumnId.boardId,
+      ...(item.epic && !item.parentId ? { tasks: await getEpicTasks(item.id, boardColumnByColumnId.boardId) } : {}) }
   }
   const listItemComments = async ({ itemId, limit = 50, offset = 0 }) => {
     await getItem({ itemId })
@@ -180,7 +204,7 @@ const createKanban = () => {
         searchArchived: $archived, searchLimit: $limit, searchOffset: $offset)
     }`, args)
     const payload = required(data.searchItems, 'Search result')
-    const result = typeof payload === 'string' ? JSON.parse(payload) : payload
+    const result = withReferences(typeof payload === 'string' ? JSON.parse(payload) : payload)
     return { ...result, boardId: board.id, next: result.next ? { ...args, offset: result.next.offset } : null }
   }
   const listItems = async ({ boardId, columnId, parentId, epic, archived = 'active', limit = 50, columnOffset = 0, itemOffset = 0 }) => {
@@ -256,7 +280,7 @@ const createKanban = () => {
   }
 
   return {
-    getWorkspaceKanban, listBoards, getBoard, getColumn, listColumns, searchItems, listItems, getItem, getEpic, createItem, updateItem, moveItem, listEpics,
+    getWorkspaceKanban, listBoards, getBoard, getColumn, listColumns, searchItems, listItems, getItem, getEpic, getReference, createItem, updateItem, moveItem, listEpics,
     listItemComments, addItemComment,
     moveItemColumn: ({ itemId, columnId }) => mutate('moveCard', 'MoveCardInput',
       { cardId: itemId, targetColumnId: columnId, beforeCardId: null }, 'card', itemDetails),

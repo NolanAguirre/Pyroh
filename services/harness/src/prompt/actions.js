@@ -36,6 +36,9 @@ const instructionAction = id => {
 }
 
 const actions = {
+  kanbanReferences: {
+    sections: (session, context, prompt, options) => require('./kanbanReferences').expandKanbanReferences(session, context, prompt, options),
+  },
   newWorkspace: instructionAction('newWorkspace'),
   toolkitTerminology: instructionAction('toolkitTerminology'),
   makefileRules: instructionAction('makefileRules'),
@@ -71,10 +74,11 @@ const triggerMcpServers = (fired, session) => fired.flatMap((action) => action.m
 
 const prependNotesWithProvenance = async (fired, session, prompt, { preview = false, context = sessionContext(session) } = {}) => {
   const notes = await Promise.all(fired.map(async action => {
+    if (action.sections) return action.sections(session, context, prompt, { preview })
     const note = await (preview ? action.preview?.(session, context) : action.prepend?.(session, context))
     return note ? { ...provenance.section('system', 'Harness trigger instructions', note), promptId: action.id } : null
   }))
-  return provenance.prepend(notes.filter(Boolean), prompt)
+  return provenance.prepend(notes.flat().filter(Boolean), prompt)
 }
 
 const prependNotes = async (fired, session, text) =>
