@@ -10,6 +10,7 @@ const defaults = value => ({ enabled: true, alwaysInclude: false, aliases: [], k
     .filter(key => value[key] !== undefined).map(key => [key, value[key]])) })
 const builtins = () => [
   { id: 'harness:vision', name: 'vision', label: 'Vision MCP', aliases: ['vision'], alwaysInclude: true,
+    description: 'Discover, read, create, and edit persistent vision and current-status documents for the authenticated session workspace.',
     dynamic: 'run', requirements: ['HARNESS_MCP_URL', 'active authenticated workspace session'], available: Boolean(config.harnessMcpUrl) },
   { id: 'harness:operations', name: 'harness_mcp', label: 'Harness workspace operations', aliases: ['harness_mcp'],
     promptTriggers: ['newWorkspace'], alwaysInclude: false, dynamic: 'run',

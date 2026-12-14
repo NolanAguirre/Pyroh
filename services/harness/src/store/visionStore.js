@@ -16,6 +16,9 @@ const createVisionStore = () => {
       throw error(400, 'Arguments must be an object')
     }
     if (Reflect.ownKeys(args).some((key) => !allowed.includes(key))) throw error(400, 'Unknown argument')
+    if (Object.values(Object.getOwnPropertyDescriptors(args)).some((descriptor) => !Object.hasOwn(descriptor, 'value'))) {
+      throw error(400, 'Arguments must contain plain values')
+    }
     if (!Object.hasOwn(args, 'document') || !documents.includes(args.document)) {
       throw error(400, 'document must be vision or current-status')
     }
@@ -47,7 +50,19 @@ const createVisionStore = () => {
     try {
       // The configured root is trusted. Every child lookup stays anchored to an
       // open directory, so replacing a path with a symlink cannot redirect I/O.
-      if (create) fs.mkdirSync(root, { recursive: true, mode: 0o700 })
+      if (create) {
+        const firstCreated = fs.mkdirSync(root, { recursive: true, mode: 0o700 })
+        if (firstCreated) {
+          const lastParent = path.dirname(path.resolve(firstCreated))
+          let directory = path.resolve(root)
+          for (;;) {
+            const fd = fs.openSync(directory, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW)
+            try { fs.fsyncSync(fd) } finally { fs.closeSync(fd) }
+            if (directory === lastParent) break
+            directory = path.dirname(directory)
+          }
+        }
+      }
       const rootFd = openDirectory(root, false)
       if (rootFd === null) return action(null)
       descriptors.push(rootFd)
@@ -92,7 +107,9 @@ const createVisionStore = () => {
     }
     try {
       const stat = fs.fstatSync(fd)
-      if (!stat.isFile() || stat.nlink !== 1) throw error(400, 'Unsafe Vision document file')
+      // A crash between exclusive publication and temp cleanup can leave a
+      // second hard link to this complete record. It remains safe to read.
+      if (!stat.isFile()) throw error(400, 'Unsafe Vision document file')
       const record = JSON.parse(fs.readFileSync(fd, 'utf8'))
       if (!record || typeof record.content !== 'string' || !validRevision(record.revision)) {
         throw error(409, 'Invalid stored Vision document')
@@ -202,7 +219,7 @@ const createVisionStore = () => {
   const edit = (workspaceId, args) => {
     validateArgs(args, ['document', 'content', 'revision'])
     validateContent(args)
-    if (!Object.hasOwn(args, 'revision') || !validRevision(args.revision)) throw error(400, 'A valid revision is required')
+    if (!Object.hasOwn(args, 'revision') || typeof args.revision !== 'string' || !args.revision) throw error(400, 'A nonempty revision string is required')
     return withWorkspace(workspaceId, false, (storage) => {
       const record = load(storage, args.document)
       if (!record) throw error(404, 'Document does not exist')
