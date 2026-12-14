@@ -7,6 +7,7 @@ const HARNESS_DB_PATH = process.env.HARNESS_DB_PATH
 const HARNESS_MEMORY_URL = process.env.HARNESS_MEMORY_URL
 const HARNESS_MEMORY_TIMEOUT_MS = process.env.HARNESS_MEMORY_TIMEOUT_MS
 const HARNESS_MCP_URL = process.env.HARNESS_MCP_URL
+const HARNESS_FAL_MCP_URL = process.env.HARNESS_FAL_MCP_URL
 const HARNESS_WORKSPACE_PARENT = process.env.HARNESS_WORKSPACE_PARENT
 
 // Expand a leading `~` to the current user's home dir. Env-dir files are
@@ -92,6 +93,7 @@ interface HarnessConfiguration {
   memoryTimeoutMs: number
   devIdMcpUrl: string | null
   harnessMcpUrl: string | null
+  falMcpUrl: string | null
   publicUrl: string
 }
 
@@ -138,6 +140,8 @@ const config: HarnessConfiguration = {
   // mcpdevid base URL. Unset disables dev id allocation on prompts that ask for dev ids.
   devIdMcpUrl: (process.env.HARNESS_DEVID_MCP_URL || '').trim().replace(/\/+$/, '') || null,
   harnessMcpUrl: (HARNESS_MCP_URL || '').trim().replace(/\/+$/, '') || null,
+  // An empty override disables the local fal MCP registration.
+  falMcpUrl: (HARNESS_FAL_MCP_URL ?? 'http://localhost:6022/mcp').trim().replace(/\/+$/, '') || null,
   // Callbacks and MCP use nginx: Node fetch blocks the backend's port 6000.
   publicUrl: (process.env.HARNESS_PUBLIC_URL || '').trim().replace(/\/+$/, '') || 'http://localhost:6060',
 }

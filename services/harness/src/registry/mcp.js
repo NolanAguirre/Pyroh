@@ -9,6 +9,9 @@ const defaults = value => ({ enabled: true, alwaysInclude: false, aliases: [], k
   ...Object.fromEntries(['enabled', 'alwaysInclude', 'aliases', 'keywords', 'promptTriggers']
     .filter(key => value[key] !== undefined).map(key => [key, value[key]])) })
 const builtins = () => [
+  { id: 'harness:fal', name: 'harness_mcp_fal', label: 'fal image generation', aliases: ['fal'], alwaysInclude: false,
+    description: 'Find fal models and their input schemas, generate images with a chosen model, and retrieve job progress and normalized image results. Generation uses the fal service API key and is billable. Select fal for a session or include it with mcp_include.',
+    url: config.falMcpUrl, dynamic: null, requirements: ['local fal service', 'FAL_API_KEY or FAL_KEY for generation'], available: Boolean(config.falMcpUrl) },
   { id: 'harness:vision', name: 'vision', label: 'Vision MCP', aliases: ['vision'], alwaysInclude: true,
     description: 'Discover, read, create, and edit persistent vision and current-status documents for the authenticated session workspace.',
     dynamic: 'run', requirements: ['HARNESS_MCP_URL', 'active authenticated workspace session'], available: Boolean(config.harnessMcpUrl) },
