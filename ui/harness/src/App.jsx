@@ -25,6 +25,7 @@ import { DesktopLayout, MobileLayout, MOBILE_CHAT, MOBILE_JOBS, MOBILE_SESSIONS 
 import { createPanelComponents, EDITOR_PANEL, PANEL_CLOSE_PARAMS, PANEL_OPEN_PARAMS } from './components/AppPanels'
 import { restoreStoredWorkspace, selectionFromUrl, storeWorkspace, urlWithSelection } from './appUrl'
 import useWorkspaces from './useWorkspaces'
+import useProviders from './useProviders'
 import useWorkspaceSessions from './useWorkspaceSessions'
 import useRunningJobs, { ACTIVE_JOB } from './useRunningJobs'
 import useRegistry from './useRegistry'
@@ -66,7 +67,7 @@ const App = () => {
   const mobile = useMediaQuery(MOBILE_QUERY)
   const [mobilePane, setMobilePane] = useState(() => (activeId ? MOBILE_CHAT : MOBILE_SESSIONS))
   const showChat = () => setMobilePane(MOBILE_CHAT)
-  const [providers, setProviders] = useState([])
+  const providers = useProviders()
   const [jobsCollapsed, setJobsCollapsed] = useState(false)
   const [sessionSearchQuery, setSessionSearchQuery] = useState('')
   const [kanbanOpen, setKanbanOpen] = useState(false)
@@ -127,27 +128,6 @@ const App = () => {
   }, [go])
 
   const { workspaces, workspacesLoaded, putWorkspace, deleteWorkspace } = useWorkspaces()
-
-  // Retry until the backend answers; a failed first load (e.g. the server is
-  // still starting) used to leave the provider list empty for the whole visit.
-  useEffect(() => {
-    let cancelled = false
-    let timer = null
-    const load = (delay) => {
-      api
-        .getProviders()
-        .then(({ providers: list }) => { if (!cancelled) setProviders(list || []) })
-        .catch(() => {
-          if (cancelled) return
-          timer = setTimeout(() => load(Math.min(delay * 2, 10000)), delay)
-        })
-    }
-    load(1000)
-    return () => {
-      cancelled = true
-      clearTimeout(timer)
-    }
-  }, [])
 
   const { toolSettings, transcriptFontSize, changeTranscriptFontSize, maxSubagentDepth, changeMaxSubagentDepth, ttsSpeed, changeTtsSpeed, ttsMode, changeTtsMode, ttsVoice, ttsSpeakerId, changeTtsSelection, ttsSelectionSaving, audioAutoSubmit, changeAudioAutoSubmit, audioAutoSubmitSaving, settingsError } = useTranscriptFontSize()
   const hotkeySettings = useHotkeys()

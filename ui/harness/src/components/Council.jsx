@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button, DevScope } from 'component-library'
 import api from '../api'
+import useProviders, { loadProviders } from '../useProviders'
 import CouncilMemberSettings from './CouncilMemberSettings'
 import './Council.css'
 
@@ -11,7 +12,7 @@ const makeMember = (provider, id) => ({
 const statusLabel = (status) => status.replaceAll('_', ' ')
 
 const Council = ({ devId, workspace, onOpenSession }) => {
-  const [providers, setProviders] = useState([])
+  const providers = useProviders(workspace.id)
   const [configuration, setConfiguration] = useState(null)
   const [prompt, setPrompt] = useState('')
   const [runs, setRuns] = useState([])
@@ -37,12 +38,11 @@ const Council = ({ devId, workspace, onOpenSession }) => {
     setError('')
     Promise.all([
       api.getCouncilConfig(workspace.id, { signal: controller.signal }),
-      api.getProviders(workspace.id),
+      loadProviders(workspace.id),
       api.listCouncilRuns(workspace.id, { signal: controller.signal }),
     ]).then(([settings, available, history]) => {
       if (controller.signal.aborted) return
-      const implemented = available.providers.filter(provider => provider.implemented)
-      setProviders(available.providers)
+      const implemented = available.filter(provider => provider.implemented)
       setConfiguration({ ...settings.config, members: settings.config.members.length ? settings.config.members : [
         makeMember(implemented[0], 'member_1'), makeMember(implemented[1] || implemented[0], 'member_2'),
       ] })

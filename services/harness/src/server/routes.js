@@ -10,7 +10,6 @@ const uiSettings = require('../store/uiSettings')
 const { resolveWorkDir, listWorkDirs, renameWorkDir } = require('../store/workDir')
 const { streamSession } = require('./sse')
 const { readJsonAsync } = require('../store/jsonFile')
-const { listProviders } = require('../agents/driver')
 const registry = require('../registry')
 const prompts = require('../prompts')
 const { TRIGGERS, NEGATIVE_TRIGGERS } = require('../prompt/triggers')
@@ -100,21 +99,7 @@ const sendSessionList = async (req, res, workspaceId) => {
 
 const MODELS_FILE = path.join(__dirname, '..', 'agents', 'models.json')
 
-// Providers and their models from models.json, written at startup by
-// scripts/refresh-models.js. Unimplemented providers are reported as disabled.
-router.get('/providers', async (_req, res) => {
-  const models = await readJsonAsync(MODELS_FILE, {})
-  res.json({ providers: listProviders().map((id) => {
-    const implemented = require(`../agents/providers/${id}`).implemented !== false
-    const list = models[id] || []
-    return {
-      id,
-      implemented,
-      models: list,
-      error: implemented && !list.length ? 'No models listed; run make services.harness.models.refresh' : null,
-    }
-  }) })
-})
+router.get('/providers', require('../routes/getProviders'))
 
 // List directories under the configured base path so the UI can pick a work
 // dir. `path` (default = base) must resolve inside the base.

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Button, DropdownTypeahead, DropdownTypeaheadTrigger, DropdownTypeaheadMenu } from 'component-library'
 import api from '../api'
+import useProviders, { loadProviders } from '../useProviders'
 import ProviderPicker from '../common/ProviderPicker'
 import CodexSettings from './CodexSettings'
 import GrokSettings from './GrokSettings'
@@ -15,7 +16,7 @@ const CONTEXTS = [
 const SessionDefaultsSettings = () => {
   const [config, setConfig] = useState(null)
   const [editing, setEditing] = useState({})
-  const [providers, setProviders] = useState([])
+  const providers = useProviders()
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -26,11 +27,10 @@ const SessionDefaultsSettings = () => {
     let cancelled = false
     setLoading(true)
     setError('')
-    Promise.all([api.getSessionDefaults(), api.getProviders()])
-      .then(([defaults, catalog]) => {
+    Promise.all([api.getSessionDefaults(), loadProviders()])
+      .then(([defaults]) => {
         if (cancelled) return
         setConfig(defaults)
-        setProviders(catalog.providers)
       })
       .catch(err => { if (!cancelled) setError(err.message) })
       .finally(() => { if (!cancelled) setLoading(false) })

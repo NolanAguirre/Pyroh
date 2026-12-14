@@ -7,6 +7,7 @@ import {
   DevScope,
 } from 'component-library'
 import api from '../api'
+import useProviders from '../useProviders'
 import CodexSettings from './CodexSettings'
 import GrokSettings from './GrokSettings'
 import ClaudeSettings from './ClaudeSettings'
@@ -15,7 +16,7 @@ import { DEFAULT_PROVIDER, DEFAULT_CODEX_SETTINGS, DEFAULT_GROK_SETTINGS, DEFAUL
 
 const NewSessionForm = ({
   devId,
-  providers = [],
+  providers: initialProviders = [],
   workspace,
   workspaces,
   defaults = {},
@@ -46,6 +47,7 @@ const NewSessionForm = ({
   const submissionLock = useRef(false)
 
   const selectedWorkspace = workspaces?.find((item) => item.id === workspaceId) || workspace
+  const providers = useProviders(selectedWorkspace?.id, initialProviders)
   const workspaceOptions = (workspaces || []).map((item) => ({ value: item.id, displayValue: item.name }))
   const defaultsMachine = api.machineOf(selectedWorkspace?.id)
   const defaultsReady = loadedDefaults?.machine === defaultsMachine && loadedDefaults?.attempt === defaultsAttempt

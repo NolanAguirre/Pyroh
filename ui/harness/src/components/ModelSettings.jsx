@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button } from 'component-library'
 import api from '../api/index.js'
+import useProviders, { loadProviders } from '../useProviders'
 import ModelSettingTarget, { getModelSettingTargetError } from '../common/ModelSettingTarget'
 import '../styles/model-settings.css'
 
@@ -19,7 +20,7 @@ const describeTarget = (target, providers) => {
 
 const ModelSettings = ({ workspaceId }) => {
   const [config, setConfig] = useState(null)
-  const [providers, setProviders] = useState([])
+  const providers = useProviders(workspaceId)
   const [changes, setChanges] = useState({})
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -37,11 +38,10 @@ const ModelSettings = ({ workspaceId }) => {
     setSaved(false)
     setSaving(false)
     setError('')
-    Promise.all([api.getModelSettings(workspaceId, { signal: controller.signal }), api.getProviders(workspaceId)])
-      .then(([body, catalog]) => {
+    Promise.all([api.getModelSettings(workspaceId, { signal: controller.signal }), loadProviders(workspaceId)])
+      .then(([body]) => {
         if (controller.signal.aborted) return
         setConfig(body)
-        setProviders(catalog.providers || [])
       })
       .catch(err => { if (!controller.signal.aborted) setError(err.message || String(err)) })
       .finally(() => { if (!controller.signal.aborted) setLoading(false) })

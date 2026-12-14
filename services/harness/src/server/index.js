@@ -6,7 +6,7 @@ const routes = require('./routes')
 const analyticsRoutes = require('./analyticsRoutes')
 const { startMaintenance } = require('./maintenance')
 const { UPLOAD_JSON_LIMIT } = require('../store/imageStore')
-const { refreshModels } = require('../../scripts/refresh-models')
+const { refreshModels } = require('../agents/modelCatalog')
 
 const createApp = () => {
   const app = express()
