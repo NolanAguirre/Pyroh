@@ -24,11 +24,11 @@ const workflowMode = (session) => {
   if (!session?.mode) return null
   if (['agent', 'ask', 'plan'].includes(session.mode)) return null
   const entry = registry.findMode(registry.sessionWorkspace(session), session.mode)
-  return entry?.pipeline ? entry : null
+  return entry?.pipeline || entry?.workflow ? entry : null
 }
 
-const isWorkflowResume = (session) => Boolean(session?.currentStep &&
-  session.currentStep !== 'done' && (session.workflowPlugin || workflowMode(session)))
+const isWorkflowResume = (session) => Boolean(session?.workflowPending || (session?.currentStep &&
+  session.currentStep !== 'done' && (session.workflowPlugin || workflowMode(session))))
 
 const replyMode = (session) => session?.mode && !session.workflowPlugin && !workflowMode(session)
   ? session.mode : 'agent'
@@ -145,19 +145,21 @@ const spawnWorkflow = (sessionId, { mode, resume = false, prompt, promptProvenan
     if (session.status === 'queued') throw Object.assign(new Error('session is queued'), { status: 409 })
     mode ||= session.mode
     const entry = registry.requireMode(registry.sessionWorkspace(session), mode, { provider: session.provider })
-    if (!entry.pipeline) throw Object.assign(new Error(`${mode} is not a workflow`), { status: 400 })
+    if (!entry.pipeline && !entry.workflow) throw Object.assign(new Error(`${mode} is not a workflow`), { status: 400 })
     if (resume) registry.assertCompatiblePlugin(session.workflowPlugin, entry)
-    if (!resume && !prompt?.trim()) throw Object.assign(new Error('prompt is required'), { status: 400 })
-    if (prompt) {
+    if (entry.workflow) require('./pluginWorkflow').prepare(session, entry, { resume, prompt, promptProvenance, ...target })
+    if (!entry.workflow && !resume && !prompt?.trim()) throw Object.assign(new Error('prompt is required'), { status: 400 })
+    if (!entry.workflow && prompt) {
       sessionStore.writeSourcePlan(sessionId, prompt, config.writeDir)
       sessionStore.updateSession(sessionId, { sourcePlanProvenance: require('../prompt/provenance').supplied(prompt, promptProvenance) }, config.writeDir)
     }
     require('fs').rmSync(paths.controlFile(sessionId, config.writeDir), { force: true })
     const args = ['workflow', sessionId, '--mode', mode]
+    if (entry.workflow) args.push('--prepared')
     if (resume) args.push('--resume')
     sessionStore.updateSession(sessionId, {
       mode, status: 'running', workflowPlugin: registry.turnDescriptor(entry),
-      ...(!resume ? { currentPhase: null, currentStep: null, totalPhases: null, workflowTarget: targetOptions(target) } : {}),
+      ...(!entry.workflow && !resume ? { currentPhase: null, currentStep: null, totalPhases: null, workflowTarget: targetOptions(target) } : {}),
     }, config.writeDir)
     const pid = requestSpawn(args, lock)
     if (chatInteractionStore.isUserMessage({ prompt, promptProvenance })) chatInteractionStore.recordUser(sessionId, Date.now(), config.writeDir)
@@ -417,8 +419,15 @@ const run = async (sessionId, input = {}) => {
   const workspace = registry.sessionWorkspace(source)
   const harness = workspace ? registry.makeHarnessApi(workspace, source) : undefined
   const entry = registry.requireMode(workspace, mode, { harness, provider: source.provider })
-  if (images.length && (entry.pipeline || (entry.launch && !['fork', 'transfer'].includes(mode)))) {
+  if (images.length && (entry.pipeline || entry.workflow || entry.createRuntime || (entry.launch && !['fork', 'transfer'].includes(mode)))) {
     throw Object.assign(new Error(`Image attachments are not supported in ${mode} mode`), { status: 400 })
+  }
+  if (entry.createRuntime) {
+    if (!harness) throw Object.assign(new Error(`${mode}: plugin modes need a workspace`), { status: 400 })
+    if (runAfterSessionId) throw Object.assign(new Error(`${mode} cannot be scheduled with run after`), { status: 400 })
+    const runtime = require('./pluginRuntime').resolveRuntime(workspace, mode, { provider: source.provider })
+    if (!runtime.launch) throw Object.assign(new Error(`${mode}: runtime does not support launch`), { status: 400 })
+    return runtime.launch(pluginContext(source, source, harness, { ...options, mode }), harness)
   }
   if (entry.cycle) {
     // The host runs the mode's cycles for the whole workspace. This session only starts them.
@@ -442,7 +451,7 @@ const run = async (sessionId, input = {}) => {
     const plugin = entry.kind === 'plugin' ? lastPluginRun(sessionId, mode) || registry.turnDescriptor(entry) : undefined
     return spawnRun(sessionId, 'run', { mode, ...resumeInput(source, mode, prompt, promptProvenance), images, plugin })
   }
-  if (entry.pipeline) return spawnWorkflow(sessionId, { mode, prompt, promptProvenance, ...targetOptions(options) })
+  if (entry.pipeline || entry.workflow) return spawnWorkflow(sessionId, { mode, prompt, promptProvenance, ...targetOptions(options) })
   if (entry.kind === 'plugin') {
     if (!harness) throw Object.assign(new Error(`${mode}: plugin modes need a workspace`), { status: 400 })
     return runPlugin(source, entry, harness, { ...options, mode })

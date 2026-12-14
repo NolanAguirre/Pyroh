@@ -1,4 +1,5 @@
 import type { HarnessApi, Session, SessionOptions, Workspace } from '../sdk'
+import { record, validateJson, validateSavedDescriptor } from '../sdk'
 const config = require('../config')
 const workspaceStore = require('../store/workspaceStore')
 const { tersePrompt, askPrompt } = require('../agents/modes')
@@ -72,8 +73,63 @@ export const makeHarnessApi = (workspace: Workspace, source?: Session): HarnessA
     }
   }
 
+  const patchRecord = (patch: unknown, immutable: string[]): Record<string, unknown> => {
+    const value = record(patch, 'storage patch')
+    validateJson(value, 'storage patch')
+    for (const key of immutable) if (Object.hasOwn(value, key)) throw new Error(`storage patch cannot change ${key}`)
+    return value
+  }
+  const store = () => require('../store/sessionStore')
+
   return {
     workspace,
+    workflows: {
+      runTurn: ({ parentSessionId, parentRunId, ...options }) => {
+        const parent = loadSession(parentSessionId)
+        const run = inspectRun(parentSessionId, parentRunId)
+        if (run.endedAt) throw Object.assign(new Error('workflow parent run has ended'), { status: 409 })
+        if (!['agent', 'ask', 'plan'].includes(options.mode)) throw new Error('workflow turns require a core mode')
+        return require('../harness/workflow').runWorkflowTurn({ ...options, parent, parentRunId })
+      },
+      stopChildren: (sessionId, runId) => {
+        inspectRun(sessionId, runId)
+        require('../harness/delegation').stopChildren(sessionId, runId)
+      },
+      state: {
+        read: (sessionId) => (loadSession(sessionId).workflowState || {}) as Record<string, import('../sdk').JsonValue>,
+        update: (sessionId, patch) => {
+          const session = loadSession(sessionId)
+          const state = { ...(session.workflowState as object || {}), ...patchRecord(patch, []) }
+          store().updateSession(sessionId, { workflowState: state }, config.writeDir)
+          return state as Record<string, import('../sdk').JsonValue>
+        },
+      },
+    },
+    storage: {
+      updateSession: (sessionId, patch) => {
+        loadSession(sessionId)
+        const immutable = ['id', 'workspaceId', 'cwd', 'parentSessionId', 'parentRunId', 'rootSessionId', 'childKind', 'workflowPlugin']
+        return store().updateSession(sessionId, patchRecord(patch, immutable), config.writeDir)
+      },
+      createRun: (sessionId, options) => {
+        const session = loadSession(sessionId)
+        const entry = require('../registry').requireMode(workspace, options.mode, { provider: session.provider })
+        if (options.plugin) {
+          validateSavedDescriptor(options.plugin)
+          if (options.plugin.id !== entry.id) throw new Error('run plugin does not match mode')
+          require('../registry').assertCompatiblePlugin(options.plugin, entry)
+        }
+        return store().createRun(sessionId, options, config.writeDir)
+      },
+      updateRun: (sessionId, runId, patch) => {
+        inspectRun(sessionId, runId)
+        return store().updateRun(sessionId, runId, patchRecord(patch, ['id', 'sessionId', 'plugin']), config.writeDir)
+      },
+      appendEvent: (sessionId, event) => {
+        loadSession(sessionId)
+        require('../store/eventLog').append(sessionId, patchRecord(event, []), config.writeDir)
+      },
+    },
     capabilities: { memory: Boolean(config.memoryMcpUrl) },
     prompts: {
       terse: tersePrompt(undefined, { workspace }), ask: askPrompt(undefined, { workspace }),

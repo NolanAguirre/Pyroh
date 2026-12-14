@@ -34,7 +34,7 @@ const start = async () => {
   const app = createApp()
   const stopLifecycle = require('./sse').startLifecycle()
   const stopCouncil = require('../council').startLifecycle()
-  const stopVisionMode = require('../visionMode').startLifecycle()
+  const stopPluginRuntimes = require('../harness/pluginRuntime').startLifecycle()
   let stopMaintenance = () => {}
   const server = app.listen(config.port, config.host, (err) => {
     if (err) throw err
@@ -48,7 +48,7 @@ const start = async () => {
     })
   })
   const stop = () => {
-    stopVisionMode()
+    stopPluginRuntimes().catch(err => process.stderr.write(`Plugin runtime shutdown: ${err.message}\n`))
     stopCouncil()
     stopLifecycle().catch(err => process.stderr.write(`SSE lifecycle shutdown: ${err.message}\n`))
     stopMaintenance()
@@ -59,7 +59,7 @@ const start = async () => {
   process.once('SIGTERM', stop)
   process.once('exit', () => stopMaintenance())
   server.once('close', () => {
-    stopVisionMode()
+    stopPluginRuntimes().catch(err => process.stderr.write(`Plugin runtime shutdown: ${err.message}\n`))
     stopCouncil()
     stopLifecycle().catch(err => process.stderr.write(`SSE lifecycle shutdown: ${err.message}\n`))
     stopMaintenance()

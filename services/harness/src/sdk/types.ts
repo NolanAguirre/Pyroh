@@ -127,6 +127,61 @@ export interface PluginContext {
   promptProvenance?: PromptProvenance | null
   options: RunOptions
 }
+// Workflow code owns ordering, prompts, artifacts and checkpoint interpretation.
+// prepare runs synchronously under the session lock before daemon handoff.
+export interface WorkflowPreparation extends PluginContext {
+  mode: string
+  resume: boolean
+}
+export interface WorkflowExecution extends WorkflowPreparation {
+  runId: string
+  signal: AbortSignal
+}
+export interface PluginWorkflow {
+  prepare?: (ctx: WorkflowPreparation, api: HarnessApi) => void
+  execute: (ctx: WorkflowExecution, api: HarnessApi) => MaybePromise<void>
+}
+export interface WorkflowTurnOptions {
+  parentSessionId: string
+  parentRunId: string
+  mode: CoreMode
+  // Registry-qualified model setting, e.g. decompose:plan.
+  modelSetting?: string
+  target?: SessionOptions
+  prompt: string
+  promptProvenance?: PromptProvenance | null
+  name?: string
+  workflow?: Record<string, JsonValue>
+  outputSchema?: Record<string, JsonValue>
+  signal?: AbortSignal
+  onPrepared?: (session: Session, run: RunResult) => void
+}
+export interface RuntimeOperationContext {
+  workspace: Workspace
+  mode: string
+  api: HarnessApi
+}
+// One instance per registered mode/source per process. No instance is created
+// while loading registry modules. Recovery must authorize each saved run via
+// host.assertMode(workspaceId, savedDescriptor, provider).
+export interface PluginRuntimeHost {
+  writeDir: string
+  mode: string
+  descriptor: SavedModeDescriptor
+  workspaces: {
+    list(): Workspace[]
+    inspect(workspaceId: string): Workspace
+  }
+  api(workspaceId: string, sourceSessionId?: string): HarnessApi
+  assertMode(workspaceId: string, saved?: SavedModeDescriptor | null, provider?: string): SavedModeDescriptor
+  log(message: string): void
+}
+export interface PluginRuntime {
+  launch?: (ctx: PluginContext, api: HarnessApi) => MaybePromise<RunHandle>
+  // Synchronous startup returns an optional shutdown callback. Shutdown may await cleanup.
+  startLifecycle?: () => void | (() => MaybePromise<void>)
+  operations?: Record<string, (ctx: RuntimeOperationContext, input: unknown) => unknown>
+}
 export interface PipelineStep {
   id: string
   modelSetting?: string
@@ -190,6 +245,8 @@ export interface PluginMode extends ModeBehavior {
   buildPrompt?: ((ctx: PluginContext, api: HarnessApi) => MaybePromise<string | PromptDocument>) | null
   onComplete?: ((ctx: PluginContext, result: RunResult, api: HarnessApi) => MaybePromise<void | { continuation: SessionRun }>) | null
   launch?: ((ctx: PluginContext, api: HarnessApi) => MaybePromise<RunHandle>) | null
+  workflow?: PluginWorkflow
+  createRuntime?: (host: PluginRuntimeHost) => PluginRuntime
   pipeline?: PhasePipeline
   // Cannot be combined with pipeline or launch.
   cycle?: VisionCycle
@@ -310,6 +367,26 @@ export interface HarnessApi {
   }
   transcripts: { describe(sessionId: string, format: 'directories' | 'files'): string }
   capabilities: { memory: boolean }
+  workflows: {
+    runTurn(options: WorkflowTurnOptions): Promise<RunResult>
+    stopChildren(sessionId: string, runId: string): void
+    state: {
+      read(sessionId: string): Record<string, JsonValue>
+      update(sessionId: string, patch: Record<string, JsonValue>): Record<string, JsonValue>
+    }
+  }
+  // Workspace-scoped durable primitives. Session identity and provenance are immutable.
+  storage: {
+    updateSession(sessionId: string, patch: Record<string, JsonValue>): Session
+    createRun(sessionId: string, options: {
+      mode: string
+      prompt: string
+      plugin?: SavedModeDescriptor
+      promptProvenance?: PromptProvenance | null
+    }): RunResult
+    updateRun(sessionId: string, runId: string, patch: Record<string, JsonValue>): RunResult
+    appendEvent(sessionId: string, event: Record<string, JsonValue>): void
+  }
   runs: {
     inspect(sessionId: string, runId: string): RunResult
     await(sessionId: string, runId: string, options?: { signal?: AbortSignal; timeoutMs?: number }): Promise<RunResult>

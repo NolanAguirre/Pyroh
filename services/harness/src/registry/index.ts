@@ -198,8 +198,8 @@ const withoutFunctions = (value: unknown): unknown => {
   return value
 }
 export const describeMode = (entry: ModeEntry): unknown => {
-  const { buildPrompt: _build, instructions, onComplete: _complete, launch: _launch, turnOverrides: _overrides, ...mode } = entry
-  return withoutFunctions({ ...mode, instructions: typeof instructions === 'string' ? instructions : instructions ? '(function)' : null })
+  const { buildPrompt: _build, instructions, onComplete: _complete, launch: _launch, createRuntime: _runtime, workflow: _workflow, turnOverrides: _overrides, ...mode } = entry
+  return withoutFunctions({ ...mode, ...(entry.workflow ? { workflow: true } : {}), ...(entry.createRuntime ? { runtime: true } : {}), instructions: typeof instructions === 'string' ? instructions : instructions ? '(function)' : null })
 }
 export const onSurface = (entry: { surfaces?: readonly string[] } | null | undefined, surface: ModeSurface): boolean =>
   (entry?.surfaces || ['session']).includes(surface)

@@ -67,7 +67,7 @@ export const modeDefaults = (raw: ModeInput): ModeEntry => {
     instructions: null, buildPrompt: null, onComplete: null,
     ...inherited, ...mode,
     base: mode.base || 'agent',
-    kind: mode.pipeline ? 'workflow' : mode.kind || 'plugin',
+    kind: (mode.pipeline || mode.workflow) ? 'workflow' : mode.kind || 'plugin',
     tools: [...new Set([...(inherited.tools || []), ...(mode.tools || [])])],
     surfaces: [...new Set<ModeSurface>(mode.surfaces || ['session'])],
     label,
@@ -92,7 +92,7 @@ export const normalizeMode = (value: unknown, { reserved = new Set<string>(), se
   if (mode.tools !== undefined) turnOverrides.tools = [...new Set(mode.tools)]
   if (mode.instructions !== undefined) turnOverrides.instructions = mode.instructions
   return modeDefaults({
-    ...mode, base: mode.base || 'agent', kind: mode.pipeline ? 'workflow' : 'plugin', turnOverrides,
+    ...mode, base: mode.base || 'agent', kind: (mode.pipeline || mode.workflow) ? 'workflow' : 'plugin', turnOverrides,
     ...(mode.modelSetting !== undefined ? { modelSetting: modelSettingId(mode.modelSetting) } : {}),
     ...(pipeline ? { pipeline } : {}),
     tools: [...new Set(mode.tools || [])],

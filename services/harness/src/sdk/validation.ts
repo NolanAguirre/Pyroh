@@ -159,7 +159,7 @@ export const validateCycle = (value: unknown): VisionCycle => {
   if (input.title !== undefined && typeof input.title !== 'function') throw validationError('cycle.title must be a function')
   return value as VisionCycle
 }
-const validateJson = (value: unknown, name: string, seen = new Set<object>()): void => {
+export const validateJson = (value: unknown, name: string, seen = new Set<object>()): void => {
   if (value === null || typeof value === 'string' || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))) return
   if (typeof value !== 'object' || !value || seen.has(value)) throw validationError(`${name} must contain JSON values`)
   seen.add(value)
@@ -195,8 +195,17 @@ export const validateMode = (value: unknown): PluginMode => {
     throw validationError(`${input.id}: surfaces must be a nonempty array of ${MODE_SURFACES.join(', ')}`)
   }
   if (input.instructions != null && typeof input.instructions !== 'string' && typeof input.instructions !== 'function') throw validationError(`${input.id}: instructions must be a string or function`)
-  for (const key of ['buildPrompt', 'onComplete', 'launch']) {
+  for (const key of ['buildPrompt', 'onComplete', 'launch', 'createRuntime']) {
     if (input[key] != null && typeof input[key] !== 'function') throw validationError(`${input.id}: ${key} must be a function`)
+  }
+  if (input.workflow !== undefined) {
+    const workflow = record(input.workflow, 'workflow')
+    for (const key of Object.keys(workflow)) if (!['prepare', 'execute'].includes(key)) throw validationError(`unknown workflow field: ${key}`)
+    if (typeof workflow.execute !== 'function') throw validationError('workflow.execute must be a function')
+    if (workflow.prepare !== undefined && typeof workflow.prepare !== 'function') throw validationError('workflow.prepare must be a function')
+  }
+  if ([input.workflow, input.createRuntime, input.pipeline, input.cycle, input.launch].filter(Boolean).length > 1) {
+    throw validationError(`${input.id}: workflow, createRuntime, pipeline, cycle and launch are mutually exclusive`)
   }
   if (input.pipeline !== undefined) validatePipeline(input.pipeline)
   if (input.pipeline && input.launch) throw validationError(`${input.id}: pipeline and launch cannot be combined`)
