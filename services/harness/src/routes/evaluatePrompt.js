@@ -7,7 +7,7 @@ const { sessionModel } = require('../prompt/context')
 const { evaluatePrompt } = require('../prompt/rewrite')
 const { highlightsFor } = require('../prompt/conditions')
 const { userPrompt } = require('../prompt/provenance')
-const { appliedPromptIds } = require('../prompt/inclusions')
+const { appliedPromptIds, appliedKanbanReferences } = require('../prompt/inclusions')
 const { actionsFromConditions, prependNotesWithProvenance } = require('../prompt/actions')
 const { INPUT_COMMANDS, parseInputCommand } = require('../prompt/triggers')
 
@@ -61,6 +61,7 @@ const evaluatePromptRoute = async (req, res) => {
       first,
       terse: Boolean(entry.terse),
       appliedPromptIds: spawning ? [] : appliedPromptIds(session, config.writeDir),
+      appliedKanbanReferences: spawning ? [] : appliedKanbanReferences(session, config.writeDir),
       textOnly: Array.isArray(entry.turnOverrides?.tools) && entry.turnOverrides.tools.length === 0,
       workspaceId: session.workspaceId,
       cwd: workspaceStore.resolveSessionCwd(session, config.writeDir),

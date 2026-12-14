@@ -19,6 +19,7 @@
 .PHONY: services.categorizer.bounce
 .PHONY: services.chat.bounce
 .PHONY: services.editor.bounce
+.PHONY: services.fal.help services.fal.install services.fal.start services.fal.bounce
 .PHONY: services.git.bounce
 .PHONY: services.harness.bounce
 .PHONY: services.kanban.bounce
@@ -31,6 +32,7 @@
 .PHONY: services.voice.bounce
 
 help: ## Show this help
+	@printf '%s\n' '  services.fal.{help,install,start,bounce}  Generic FAL proxy on localhost:6022'
 	@printf '%s\n' '  services.qwen4.{help,install,install.python,install.quant,install.model,start,consumer,package,deploy}  Background text API on port 6021; local auto-start disabled'
 	@printf '%s\n' '  infrastructure.qwen4.help        Remote qwen4 setup and packaging notes'
 	@printf '%s\n' '  services.harness-mcp.{help,install,start,bounce}  Harness built-in MCP tools on port 6020'
@@ -191,6 +193,9 @@ services.chat.bounce: ## Restart supervised chat app processes; reread configure
 
 services.editor.bounce: ## Restart supervised editor app processes; reread configured env
 	$(MAKE) -C services/editor bounce
+
+services.fal.help services.fal.install services.fal.start services.fal.bounce:
+	$(MAKE) -C services/fal $(patsubst services.fal.%,%,$@)
 
 services.git.bounce: ## Restart supervised git app processes; reread configured env
 	$(MAKE) -C services/git bounce
@@ -521,6 +526,7 @@ install: ## Install all services and UIs, including python venvs
 	$(MAKE) services.memory.install
 	$(MAKE) services.notepad.install
 	$(MAKE) services.chat.install
+	$(MAKE) services.fal.install
 	$(MAKE) services.mcpdevid.install
 	$(MAKE) services.harness-mcp.install
 	$(MAKE) ui.harness.install
@@ -542,6 +548,7 @@ install.js: ## Install only JS packages across all services and UIs
 	$(MAKE) services.memory.install
 	$(MAKE) services.notepad.install
 	$(MAKE) services.chat.install
+	$(MAKE) services.fal.install
 	$(MAKE) services.mcpdevid.install
 	$(MAKE) services.harness-mcp.install
 	$(MAKE) ui.harness.install

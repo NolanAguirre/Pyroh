@@ -1,13 +1,13 @@
 const config = require('../config')
 const prompts = require('../prompts')
 const { TEMPLATES } = require('../prompts/templates')
-const { TRIGGERS, NEGATIVE_TRIGGERS, inScope, hasNegativeTrigger } = require('./triggers')
+const { TRIGGERS, NEGATIVE_TRIGGERS, inScope, hasNegativeTrigger, findKanbanReferences } = require('./triggers')
 const overlays = require('../prompts/overlays')
 
-const matchesFor = (text, patterns = []) => patterns.flatMap(pattern => {
+const matchesFor = (text, patterns = [], accepts) => patterns.flatMap(pattern => {
   const flags = pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`
   return [...text.matchAll(new RegExp(pattern.source, flags))]
-    .filter(match => match[0])
+    .filter(match => match[0] && accepts?.(match) !== false)
     .map(match => ({ start: match.index, end: match.index + match[0].length }))
 })
 
@@ -19,7 +19,7 @@ const detectTriggers = (text, context = {}) => {
   if (typeof incoming !== 'string' || !incoming) return new Set()
   return new Set(TRIGGERS.filter(builtin => {
     const trigger = { ...builtin, ...overlay.triggers.get(builtin.id) }
-    if (!inScope(trigger, context) || !matchesFor(incoming, trigger.patterns).length) return false
+    if (!inScope(trigger, context) || !matchesFor(incoming, trigger.patterns, trigger.accepts).length) return false
     return trigger.excludePatterns === undefined
       ? !hasNegativeTrigger(incoming, trigger.id, context)
       : !matchesFor(incoming, trigger.excludePatterns).length
@@ -37,7 +37,7 @@ const triggerConditionExclusion = (id, text, context = {}, detected = detectTrig
   return null
 }
 
-const condition = ({ id, label, description, target, defaultOn, eligible, patterns }) => ({
+const condition = ({ id, label, description, target, defaultOn, eligible, patterns, accepts }) => ({
   id,
   evaluate: (text, context, detected) => {
     if (context.tokenOnly && target !== 'rewrite') return null
@@ -47,7 +47,7 @@ const condition = ({ id, label, description, target, defaultOn, eligible, patter
     const trigger = overlay.triggers.get(id)
     if (trigger?.scope && !inScope(trigger, matchContext)) return null
     const selectedPatterns = trigger?.patterns ?? patterns
-    const matches = matchesFor(text, selectedPatterns)
+    const matches = matchesFor(text, selectedPatterns, accepts)
     if (selectedPatterns && !matches.length) return null
     if (!overlay.enabled(id)) return {
       id, label, target, defaultOn, effect: 'excluded', description: 'Excluded by a prompt overlay', matches,
@@ -73,6 +73,12 @@ const condition = ({ id, label, description, target, defaultOn, eligible, patter
     if (target !== 'rewrite' && prompts.includeOnce(id, context.provider, context)
       && context.appliedPromptIds?.includes(id)) return {
       id, label, target, defaultOn, effect: 'excluded', description: 'Already included in this conversation', matches,
+    }
+    if (id === 'kanbanReferences' && prompts.includeOncePerReference(id, context.provider, context)) {
+      const references = findKanbanReferences(context.triggerText ?? text)
+      if (references.length && references.every(match => context.appliedKanbanReferences?.includes(match.referenceNumber))) return {
+        id, label, target, defaultOn, effect: 'excluded', description: 'These references are already included in this conversation', matches,
+      }
     }
     return { id, label, description, target, defaultOn, effect: 'applied', matches }
   },

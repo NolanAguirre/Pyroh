@@ -46,4 +46,38 @@ const appliedPromptIds = (session, writeDir, { fresh = false } = {}) => {
   return [...ids]
 }
 
-module.exports = { promptIds, appliedPromptIds }
+const kanbanReferenceNumbers = prompt => [...new Set((prompt?.sections || [])
+  .filter(part => part.kind === 'context' && part.promptId === 'kanbanReferences' && part.label === 'ticket'
+    && part.text.trim() && Number.isInteger(part.referenceNumber) && part.referenceNumber > 0)
+  .map(part => part.referenceNumber))]
+
+const appliedKanbanReferences = (session, writeDir, { fresh = false } = {}) => {
+  if (!session || (fresh && session.fork?.kind !== 'native')) return []
+  const saved = session.promptInclusions
+  if (saved?.provider === session.provider && saved.providerAgentId === session.providerAgentId
+    && Array.isArray(saved.kanbanReferences)) return saved.kanbanReferences
+  const references = new Set(session.fork?.kind === 'native'
+    && session.fork.sourceConfiguration?.provider === session.provider ? session.fork.appliedKanbanReferences || [] : [])
+  if (!session.providerAgentId) return [...references]
+  let raw
+  try { raw = fs.readFileSync(paths.eventsFile(session.id, writeDir), 'utf8') }
+  catch (error) {
+    if (error.code !== 'ENOENT') throw error
+    return [...references]
+  }
+  // Captures alone only prove an attempted send. Recover from acceptance
+  // receipts so failed sends and failed lookups never consume a reference.
+  for (const line of raw.split('\n')) {
+    if (!line.trim()) continue
+    let event
+    try { event = JSON.parse(line) } catch { continue }
+    if (event.type !== 'kanban_references_included' || event.provider !== session.provider
+      || event.providerAgentId !== session.providerAgentId || event.inherited) continue
+    for (const reference of event.references || []) {
+      if (Number.isInteger(reference) && reference > 0) references.add(reference)
+    }
+  }
+  return [...references]
+}
+
+module.exports = { promptIds, appliedPromptIds, kanbanReferenceNumbers, appliedKanbanReferences }

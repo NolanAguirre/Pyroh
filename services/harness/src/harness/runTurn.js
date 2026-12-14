@@ -10,7 +10,7 @@ const sessionStore = require('../store/sessionStore')
 const { rewritePromptWithProvenance } = require('../prompt/rewrite')
 const provenance = require('../prompt/provenance')
 const prompts = require('../prompts')
-const { promptIds, appliedPromptIds } = require('../prompt/inclusions')
+const { promptIds, appliedPromptIds, kanbanReferenceNumbers, appliedKanbanReferences } = require('../prompt/inclusions')
 const { sessionModel } = require('../prompt/context')
 const { actionsForPrompt, prependNotesWithProvenance } = require('../prompt/actions')
 const { detectTriggers, triggerConditionExclusion } = require('../prompt/conditions')
@@ -163,6 +163,7 @@ const runOneTurn = async ({
   const textOnly = !kanbanAssistant && Array.isArray(tools) && tools.length === 0
   // Each trigger declares whether it applies only to the first prompt or every message.
   const includedPromptIds = new Set(appliedPromptIds(session, writeDir, { fresh }))
+  const includedKanbanReferences = new Set(appliedKanbanReferences(session, writeDir, { fresh }))
   const triggerText = promptProvenance?.triggerText ?? promptProvenance?.originalText ?? prompt
   const triggerContext = { first, provider: session.provider, model: settings.model, mode: logicalMode,
     cwd: settings.cwd, workspaceId: session.workspaceId, messageType, triggerText }
@@ -179,6 +180,8 @@ const runOneTurn = async ({
   promptProvenance = provenance.assemble(sourcePrompt.sections.filter(part => !part.promptId || (
     !(includedPromptIds.has(part.promptId) && prompts.includeOnce(part.promptId, session.provider,
       { model: settings.model, mode: logicalMode }))
+    && !(part.promptId === 'kanbanReferences' && includedKanbanReferences.has(part.referenceNumber)
+      && prompts.includeOncePerReference(part.promptId, session.provider, { model: settings.model, mode: logicalMode }))
     && (isolatedPrompt || !triggerConditionExclusion(part.promptId, triggerText, triggerContext, detectedTriggers))
   )), { ...sourcePrompt, triggerText })
   prompt = promptProvenance.text
@@ -309,6 +312,7 @@ const runOneTurn = async ({
         await driver.create(named)
       }
       let providerAgentId = driver.providerAgentId()
+      if (session.providerAgentId && providerAgentId !== session.providerAgentId) includedKanbanReferences.clear()
       if ((nativeFork || internalConversation && session.providerAgentId) && providerAgentId !== session.providerAgentId) throw new Error('Persistent conversation resume returned a different provider thread')
       if (internalConversation) {
         if (!providerAgentId) throw new Error('Internal conversation has no durable provider thread identity')
@@ -318,11 +322,11 @@ const runOneTurn = async ({
       }
       configuration.settings = { ...configuration.settings, ...driver.resolvedSettings?.() }
       const promptContext = () => ({ delegationTools: discoveredTools.harness_agents, cwd: settings.cwd, workspaceId: session.workspaceId, internalRole: session.internalRole, baseMode: mode,
-        model: driver.resolvedSettings?.().model || configuration.settings.model || settings.model, mode: logicalMode, messageType, appliedPromptIds: [...includedPromptIds] })
+        model: driver.resolvedSettings?.().model || configuration.settings.model || settings.model, mode: logicalMode, messageType, appliedPromptIds: [...includedPromptIds], appliedKanbanReferences: [...includedKanbanReferences] })
       sessionStore.updateSession(session.id, { providerConfiguration: configuration }, writeDir)
       if (typeof onCreated === 'function') onCreated(providerAgentId)
       const saveInclusions = () => sessionStore.updateSession(session.id, {
-        promptInclusions: { provider: session.provider, providerAgentId, ids: [...includedPromptIds] },
+        promptInclusions: { provider: session.provider, providerAgentId, ids: [...includedPromptIds], kanbanReferences: [...includedKanbanReferences] },
       }, writeDir)
       saveInclusions()
 
@@ -343,11 +347,16 @@ const runOneTurn = async ({
       // Persist snapshots separately from totals so reconnects retain the latest
       // context size, including decreases after compaction, in every run mode.
       let pendingInclusions = []
+      let pendingKanbanReferences = []
       const commitInclusions = () => {
-        if (!pendingInclusions.length) return
+        if (!pendingInclusions.length && !pendingKanbanReferences.length) return
         for (const id of pendingInclusions) includedPromptIds.add(id)
         pendingInclusions = []
+        const references = pendingKanbanReferences
+        for (const reference of references) includedKanbanReferences.add(reference)
+        pendingKanbanReferences = []
         saveInclusions()
+        if (references.length) onEvent?.({ type: 'kanban_references_included', provider: session.provider, providerAgentId, references })
       }
       let deliveryAccepted = false
       const acceptDelivery = () => {
@@ -360,7 +369,10 @@ const runOneTurn = async ({
       const handleEvent = (event, collector = requestMetrics) => {
         if (event.type === 'provider_prompt') {
           pendingInclusions = promptIds(event)
-          providerAgentId = event.providerAgentId || driver.providerAgentId() || providerAgentId
+          pendingKanbanReferences = kanbanReferenceNumbers(event)
+          const nextProviderAgentId = event.providerAgentId || driver.providerAgentId() || providerAgentId
+          if (nextProviderAgentId !== providerAgentId) includedKanbanReferences.clear()
+          providerAgentId = nextProviderAgentId
         }
         if (['text', 'thinking', 'tool_call', 'question'].includes(event.type)) commitInclusions()
         if (['text', 'thinking', 'reasoning', 'tool_call', 'question'].includes(event.type)) acceptDelivery()
@@ -476,6 +488,7 @@ const runOneTurn = async ({
       let result
       while (true) {
         pendingInclusions = []
+        pendingKanbanReferences = []
         const segmentStart = Date.now()
         let sendPrompt = assembled
         if (needsHistory) {
@@ -567,6 +580,7 @@ const runOneTurn = async ({
         const sources = []
         const mcpSources = []
         const pendingPromptIds = new Set(includedPromptIds)
+        const pendingReferences = new Set(includedKanbanReferences)
         for (const steer of steers) {
           const automation = require('../store/promptAutomations').prepare(session.id, provenance.supplied(steer.text, { ...steer.promptProvenance,
             messageType: steer.promptProvenance?.messageType ?? 'user' }), writeDir)
@@ -574,7 +588,8 @@ const runOneTurn = async ({
           require('../store/promptAutomations').replayStart(source.promptAutomationId, session.id, runId, writeDir)
           if (!source.text.trim() && !steer.images?.length) continue
           const context = { ...promptContext(), terse, cwd: settings.cwd, messageType: source.messageType,
-            triggerText: source.triggerText ?? source.originalText ?? source.text, appliedPromptIds: [...pendingPromptIds] }
+            triggerText: source.triggerText ?? source.originalText ?? source.text, appliedPromptIds: [...pendingPromptIds],
+            appliedKanbanReferences: [...pendingReferences] }
           mcpSources.push({ text: source.text, context })
           const rewritten = await rewritePromptWithProvenance(source,
             { cwd: settings.cwd, first: false, provider: session.provider, workspaceId: session.workspaceId, textOnly, ...context, rewriteSpeech: true, signal })
@@ -584,6 +599,7 @@ const runOneTurn = async ({
             { context: { ...context, first: false, textOnly, provider: session.provider } })
           sources.push(prepared)
           for (const id of promptIds(prepared)) pendingPromptIds.add(id)
+          for (const reference of kanbanReferenceNumbers(prepared)) pendingReferences.add(reference)
         }
         if (!sources.length) break
         messageType = sources.some(source => source.messageType === 'user') ? 'user' : 'agent'

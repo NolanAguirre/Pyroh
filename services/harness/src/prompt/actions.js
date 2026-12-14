@@ -73,6 +73,11 @@ for (const [id, action] of Object.entries(actions)) action.id = id
 const triggerMcpServers = (fired, session) => fired.flatMap((action) => action.mcpServers?.(session) || [])
 
 const prependNotesWithProvenance = async (fired, session, prompt, { preview = false, context = sessionContext(session) } = {}) => {
+  if (prompts.includeOncePerReference('kanbanReferences', session.provider, context)) {
+    const included = new Set(context.appliedKanbanReferences || [])
+    prompt = provenance.assemble(prompt.sections.filter(part => part.promptId !== 'kanbanReferences'
+      || !included.has(part.referenceNumber)), prompt)
+  }
   const notes = await Promise.all(fired.map(async action => {
     if (action.sections) return action.sections(session, context, prompt, { preview })
     const note = await (preview ? action.preview?.(session, context) : action.prepend?.(session, context))
