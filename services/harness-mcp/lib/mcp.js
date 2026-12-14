@@ -3,7 +3,7 @@ const { availableTools, callTool } = require('./tools')
 const VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05']
 const invalidMessage = (message, scope) => !message || Array.isArray(message)
   || message.jsonrpc !== '2.0' || typeof message.method !== 'string'
-  || (scope === 'workspace' && message.id !== undefined && message.id !== null && !['string', 'number'].includes(typeof message.id))
+  || (['workspace', 'vision'].includes(scope) && message.id !== undefined && message.id !== null && !['string', 'number'].includes(typeof message.id))
 
 const createMcp = backend => {
   const handleMessage = async (message, token, scope, context) => {
@@ -13,7 +13,7 @@ const createMcp = backend => {
     const reply = result => ({ jsonrpc: '2.0', id: message.id, result })
     if (message.method === 'initialize') return reply({
       protocolVersion: VERSIONS.includes(message.params?.protocolVersion) ? message.params.protocolVersion : VERSIONS[0],
-      capabilities: { tools: {} }, serverInfo: { name: scope === 'agent' ? 'harness-agents' : 'harness-mcp', version: '1.0.0' },
+      capabilities: { tools: {} }, serverInfo: { name: scope === 'vision' ? 'vision' : scope === 'agent' ? 'harness-agents' : 'harness-mcp', version: '1.0.0' },
     })
     if (message.method === 'ping') return reply({})
     if (message.method === 'tools/list') return reply({ tools: availableTools(scope, context) })

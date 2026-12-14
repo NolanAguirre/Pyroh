@@ -17,6 +17,8 @@ const snapshot = (provider, settings, tools, extras = {}, definitions = {}) => (
     ? fingerprint(definitions.harness_agents || []) : null,
   workspaceDefinitions: tools.mcpServers?.some(server => server.name === 'harness_mcp')
     ? fingerprint(definitions.harness_mcp || []) : null,
+  visionDefinitions: tools.mcpServers?.some(server => server.name === 'vision')
+    ? fingerprint(definitions.vision || []) : null,
   ...extras,
 })
 
@@ -28,6 +30,7 @@ const compare = (source, current) => ({
   toolConfigurationChanged: source ? fingerprint({ ...source.tools, mcpServers: undefined }) !== fingerprint({ ...current.tools, mcpServers: undefined }) : null,
   delegationDefinitionsChanged: source ? source.delegationDefinitions !== current.delegationDefinitions : null,
   workspaceDefinitionsChanged: source ? source.workspaceDefinitions !== current.workspaceDefinitions : null,
+  visionDefinitionsChanged: source ? source.visionDefinitions !== current.visionDefinitions : null,
   // Providers do not expose their serialized cache prefix. Configuration changes
   // are evidence of possible prefix changes, not proof of a cache hit or miss.
   prefixImpact: 'unknown',

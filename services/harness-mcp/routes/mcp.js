@@ -6,7 +6,7 @@ const createMcpRoute = (scope = 'workspace') => {
   const mcp = createMcp(backend)
   return async (req, res) => {
     const { token } = req.params
-    if (!/^[a-f0-9]{64}$/.test(token)) return res.status(403).json({ error: `Invalid ${scope === 'agent' ? 'delegation' : 'workspace'} credential` })
+    if (!/^[a-f0-9]{64}$/.test(token)) return res.status(403).json({ error: `Invalid ${scope === 'agent' ? 'delegation' : scope} credential` })
     let context
     try { context = await backend.request(token, scope, 'authenticate') }
     catch (err) { return res.status(err.status === 403 ? 403 : 503).json({ error: err.message }) }

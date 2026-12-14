@@ -8,7 +8,7 @@ const createBackend = () => {
   const transport = base.protocol === 'https:' ? https : http
   // Use Node HTTP directly: fetch blocks Harness's default port 6000.
   const request = (token, scope, operation, args) => new Promise((resolve, reject) => {
-    if (!['agent', 'workspace'].includes(scope)) return reject(new Error('Invalid operation scope'))
+    if (!['agent', 'workspace', 'vision'].includes(scope)) return reject(new Error('Invalid operation scope'))
     const endpoint = new URL(`${config.harnessUrl}/api/internal/${scope}-operation`)
     const body = JSON.stringify({ operation, arguments: args })
     const req = transport.request(endpoint, {
@@ -31,7 +31,7 @@ const createBackend = () => {
     })
     // Agent operations retain their domain deadlines. Multi-step Kanban calls
     // can exceed 30 seconds, and an outer cutoff can hide a completed write.
-    const timeout = scope === 'workspace' || operation === 'authenticate'
+    const timeout = scope === 'workspace' || scope === 'vision' || operation === 'authenticate'
       ? setTimeout(() => req.destroy(new Error('Harness request timed out. The operation may have completed. Read current state before retrying writes, or reuse the same retryKey and arguments for retryable operations.')), 30000) : null
     req.on('close', () => { if (timeout) clearTimeout(timeout) })
     req.on('error', reject)

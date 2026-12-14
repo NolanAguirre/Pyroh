@@ -7,6 +7,7 @@ const createApp = () => {
   app.get('/health', require('./routes/health'))
   app.all('/mcp/dev-ids/:workspaceId{/:sessionId}', require('./routes/devIds'))
   app.all('/mcp/agents/:token', express.json({ limit: '4mb' }), require('./routes/agents'))
+  app.all('/mcp/vision/:token', express.json({ limit: '4mb', inflate: false }), require('./routes/vision'))
   app.all('/mcp/:token', express.json({ limit: '64kb', inflate: false }), createMcpRoute())
   app.use((err, _req, res, _next) => {
     const status = err.status || 500

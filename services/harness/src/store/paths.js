@@ -12,6 +12,15 @@ const promptsFile = (writeDir = config.writeDir) => path.join(writeDir, 'prompts
 
 const dictationFile = (writeDir = config.writeDir) => path.join(writeDir, 'dictation.json')
 
+const visionDir = (writeDir = config.writeDir) => path.join(writeDir, 'vision')
+
+const visionWorkspaceDir = (workspaceId, writeDir = config.writeDir) => {
+  if (typeof workspaceId !== 'string' || !workspaceId || /[^A-Za-z0-9_-]/.test(workspaceId)) {
+    throw Object.assign(new Error('Invalid workspaceId'), { status: 400 })
+  }
+  return path.join(visionDir(writeDir), workspaceId)
+}
+
 const tokenWasteIndexDir = (writeDir = config.writeDir) => path.join(writeDir, 'token-waste-runs')
 const runIndexDir = (writeDir = config.writeDir) => path.join(writeDir, 'run-index')
 const distributedStorageDir = (writeDir = config.writeDir) => path.join(writeDir, 'distributed', 'storage')
@@ -189,6 +198,8 @@ module.exports = {
   sessionDefaultsFile,
   promptsFile,
   dictationFile,
+  visionDir,
+  visionWorkspaceDir,
   tokenWasteIndexDir,
   runIndexDir,
   distributedStorageDir,

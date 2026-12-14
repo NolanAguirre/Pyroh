@@ -210,11 +210,12 @@ const runOneTurn = async ({
   // Saved names track removals. Legacy recovery maps them to canonical IDs once,
   // but saved URLs are never used to activate a service.
   const managedMcpNames = new Set([...(previousTools?.mcpServers || []), ...(inheritedConfiguration?.tools.mcpServers || [])]
-    .map(server => server.name).filter(name => ['harness_agents', 'harness_mcp', MEMORY_SERVER_NAME, 'mcpdevid'].includes(name) || name.startsWith('harness_mcp_')))
+    .map(server => server.name).filter(name => ['harness_agents', 'harness_mcp', 'vision', MEMORY_SERVER_NAME, 'mcpdevid'].includes(name) || name.startsWith('harness_mcp_')))
   for (const name of [...(previousTools?.removedMcpServers || []), ...(inheritedConfiguration?.tools.removedMcpServers || [])]) {
-    if (['harness_agents', 'harness_mcp', MEMORY_SERVER_NAME, 'mcpdevid'].includes(name) || name.startsWith('harness_mcp_')) managedMcpNames.add(name)
+    if (['harness_agents', 'harness_mcp', 'vision', MEMORY_SERVER_NAME, 'mcpdevid'].includes(name) || name.startsWith('harness_mcp_')) managedMcpNames.add(name)
   }
   let workspaceServer = null
+  let visionServer = null
   try {
     const agentServer = !textOnly && (kanbanAssistant || selectedMcp.ids.includes('harness:agents')) ? delegation.open(session, runId, mode, {
       delegationAllowed: eligible && delegation.canDelegate(delegationSession),
@@ -229,7 +230,17 @@ const runOneTurn = async ({
       workspaceServer = null
       return []
     }
-    const extraMcpServers = [...selectedMcp.servers, ...(agentServer ? [agentServer] : []), ...workspaceServers(selectedMcp)]
+    const visionServers = selection => {
+      if (!textOnly && selection.ids.includes('harness:vision')
+        && require('./visionAccess').availableFor({ ...session, baseMode: mode })) {
+        visionServer ||= delegation.openVision(session, runId, mode)
+        return [visionServer]
+      }
+      if (visionServer) delegation.revokeVision(session.id, runId)
+      visionServer = null
+      return []
+    }
+    const extraMcpServers = [...selectedMcp.servers, ...(agentServer ? [agentServer] : []), ...workspaceServers(selectedMcp), ...visionServers(selectedMcp)]
     if (managed && session.provider === 'grok') onEvent?.({ type: 'status', status: 'Native spawning cannot be fully blocked by Grok; harness-only delegation is instructed.' })
     const configuredTools = {
       ...(textOnly ? {} : driverTools({ askUser: readOnly ? undefined : askUser, harnessTools: allowedTools, session, extraMcpServers, selectedMcpIds: selectedMcp.ids })),
@@ -437,7 +448,7 @@ const runOneTurn = async ({
         const selection = selectMcp(text, context)
         const next = textOnly ? [] : driverTools({ askUser: readOnly ? undefined : askUser, harnessTools: allowedTools, session,
           selectedMcpIds: selection.ids,
-          extraMcpServers: [...selection.servers, ...(agentServer && (kanbanAssistant || selection.ids.includes('harness:agents')) ? [agentServer] : []), ...workspaceServers(selection)] }).mcpServers || []
+          extraMcpServers: [...selection.servers, ...(agentServer && (kanbanAssistant || selection.ids.includes('harness:agents')) ? [agentServer] : []), ...workspaceServers(selection), ...visionServers(selection)] }).mcpServers || []
         const nextDefinitions = await discoverHarnessTools(next)
         if (JSON.stringify(next) !== JSON.stringify(configuredTools.mcpServers)
           || JSON.stringify(nextDefinitions) !== JSON.stringify(discoveredTools)) {
@@ -612,7 +623,10 @@ const runOneTurn = async ({
       if (typeof onInflight === 'function') onInflight(null)
     }
   } finally {
-    if (runId) delegation.revokeWorkspace(session.id, runId)
+    if (runId) {
+      try { delegation.revokeWorkspace(session.id, runId) }
+      finally { delegation.revokeVision(session.id, runId) }
+    }
   }
 }
 
