@@ -27,19 +27,27 @@ const useSpeech = ({ conversationId, accountId, workspaceId, messages = emptyMes
     return result
   }, [messages, conversationId])
   const speech = useAudioSpeech({ synthesizeSpeech: api.synthesizeSpeech, resetKey: scope })
-  const saved = bookmarks.latest(scope, sources)
   const lastMessage = messages.at(-1)
   const lastSource = lastMessage ? sources.get(messageSpeechId(conversationId, lastMessage.id)) : null
+  const newestSourceId = lastSource?.sourceId
+  const saved = bookmarks.latest(scope, sources, newestSourceId)
 
-  useEffect(() => {
+  const syncBookmarks = () => {
     const run = runRef.current
-    if (run?.scope === scope && sources.get(run.sourceId)?.text !== run.text) {
-      run.invalid = true
+    if (run && (run.scope !== scope || run.newestSourceId !== newestSourceId
+      || sources.get(run.sourceId)?.text !== run.text)) {
+      const changed = run.scope === scope && sources.has(run.sourceId)
+        && !sources.get(run.sourceId)?.text.startsWith(run.text)
+      if (changed) run.invalid = true
       speech.stop()
-      bookmarks.remove(scope, run.sourceId)
+      if (changed) bookmarks.remove(scope, run.sourceId)
     }
     bookmarks.invalidate(scope, sources)
-  }, [scope, sources, bookmarks])
+  }
+
+  useEffect(() => {
+    syncBookmarks()
+  }, [scope, sources, newestSourceId, bookmarks])
 
   const readFrom = ({ sourceId, start, text } = {}) => {
     const canonical = sources.get(sourceId)
@@ -52,14 +60,14 @@ const useSpeech = ({ conversationId, accountId, workspaceId, messages = emptyMes
     // message identity and text above are required before using an unmapped source.
     const source = createSpeechSource(elements[0], sourceId, canonical.text)
     speech.stop()
-    const run = { scope, sourceId, text, start, invalid: false, timer: null, dirty: true }
+    const run = { scope, sourceId, newestSourceId, text, start, invalid: false, timer: null, dirty: true }
     runRef.current = run
 
     const flush = () => {
       clearTimeout(run.timer)
       run.timer = null
       if (!run.invalid && run.dirty) {
-        bookmarks.save({ scope: run.scope, sourceId: run.sourceId, text: run.text, start: run.start })
+        bookmarks.save({ scope: run.scope, sourceId: run.sourceId, newestSourceId: run.newestSourceId, text: run.text, start: run.start })
         run.dirty = false
       }
     }
@@ -89,16 +97,17 @@ const useSpeech = ({ conversationId, accountId, workspaceId, messages = emptyMes
   }
 
   const restart = () => {
+    syncBookmarks()
     const current = runRef.current
-    const source = current?.scope === scope && sources.get(current.sourceId)?.text === current.text
-      ? current : bookmarks.latest(scope, sources) || lastSource
+    const source = current || bookmarks.latest(scope, sources, newestSourceId) || lastSource
     if (source) return readFrom({ sourceId: source.sourceId, text: source.text, start: 0 })
     return false
   }
 
   const toggle = () => {
-    if (speech.active) return speech.paused ? speech.resume() : speech.pause()
-    const source = bookmarks.latest(scope, sources) || lastSource
+    syncBookmarks()
+    if (speech.active && runRef.current) return speech.paused ? speech.resume() : speech.pause()
+    const source = bookmarks.latest(scope, sources, newestSourceId) || lastSource
     if (source) return readFrom({ sourceId: source.sourceId, text: source.text, start: source.start ?? 0 })
     return false
   }
