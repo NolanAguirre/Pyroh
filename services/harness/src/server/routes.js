@@ -295,8 +295,8 @@ router.get('/prompts', async (req, res) => {
 router.put('/prompts/:id', (req, res) => {
   try {
     const { provider, model, mode } = promptQuery(req)
-    const { template, messageTypes, includeOnce, triggerConditions } = req.body || {}
-    res.json({ prompt: prompts.setOverride(req.params.id, template, provider, { model, mode }, messageTypes, includeOnce, triggerConditions) })
+    const { template, messageTypes, includeOnce, triggerConditions, includeOncePerReference } = req.body || {}
+    res.json({ prompt: prompts.setOverride(req.params.id, template, provider, { model, mode }, messageTypes, includeOnce, triggerConditions, includeOncePerReference) })
   } catch (err) {
     sendError(res, err)
   }

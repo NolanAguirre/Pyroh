@@ -15,3 +15,4 @@ v1.010.0 [v1.009.0] 2026-11-16T00:00:00Z nolan <nolan@nolan> # Allow moving task
 v1.011.0 [v1.010.0] 2026-11-17T00:00:00Z nolan <nolan@nolan> # Local file attachments on cards and epics
 v1.012.0 [v1.011.0] 2026-11-26T04:44:18Z nolan <nolan@nolan> # Indexed fuzzy card search with bounded snippets and board-safe parent context
 v1.013.0 [v1.012.0] 2026-12-02T00:00:00Z Nolan <nolan@localhost> # Transactional integration journal and durable plugin checkpoints
+v1.014.0 [v1.013.0] 2026-12-14T00:00:00Z Nolan <nolan@localhost> # Permanent human-readable card references

@@ -17,7 +17,11 @@ const listParentId = { ...parentId, description: parentId.description + ' Omit t
 const schema = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false })
 const paged = ' Defaults to 50, maximum 100. Pass next.offset with the same filters until next is null. Concurrent changes can shift pages.'
 const tool = (name, description, properties, required = []) => ({
-  name: `kanban_${name}`, description, inputSchema: schema(properties, required),
+  name: `kanban_${name}`,
+  description: ['list_items', 'get_item', 'get_epic', 'list_epics', 'search_items', 'create_item', 'update_item'].includes(name)
+    ? `${description} Card results include a stable referenceNumber and a spoken reference such as Harness 5. Use the UUID id for tool arguments.`
+    : description,
+  inputSchema: schema(properties, required),
 })
 const tools = [
   tool('get_workspace_kanban',

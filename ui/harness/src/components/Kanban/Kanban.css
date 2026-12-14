@@ -70,6 +70,7 @@
 .kanban__cards { display: grid; gap: 0.625rem; flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; align-content: start; grid-auto-rows: max-content; }
 .kanban__task-card { background: #3a4150; border: 0.0625rem solid #5a6374; border-radius: 0.5rem; box-shadow: 0 0.125rem 0.5rem #00000050; overflow: hidden; min-height: min-content; }
 .kanban__task-card:hover { border-color: #8ec0ff; }
+.kanban__task-card > .card-reference { padding: .625rem .875rem 0; color: #c5ccd6; }
 .kanban__card-content { display: grid; gap: 0.625rem; background: none; border: 0; text-align: left; padding: 0.9375rem 0.875rem 0.625rem; width: 100%; line-height: 1.45; overflow-wrap: anywhere; }
 .kanban__card-content > span { font-size: 1rem; font-weight: 550; color: #fff; }
 .kanban__card-content small { color: #c5ccd6; font-size: .875rem; white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }

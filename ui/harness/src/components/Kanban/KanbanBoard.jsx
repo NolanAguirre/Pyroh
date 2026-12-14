@@ -4,6 +4,8 @@ import { BOARDS_QUERY, archiveCard, mutate, moveCard, moveColumn, moveTask, move
 import TaskComments from './TaskComments'
 import TaskAttachments from './TaskAttachments'
 import CardRelationships from './CardRelationships'
+import CardReference from './CardReference'
+import { getCardLabel } from './cardReference'
 import CardAgentForm, { SpawnAgentButton } from './CardAgentForm'
 import EpicModeActions, { EpicRunNotice } from './EpicModeActions'
 import EpicExecution from './EpicExecution'
@@ -78,6 +80,7 @@ const Editor = ({ devId, user, editor, boards, hierarchy, busy, error, onSave, o
       if (!busy && !descriptionBlocked && title.trim() && validColumn) onSave({ title: title.trim(), description, columnId, parentId: parentId || null, epic: epicLocked || epic })
     }}>
       {editor.kind !== 'card' && <h2>{editor.item.id ? `Edit ${noun}` : `New ${noun}`}</h2>}
+      {editor.kind === 'card' && <CardReference card={editor.item} />}
       <fieldset disabled={busy}>
         <label className={editor.kind === 'card' ? 'kanban__editor-title' : undefined}>Title<DevScope id="ox3tq2n"><input autoFocus required maxLength={200} value={title} onChange={(event) => setTitle(event.target.value)} /></DevScope></label>
         {editor.kind === 'card' && <>
@@ -107,7 +110,7 @@ const Editor = ({ devId, user, editor, boards, hierarchy, busy, error, onSave, o
                   <label>Parent task<DevScope id="ticeqhr"><select value={parentId} onChange={(event) => setParentId(event.target.value)} aria-describedby="kanban-parent-help">
                     <option value="">No parent (root task)</option>
                     {unavailableParent && <option value={parentId} disabled>Current parent cannot be kept — remove it</option>}
-                    {parents.map((card) => <option key={card.id} value={card.id}>{card.title} · {card.boardTitle}{card.archivedAt ? ' · Archived' : ''}</option>)}
+                    {parents.map((card) => <option key={card.id} value={card.id}>{getCardLabel(card)} · {card.boardTitle}{card.archivedAt ? ' · Archived' : ''}</option>)}
                   </select></DevScope></label>
                   <p id="kanban-parent-help" className="kanban__advanced-hint">{children.length
                     ? 'This task has children. Remove or reassign them, including archived children, before choosing a parent.'
@@ -222,6 +225,7 @@ const ProjectMatrix = ({ devId, boards, hierarchy, busy, matchesCard, searching,
         <span className="kanban__matrix-card-count">{cards.length} cards</span>
         {!countOnly && cards.map((card) => <DevScope key={card.id} id="b9bhybr" state={{ card: card.id }}>
           <AttachmentDropCard cardId={card.id} busy={busy} className={`kanban__task-card ${dragged?.id === card.id ? 'kanban__dragging' : ''} ${dropTarget === card.id ? 'kanban__drop-before' : ''}`} {...getDragProps({ id: card.id, boardId: project.id, columnId: card.columnId, card })} onDragOver={(event) => dragOver(event, card.id, project.id)} onDrop={(event) => dropCard(event, project, column, card.id)}>
+            <CardReference card={card} />
             <DevScope id="20wmwyd">
               <button className="kanban__card-content" draggable={!busy} disabled={busy} onClick={() => onOpenCard(project.id, card)}><span>{card.title}</span>{card.description && <small>{card.description}</small>}<small>By {card.userByAuthorId?.name || 'Unknown author'}</small></button>
             </DevScope>
@@ -246,7 +250,7 @@ const BoardWorkspace = ({ devId, user, onSwitchUser, allBoards, scopedBoardId = 
   const { view } = route
   const [search, setSearch] = useState('')
   const query = search.trim().toLowerCase()
-  const matchesCard = (card) => !query || `${card.title}\n${card.description || ''}`.toLowerCase().includes(query)
+  const matchesCard = (card) => !query || `${getCardLabel(card)}\n${card.description || ''}`.toLowerCase().includes(query)
   const boards = allBoards.nodes
   const hierarchy = useMemo(() => createCardHierarchy(boards), [boards])
   const board = route.invalid ? null : route.boardId

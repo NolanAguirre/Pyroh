@@ -67,11 +67,13 @@ const PromptCard = ({ devId, prompt, triggerOptions = [], scope, scopeName, disa
   const applicableProviders = prompt.applicableProviders || []
   const activation = prompt.activation
   const messageTypes = selected.messageTypes ?? selected.defaultMessageTypes ?? []
+  const includeOncePerReference = Boolean(selected.includeOncePerReference ?? selected.defaultIncludeOncePerReference)
   const triggerConditions = selected.triggerConditions ?? { onlyWhen: [], excludeWhen: [] }
   const triggerNames = (ids) => ids.map(id => triggerOptions.find(trigger => trigger.id === id)?.label || id).join(', ')
   const dirty = draft != null && (
     draft.template !== selected.template ||
     draft.includeOnce !== Boolean(selected.includeOnce) ||
+    draft.includeOncePerReference !== includeOncePerReference ||
     ['user', 'agent'].some((type) => draft.messageTypes.includes(type) !== messageTypes.includes(type)) ||
     ['onlyWhen', 'excludeWhen'].some(key => draft.triggerConditions[key].length !== triggerConditions[key].length
       || draft.triggerConditions[key].some(id => !triggerConditions[key].includes(id)))
@@ -92,6 +94,7 @@ const PromptCard = ({ devId, prompt, triggerOptions = [], scope, scopeName, disa
   const edit = () => {
     onBusyChange(prompt.id, true)
     setDraft({ template: selected.template, messageTypes: [...messageTypes], includeOnce: Boolean(selected.includeOnce),
+      includeOncePerReference,
       triggerConditions: { onlyWhen: [...triggerConditions.onlyWhen], excludeWhen: [...triggerConditions.excludeWhen] } })
   }
   const cancel = () => {
@@ -114,13 +117,13 @@ const PromptCard = ({ devId, prompt, triggerOptions = [], scope, scopeName, disa
     }))
   }
 
-  const save = (template, targets, includeOnce, conditions) => {
+  const save = (template, targets, includeOnce, conditions, oncePerReference) => {
     if (saving || disabled || selected.pluginOverride) return
     onBusyChange(prompt.id, true)
     setSaving(true)
     setError(null)
     api
-      .updatePrompt(prompt.id, template, { provider, model, mode }, targets, includeOnce, conditions)
+      .updatePrompt(prompt.id, template, { provider, model, mode }, targets, includeOnce, conditions, oncePerReference)
       .then((data) => {
         if (!mounted.current) return
         onSaved(data.prompt)
@@ -157,6 +160,9 @@ const PromptCard = ({ devId, prompt, triggerOptions = [], scope, scopeName, disa
           {prompt.supportsIncludeOnce && <p className="hint">{selected.includeOnce
             ? 'Include once per conversation, on the first matching message.'
             : 'Include whenever the activation conditions match.'}</p>}
+          {prompt.supportsIncludeOncePerReference && <p className="hint">{includeOncePerReference
+            ? 'Include each item once per chat. New items can still be included later.'
+            : 'Include each item whenever it is referenced.'}</p>}
           <div className="registry__prompt-activation">
             <div className="registry__chips">
               <strong>Activation</strong>
@@ -235,6 +241,17 @@ const PromptCard = ({ devId, prompt, triggerOptions = [], scope, scopeName, disa
                         </DevScope>
                         <span className="hint">Applies on the first matching message, even after earlier messages.</span>
                       </div>}
+                      {prompt.supportsIncludeOncePerReference && <div className="registry__prompt-applicability">
+                        <DevScope id="kbpromptonce" state={{ checked: draft.includeOncePerReference }}>
+                          <CheckboxDisplay
+                            label="Include each item once per chat"
+                            checked={draft.includeOncePerReference}
+                            toggle={() => setDraft(current => ({ ...current, includeOncePerReference: !current.includeOncePerReference }))}
+                            disabled={saving || disabled}
+                          />
+                        </DevScope>
+                        <span className="hint">Skip items already included in this chat. New items can still be included later.</span>
+                      </div>}
                       {prompt.supportsTriggerConditions && <div className="registry__prompt-trigger-conditions column">
                         <strong>Detection conditions</strong>
                         <p className="hint">Select “Only include” to require any selected detection in the incoming message. Select “Exclude” to skip this prompt when any selected detection matches. Exclusions win. Existing activation, message targets, and include-once settings still apply. Leave both columns clear for normal behavior.</p>
@@ -280,7 +297,7 @@ const PromptCard = ({ devId, prompt, triggerOptions = [], scope, scopeName, disa
                         {saving ? 'Resetting…' : model ? 'Reset to inherited text and targets' : provider ? selected.builtIn ? 'Reset to built-in variant' : 'Reset to shared default' : 'Reset to built-in default'}
                       </Button>}
                     </> : <>
-                      <Button devId="r5c1v8y" size="sm" onClick={() => save(draft.template, draft.messageTypes, draft.includeOnce, prompt.supportsTriggerConditions ? draft.triggerConditions : undefined)} disabled={saving || disabled || (selected.edited && !dirty)}>
+                      <Button devId="r5c1v8y" size="sm" onClick={() => save(draft.template, draft.messageTypes, draft.includeOnce, prompt.supportsTriggerConditions ? draft.triggerConditions : undefined, prompt.supportsIncludeOncePerReference ? draft.includeOncePerReference : undefined)} disabled={saving || disabled || (selected.edited && !dirty)}>
                         {saving ? 'Saving…' : model ? 'Save model replacement' : provider ? 'Save provider version' : 'Save shared default'}
                       </Button>
                       <Button devId="r2n9b4x" variant="secondary" size="sm" onClick={cancel} disabled={saving}>Cancel</Button>

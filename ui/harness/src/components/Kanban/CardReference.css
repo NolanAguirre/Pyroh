@@ -1,0 +1,4 @@
+.card-reference { display: flex; align-items: center; gap: .375rem; font-size: .8125rem; font-weight: 400; line-height: 1.4; }
+.card-reference > span { white-space: nowrap; }
+.card-reference__copy { display: inline-flex; align-items: center; justify-content: center; padding: .25rem; border: 0; border-radius: .25rem; background: transparent; color: inherit; cursor: pointer; }
+.card-reference__copy:hover, .card-reference__copy:focus-visible { background: #ffffff1a; }

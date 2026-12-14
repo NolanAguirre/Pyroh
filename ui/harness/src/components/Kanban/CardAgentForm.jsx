@@ -2,6 +2,7 @@ import { useRef } from 'react'
 import { Button } from 'component-library'
 import api from '../../api'
 import NewSessionForm from '../NewSessionForm'
+import CardReference from './CardReference'
 
 const createTaskPrompt = ({ card, board, parent }, workspace) => {
   const context = {
@@ -62,6 +63,7 @@ const CardAgentForm = ({ card, workspace, providers, getSpawnContext, onStarted,
 
   if (card.epic) return <p role="alert">Epic execution is not supported. Spawn an agent for a non-epic task.</p>
   return <div role="dialog" aria-modal="true" aria-label={`Spawn agent for ${card.title}`}>
+    <CardReference card={card} />
     <p>{card.title}</p>
     <NewSessionForm devId="kbspawnform" workspace={workspace} providers={providers} title="Spawn agent" submitLabel="Spawn agent" afterCreate={afterCreate} reuseSessionOnRetry onBusyChange={onBusyChange} onCreated={onCreated} popup={popup} />
   </div>

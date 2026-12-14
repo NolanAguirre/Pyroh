@@ -7,6 +7,7 @@ import { toolkitTerminology } from './triggers/toolkitTerminology.js'
 import { bootstrapServices } from './triggers/bootstrapServices.js'
 import { javascriptConventions } from './triggers/javascriptConventions.js'
 import { newWorkspace } from './triggers/newWorkspace.js'
+import { kanbanReferences } from './triggers/kanbanReferences.js'
 
 // Keep command matching and help text together as the command list grows.
 export const INPUT_COMMANDS = [
@@ -64,7 +65,7 @@ export const parseInputCommand = (text) => {
 // scope: 'message' applies to every user message (prompts, follow-ups,
 // queued messages, steers, answers); 'first' only to the first prompt sent
 // to a new agent or subagent.
-export const TRIGGERS = [devIds, devIdPaths, sessionIdPaths, makefileRules, makefileConventions, toolkitTerminology, bootstrapServices, newWorkspace]
+export const TRIGGERS = [devIds, devIdPaths, sessionIdPaths, kanbanReferences, makefileRules, makefileConventions, toolkitTerminology, bootstrapServices, newWorkspace]
 
 export const inScope = (trigger, { first = true } = {}) => first || trigger.scope !== 'first'
 
@@ -90,7 +91,7 @@ export const findTriggers = (text, options = {}) => {
     if (!inScope(trigger, options) || hasNegativeTrigger(text, trigger.id, options)) continue
     for (const pattern of trigger.patterns) {
       for (const match of text.matchAll(pattern)) {
-        if (!match[0]) continue
+        if (!match[0] || trigger.accepts?.(match) === false) continue
         matches.push({ id: trigger.id, start: match.index, end: match.index + match[0].length, text: match[0] })
       }
     }
@@ -107,3 +108,4 @@ export const findTriggers = (text, options = {}) => {
 export const hasTrigger = (text, id, options) => findTriggers(text, options).some((match) => match.id === id)
 
 export { matchMcpKeywords } from './mcp.js'
+export { findKanbanReferences, kanbanReferenceNumber } from './triggers/kanbanReferences.js'

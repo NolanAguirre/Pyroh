@@ -75,6 +75,7 @@ const validEdits = (entries) => Object.fromEntries(Object.entries(isRecord(entri
     || (isRecord(edit) && (edit.template == null || typeof edit.template === 'string')
       && (edit.messageTypes === undefined || validMessageTypes(edit.messageTypes))
       && (edit.includeOnce === undefined || typeof edit.includeOnce === 'boolean')
+      && (edit.includeOncePerReference === undefined || (supportsIncludeOncePerReference(id) && typeof edit.includeOncePerReference === 'boolean'))
       && (edit.triggerConditions === undefined || (supportsTriggerConditions(id) && validTriggerConditions(edit.triggerConditions)))))))
 const editText = (edit) => typeof edit === 'string' ? edit : edit?.template
 
@@ -139,7 +140,7 @@ const defaultMessageTypes = (id, provider, { model, mode } = {}) => {
   if (model != null && mode != null) types = modelEdits(model)?.prompts?.[id]?.messageTypes ?? types
   return types
 }
-const supportsIncludeOnce = id => !['bootstrapServices', 'devIds', 'devIdPaths', 'sessionIdPaths', 'newWorkspace'].includes(id)
+const supportsIncludeOnce = id => !['bootstrapServices', 'devIds', 'devIdPaths', 'sessionIdPaths', 'newWorkspace', 'kanbanReferences'].includes(id)
   && (get(id).firstMessage === true || TRIGGERS.some(trigger => trigger.id === id))
 const defaultIncludeOnce = (id, provider, { model, mode } = {}) => {
   let once = get(id).includeOnce ?? false
@@ -150,6 +151,17 @@ const defaultIncludeOnce = (id, provider, { model, mode } = {}) => {
 }
 const includeOnce = (id, provider, context = {}) => byId.has(id) && supportsIncludeOnce(id)
   && (selectedEdit(id, provider, context)?.includeOnce ?? defaultIncludeOnce(id, provider, context))
+const supportsIncludeOncePerReference = id => id === 'kanbanReferences'
+const defaultIncludeOncePerReference = (id, provider, { model, mode } = {}) => {
+  if (!supportsIncludeOncePerReference(id)) return false
+  let once = get(id).includeOncePerReference ?? true
+  if (provider != null || model != null) once = loadOverrides()[id]?.includeOncePerReference ?? once
+  if (model != null && provider != null) once = loadOverrides().$providers[provider]?.[id]?.includeOncePerReference ?? once
+  if (model != null && mode != null) once = modelEdits(model)?.prompts?.[id]?.includeOncePerReference ?? once
+  return once
+}
+const includeOncePerReference = (id, provider, context = {}) => supportsIncludeOncePerReference(id)
+  && (selectedEdit(id, provider, context)?.includeOncePerReference ?? defaultIncludeOncePerReference(id, provider, context))
 const defaultTriggerConditions = (id, provider, { model, mode } = {}) => {
   if (!supportsTriggerConditions(id)) return { onlyWhen: [], excludeWhen: [] }
   let conditions = get(id).triggerConditions ?? { onlyWhen: [], excludeWhen: [] }
@@ -231,6 +243,9 @@ const describe = ({ id, name, group, description, usedBy, vars, activation, appl
     supportsIncludeOnce: byId.has(id) && supportsIncludeOnce(id),
     includeOnce: includeOnce(id, provider, context),
     defaultIncludeOnce: byId.has(id) && supportsIncludeOnce(id) ? defaultIncludeOnce(id, provider, context) : false,
+    supportsIncludeOncePerReference: supportsIncludeOncePerReference(id),
+    includeOncePerReference: includeOncePerReference(id, provider, context),
+    defaultIncludeOncePerReference: defaultIncludeOncePerReference(id, provider, context),
     supportsTriggerConditions: supportsTriggerConditions(id),
     triggerConditions: triggerConditions(id, provider, context),
     defaultTriggerConditions: defaultTriggerConditions(id, provider, context),
@@ -248,13 +263,15 @@ const list = (provider, context = {}) => {
 
 // Null resets only the selected scope. A model edit replaces inherited text;
 // saving the inherited text still pins it across providers and later edits.
-const setOverride = (id, template, provider, context = {}, types, once, conditions) => {
+const setOverride = (id, template, provider, context = {}, types, once, conditions, oncePerReference) => {
   if (!byId.has(id)) throw Object.assign(new Error(`prompts: unknown prompt ${id}`), { status: 404 })
   providerEntries(provider)
   validateScope(context)
   if (types !== undefined && !validMessageTypes(types)) throw badRequest('messageTypes must contain only user or agent')
   if (once !== undefined && typeof once !== 'boolean') throw badRequest('includeOnce must be a boolean')
   if (once === true && !supportsIncludeOnce(id)) throw badRequest('includeOnce is only supported for instruction inserts')
+  if (oncePerReference !== undefined && typeof oncePerReference !== 'boolean') throw badRequest('includeOncePerReference must be a boolean')
+  if (oncePerReference !== undefined && !supportsIncludeOncePerReference(id)) throw badRequest('includeOncePerReference is only supported for kanbanReferences')
   if (conditions !== undefined && !supportsTriggerConditions(id)) throw badRequest('triggerConditions is only supported for built-in first-message prompts and triggers')
   if (conditions !== undefined && !validTriggerConditions(conditions)) throw badRequest('triggerConditions must contain exactly onlyWhen and excludeWhen arrays of known trigger ids with no overlap')
   const { model, mode } = context
@@ -273,7 +290,7 @@ const setOverride = (id, template, provider, context = {}, types, once, conditio
     delete target[id]
   } else {
     if (template !== undefined && typeof template !== 'string') throw badRequest('template must be a string')
-    if (template === undefined && types === undefined && once === undefined && conditions === undefined) throw badRequest('template, messageTypes, includeOnce or triggerConditions is required')
+    if (template === undefined && types === undefined && once === undefined && conditions === undefined && oncePerReference === undefined) throw badRequest('template, messageTypes, includeOnce, includeOncePerReference or triggerConditions is required')
     const declared = new Set(get(id).vars.map((item) => item.name))
     const undeclared = placeholders(template ?? '').filter((name) => !declared.has(name))
     if (undeclared.length) throw badRequest(`unknown vars ${undeclared.map((name) => `{{${name}}}`).join(', ')}`)
@@ -281,12 +298,14 @@ const setOverride = (id, template, provider, context = {}, types, once, conditio
       : model == null && template === defaultText(id, provider) ? undefined : template
     const nextTypes = types === undefined ? target[id]?.messageTypes : ['user', 'agent'].filter(type => types.includes(type))
     const nextOnce = once === undefined ? target[id]?.includeOnce : once
+    const nextOncePerReference = oncePerReference === undefined ? target[id]?.includeOncePerReference : oncePerReference
     const nextConditions = conditions === undefined ? target[id]?.triggerConditions
       : { onlyWhen: [...conditions.onlyWhen], excludeWhen: [...conditions.excludeWhen] }
-    if (nextTypes !== undefined || nextOnce !== undefined || nextConditions !== undefined) target[id] = {
+    if (nextTypes !== undefined || nextOnce !== undefined || nextConditions !== undefined || nextOncePerReference !== undefined) target[id] = {
       ...(nextTemplate === undefined ? {} : { template: nextTemplate }),
       ...(nextTypes === undefined ? {} : { messageTypes: nextTypes }),
       ...(nextOnce === undefined ? {} : { includeOnce: nextOnce }),
+      ...(nextOncePerReference === undefined ? {} : { includeOncePerReference: nextOncePerReference }),
       ...(nextConditions === undefined ? {} : { triggerConditions: nextConditions }),
     }
     else if (nextTemplate !== undefined) target[id] = nextTemplate
@@ -319,4 +338,4 @@ const modelScopes = (catalog = {}) => {
 }
 const savedModes = () => [...new Set(Object.values(loadOverrides().$models).flatMap((entry) => Object.keys(entry.modes)))]
 
-module.exports = { get, selectVersion, text, render, renderWithProvenance, focusWithProvenance, focusBlock, directoryLines, list, setOverride, registerProvider, modelScopes, savedModes, appliesTo, includeOnce, triggerConditions, triggerOptions }
+module.exports = { get, selectVersion, text, render, renderWithProvenance, focusWithProvenance, focusBlock, directoryLines, list, setOverride, registerProvider, modelScopes, savedModes, appliesTo, includeOnce, supportsIncludeOncePerReference, includeOncePerReference, defaultIncludeOncePerReference, triggerConditions, triggerOptions }
