@@ -5,7 +5,7 @@ import GeneratedImages from '../components/GeneratedImages.jsx'
 import ToolActivity from './ToolActivity.jsx'
 import AttachmentList from './AttachmentList.jsx'
 import { messageSpeechId } from './useSpeech.js'
-import { messageReference } from '../../../../services/chat/lib/references.js'
+import { messageReference } from '../../../../services/chatgpt/lib/references.js'
 import ReferenceCopy from './ReferenceCopy.jsx'
 import useSpeechSelection from './useSpeechSelection.js'
 
