@@ -4,7 +4,6 @@ const config = require('../config')
 const registry = () => require('../registry')
 const instances = new Map()
 let lifecycleActive = false
-let stopLegacy = null
 
 const inspectWorkspace = (workspaceId) => {
   const workspace = require('../store/workspaceStore').loadWorkspace(workspaceId, config.writeDir)
@@ -124,16 +123,12 @@ const startLifecycle = () => {
       catch (error) { process.stderr.write(`Plugin runtime ${entry.id}: ${error.message}\n`) }
     }
   }
-  // Only the migration adapter knows about legacy coordinator implementations.
-  stopLegacy = require('./legacyPluginRuntime').startLifecycle()
   let stopping
   return () => {
     if (stopping) return stopping
     lifecycleActive = false
     stopping = (async () => {
       const pending = []
-      if (stopLegacy) pending.push(Promise.resolve().then(stopLegacy))
-      stopLegacy = null
       for (const record of [...instances.values()].reverse()) {
         if (!record.started) continue
         record.started = false

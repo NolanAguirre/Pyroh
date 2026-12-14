@@ -125,7 +125,13 @@ const handleTurn = async (action, sessionId, flags) => {
     const workspace = registry.sessionWorkspace(current)
     const harness = workspace ? registry.makeHarnessApi(workspace, current) : null
     entry = registry.requireMode(workspace, mode, { harness, provider: current.provider })
-    if (action !== 'resume' && (entry.pipeline || entry.workflow || entry.createRuntime || entry.cycle || entry.launch ||
+    if (action === 'resume' && (entry.pipeline || entry.workflow)) {
+      return handleWorkflow(sessionId, { ...flags, mode, resume: true })
+    }
+    if (action === 'resume' && entry.createRuntime) {
+      return fail(`${mode} cannot resume as an ordinary turn; use the plugin's runtime operation`)
+    }
+    if (action !== 'resume' && (entry.pipeline || entry.workflow || entry.createRuntime || entry.launch ||
         (entry.kind === 'plugin' && entry.scope !== 'bundled'))) {
       return print(await Harness.run(sessionId, {
         mode, prompt: flags.prompt, provider: flags.provider, model: flags.model, targetMode: flags['target-mode'],
@@ -189,82 +195,38 @@ const handleWorkflow = async (sessionId, flags) => {
   const entry = registry.requireMode(registry.sessionWorkspace(session), mode, { provider: session.provider })
   if (!entry.pipeline && !entry.workflow) return fail(`${mode}: mode is not a workflow`)
   const resume = Boolean(flags.resume)
-  if (resume) registry.assertCompatiblePlugin(session.workflowPlugin, entry)
-  if (entry.workflow) {
-    try {
-      if (!flags.prepared) {
-        const prompt = flags['plan-file'] ? fs.readFileSync(flags['plan-file'], 'utf8') : flags.prompt
-        require('../harness/pluginWorkflow').prepare(session, entry, {
-          resume, prompt, provider: flags.provider, model: flags.model,
-        })
-      }
-      if (flags.detach) {
-        const args = ['workflow', sessionId, '--mode', mode, '--prepared']
-        if (resume) args.push('--resume')
-        require('../harness/spawnRequest').requestSpawn(args, lock)
-        print({ sessionId, mode, resume })
-        process.exit(0)
-      }
-      await require('../harness/workflowDaemon').runWorkflowDaemon({ sessionId, mode, resume })
-      process.exit(0)
-    } catch (err) {
-      process.stderr.write(`${mode}: ${require('../store/formatError').formatError(err)}\n`)
-      process.exitCode = 1
-    } finally { lock.release() }
-    process.exit(1)
-  }
-  let prompt = flags.prompt
-  if (flags['plan-file']) {
-    try {
-      prompt = fs.readFileSync(flags['plan-file'], 'utf8')
-    } catch (err) {
-      return fail(`${mode}: could not read --plan-file: ${err && err.message}`)
-    }
-  }
-  if (!resume && !prompt) prompt = sessionStore.readSourcePlan(sessionId, config.writeDir)
-  if (!resume && !prompt) return fail(`${mode}: --prompt or --plan-file is required`)
-
-  if (!resume) {
-    if (flags.prompt || flags['plan-file']) {
-      sessionStore.writeSourcePlan(sessionId, prompt, config.writeDir)
-    }
-    sessionStore.updateSession(
-      sessionId,
-      { mode, workflowPlugin: registry.turnDescriptor(entry), currentPhase: null, currentStep: null, totalPhases: null,
-        ...((flags.prompt || flags['plan-file'] || flags.provider !== undefined || flags.model !== undefined)
-          ? { workflowTarget: require('../store/modelSettings').targetOptions({ provider: flags.provider, model: flags.model }) } : {}) },
-      config.writeDir,
-    )
-  }
-
-  if (flags.detach) {
-    const args = ['workflow', sessionId, '--mode', mode]
-    if (resume) args.push('--resume')
-    require('../harness/spawnRequest').requestSpawn(args, lock)
-    print({ sessionId, mode, resume })
-    process.exit(0)
-  }
-
   try {
-    const { runWorkflowDaemon } = require('../harness/workflowDaemon')
-    await runWorkflowDaemon({ sessionId, mode, resume })
+    if (!flags.prepared) {
+      const suppliedPrompt = flags['plan-file'] ? fs.readFileSync(flags['plan-file'], 'utf8') : flags.prompt
+      const prompt = resume ? suppliedPrompt : suppliedPrompt || sessionStore.readSourcePlan(sessionId, config.writeDir)
+      const target = !suppliedPrompt && flags.provider === undefined && flags.model === undefined
+        ? session.workflowTarget || {} : { provider: flags.provider, model: flags.model }
+      require('../harness/pluginWorkflow').prepare(session, entry, {
+        ...target, resume, prompt,
+        ...(!suppliedPrompt && prompt ? { promptProvenance: session.sourcePlanProvenance } : {}),
+      })
+    }
+    if (flags.detach) {
+      const args = ['workflow', sessionId, '--mode', mode, '--prepared']
+      if (resume) args.push('--resume')
+      require('../harness/spawnRequest').requestSpawn(args, lock)
+      print({ sessionId, mode, resume })
+      process.exit(0)
+    }
+    await require('../harness/workflowDaemon').runWorkflowDaemon({ sessionId, mode, resume })
   } catch (err) {
     const { errorMessage, formatError } = require('../store/formatError')
-    const eventLog = require('../store/eventLog')
     const message = errorMessage(err)
     process.stderr.write(`${mode}: ${formatError(err)}\n`)
     try {
-      eventLog.append(sessionId, { type: 'error', message }, config.writeDir)
-      sessionStore.updateSession(
-        sessionId,
-        { status: 'error', lastError: { message, at: Date.now() } },
-        config.writeDir,
-      )
+      require('../store/eventLog').append(sessionId, { type: 'error', message }, config.writeDir)
+      sessionStore.updateSession(sessionId, { status: 'error', lastError: { message, at: Date.now() } }, config.writeDir)
     } catch {
-      // session may already be gone
+      // The session may already be gone.
     }
-    process.exit(1)
-  }
+    process.exitCode = 1
+  } finally { lock.release() }
+  process.exit(process.exitCode || 0)
 }
 
 const handleToolStats = async (flags) => {

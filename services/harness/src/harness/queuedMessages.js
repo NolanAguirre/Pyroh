@@ -24,17 +24,19 @@ const resolve = (session, requested) => {
   const runs = store.listRuns(session.id, config.writeDir)
   if (!runs.length) fail('send the first message before queueing a follow-up', 409)
   const workspace = registry.sessionWorkspace(session)
+  if (Harness.isWorkflowResume(session)) fail('this workflow does not support queued follow-ups', 409)
   if (registry.findMode(workspace, session.mode)?.steerable === false) fail('this workflow does not support queued follow-ups', 409)
   const latest = runs.at(-1)
   const active = registry.findMode(workspace, latest.mode)
   if (['running', 'awaiting_input'].includes(session.status) &&
-      (active?.pipeline || active?.onComplete)) fail('this workflow does not support queued follow-ups', 409)
+      (active?.pipeline || active?.workflow || active?.createRuntime || active?.onComplete)) fail('this workflow does not support queued follow-ups', 409)
   const mode = requested || Harness.replyMode(session)
   if (typeof mode !== 'string') fail('mode must be a string')
   const harness = workspace ? registry.makeHarnessApi(workspace, session) : undefined
   const entry = registry.requireMode(workspace, mode, { harness, provider: session.provider })
   const inPlace = Harness.repliesInPlace(session, entry)
-  if (!inPlace && (entry.newSession || entry.modelSetting || entry.launch || entry.pipeline || !['turn', 'plugin'].includes(entry.kind))) {
+  if (entry.pipeline || entry.workflow || entry.createRuntime ||
+      (!inPlace && (entry.newSession || entry.modelSetting || entry.launch || !['turn', 'plugin'].includes(entry.kind)))) {
     fail(`mode ${mode} cannot be queued as a follow-up`)
   }
   if (entry.kind === 'plugin' && !harness) fail('plugin modes need a workspace')

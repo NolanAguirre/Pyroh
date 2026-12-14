@@ -14,7 +14,7 @@ const runWorkflowDaemon = async ({ sessionId, mode, resume = false }) => {
   const workspace = registry.sessionWorkspace(session)
   const entry = registry.requireMode(workspace, mode, { provider: session.provider })
   registry.assertCompatiblePlugin(session.workflowPlugin, entry)
-  if (!entry.workflow) return require('./pipelineDaemon').runPipelineDaemon({ sessionId, mode, resume })
+  const workflow = require('./pipelineDaemon').workflowFor(entry)
   if (!workspace) throw new Error(`${mode}: workflows need a workspace`)
   const lease = sessionLock.acquire(sessionId, config.writeDir)
   const { attachLog, readControlIntent, clearControl, removePid } = require('./daemon')
@@ -42,7 +42,7 @@ const runWorkflowDaemon = async ({ sessionId, mode, resume = false }) => {
     process.on('SIGINT', cancel)
     if (readControlIntent(sessionId, config.writeDir)) cancel()
     if (!controller.signal.aborted) {
-      await entry.workflow.execute({ ...prepared, runId: run.id, signal: controller.signal }, api)
+      await workflow.execute({ ...prepared, runId: run.id, signal: controller.signal }, api)
     }
   } catch (error) {
     failed = error

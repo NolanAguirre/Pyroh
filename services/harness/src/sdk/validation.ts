@@ -1,4 +1,4 @@
-import type { CoreMode, ModeSurface, ModelSettingDefinition, ModelSettingValue, PhasePipeline, PluginDefinition, PluginManifest, PluginMode, PromptDocument, PromptOverlay, PromptProvenance, RunOptions, SavedModeDescriptor, VisionCycle } from './types'
+import type { CoreMode, ModeSurface, ModelSettingDefinition, ModelSettingValue, PhasePipeline, PluginDefinition, PluginManifest, PluginMode, PromptDocument, PromptOverlay, PromptProvenance, RunOptions, SavedModeDescriptor } from './types'
 
 export const SDK_VERSION = 1 as const
 export const CORE_MODES: readonly CoreMode[] = ['agent', 'ask', 'plan']
@@ -151,14 +151,6 @@ export const validatePipeline = (value: unknown): PhasePipeline => {
   }
   return value as PhasePipeline
 }
-export const validateCycle = (value: unknown): VisionCycle => {
-  const input = record(value, 'cycle')
-  for (const key of ['summarize', 'deliberate', 'actionable', 'implement', 'refresh']) {
-    if (typeof input[key] !== 'function') throw validationError(`cycle.${key} must be a function`)
-  }
-  if (input.title !== undefined && typeof input.title !== 'function') throw validationError('cycle.title must be a function')
-  return value as VisionCycle
-}
 export const validateJson = (value: unknown, name: string, seen = new Set<object>()): void => {
   if (value === null || typeof value === 'string' || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))) return
   if (typeof value !== 'object' || !value || seen.has(value)) throw validationError(`${name} must contain JSON values`)
@@ -184,6 +176,7 @@ const validateBehavior = (input: Record<string, unknown>): void => {
 export const validateMode = (value: unknown): PluginMode => {
   const input = record(value, 'mode')
   id(input.id, 'mode.id')
+  if (Object.hasOwn(input, 'cycle')) throw validationError(`${input.id}: .cycle is no longer supported; migrate to createRuntime and keep cycle types inside the plugin`)
   if (input.modelSetting !== undefined) id(input.modelSetting, `${input.id}.modelSetting`)
   if (input.base !== undefined && !CORE_MODES.includes(input.base as CoreMode)) throw validationError(`${input.id}: base must be one of ${CORE_MODES.join(', ')}`)
   validateBehavior(input)
@@ -204,13 +197,11 @@ export const validateMode = (value: unknown): PluginMode => {
     if (typeof workflow.execute !== 'function') throw validationError('workflow.execute must be a function')
     if (workflow.prepare !== undefined && typeof workflow.prepare !== 'function') throw validationError('workflow.prepare must be a function')
   }
-  if ([input.workflow, input.createRuntime, input.pipeline, input.cycle, input.launch].filter(Boolean).length > 1) {
-    throw validationError(`${input.id}: workflow, createRuntime, pipeline, cycle and launch are mutually exclusive`)
+  if ([input.workflow, input.createRuntime, input.pipeline, input.launch].filter(Boolean).length > 1) {
+    throw validationError(`${input.id}: workflow, createRuntime, pipeline and launch are mutually exclusive`)
   }
   if (input.pipeline !== undefined) validatePipeline(input.pipeline)
   if (input.pipeline && input.launch) throw validationError(`${input.id}: pipeline and launch cannot be combined`)
-  if (input.cycle !== undefined) validateCycle(input.cycle)
-  if (input.cycle && (input.pipeline || input.launch)) throw validationError(`${input.id}: cycle cannot be combined with pipeline or launch`)
   return value as PluginMode
 }
 export const validatePlugin = (value: unknown): PluginDefinition => {
@@ -245,8 +236,29 @@ export const validatePromptOverlay = (value: unknown): PromptOverlay => {
       if (!/^[a-zA-Z][a-zA-Z0-9_-]*$/.test(key)) throw validationError(`invalid prompt id: ${key}`)
       if (typeof value === 'string') continue
       const template = record(value, `prompts.templates.${key}`)
-      for (const field of Object.keys(template)) if (!['template', 'name', 'firstMessage', 'messageTypes'].includes(field)) throw validationError(`unknown prompt template field: ${field}`)
-      for (const field of ['template', 'name']) if (template[field] !== undefined) string(template[field], `${key}.${field}`)
+      for (const field of Object.keys(template)) if (!['template', 'name', 'group', 'description', 'usedBy', 'vars', 'activation', 'applicableProviders', 'firstMessage', 'messageTypes'].includes(field)) throw validationError(`unknown prompt template field: ${field}`)
+      for (const field of ['template', 'name', 'group', 'description']) if (template[field] !== undefined) string(template[field], `${key}.${field}`)
+      for (const field of ['usedBy', 'applicableProviders']) {
+        if (template[field] !== undefined && (!Array.isArray(template[field]) || template[field].some(item => typeof item !== 'string' || !item))) throw validationError(`${key}.${field} must be an array of strings`)
+      }
+      if (template.vars !== undefined) {
+        if (!Array.isArray(template.vars)) throw validationError(`${key}.vars must be an array`)
+        const seen = new Set<string>()
+        for (const value of template.vars) {
+          const variable = record(value, `${key}.vars`)
+          for (const field of Object.keys(variable)) if (!['name', 'description'].includes(field)) throw validationError(`unknown prompt variable field: ${field}`)
+          const name = string(variable.name, `${key}.vars.name`, true)
+          if (!/^\w+$/.test(name) || seen.has(name)) throw validationError(`${key}: invalid or duplicate prompt variable ${name}`)
+          seen.add(name)
+          string(variable.description, `${key}.vars.description`)
+        }
+      }
+      if (template.activation !== undefined) {
+        const activation = record(template.activation, `${key}.activation`)
+        for (const field of Object.keys(activation)) if (!['kind', 'condition'].includes(field)) throw validationError(`unknown prompt activation field: ${field}`)
+        string(activation.kind, `${key}.activation.kind`, true)
+        string(activation.condition, `${key}.activation.condition`)
+      }
       if (template.firstMessage !== undefined && typeof template.firstMessage !== 'boolean') throw validationError(`${key}.firstMessage must be a boolean`)
       if (template.messageTypes !== undefined && (!Array.isArray(template.messageTypes) || template.messageTypes.some(type => type !== 'user' && type !== 'agent'))) throw validationError(`${key}.messageTypes must contain only user or agent`)
     }

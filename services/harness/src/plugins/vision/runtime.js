@@ -37,7 +37,7 @@ const createVisionRuntime = (host, definition) => {
   const { resolveSessionDefaults } = require('../../store/sessionDefaults')
   const { awaitTurn, awaitSettled } = require('../../harness/sessionTurn')
   const store = require('./store')(host.writeDir)
-  const settings = require('../../store/visionModeSettings')
+  const settings = require('./settings')(config.dbPath)
   const { savedMode } = require('./savedMode')
   const owner = { pid: process.pid, identity: identity(), token: crypto.randomUUID() }
   const active = new Map()
@@ -651,6 +651,7 @@ const createVisionRuntime = (host, definition) => {
       closing = true
       clearInterval(timer)
       await Promise.allSettled([...pending])
+      settings.close()
       stopLifecycle = null
     }
     return stopLifecycle

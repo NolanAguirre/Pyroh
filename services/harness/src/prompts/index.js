@@ -22,8 +22,8 @@ for (const entry of TEMPLATES) {
   byId.set(entry.id, entry)
 }
 
-const get = (id) => {
-  const entry = byId.get(id)
+const get = (id, context = {}, provider = context.provider) => {
+  const entry = byId.get(id) || overlays.resolve(context, provider).definitions.get(id)
   if (!entry) throw new Error(`prompts: unknown prompt ${id}`)
   return entry
 }
@@ -71,7 +71,7 @@ const validTriggerConditions = (value) => isRecord(value)
     && Array.isArray(value[key]) && value[key].every(id => triggerIds.has(id)))
   && !value.onlyWhen.some(id => value.excludeWhen.includes(id))
 const validEdits = (entries) => Object.fromEntries(Object.entries(isRecord(entries) ? entries : {})
-  .filter(([id, edit]) => byId.has(id) && (typeof edit === 'string'
+  .filter(([id, edit]) => /^[a-zA-Z][a-zA-Z0-9_-]*$/.test(id) && !['constructor', 'prototype'].includes(id) && (typeof edit === 'string'
     || (isRecord(edit) && (edit.template == null || typeof edit.template === 'string')
       && (edit.messageTypes === undefined || validMessageTypes(edit.messageTypes))
       && (edit.includeOnce === undefined || typeof edit.includeOnce === 'boolean')
@@ -107,7 +107,7 @@ const loadOverrides = () => {
 }
 
 const providerDefaultText = (id, provider, context = {}) => {
-  const entry = get(id)
+  const entry = get(id, context, provider)
   const version = providerEntries(provider)?.get(id)
   if (provider == null) return entry.template
   const shared = editText(loadOverrides()[id]) ?? entry.template
@@ -133,23 +133,26 @@ const defaultText = (id, provider, context = {}) => {
   const inherited = providerText(id, provider, context)
   return mode == null ? inherited : editText(modelEdits(model)?.prompts?.[id]) ?? inherited
 }
-const defaultMessageTypes = (id, provider, { model, mode } = {}) => {
-  let types = get(id).messageTypes ?? ['user', 'agent']
+const defaultMessageTypes = (id, provider, context = {}) => {
+  const { model, mode } = context
+  let types = get(id, context, provider).messageTypes ?? ['user', 'agent']
   if (provider != null || model != null) types = loadOverrides()[id]?.messageTypes ?? types
   if (model != null && provider != null) types = loadOverrides().$providers[provider]?.[id]?.messageTypes ?? types
   if (model != null && mode != null) types = modelEdits(model)?.prompts?.[id]?.messageTypes ?? types
   return types
 }
-const supportsIncludeOnce = id => !['bootstrapServices', 'devIds', 'devIdPaths', 'sessionIdPaths', 'newWorkspace', 'kanbanReferences'].includes(id)
-  && (get(id).firstMessage === true || TRIGGERS.some(trigger => trigger.id === id))
-const defaultIncludeOnce = (id, provider, { model, mode } = {}) => {
-  let once = get(id).includeOnce ?? false
+const supportsIncludeOnce = (id, provider, context = {}) => !['bootstrapServices', 'devIds', 'devIdPaths', 'sessionIdPaths', 'newWorkspace', 'kanbanReferences'].includes(id)
+  && (get(id, context, provider).firstMessage === true || TRIGGERS.some(trigger => trigger.id === id)
+    || overlays.resolve(context, provider).triggers.has(id))
+const defaultIncludeOnce = (id, provider, context = {}) => {
+  const { model, mode } = context
+  let once = get(id, context, provider).includeOnce ?? false
   if (provider != null || model != null) once = loadOverrides()[id]?.includeOnce ?? once
   if (model != null && provider != null) once = loadOverrides().$providers[provider]?.[id]?.includeOnce ?? once
   if (model != null && mode != null) once = modelEdits(model)?.prompts?.[id]?.includeOnce ?? once
   return once
 }
-const includeOnce = (id, provider, context = {}) => byId.has(id) && supportsIncludeOnce(id)
+const includeOnce = (id, provider, context = {}) => supportsIncludeOnce(id, provider, context)
   && (selectedEdit(id, provider, context)?.includeOnce ?? defaultIncludeOnce(id, provider, context))
 const supportsIncludeOncePerReference = id => id === 'kanbanReferences'
 const defaultIncludeOncePerReference = (id, provider, { model, mode } = {}) => {
@@ -175,15 +178,14 @@ const triggerConditions = (id, provider, context = {}) => supportsTriggerConditi
   : { onlyWhen: [], excludeWhen: [] }
 const messageTypes = (id, provider, context = {}) =>
   overlays.resolve(context, provider).edits.get(id)?.messageTypes
-    ?? (byId.has(id) ? selectedEdit(id, provider, context)?.messageTypes ?? defaultMessageTypes(id, provider, context) : ['user', 'agent'])
+    ?? selectedEdit(id, provider, context)?.messageTypes ?? defaultMessageTypes(id, provider, context)
 const appliesTo = (id, provider, context = {}) =>
   overlays.resolve(context, provider).enabled(id) && messageTypes(id, provider, context).includes(context.messageType ?? 'user')
 const resolvedText = (id, provider, context = {}) => {
   const overlay = overlays.resolve(context, provider)
   const entry = overlay.entries.get(id)
   if (!entry) throw new Error(`prompts: unknown prompt ${id}`)
-  return overlay.edits.get(id)?.template ?? (byId.has(id)
-    ? editText(selectedEdit(id, provider, context)) ?? defaultText(id, provider, context) : entry.template)
+  return overlay.edits.get(id)?.template ?? editText(selectedEdit(id, provider, context)) ?? defaultText(id, provider, context)
 }
 const text = (id, provider, context = {}) => {
   const versionId = selectVersion(id, context)
@@ -238,11 +240,11 @@ const describe = ({ id, name, group, description, usedBy, vars, activation, appl
       scope: trigger.scope,
       patterns: (trigger.patterns ?? []).map(pattern => pattern.toString()),
     })),
-    template: resolvedText(id, provider, context), defaultTemplate: byId.has(id) ? defaultText(id, provider, context) : overlay.entries.get(id).template,
-    messageTypes: messageTypes(id, provider, context), defaultMessageTypes: byId.has(id) ? defaultMessageTypes(id, provider, context) : ['user', 'agent'],
-    supportsIncludeOnce: byId.has(id) && supportsIncludeOnce(id),
+    template: resolvedText(id, provider, context), defaultTemplate: defaultText(id, provider, context),
+    messageTypes: messageTypes(id, provider, context), defaultMessageTypes: defaultMessageTypes(id, provider, context),
+    supportsIncludeOnce: supportsIncludeOnce(id, provider, context),
     includeOnce: includeOnce(id, provider, context),
-    defaultIncludeOnce: byId.has(id) && supportsIncludeOnce(id) ? defaultIncludeOnce(id, provider, context) : false,
+    defaultIncludeOnce: supportsIncludeOnce(id, provider, context) ? defaultIncludeOnce(id, provider, context) : false,
     supportsIncludeOncePerReference: supportsIncludeOncePerReference(id),
     includeOncePerReference: includeOncePerReference(id, provider, context),
     defaultIncludeOncePerReference: defaultIncludeOncePerReference(id, provider, context),
@@ -250,7 +252,7 @@ const describe = ({ id, name, group, description, usedBy, vars, activation, appl
     triggerConditions: triggerConditions(id, provider, context),
     defaultTriggerConditions: defaultTriggerConditions(id, provider, context),
     enabled: overlay.enabled(id), pluginSource: overlay.sources.get(id),
-    pluginOverride: !byId.has(id) || overlay.edits.get(id)?.template !== undefined || overlay.edits.get(id)?.messageTypes !== undefined,
+    pluginOverride: overlay.edits.get(id)?.template !== undefined || overlay.edits.get(id)?.messageTypes !== undefined,
     edited, builtIn: model == null && version != null,
     customized: model != null ? edited || inheritedModelEdit : provider != null && (version != null || edited),
   }
@@ -264,12 +266,13 @@ const list = (provider, context = {}) => {
 // Null resets only the selected scope. A model edit replaces inherited text;
 // saving the inherited text still pins it across providers and later edits.
 const setOverride = (id, template, provider, context = {}, types, once, conditions, oncePerReference) => {
-  if (!byId.has(id)) throw Object.assign(new Error(`prompts: unknown prompt ${id}`), { status: 404 })
+  const definition = overlays.resolve(context, provider).entries.get(id)
+  if (!definition) throw Object.assign(new Error(`prompts: unknown prompt ${id}`), { status: 404 })
   providerEntries(provider)
   validateScope(context)
   if (types !== undefined && !validMessageTypes(types)) throw badRequest('messageTypes must contain only user or agent')
   if (once !== undefined && typeof once !== 'boolean') throw badRequest('includeOnce must be a boolean')
-  if (once === true && !supportsIncludeOnce(id)) throw badRequest('includeOnce is only supported for instruction inserts')
+  if (once === true && !supportsIncludeOnce(id, provider, context)) throw badRequest('includeOnce is only supported for instruction inserts')
   if (oncePerReference !== undefined && typeof oncePerReference !== 'boolean') throw badRequest('includeOncePerReference must be a boolean')
   if (oncePerReference !== undefined && !supportsIncludeOncePerReference(id)) throw badRequest('includeOncePerReference is only supported for kanbanReferences')
   if (conditions !== undefined && !supportsTriggerConditions(id)) throw badRequest('triggerConditions is only supported for built-in first-message prompts and triggers')
@@ -291,11 +294,11 @@ const setOverride = (id, template, provider, context = {}, types, once, conditio
   } else {
     if (template !== undefined && typeof template !== 'string') throw badRequest('template must be a string')
     if (template === undefined && types === undefined && once === undefined && conditions === undefined && oncePerReference === undefined) throw badRequest('template, messageTypes, includeOnce, includeOncePerReference or triggerConditions is required')
-    const declared = new Set(get(id).vars.map((item) => item.name))
+    const declared = new Set(definition.vars.map((item) => item.name))
     const undeclared = placeholders(template ?? '').filter((name) => !declared.has(name))
     if (undeclared.length) throw badRequest(`unknown vars ${undeclared.map((name) => `{{${name}}}`).join(', ')}`)
     const nextTemplate = template === undefined ? editText(target[id])
-      : model == null && template === defaultText(id, provider) ? undefined : template
+      : model == null && template === defaultText(id, provider, context) ? undefined : template
     const nextTypes = types === undefined ? target[id]?.messageTypes : ['user', 'agent'].filter(type => types.includes(type))
     const nextOnce = once === undefined ? target[id]?.includeOnce : once
     const nextOncePerReference = oncePerReference === undefined ? target[id]?.includeOncePerReference : oncePerReference
@@ -318,7 +321,7 @@ const setOverride = (id, template, provider, context = {}, types, once, conditio
   }
   writeJson(paths.promptsFile(config.writeDir), next)
   overrides = next
-  return describe(get(id), provider, context)
+  return describe(definition, provider, context)
 }
 
 const modelScopes = (catalog = {}) => {

@@ -20,6 +20,7 @@ const context = (session, mode, resume, api) => {
 
 // Shared by API launch and foreground CLI launch. Caller holds the session lock.
 const prepare = (session, entry, { resume = false, prompt, promptProvenance, ...target } = {}) => {
+  const workflow = require('./pipelineDaemon').workflowFor(entry)
   const workspace = registry.sessionWorkspace(session)
   if (!workspace) throw Object.assign(new Error(`${entry.id}: workflows need a workspace`), { status: 400 })
   if (resume) registry.assertCompatiblePlugin(session.workflowPlugin, entry)
@@ -33,7 +34,7 @@ const prepare = (session, entry, { resume = false, prompt, promptProvenance, ...
     ...(!resume ? { workflowState: {}, workflowTarget: require('../store/modelSettings').targetOptions(target) } : {}),
   }, config.writeDir)
   const api = registry.makeHarnessApi(workspace, current)
-  const result = entry.workflow.prepare?.(context(current, entry.id, resume, api), api)
+  const result = workflow.prepare?.(context(current, entry.id, resume, api), api)
   if (result && typeof result.then === 'function') throw new Error('workflow.prepare must be synchronous')
   const prepared = store.loadSession(session.id, config.writeDir)
   if (!resume && !entry.promptOptional && !prepared.workflowInput?.prompt?.trim()) {

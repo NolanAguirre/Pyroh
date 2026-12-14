@@ -38,6 +38,7 @@ const resolve = (context = {}, provider = context.provider) => {
   // the rest are applied again from a clean state.
   const build = () => {
     const entries = new Map(TEMPLATES.map(entry => [entry.id, { ...entry }]))
+    const definitions = new Map()
     const edits = new Map()
     const sources = new Map()
     const triggers = new Map()
@@ -54,10 +55,12 @@ const resolve = (context = {}, provider = context.provider) => {
           const entry = { id, name: id, group: 'plugins', description: 'Plugin prompt', usedBy: [unit.plugin.file], vars: [],
             ...previous, ...edit }
           const variables = [...entry.template.matchAll(/\{\{(\w+)\}\}/g)].map(match => match[1])
-          if (previous && variables.some(name => !previous.vars.some(variable => variable.name === name))) throw new Error(`prompt ${id} uses undeclared variables`)
-          if (!previous) entry.vars = [...new Set(variables)].map(name => ({ name, description: name }))
+          if (!previous && edit.vars === undefined) entry.vars = [...new Set(variables)].map(name => ({ name, description: name }))
+          if (variables.some(name => !entry.vars.some(variable => variable.name === name)) ||
+              (previous && variables.some(name => !previous.vars.some(variable => variable.name === name)))) throw new Error(`prompt ${id} uses undeclared variables`)
           entries.set(id, entry)
-          edits.set(id, { ...edits.get(id), ...edit })
+          if (previous) edits.set(id, { ...edits.get(id), ...edit })
+          else definitions.set(id, entry)
           sources.set(id, unit.plugin.file)
         }
         for (const [id, trigger] of Object.entries(layer.triggers || {})) triggers.set(id, { ...triggers.get(id), ...trigger })
@@ -78,7 +81,7 @@ const resolve = (context = {}, provider = context.provider) => {
         for (const id of layer.exclude || []) excluded.add(id)
       }
     })
-    return { entries, edits, sources, triggers, rewrites, context: pluginContext, errors,
+    return { entries, definitions, edits, sources, triggers, rewrites, context: pluginContext, errors,
       enabled: id => (!included || included.has(id)) && !excluded.has(id) }
   }
   let result = null
