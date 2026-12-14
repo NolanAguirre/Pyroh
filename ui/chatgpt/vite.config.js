@@ -12,7 +12,7 @@ const VOICE_API_TARGET = process.env.VOICE_API_TARGET || 'http://127.0.0.1:6016'
 const HARNESS_API_TARGET = process.env.HARNESS_API_TARGET || 'http://127.0.0.1:6000'
 
 export default defineConfig({
-  base: '/chatgpt/',
+  base: '/chat/',
   clearScreen: false,
   plugins: [componentLibrary(), react()],
   server: {
@@ -33,10 +33,10 @@ export default defineConfig({
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/harness(?=\/api(?:\/|$))/, ''),
       },
-      '/chatgpt/api': {
+      '/chat/api': {
         target: API_TARGET,
         changeOrigin: true,
-        rewrite: (path) => path.replace(/^\/chatgpt\/api/, ''),
+        rewrite: (path) => path.replace(/^\/chat\/api/, ''),
       },
       '^/api/editor(?:/|$)': {
         target: EDITOR_API_TARGET,

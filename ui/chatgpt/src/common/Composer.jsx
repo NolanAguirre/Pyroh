@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import AttachmentList from './AttachmentList.jsx'
-import { ATTACHMENT_ACCEPT, attachmentType } from '../../../../services/chatgpt/lib/attachmentTypes.js'
+import { ATTACHMENT_ACCEPT, attachmentType } from '../../../../services/chat/lib/attachmentTypes.js'
 import { Button, DevScope, TextArea } from 'component-library'
 
 const PlayIcon = () => {

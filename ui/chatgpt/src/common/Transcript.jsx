@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { AIOutput, Badge, Button, DevScope } from 'component-library'
 import ChatFileLinks from '../components/ChatFileLinks.jsx'
+import GeneratedImages from '../components/GeneratedImages.jsx'
 import ToolActivity from './ToolActivity.jsx'
 import AttachmentList from './AttachmentList.jsx'
 import { messageSpeechId } from './useSpeech.js'
-import { messageReference } from '../../../../services/chatgpt/lib/references.js'
+import { messageReference } from '../../../../services/chat/lib/references.js'
 import ReferenceCopy from './ReferenceCopy.jsx'
 import useSpeechSelection from './useSpeechSelection.js'
 
@@ -178,6 +179,7 @@ const Transcript = ({ devId, messages, busy, modelName, filesEnabled, onSuggesti
                   <ReferenceCopy reference={message.reference_id || messageReference(message.id)} label="message" />
                   <AttachmentList attachments={message.attachments} accountId={accountId} conversationId={conversationId} />
                   <ToolActivity devId="9leqilq" activity={message.tool_activity} />
+                  {!isUser && <GeneratedImages attachments={message.attachments} accountId={accountId} conversationId={conversationId} />}
                   <div className="message__content" data-speech-source-id={isUser && message.content ? messageSpeechId(conversationId, message.id) : undefined}>
                     {message.content
                       ? isUser ? message.content : <AIOutput
@@ -188,7 +190,7 @@ const Transcript = ({ devId, messages, busy, modelName, filesEnabled, onSuggesti
                           return <SvgPreview source={message.content.slice(start, end)} fallback={fallback} />
                         }}
                       />
-                      : (isUser && message.attachments?.length ? 'Attached files' : message.status === 'pending' ? 'Queued. Waiting to start…' : message.status === 'streaming' ? 'Working on your reply…' : message.tool_activity?.length ? 'Tool activity is shown above.' : 'No text was returned.')}
+                      : (isUser && message.attachments?.length ? 'Attached files' : message.status === 'pending' ? 'Queued. Waiting to start…' : message.status === 'streaming' ? 'Working on your reply…' : message.attachments?.some(file => file.kind === 'image') ? null : message.tool_activity?.length ? 'Tool activity is shown above.' : 'No text was returned.')}
                   </div>
                   {message.error && <p className="message__error">{message.error}</p>}
                 </article>

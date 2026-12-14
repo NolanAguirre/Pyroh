@@ -247,7 +247,7 @@ const SidebarHeader = ({
           <Icon d="M2 2h12v12H2zM4.5 4.5h7M4.5 7h7M4.5 9.5h3M4.5 12h5" />
         </Button>
         <DevScope id="c9h2p4m">
-          <a className="button button--secondary button--sm" href="/chatgpt/chat" target="_blank" rel="noopener noreferrer" title="ChatGPT" aria-label="ChatGPT">
+          <a className="button button--secondary button--sm" href="/chat/chat" target="_blank" rel="noopener noreferrer" title="Chat" aria-label="Chat">
             <span className="button__label"><Icon d={ICONS.chat} /></span>
           </a>
         </DevScope>

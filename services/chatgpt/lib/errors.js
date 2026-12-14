@@ -32,7 +32,7 @@ export const logUnexpectedError = (error, context) => {
     if (location?.startsWith('node:')) return [location]
     return []
   }) : []
-  console.error('ChatGPT unexpected error', { ...context, name, stack })
+  console.error('Chat unexpected error', { ...context, name, stack })
 }
 
 export const route = handler => async (request, response, next) => {

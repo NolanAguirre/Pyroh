@@ -1,5 +1,5 @@
 const createFilesApi = (accountId, workspaceId = null, conversationId = null) => {
-  const base = '/chatgpt/api'
+  const base = '/chat/api'
 
   const request = async (path, options = {}) => {
     const response = await fetch(`${base}${path}`, {

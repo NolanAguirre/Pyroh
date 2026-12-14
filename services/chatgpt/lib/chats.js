@@ -4,13 +4,13 @@ import { decodeReference } from './references.js'
 export const chatTools = [{
   type: 'function',
   name: 'read_chat',
-  description: 'Read another chat by conversation UUID or ChatGPT reference ONLY when the user explicitly asks to read it, never proactively. Conversation references return the full visible transcript. Message references return one visible message and conversation context. Defaults to the current workspace. Reading across workspaces requires an explicit workspace_id, with null selecting the default workspace.',
+  description: 'Read another chat by conversation UUID or Chat reference ONLY when the user explicitly asks to read it, never proactively. Conversation references return the full visible transcript. Message references return one visible message and conversation context. Defaults to the current workspace. Reading across workspaces requires an explicit workspace_id, with null selecting the default workspace.',
   strict: false,
   parameters: {
     type: 'object',
     properties: {
-      conversation_id: { type: 'string', description: 'UUID or ChatGPT reference of the other conversation or message the user explicitly asked to read. Use this or reference_id.' },
-      reference_id: { type: 'string', pattern: '^chatgpt_[cm]_[0-9a-f]{32}$', description: 'Exact conversation or message reference copied from ChatGPT. Use this or conversation_id.' },
+      conversation_id: { type: 'string', description: 'UUID or Chat reference of the other conversation or message the user explicitly asked to read. Use this or reference_id.' },
+      reference_id: { type: 'string', pattern: '^chatgpt_[cm]_[0-9a-f]{32}$', description: 'Exact conversation or message reference copied from Chat. Use this or conversation_id.' },
       workspace_id: { type: ['string', 'null'], format: 'uuid', description: 'Workspace ID containing the source conversation. Omit to use the current chat’s workspace. For an explicitly requested cross-workspace read, provide that workspace’s UUID, or explicit null to read from the default workspace.' }
     },
     oneOf: [{ required: ['conversation_id'] }, { required: ['reference_id'] }],
@@ -27,7 +27,7 @@ export const createChatReader = ({ conversations, accountId, workspaceId, conver
       if (!args || typeof args !== 'object' || Array.isArray(args) || Object.keys(args).some(key => !['conversation_id', 'reference_id', 'workspace_id'].includes(key)) || Object.hasOwn(args, 'conversation_id') === Object.hasOwn(args, 'reference_id')) throw failure(400, 'Use conversation_id or reference_id, and optional workspace_id.')
       const source = Object.hasOwn(args, 'reference_id') ? args.reference_id : args.conversation_id
       const decoded = decodeReference(source)
-      if (Object.hasOwn(args, 'reference_id') && !decoded) throw failure(400, 'A valid ChatGPT reference is required')
+      if (Object.hasOwn(args, 'reference_id') && !decoded) throw failure(400, 'A valid Chat reference is required')
       const id = decoded ? decoded.id : requireUuid(source).toLowerCase()
       if ((!decoded || decoded.kind === 'conversation') && id === conversationId.toLowerCase()) throw failure(400, 'Choose another conversation to read.')
       const scope = Object.hasOwn(args, 'workspace_id') ? args.workspace_id : workspaceId ?? null

@@ -10,9 +10,9 @@ import NavigationMenu from './common/NavigationMenu.jsx'
 import { readChatSelection, writeChatSelection } from './common/chatSelection.js'
 
 const HARNESS_WORKSPACE = { name: 'harness', cwdPatterns: [/\/harness\/?$/], label: 'harness' }
-const harnessPlugin = createHarnessPlugin({ baseUrl: '/harness/api', workspace: HARNESS_WORKSPACE, uiName: 'ChatGPT' })
+const harnessPlugin = createHarnessPlugin({ baseUrl: '/harness/api', workspace: HARNESS_WORKSPACE, uiName: 'Chat' })
 const api = createChatApi()
-const ROUTE_BASE = '/chatgpt'
+const ROUTE_BASE = '/chat'
 const TABS = ['chat', 'files', 'settings']
 
 const tabFromPath = pathname => {
@@ -161,7 +161,7 @@ const AccountWorkspace = ({ auth, setAuth }) => {
             {!ready && <p className="chatgpt__hint" role="status">Chats will be available when the workspace finishes loading.</p>}
           </NavigationMenu>
           <div className="chatgpt__header-title row">
-            <strong>ChatGPT</strong>
+            <strong>Chat</strong>
             <span>{tab === 'chat' ? 'Chat' : tab === 'files' ? 'Files' : 'Settings'}</span>
           </div>
         </header>

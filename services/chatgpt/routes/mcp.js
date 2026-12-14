@@ -35,7 +35,7 @@ const mcp = (sessions, store) => route(async (request, response) => {
     return reply({
       protocolVersion: VERSIONS.includes(params.protocolVersion) ? params.protocolVersion : VERSIONS[0],
       capabilities: { tools: {} },
-      serverInfo: { name: 'harness-chatgpt', version: '1.0.0' }
+      serverInfo: { name: 'harness-chat', version: '1.0.0' }
     })
   }
   if (message.method === 'ping') return reply({})

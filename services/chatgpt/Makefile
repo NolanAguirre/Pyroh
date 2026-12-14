@@ -1,14 +1,12 @@
 .DEFAULT_GOAL := help
-.PHONY: install build start help read-reference
-
-.PHONY: bounce
+.PHONY: install build start bounce help read-reference
 
 help:
-	@printf '%s\n' '  bounce    Restart supervised app processes; reread configured env'
-	@echo "Available commands:"
+	@echo "Available Chat commands:"
 	@echo "  install   Install dependencies"
 	@echo "  build     Run the build script, if configured"
 	@echo "  start     Start the service in the foreground"
+	@echo "  bounce    Restart supervised Chat app processes; reread configured env"
 	@echo "  read-reference REFS='chatgpt_c_... chatgpt_m_...'  Read visible records as JSON"
 	@echo "  help      Show this help message"
 	@echo "Requires Node.js 22+, installed dependencies, PostgreSQL 14, and deployed db/chatgpt Sqitch changes."
@@ -41,8 +39,8 @@ help:
 	@echo "Set CHATGPT_COOKIE_SECURE=true when the UI is served over HTTPS."
 	@echo "Run one service instance per database. OAuth uses ChatGPT consent; no API key or client secret."
 
-bounce: ## Restart supervised app processes; reread configured env
-	@sh ../../infrastructure/local-stack/bounce chatgpt
+bounce: ## Restart supervised Chat app processes; reread configured env
+	@sh ../../infrastructure/local-stack/bounce chat
 
 install:
 	npm install

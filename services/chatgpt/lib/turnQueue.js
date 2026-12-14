@@ -68,7 +68,7 @@ export const createTurnQueue = stateDir => {
         if (error.code && !['ELOOP'].includes(error.code)) throw error
         // Corrupt records cannot authorize execution. Keep them for inspection.
         await rename(pathFor(name), join(directory, `${name}.invalid-${randomUUID()}`))
-        console.error('ChatGPT ignored an unsafe or invalid queue record')
+        console.error('Chat ignored an unsafe or invalid queue record')
       } finally {
         await handle?.close()
       }

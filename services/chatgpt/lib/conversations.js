@@ -187,7 +187,7 @@ export const createConversations = (pool, workspaces) => {
   }
   const lookupReference = async (accountId, referenceId, workspaceId) => {
     const decoded = decodeReference(referenceId)
-    if (!decoded) throw failure(400, 'A valid ChatGPT reference is required')
+    if (!decoded) throw failure(400, 'A valid Chat reference is required')
     const result = decoded.kind === 'message' ? await pool.query(`
       SELECT message.* FROM chatgpt.messages AS message
       JOIN chatgpt.conversations AS conversation ON conversation.id = message.conversation_id

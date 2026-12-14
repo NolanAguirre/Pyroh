@@ -6,7 +6,7 @@ CL_DIR = ../../component-library
 help:
 	@echo "install   Install app and component-library dependencies"
 	@echo "build     Build production assets in dist/"
-	@echo "start     Start Vite in the foreground"
+	@echo "start     Start the Chat UI with Vite in the foreground"
 	@echo "help      Show this help message"
 
 install:

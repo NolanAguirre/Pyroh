@@ -8,7 +8,7 @@ let uiSettingsSave = Promise.resolve()
 export { CHATGPT_FONT_SIZE_EVENT, CHATGPT_AUDIO_AUTO_SUBMIT_EVENT }
 
 const createChatApi = () => {
-  const base = '/chatgpt/api'
+  const base = '/chat/api'
 
   const request = async (path, options = {}) => {
     const response = await fetch(`${base}${path}`, {

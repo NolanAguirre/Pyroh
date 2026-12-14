@@ -112,7 +112,7 @@ const SessionCommandPage = ({ embedded = false, workspaceId: selectedWorkspaceId
           event.preventDefault()
           onNavigate(command.sessionUrl)
         } : undefined}>Open Harness to review</a>}
-        {!embedded && <a href="/chatgpt/chat">Open ChatGPT</a>}
+        {!embedded && <a href="/chat/chat">Open Chat</a>}
       </form>
     </Container>
   )

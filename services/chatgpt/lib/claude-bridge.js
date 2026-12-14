@@ -74,7 +74,7 @@ export const createClaudeBridge = async ({ tools, execute, signal }) => {
       if (message.method === 'initialize') {
         const supported = ['2024-11-05', '2025-03-26', '2025-06-18']
         const requested = message.params?.protocolVersion
-        reply({ protocolVersion: supported.includes(requested) ? requested : '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'chatgpt-scoped-tools', version: '1.0.0' } })
+        reply({ protocolVersion: supported.includes(requested) ? requested : '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'chat-scoped-tools', version: '1.0.0' } })
         return
       }
       if (message.method === 'ping') {

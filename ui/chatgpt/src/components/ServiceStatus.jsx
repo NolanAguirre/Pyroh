@@ -25,13 +25,13 @@ const ServiceStatus = () => {
 
     const load = async () => {
       try {
-        const response = await fetch('/chatgpt/api/healthz', {
+        const response = await fetch('/chat/api/healthz', {
           signal: controller.signal,
           cache: 'no-store',
         })
         if (!response.ok && response.status !== 503) throw new Error('Health unavailable')
         const result = await response.json()
-        if (result.name !== 'chatgpt' || result.service !== 'ready' || !['ready', 'unavailable'].includes(result.database)) {
+        if (result.name !== 'chat' || result.service !== 'ready' || !['ready', 'unavailable'].includes(result.database)) {
           throw new Error('Invalid health response')
         }
         if (active) setStatus({ service: result.service, database: result.database })

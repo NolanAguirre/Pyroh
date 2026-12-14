@@ -84,17 +84,17 @@ module.exports = {
     COMPUTE_CONCURRENCY: system('Sets the number of analytics computations that can run concurrently.'),
   },
   'services/categorizer': { ...queuedModel },
-  'services/chatgpt': {
+  'services/chat': {
     ...listener,
-    DATABASE_URL: { ...system('Supplies the required PostgreSQL connection string for ChatGPT data.'), sensitive: true, required: true },
-    HARNESS_WRITE_DIR: system('Selects the Harness state root used for ChatGPT attachment storage.'),
+    DATABASE_URL: { ...system('Supplies the required PostgreSQL connection string for Chat data.'), sensitive: true, required: true },
+    HARNESS_WRITE_DIR: system('Selects the Harness state root used for Chat attachment storage.'),
     CHATGPT_CALLBACK_PORT: system('Sets the loopback port used for the OAuth sign-in callback.'),
-    CHATGPT_STATE_DIR: system('Selects the directory for ChatGPT login and queue state.'),
-    CHATGPT_FILES_DIR: system('Sets the root directory available to ChatGPT file tools.'),
+    CHATGPT_STATE_DIR: system('Selects the directory for Chat login and queue state.'),
+    CHATGPT_FILES_DIR: system('Sets the root directory available to Chat file tools.'),
     CHATGPT_ALLOWED_ORIGINS: system('Lists the allowed browser origins as comma-separated URLs.'),
-    CHATGPT_COOKIE_SECURE: flag('Set to true to mark ChatGPT cookies as secure.'),
-    HARNESS_SPELLCHECK_URL: system('Enables ChatGPT spellcheck by supplying the spellcheck service URL.'),
-    HARNESS_SPELLCHECK_TIMEOUT_MS: system('Limits the time ChatGPT waits for spellcheck, in milliseconds.'),
+    CHATGPT_COOKIE_SECURE: flag('Set to true to mark Chat cookies as secure.'),
+    HARNESS_SPELLCHECK_URL: system('Enables Chat spellcheck by supplying the spellcheck service URL.'),
+    HARNESS_SPELLCHECK_TIMEOUT_MS: system('Limits the time Chat waits for spellcheck, in milliseconds.'),
   },
   'services/editor': {
     ...workspaceFiles,
@@ -252,9 +252,9 @@ module.exports = {
     WAVENET_MAX_CONCURRENCY: system('Caps the number of concurrent WaveNet requests before the service returns HTTP 503.'),
   },
   'ui/analytics': { ...listener },
-  'ui/chatgpt': {
+  'ui/chat': {
     ...listener,
-    API_TARGET: system('Sets the upstream ChatGPT API URL for the Vite development proxy.'),
+    API_TARGET: system('Sets the upstream Chat API URL for the Vite development proxy.'),
     EDITOR_API_TARGET: system('Sets the upstream editor API URL for the Vite development proxy.'),
     HARNESS_API_TARGET: system('Sets the upstream Harness API URL for the Vite development proxy.'),
     VOICE_API_TARGET: system('Sets the upstream voice API URL for the Vite development proxy.'),

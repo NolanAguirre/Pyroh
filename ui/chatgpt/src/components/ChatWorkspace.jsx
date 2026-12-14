@@ -3,8 +3,8 @@ import { createPortal } from 'react-dom'
 import { Badge, Button, DevScope, DropdownTypeahead, DropdownTypeaheadMenu, DropdownTypeaheadTrigger, Skeleton } from 'component-library'
 import createChatApi, { CHATGPT_FONT_SIZE_EVENT, CHATGPT_AUDIO_AUTO_SUBMIT_EVENT } from '../common/chatApi.js'
 import { REASONING_EFFORTS, getReasoningEfforts, isClaudeModel, settingsPath } from '../common/chatDefaults.js'
-import { attachmentType } from '../../../../services/chatgpt/lib/attachmentTypes.js'
-import { conversationReference } from '../../../../services/chatgpt/lib/references.js'
+import { attachmentType } from '../../../../services/chat/lib/attachmentTypes.js'
+import { conversationReference } from '../../../../services/chat/lib/references.js'
 import Composer from '../common/Composer.jsx'
 import useDictation from '../common/useDictation.js'
 import useSpeechSessionCommand from '../common/useSpeechSessionCommand.js'
@@ -987,7 +987,7 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
               <header className="chatgpt__brand row">
                 <div className="chatgpt__brand-title column">
                   <span className="chatgpt__eyebrow">Personal workspace</span>
-                  <h1>ChatGPT</h1>
+                  <h1>Chat</h1>
                 </div>
                 <Button devId="p5afy22" type="button" variant="primary" size="sm" onClick={() => {
                   if (onSelectChat()) newConversation()

@@ -121,7 +121,7 @@ const requestUrl = async (url, signal) => {
         else callback(null, pinned.address, pinned.family)
       },
       headers: {
-        'User-Agent': 'Harness-ChatGPT-Fetch/1.0',
+        'User-Agent': 'Harness-Chat-Fetch/1.0',
         Accept: 'text/html, application/xhtml+xml, text/plain, application/json, application/xml, text/*',
         'Accept-Encoding': 'gzip, deflate, br'
       }

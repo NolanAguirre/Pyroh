@@ -104,7 +104,7 @@ app.get('/healthz', health(pool))
 app.use(sessions.guard)
 app.use(express.json({ limit: '3mb' }))
 app.use((request, response, next) => {
-  if (!ready) return next(failure(503, 'ChatGPT setup is incomplete. Check the database, Sqitch deployment, and protected state directory, then restart the service.'))
+  if (!ready) return next(failure(503, 'Chat setup is incomplete. Check the database, Sqitch deployment, and protected state directory, then restart the service.'))
   next()
 })
 app.use(sessions.load)
@@ -184,7 +184,7 @@ const shutdown = async () => {
     await pool.end()
   } catch {
     process.exitCode = 1
-    console.error('ChatGPT shutdown failed')
+    console.error('Chat shutdown failed')
   } finally {
     clearTimeout(timeout)
   }
@@ -194,9 +194,9 @@ try {
   if (!config.databaseUrl) throw new Error('Missing database configuration')
   runtimeConnection = await pool.connect()
   const lock = await runtimeConnection.query("SELECT pg_try_advisory_lock(hashtextextended('chatgpt.runtime', 0)) AS acquired")
-  if (!lock.rows[0].acquired) throw new Error('Another chatgpt runtime is active')
+  if (!lock.rows[0].acquired) throw new Error('Another chat runtime is active')
   runtimeConnection.on('error', () => {
-    console.error('ChatGPT runtime database lock was lost')
+    console.error('Chat runtime database lock was lost')
     process.exitCode = 1
     shutdown()
   })
@@ -205,7 +205,7 @@ try {
   await turns.initialize()
   ready = true
 } catch {
-  console.error('ChatGPT setup incomplete: check database deployment, state directory, and single-instance startup')
+  console.error('Chat setup incomplete: check database deployment, state directory, and single-instance startup')
   runtimeConnection?.release(true)
   runtimeConnection = null
 }
@@ -219,17 +219,17 @@ if (ready) {
     })
     callbackServer.on('error', () => {
       oauth.setCallbackAvailable(false)
-      console.error('ChatGPT OAuth callback listener unavailable')
+      console.error('Chat OAuth callback listener unavailable')
       resolve()
     })
   })
 }
 
 server = app.listen(config.port, config.host, () => {
-  console.log(`chatgpt listening on ${config.host}:${config.port}`)
+  console.log(`chat listening on ${config.host}:${config.port}`)
 })
 server.on('error', () => {
-  console.error('ChatGPT service could not listen')
+  console.error('Chat service could not listen')
   process.exitCode = 1
   shutdown()
 })

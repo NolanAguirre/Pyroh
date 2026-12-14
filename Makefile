@@ -17,7 +17,7 @@
 .PHONY: services.agent-spawn.bounce
 .PHONY: services.analytics.bounce
 .PHONY: services.categorizer.bounce
-.PHONY: services.chatgpt.bounce
+.PHONY: services.chat.bounce
 .PHONY: services.editor.bounce
 .PHONY: services.git.bounce
 .PHONY: services.harness.bounce
@@ -38,7 +38,7 @@ help: ## Show this help
 	@printf '%s\n' '  services.agent-spawn.bounce      Restart supervised agent-spawn app processes; reread configured env'
 	@printf '%s\n' '  services.analytics.bounce        Restart supervised analytics app processes; reread configured env'
 	@printf '%s\n' '  services.categorizer.bounce      Restart supervised categorizer app processes; reread configured env'
-	@printf '%s\n' '  services.chatgpt.bounce          Restart supervised chatgpt app processes; reread configured env'
+	@printf '%s\n' '  services.chat.bounce          Restart supervised chat app processes; reread configured env'
 	@printf '%s\n' '  services.editor.bounce           Restart supervised editor app processes; reread configured env'
 	@printf '%s\n' '  services.git.bounce              Restart supervised git app processes; reread configured env'
 	@printf '%s\n' '  services.harness.bounce          Restart supervised harness app processes; reread configured env'
@@ -51,18 +51,22 @@ help: ## Show this help
 	@printf '%s\n' '  services.terminal.bounce         Restart supervised terminal app processes; reread configured env'
 	@printf '%s\n' '  services.voice.bounce            Restart supervised voice app processes; reread configured env'
 	@printf '%s\n' '  help                             Show this help'
-	@printf '%s\n' '  services.chatgpt.install          Install chatgpt service dependencies'
-	@printf '%s\n' '  services.chatgpt.build            Run the chatgpt service build if configured'
-	@printf '%s\n' '  services.chatgpt.start            Start the chatgpt API in the foreground'
-	@printf '%s\n' '  services.chatgpt.help             Show chatgpt service commands'
-	@printf '%s\n' '  ui.chatgpt.install                Install chatgpt UI dependencies'
-	@printf '%s\n' '  ui.chatgpt.build                  Build the chatgpt UI'
-	@printf '%s\n' '  ui.chatgpt.start                  Start the chatgpt UI in the foreground'
-	@printf '%s\n' '  ui.chatgpt.help                   Show chatgpt UI commands'
-	@printf '%s\n' '  db.chatgpt.init                   Create the chatgpt PostgreSQL database'
-	@printf '%s\n' '  db.chatgpt.deploy                 Deploy pending chatgpt Sqitch changes'
-	@printf '%s\n' '  db.chatgpt.help                   Show chatgpt database commands'
-	@printf '%s\n' '  infrastructure.chatgpt.reload    Reload nginx with chatgpt routing'
+	@printf '%s\n' '  services.chat.install          Install chat service dependencies'
+	@printf '%s\n' '  services.chat.build            Run the chat service build if configured'
+	@printf '%s\n' '  services.chat.start            Start the chat API in the foreground'
+	@printf '%s\n' '  services.chat.help             Show chat service commands'
+	@printf '%s\n' '  ui.chat.install                Install chat UI dependencies'
+	@printf '%s\n' '  ui.chat.build                  Build the chat UI'
+	@printf '%s\n' '  ui.chat.start                  Start the chat UI in the foreground'
+	@printf '%s\n' '  ui.chat.help                   Show chat UI commands'
+	@printf '%s\n' '  db.chat.init                   Create the chat PostgreSQL database'
+	@printf '%s\n' '  db.chat.deploy                 Deploy pending chat Sqitch changes'
+	@printf '%s\n' '  db.chat.status                   Show chat Sqitch status'
+	@printf '%s\n' '  db.chat.verify                   Run empty chat Sqitch verification scripts'
+	@printf '%s\n' '  db.chat.revert                   Refuse reversion of chat migrations'
+	@printf '%s\n' '  infrastructure.chat.help         Show chat routing commands'
+	@printf '%s\n' '  db.chat.help                   Show chat database commands'
+	@printf '%s\n' '  infrastructure.chat.reload    Reload nginx with chat routing'
 	@printf '%s\n' '  ui.analytics.install             Install analytics UI dependencies'
 	@printf '%s\n' '  ui.analytics.start               Start the analytics UI in the foreground'
 	@printf '%s\n' '  ui.analytics.build               Build the analytics UI'
@@ -182,8 +186,8 @@ services.analytics.bounce: ## Restart supervised analytics app processes; reread
 services.categorizer.bounce: ## Restart supervised categorizer app processes; reread configured env
 	$(MAKE) -C services/categorizer bounce
 
-services.chatgpt.bounce: ## Restart supervised chatgpt app processes; reread configured env
-	$(MAKE) -C services/chatgpt bounce
+services.chat.bounce: ## Restart supervised chat app processes; reread configured env
+	$(MAKE) -C services/chat bounce
 
 services.editor.bounce: ## Restart supervised editor app processes; reread configured env
 	$(MAKE) -C services/editor bounce
@@ -516,12 +520,12 @@ install: ## Install all services and UIs, including python venvs
 	$(MAKE) services.mcp-memory.install
 	$(MAKE) services.memory.install
 	$(MAKE) services.notepad.install
-	$(MAKE) services.chatgpt.install
+	$(MAKE) services.chat.install
 	$(MAKE) services.mcpdevid.install
 	$(MAKE) services.harness-mcp.install
 	$(MAKE) ui.harness.install
 	$(MAKE) ui.analytics.install
-	$(MAKE) ui.chatgpt.install
+	$(MAKE) ui.chat.install
 
 install.js: ## Install only JS packages across all services and UIs
 	$(MAKE) services.harness.install
@@ -537,12 +541,12 @@ install.js: ## Install only JS packages across all services and UIs
 	$(MAKE) services.mcp-memory.install
 	$(MAKE) services.memory.install
 	$(MAKE) services.notepad.install
-	$(MAKE) services.chatgpt.install
+	$(MAKE) services.chat.install
 	$(MAKE) services.mcpdevid.install
 	$(MAKE) services.harness-mcp.install
 	$(MAKE) ui.harness.install
 	$(MAKE) ui.analytics.install
-	$(MAKE) ui.chatgpt.install
+	$(MAKE) ui.chat.install
 
 install.py: ## Install python venvs for the ML services
 	$(MAKE) services.kokoro.install.python
@@ -696,38 +700,59 @@ db.kanban.revert: ## Refuse revert (forward-only)
 infrastructure.kanban.register:
 	$(MAKE) -C infrastructure/kanban register
 
-# Sqitch database db/chatgpt
-.PHONY: help db.chatgpt.help db.chatgpt.init db.chatgpt.deploy db.chatgpt.status db.chatgpt.verify db.chatgpt.revert
+# Sqitch database db/chat
+.PHONY: help db.chat.help db.chat.init db.chat.deploy db.chat.status db.chat.verify db.chat.revert
 
-db.chatgpt.help:
-	@echo 'db/chatgpt: db.chatgpt.init db.chatgpt.deploy db.chatgpt.status db.chatgpt.verify db.chatgpt.revert'
-	@$(MAKE) --no-print-directory -C db/chatgpt help
+db.chat.help:
+	@echo 'db/chat: db.chat.init db.chat.deploy db.chat.status db.chat.verify db.chat.revert'
+	@$(MAKE) --no-print-directory -C db/chat help
 
-db.chatgpt.init:
-	$(MAKE) -C db/chatgpt init
+db.chat.init:
+	$(MAKE) -C db/chat init
 
-db.chatgpt.deploy:
-	$(MAKE) -C db/chatgpt deploy
+db.chat.deploy:
+	$(MAKE) -C db/chat deploy
 
-db.chatgpt.status:
-	$(MAKE) -C db/chatgpt status
+db.chat.status:
+	$(MAKE) -C db/chat status
 
-db.chatgpt.verify:
-	$(MAKE) -C db/chatgpt verify
+db.chat.verify:
+	$(MAKE) -C db/chat verify
 
-db.chatgpt.revert:
-	$(MAKE) -C db/chatgpt revert
+db.chat.revert:
+	$(MAKE) -C db/chat revert
 
-.PHONY: services.chatgpt.help services.chatgpt.install services.chatgpt.build services.chatgpt.start ui.chatgpt.help ui.chatgpt.install ui.chatgpt.build ui.chatgpt.start infrastructure.chatgpt.help infrastructure.chatgpt.reload
+.PHONY: services.chat.help services.chat.install services.chat.build services.chat.start ui.chat.help ui.chat.install ui.chat.build ui.chat.start infrastructure.chat.help infrastructure.chat.reload
 
-services.chatgpt.help services.chatgpt.install services.chatgpt.build services.chatgpt.start:
-	$(MAKE) -C services/chatgpt $(patsubst services.chatgpt.%,%,$@)
+services.chat.help:
+	$(MAKE) -C services/chat help
 
-ui.chatgpt.help ui.chatgpt.install ui.chatgpt.build ui.chatgpt.start:
-	$(MAKE) -C ui/chatgpt $(patsubst ui.chatgpt.%,%,$@)
+services.chat.install:
+	$(MAKE) -C services/chat install
 
-infrastructure.chatgpt.help infrastructure.chatgpt.reload:
-	$(MAKE) -C infrastructure/chatgpt $(patsubst infrastructure.chatgpt.%,%,$@)
+services.chat.build:
+	$(MAKE) -C services/chat build
+
+services.chat.start:
+	$(MAKE) -C services/chat start
+
+ui.chat.help:
+	$(MAKE) -C ui/chat help
+
+ui.chat.install:
+	$(MAKE) -C ui/chat install
+
+ui.chat.build:
+	$(MAKE) -C ui/chat build
+
+ui.chat.start:
+	$(MAKE) -C ui/chat start
+
+infrastructure.chat.help:
+	$(MAKE) -C infrastructure/chat help
+
+infrastructure.chat.reload:
+	$(MAKE) -C infrastructure/chat reload
 
 .PHONY: services.kokoro.help services.kokoro.install services.kokoro.install.js services.kokoro.install.python services.kokoro.install.model services.kokoro.build services.kokoro.start services.kokoro.consumer services.kokoro.package services.kokoro.deploy services.kokoro.bounce
 

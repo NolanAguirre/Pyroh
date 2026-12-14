@@ -41,7 +41,7 @@ export const config = {
   cookieSecure: CHATGPT_COOKIE_SECURE,
   spellcheckUrl: HARNESS_SPELLCHECK_URL,
   spellcheckTimeoutMs: HARNESS_SPELLCHECK_TIMEOUT_MS,
-  agentName: 'Harness ChatGPT',
+  agentName: 'Harness Chat',
   resource: 'https://api.openai.com/v1',
   issuer: 'https://auth.openai.com',
   tokenEndpoint: 'https://auth.openai.com/api/accounts/oauth/token',

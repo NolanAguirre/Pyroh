@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import createChatApi from './chatApi.js'
-import { attachmentType, ATTACHMENT_FILE_LIMIT, ATTACHMENT_TOTAL_LIMIT, ATTACHMENT_COUNT_LIMIT } from '../../../../services/chatgpt/lib/attachmentTypes.js'
+import { attachmentType, ATTACHMENT_FILE_LIMIT, ATTACHMENT_TOTAL_LIMIT, ATTACHMENT_COUNT_LIMIT } from '../../../../services/chat/lib/attachmentTypes.js'
 
 const api = createChatApi()
 
