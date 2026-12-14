@@ -51,7 +51,7 @@ export const publicMessage = row => ({
   reference_id: messageReference(row.id),
   role: row.role,
   content: row.content,
-  attachments: row.role === 'user' ? (row.provider_response?.attachments || []).map(({ id, filename, size, mime, kind }) => ({ id, filename, size, mime, kind })) : [],
+  attachments: ['user', 'assistant'].includes(row.role) ? (row.provider_response?.attachments || []).map(({ id, filename, size, mime, kind }) => ({ id, filename, size, mime, kind })) : [],
   status: row.status,
   created_at: row.created_at,
   tool_activity: (row.provider_response?.tool_activity || []).map(item => item.status === 'running' && row.status !== 'streaming'

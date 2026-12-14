@@ -149,7 +149,10 @@ export const createAttachments = writeDir => {
   }
 
   const references = history => history.filter(message => message.role === 'user' && message.status === 'completed').flatMap(message => message.provider_response?.attachments || [])
-  const get = (accountId, conversationId, id, history) => load(accountId, conversationId, id, new Set(references(history).map(item => item.id)), true)
+  const get = (accountId, conversationId, id, history) => {
+    const generated = history.filter(message => message.role === 'assistant').flatMap(message => message.provider_response?.attachments || [])
+    return load(accountId, conversationId, id, new Set([...references(history), ...generated].map(item => item.id)), true)
+  }
   const checkTotal = items => {
     if (items.reduce((sum, item) => sum + item.size, 0) > ATTACHMENT_TOTAL_LIMIT) throw invalid('Attachments in this chat exceed the 20 MiB replay limit. Use a new chat with fewer or smaller files.')
   }
