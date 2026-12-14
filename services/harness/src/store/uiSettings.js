@@ -11,6 +11,8 @@ const DEFAULT_MAX_SUBAGENT_DEPTH = 2
 const MAX_SUBAGENT_DEPTH = 10
 const MIN_TTS_SPEED = 0.5
 const MAX_TTS_SPEED = 2
+const MIN_CHATGPT_TTS_SPEED = 0.25
+const MAX_CHATGPT_TTS_SPEED = 4
 const DEFAULT_TTS_SPEED = 1
 const DEFAULT_NEW_CHAT_HOTKEY = { key: ' ', ctrl: true, alt: false, shift: false, meta: false }
 const HOTKEY_ACTIONS = ['newChat', 'workspace', 'editor', 'terminal', 'kanban', 'notes', 'git', 'analytics']
@@ -56,6 +58,9 @@ const parseBoolean = (value) => (typeof value === 'boolean' ? value : null)
 const parseTtsSpeed = (value) =>
   Number.isFinite(value) && value >= MIN_TTS_SPEED && value <= MAX_TTS_SPEED ? value : null
 
+const parseChatgptTtsSpeed = value =>
+  Number.isFinite(value) && value >= MIN_CHATGPT_TTS_SPEED && value <= MAX_CHATGPT_TTS_SPEED ? value : null
+
 const parseTtsMode = value => value === 'local' || value === 'cloud' ? value : null
 
 const parseTtsVoice = value =>
@@ -79,7 +84,7 @@ const normalize = (stored) => {
   const naming = parseBoolean(stored && stored.sessionNaming)
   const audioAutoSubmit = parseBoolean(stored && stored.audioAutoSubmit)
   const ttsSpeed = parseTtsSpeed(stored && stored.ttsSpeed)
-  const chatgptTtsSpeed = parseTtsSpeed(stored && stored.chatgptTtsSpeed)
+  const chatgptTtsSpeed = parseChatgptTtsSpeed(stored && stored.chatgptTtsSpeed)
   const ttsMode = parseTtsMode(stored && stored.ttsMode)
   return {
     transcriptFontSize: size == null ? DEFAULT_TRANSCRIPT_FONT_SIZE : size,
@@ -122,7 +127,7 @@ const updateUiSettings = (patch, writeDir) => normalize(updateSection('ui', (sto
     ['audioAutoSubmit', parseBoolean],
     ['chatgptAudioAutoSubmit', parseBoolean],
     ['ttsSpeed', parseTtsSpeed, MIN_TTS_SPEED, MAX_TTS_SPEED],
-    ['chatgptTtsSpeed', parseTtsSpeed, MIN_TTS_SPEED, MAX_TTS_SPEED],
+    ['chatgptTtsSpeed', parseChatgptTtsSpeed, MIN_CHATGPT_TTS_SPEED, MAX_CHATGPT_TTS_SPEED],
     ['ttsPitch', parsePitch, -20, 20],
     ['ttsPronunciationDictionary', parsePronunciationDictionary],
     ['ttsMode', parseTtsMode],
@@ -149,7 +154,7 @@ const updateUiSettings = (patch, writeDir) => normalize(updateSection('ui', (sto
         ? 'ttsSpeakerId must be a nonnegative integer or an empty string'
         : key === 'hotkeys'
         ? `hotkeys must include a supported action (${HOTKEY_ACTIONS.join(', ')}), set to null or a key with boolean ctrl, alt, shift, and meta modifiers; newChat requires Ctrl, Alt, Meta, or F1–F12`
-        : min == null ? `${key} must be a boolean` : `${key} must be ${parse === parseTtsSpeed || parse === parsePitch ? 'a number' : 'an integer'} from ${min} to ${max}`
+        : min == null ? `${key} must be a boolean` : `${key} must be ${parse === parseTtsSpeed || parse === parseChatgptTtsSpeed || parse === parsePitch ? 'a number' : 'an integer'} from ${min} to ${max}`
       const err = new Error(message)
       err.status = 400
       throw err

@@ -132,7 +132,10 @@ const runOneTurn = async ({
   if (nativeFork && (fresh || session.fork.state !== 'ready' || !session.providerAgentId || session.providerAgentId === session.fork.sourceProviderAgentId || session.provider !== session.fork.sourceConfiguration?.provider)) {
     throw new Error('Native forks require their saved child provider thread; fresh creation and transcript replay are unavailable')
   }
-  const first = !session.fork && (!session.providerAgentId || fresh)
+  // A moved chat starts a new provider conversation on another model, so it
+  // gets that model's own first-message setup ahead of the copied transcript.
+  const transferred = session.fork?.kind === 'transfer'
+  const first = (!session.fork || transferred) && (!session.providerAgentId || fresh)
   terse = terse === undefined ? Boolean(entry?.terse) : terse
   if (instructions === undefined) instructions = nativeFork && session.fork.sourceConfiguration?.settings.mode === mode
     ? session.fork.sourceConfiguration.instructions ?? entry?.instructions : entry?.instructions
@@ -492,9 +495,11 @@ const runOneTurn = async ({
         const segmentStart = Date.now()
         let sendPrompt = assembled
         if (needsHistory) {
-          const history = require('./fork').historyPrompt(session.id, writeDir)
+          const history = transferred
+            ? require('./transfer').historyPrompt(session, writeDir, { model: settings.model, mode: logicalMode })
+            : require('./fork').historyPrompt(session.id, writeDir)
           if (typeof history !== 'string' || !history.trim()) throw new Error(`Fork history unavailable: ${session.id}`)
-          sendPrompt = provenance.prepend([provenance.section('context', 'Fork conversation history', history)], assembled)
+          sendPrompt = provenance.prepend([provenance.section('context', transferred ? 'Moved chat transcript' : 'Fork conversation history', history)], assembled)
           historySent = false
           historyObserved = false
         }

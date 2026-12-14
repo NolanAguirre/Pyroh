@@ -95,6 +95,10 @@ export const makeHarnessApi = (workspace: Workspace, source?: Session): HarnessA
         loadSession(sessionId)
         return harnessModule().forkSession(sessionId, prompt, forkRetryKey, promptProvenance, images, target)
       },
+      transfer: (sessionId, { prompt, promptProvenance, images, ...target } = {}) => {
+        loadSession(sessionId)
+        return harnessModule().transferSession(sessionId, prompt ?? '', promptProvenance, images, target)
+      },
     },
     epics: {
       prepare: (sessionId, runId, ready) => {

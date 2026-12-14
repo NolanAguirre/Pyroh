@@ -179,7 +179,7 @@ export const validateMode = (value: unknown): PluginMode => {
   if (input.modelSetting !== undefined) id(input.modelSetting, `${input.id}.modelSetting`)
   if (input.base !== undefined && !CORE_MODES.includes(input.base as CoreMode)) throw validationError(`${input.id}: base must be one of ${CORE_MODES.join(', ')}`)
   validateBehavior(input)
-  if (input.interaction !== undefined && !['turn', 'continuation', 'fork'].includes(String(input.interaction))) throw validationError(`${input.id}: invalid interaction`)
+  if (input.interaction !== undefined && !['turn', 'continuation', 'fork', 'transfer'].includes(String(input.interaction))) throw validationError(`${input.id}: invalid interaction`)
   for (const key of ['label', 'hint', 'sessionName', 'sendLabel', 'placeholder']) {
     if (input[key] != null) string(input[key], `${input.id}.${key}`)
   }

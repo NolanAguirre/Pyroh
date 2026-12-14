@@ -285,6 +285,50 @@ const forkSession = async (sourceSessionId, prompt = '', forkRetryKey, promptPro
   } finally { lock.release() }
 }
 
+// Moves a chat to another provider or model. Unlike a native fork, the new
+// session starts a fresh provider conversation and receives the whole saved
+// transcript as text ahead of its first message.
+const transferSession = (sourceSessionId, prompt = '', promptProvenance, images, target = {}) => {
+  images = imageStore.normalizeImages(sourceSessionId, images, config.writeDir)
+  if (typeof prompt !== 'string') throw Object.assign(new Error('prompt must be a string'), { status: 400 })
+  const lock = sessionLock.acquire(sourceSessionId, config.writeDir, { exclusive: true })
+  try {
+    sessionStore.recoverSession(sourceSessionId, config.writeDir)
+    const source = sessionStore.loadSession(sourceSessionId, config.writeDir)
+    if (!source) throw Object.assign(new Error(`session not found: ${sourceSessionId}`), { status: 404 })
+    if (['running', 'awaiting_input', 'queued'].includes(source.status)) {
+      throw Object.assign(new Error('Finish or stop the current turn before moving this chat'), { status: 409 })
+    }
+    const runs = sessionStore.listRuns(sourceSessionId, config.writeDir)
+    if (!runs.length && !source.fork) throw Object.assign(new Error('Start a conversation before moving it'), { status: 400 })
+    const latest = runs.findLast(item => registry.turnMode(item.mode, item.plugin)?.kind === 'turn' || item.plugin)
+    const previous = registry.turnMode(latest?.mode || replyMode(source), latest?.plugin)
+    const mode = previous?.kind === 'turn' ? previous.id : previous?.base || 'agent'
+    const next = resolveModelSetting(null, { parent: source, explicit: target, mode: previous?.base || 'agent' })
+    const entry = registry.requireMode(registry.sessionWorkspace(source), mode, { provider: next.provider })
+    const workspaceId = source.workspaceId || workspaceStore.findWorkspaceByCwd(source.cwd, config.writeDir)?.id
+    const created = require('./fork').createFork(source, {
+      workspaceId, ...next, mode,
+      fork: { kind: 'transfer', sourceProvider: source.provider, sourceModel: sessionModel(source) || null },
+    })
+    const session = source.name == null ? created
+      : sessionStore.updateSession(created.id, { name: source.name }, config.writeDir)
+    const typed = Boolean(prompt.trim()) || images.length > 0
+    const text = typed ? prompt
+      : prompts.text('transferContinue', next.provider, sessionContext(session, mode)) || 'Continue where you left off'
+    try {
+      return spawnRun(session.id, mode === 'plan' ? 'plan' : 'run', {
+        mode, prompt: text, images, autoName: typed && entry.autoName,
+        promptProvenance: typed ? promptProvenance
+          : { sections: [{ kind: 'system', label: 'Move chat instructions', text }] },
+      })
+    } catch (err) {
+      sessionStore.updateSession(session.id, { status: 'error', archived: true, lastError: { message: err.message, at: Date.now() } }, config.writeDir)
+      throw err
+    }
+  } finally { lock.release() }
+}
+
 // Both bundled and external modes enter through this contract.
 const pluginContext = (source, session, harness, options, runId = null) => ({
   workspace: harness.workspace, session, sourceSession: source, runId,
@@ -373,7 +417,7 @@ const run = async (sessionId, input = {}) => {
   const workspace = registry.sessionWorkspace(source)
   const harness = workspace ? registry.makeHarnessApi(workspace, source) : undefined
   const entry = registry.requireMode(workspace, mode, { harness, provider: source.provider })
-  if (images.length && (entry.pipeline || (entry.launch && mode !== 'fork'))) {
+  if (images.length && (entry.pipeline || (entry.launch && !['fork', 'transfer'].includes(mode)))) {
     throw Object.assign(new Error(`Image attachments are not supported in ${mode} mode`), { status: 400 })
   }
   if (entry.launch) {
@@ -549,6 +593,7 @@ module.exports = {
   resolveNewChatTarget,
   continueInNewChat,
   forkSession,
+  transferSession,
   replyMode,
   repliesInPlace,
   plan,

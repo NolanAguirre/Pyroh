@@ -153,7 +153,7 @@ export interface ModeBehavior {
 export interface PluginMode extends ModeBehavior {
   id: string
   modelSetting?: string
-  interaction?: 'turn' | 'continuation' | 'fork'
+  interaction?: 'turn' | 'continuation' | 'fork' | 'transfer'
   base?: CoreMode
   label?: string
   hint?: string
@@ -271,6 +271,8 @@ export interface HarnessApi {
     resolveTarget(sourceSessionId: string, options?: SessionOptions): SessionTarget
     continue(sourceSessionId: string, prompt: string, target?: SessionOptions, images?: ImageAttachment[], completion?: CompletionContinuationOptions): MaybePromise<SessionRun>
     fork(sourceSessionId: string, options?: Pick<RunOptions, 'prompt' | 'forkRetryKey' | 'promptProvenance' | 'images' | 'provider' | 'model' | 'codex' | 'grok' | 'claude'>): MaybePromise<RunHandle>
+    // Starts a new session on any provider and sends it the source transcript as text.
+    transfer(sourceSessionId: string, options?: Pick<RunOptions, 'prompt' | 'promptProvenance' | 'images' | 'provider' | 'model' | 'codex' | 'grok' | 'claude'>): MaybePromise<RunHandle>
   }
   prompts: {
     terse: string

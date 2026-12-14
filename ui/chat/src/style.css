@@ -1670,8 +1670,17 @@ select:focus,
   gap: 0.4rem;
 }
 
-.speech-speed__control select {
+.speech-speed__control select,
+.speech-speed__control input {
   padding: 0.25rem 0.4rem;
+}
+
+.speech-speed__control input {
+  width: 5rem;
+}
+
+.speech-speed__custom {
+  gap: 0.25rem;
 }
 
 .speech-speed__status:empty,

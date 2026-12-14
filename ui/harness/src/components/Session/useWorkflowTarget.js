@@ -101,6 +101,9 @@ const useWorkflowTarget = ({ active, session, providers, enabled, isFork, target
     onProvider: value => setSelection({ scope, choice: 'custom', provider: value, model: null }),
     onModel: value => setSelection(previous => ({ ...previous, scope, choice: 'custom', model: value || null })),
     explicit,
+    // The saved setting, resolved against the parent when it inherits.
+    defaultTarget: descriptor && resolvedDefault?.provider ? resolvedDefault : null,
+    defaultLabel: descriptor && resolvedDefault?.provider ? describeTarget(resolvedDefault, providers) : '',
     error,
     notice,
     inheritLabel: `Inherit parent: ${describeTarget(inherited, providers)}`,

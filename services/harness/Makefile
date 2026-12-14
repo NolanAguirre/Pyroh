@@ -26,6 +26,8 @@ help: ## Show this help
 	@printf '%s\n' '  HARNESS_NATS_MAX_BYTES defaults to 536870912; HARNESS_NATS_MAX_MESSAGES defaults to 100000.'
 	@printf '%s\n' '  HARNESS_NATS_INBOX_BYTES defaults to 67108864 across local consumers; a quarter is reserved for completion.'
 	@printf '%s\n' '  Existing stream limits must be reconciled explicitly before changing configured limits.'
+	@printf '%s\n' '  Move chat copies a transcript, with tool calls and results, to a new chat on another provider or model.'
+	@printf '%s\n' '  HARNESS_TRANSFER_MAX_CHARS defaults to 600000; longer transcripts have long entries shortened, tool output first.'
 
 bounce: ## Restart supervised app processes; reread configured env
 	@sh ../../infrastructure/local-stack/bounce harness

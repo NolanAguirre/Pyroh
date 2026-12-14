@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { AudioDictationRecovery, DevScope, IconButton, ImageAttachments, Popup, SplitPane, randomUUID, useSubmitShortcut } from 'component-library'
+import { AudioDictationRecovery, Button, DevScope, IconButton, ImageAttachments, Popup, SplitPane, randomUUID, useSubmitShortcut } from 'component-library'
 import { INPUT_COMMANDS, parseInputCommand } from 'prompt-triggers'
 import PromptInput from '../common/PromptInput'
 import CompletionNotification from './Session/CompletionNotification'
@@ -180,6 +180,8 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
   const isDecompose = ['workflow', 'decompose'].includes(active?.kind)
   const isNewChat = active?.interaction === 'continuation' || active?.kind === 'new-chat'
   const isFork = active?.interaction === 'fork' || active?.kind === 'fork'
+  // Move chat copies the transcript to a new session on another provider or model.
+  const isTransfer = active?.interaction === 'transfer'
   const nativeForkUnavailable = isFork && ['cursor', 'grok'].includes(session?.provider)
   const modeHint = nativeForkUnavailable
     ? `Native forks are unavailable for ${session.provider === 'cursor' ? 'Cursor' : 'Grok'}. Existing fork sessions still accept replies.`
@@ -222,7 +224,15 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
   const hasFailure = Boolean(session?.lastError?.message || latestRun?.error || latestRun?.transcriptError)
   const promptRequired = isFork || !active?.promptOptional
   const spawnsSession = Boolean(active?.newSession)
-  const blocksWhileBusy = isFork || !spawnsSession
+  const blocksWhileBusy = isFork || isTransfer || !spawnsSession
+  // One click from a failed turn moves the chat to the saved Move chat target.
+  // When that target is this session's own, the button opens the mode instead.
+  const transferMode = modes.find((item) => item.interaction === 'transfer') || null
+  const offersTransfer = Boolean(transferMode) && !isBusy && !queued && submitted && Boolean(session?.lastError?.message)
+  const transferTarget = useWorkflowTarget({ active: transferMode, session, providers, enabled: offersTransfer })
+  const transferTo = transferTarget.error ? null : transferTarget.defaultTarget
+  const transferElsewhere = Boolean(transferTo) && (transferTo.provider !== session?.provider
+    || (transferTo.model || null) !== (session?.model && session.model !== 'default' ? session.model : null))
   const steering = isBusy && active?.steerable !== false && !spawnsSession
   const canQueue = submitted && session?.childKind !== 'workflow' && !spawnsSession && !isNewChat && !isFork && !workflowTarget.enabled
     && ['turn', 'plugin'].includes(active?.kind)
@@ -244,7 +254,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
         : '')
     const imagesBlocked = attachments.blocked || Boolean(imageModeError)
     const queueDisabled = imagesBlocked || Boolean(inputCommand) || !canQueue || queued || !hasContent
-    const sendDisabled = imagesBlocked || (!inputCommand && (queued || runAfterBlocked || nativeForkUnavailable || (isFork && !submitted) || (steering
+    const sendDisabled = imagesBlocked || (!inputCommand && (queued || runAfterBlocked || nativeForkUnavailable || ((isFork || isTransfer) && !submitted) || (steering
       ? !hasContent
       : (blocksWhileBusy && isBusy) || (promptRequired && !hasContent) || spawnBlocked)))
     return { inputCommand, imageModeError, queueDisabled, sendDisabled }
@@ -309,8 +319,8 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
     submissions,
     connected,
     onSuccess: (result, sent) => {
-      const { mode: sentMode, defaultMode: sentDefault, isFork: sentFork, isNewChat: sentNewChat } = sent.context
-      saveComposer(sessionId, sentFork ? sentDefault : sentMode, '', sentDefault)
+      const { mode: sentMode, defaultMode: sentDefault, isFork: sentFork, isNewChat: sentNewChat, isTransfer: sentTransfer } = sent.context
+      saveComposer(sessionId, sentFork || sentTransfer ? sentDefault : sentMode, '', sentDefault)
       setPrompt('')
       attachments.clear()
       if (result.checkpoint) {
@@ -321,6 +331,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
         saveForkRetry(sessionId, null)
         setMode(sentDefault)
       }
+      if (sentTransfer) setMode(sentDefault)
       if (sentNewChat && result.run?.id) followHandoff(result.session?.id || sessionId, result.run.id)
       if (result.session && (!sentFork || result.session.id === result.run?.sessionId)) onCreated?.(result.session)
       refresh()
@@ -366,7 +377,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
         request.forkRetryKey = retry.key
       }
     }
-    submission.submit(request, { mode, defaultMode, isFork: action === 'run' && isFork, isNewChat: action === 'run' && isNewChat })
+    submission.submit(request, { mode, defaultMode, isFork: action === 'run' && isFork, isNewChat: action === 'run' && isNewChat, isTransfer: action === 'run' && isTransfer })
   }
 
   const send = () => submitMessage('send')
@@ -410,6 +421,11 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
       </IconButton>
     </Popup>
   )
+
+  const moveChat = act(async () => {
+    const result = await api.run(sessionId, { mode: transferMode.id, prompt: '' })
+    if (result?.session) onCreated?.(result.session)
+  })
 
   const chooseSpawnProvider = (value) => {
     const next = providers.find((item) => item.id === value)
@@ -480,6 +496,13 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
                 </a>
               </p>
             )}
+            {session.fork?.kind === 'transfer' && session.sourceSessionId && (
+              <p className="hint">
+                <a href={urlWithSelection(new URL(window.location.href), session.workspaceId, session.sourceSessionId, null, null, null).href}>
+                  Moved from {[session.fork.sourceProvider, session.fork.sourceModel].filter(Boolean).join(' · ') || 'another chat'}
+                </a>
+              </p>
+            )}
             {ModePanel && (
               <ModePanel session={session} runs={runs} events={events} filter={filter} setFilter={setFilter} />
             )}
@@ -487,6 +510,22 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
               <DevScope id="hr9w2b8">
                 <div className="tx tx--error" role="alert">
                   <strong>{disconnected ? 'Network lost, press play to resume:' : 'Session Error:'}</strong> {session.lastError.message}
+                  {offersTransfer && (
+                    <div className="session-view__error-actions">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        disabled={composerBusy}
+                        onClick={transferElsewhere ? moveChat : () => changeMode(transferMode.id)}
+                        title={transferElsewhere
+                          ? 'Copy the whole transcript, with tool calls and results, into a new chat on this model and continue there'
+                          : 'Pick another provider and model, then move this chat there'}
+                      >
+                        {transferElsewhere ? `Move chat to ${transferTarget.defaultLabel}` : 'Move chat to another model…'}
+                      </Button>
+                    </div>
+                  )}
                 </div>
               </DevScope>
             )}

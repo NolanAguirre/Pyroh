@@ -47,9 +47,13 @@ const createFork = (source, options, writeDir = config.writeDir) => {
     return store.updateSession(created.id, {
       mode: options.mode,
       sourceSessionId: source.id,
-      parentSessionId: source.id,
-      rootSessionId: fork.kind === 'native' ? created.id : source.rootSessionId || source.id,
-      childKind: 'fork',
+      // A moved chat is a new top-level conversation: it keeps a link to its
+      // source but not the ancestry, so its subagent depth starts over.
+      ...(fork.kind === 'transfer' ? {} : {
+        parentSessionId: source.id,
+        rootSessionId: fork.kind === 'native' ? created.id : source.rootSessionId || source.id,
+        childKind: 'fork',
+      }),
       ...(fork.kind === 'native' ? {
         status: 'preparing',
         claudePermissions: source.claudePermissions,
@@ -124,4 +128,4 @@ const historyPrompt = (sessionId, writeDir = config.writeDir) => {
   ].join('\n\n')
 }
 
-module.exports = { createFork, readForkHistory, historyPrompt }
+module.exports = { createFork, readForkHistory, historyFile, conversationEvents, historyPrompt }

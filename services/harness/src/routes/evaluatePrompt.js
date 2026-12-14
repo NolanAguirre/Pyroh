@@ -50,9 +50,12 @@ const evaluatePromptRoute = async (req, res) => {
     const fork = selected.interaction === 'fork'
     const spawning = !fork && (continuation || (selected.newSession && !Harness.repliesInPlace(session, selected)))
     const provider = spawning ? body.provider || session.provider : session.provider
+    // A moved chat keeps replying in the source session's mode on its new provider.
     const entry = continuation
       ? registry.requireMode(workspace, body.targetMode || 'agent', { provider })
-      : selected
+      : selected.interaction === 'transfer'
+        ? registry.requireMode(workspace, Harness.replyMode(session), { provider })
+        : selected
     const first = !body.steering && !fork && (spawning || (!session.fork && !session.providerAgentId))
     const context = {
       provider,
