@@ -13,6 +13,8 @@ const createApp = () => {
   app.use('/api/setup', require('../setup/routes'))
   app.post('/api/run', require('../routes/run'))
   app.post('/api/sessions/:id/images', express.json({ limit: UPLOAD_JSON_LIMIT, inflate: false }))
+  const distributedHttp = require('../distributed/flag').load('http')
+  if (distributedHttp !== null) distributedHttp.mount(app)
   app.use(express.json({ limit: '4mb' }))
   app.post('/api/provider-telemetry/codex/:captureId/v1/logs', require('../agents/providers/codexTelemetry').receive)
   app.post('/api/internal/agent-operation', require('../routes/postAgentOperation'))

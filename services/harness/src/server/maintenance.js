@@ -97,6 +97,10 @@ const runMaintenance = () => {
   process.once('disconnect', () => { Promise.all([lifecycle.stop(), questions.stop(), spawn.stop(), outbox.stop()]).finally(() => process.exit(0)) })
   schedule('prompt automations', 1000, () => require('../store/promptAutomations').pump(config.writeDir))
   schedule('distributed lifecycle publish', 1000, () => outbox.flush())
+  schedule('distributed runtime', 5000, async () => {
+    const runtime = require('../distributed/flag').load('runtime')
+    if (runtime !== null) await runtime.tick()
+  })
   schedule('run lifecycle publish', 1000, () => require('../store/runLifecycle').flush(config.writeDir))
   schedule('question lifecycle publish', 1000, () => require('../store/questionLifecycle').flush(config.writeDir))
   schedule('session index reconcile', 60000, async () => {
