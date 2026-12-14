@@ -1,7 +1,7 @@
 const units = 'one|two|three|four|five|six|seven|eight|nine'
 const small = `${units}|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen`
 const tens = 'twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety'
-const belowHundred = `(?:${small}|(?:${tens})(?:[ \\t-](?:${units}))?)`
+const belowHundred = `(?:${small}|(?:${tens})(?:(?:[ \\t]+|-)(?:${units}))?)`
 const group = `(?:(?:${units})[ \\t]+hundred(?:[ \\t]+(?:and[ \\t]+)?${belowHundred})?|${belowHundred})`
 const scaled = scale => `${group}[ \\t]+${scale}`
 const tail = source => `(?:[ \\t]+${source})?`
