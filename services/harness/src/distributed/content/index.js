@@ -1,0 +1,21 @@
+const { enabled } = require('../flag')
+const { fail } = require('./manifest')
+
+// Public entry points are inert unless explicitly opted in, including direct
+// callers that bypass flag.load. Routes are mounted only by distributed/http.
+const guarded = (module, name) => (...args) => {
+  if (!enabled()) fail('distributed_disabled', 'Distributed content is disabled', 503)
+  return require(module)[name](...args)
+}
+
+module.exports = {
+  pull: guarded('./client', 'pull'),
+  push: guarded('./client', 'push'),
+  materialize: guarded('./materialize', 'materialize'),
+  create: guarded('./transfers', 'create'),
+  readManifest: guarded('./transfers', 'readManifest'),
+  status: guarded('./transfers', 'status'),
+  putChunk: guarded('./transfers', 'putChunk'),
+  getChunk: guarded('./transfers', 'getChunk'),
+  finalize: guarded('./transfers', 'finalize'),
+}

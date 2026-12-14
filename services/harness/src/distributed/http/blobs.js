@@ -1,4 +1,5 @@
 const fs = require('node:fs/promises')
+const { constants } = require('node:fs')
 const path = require('node:path')
 const { createHash, randomUUID } = require('node:crypto')
 const config = require('../../config')
@@ -72,6 +73,22 @@ const createBlobStore = ({ writeDir = config.writeDir } = {}) => {
     return handle.createReadStream({ autoClose: true })
   }
 
+  // Transfer/materialization callers must not follow symlinks or block opening
+  // a FIFO if private blob storage contains an unexpected filesystem object.
+  const openRegular = async (hash, { start, end, byteLength } = {}) => {
+    const handle = await fs.open(filename(hash), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+    try {
+      const stat = await handle.stat()
+      if (!stat.isFile() || byteLength !== undefined && stat.size !== byteLength) {
+        throw Object.assign(new Error('Blob is not a regular file'), { code: 'content_invalid', status: 400 })
+      }
+      return handle.createReadStream({ autoClose: true, start, end })
+    } catch (error) {
+      await handle.close()
+      throw error
+    }
+  }
+
   const remove = async hash => {
     try { await fs.unlink(filename(hash)) }
     catch (error) {
@@ -82,7 +99,7 @@ const createBlobStore = ({ writeDir = config.writeDir } = {}) => {
     return true
   }
 
-  return { put, has, open, remove }
+  return { put, has, open, openRegular, remove }
 }
 
 let store
@@ -93,6 +110,7 @@ const defaultStore = () => {
 const put = (expectedHash, content) => defaultStore().put(expectedHash, content)
 const has = hash => defaultStore().has(hash)
 const open = hash => defaultStore().open(hash)
+const openRegular = (hash, options) => defaultStore().openRegular(hash, options)
 const remove = hash => defaultStore().remove(hash)
 
-module.exports = { createBlobStore, put, has, open, remove }
+module.exports = { createBlobStore, put, has, open, openRegular, remove }

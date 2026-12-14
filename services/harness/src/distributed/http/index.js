@@ -39,7 +39,9 @@ const respondError = (error, _req, res, _next) => {
   const status = Number.isInteger(error?.status) && error.status >= 400 && error.status < 600 ? error.status : 500
   const reason = { 400: 'invalid_request', 401: 'untrusted_peer', 403: 'forbidden', 404: 'not_found',
     409: 'conflict', 413: 'body_too_large', 415: 'unsupported_media_type' }[status] || 'internal_error'
-  res.status(status).json({ error: reason })
+  const contentReasons = new Set(['content_invalid', 'content_pending', 'content_missing', 'content_conflict',
+    'hash_mismatch', 'workspace_denied', 'untrusted_peer', 'id_conflict', 'stale_state', 'distributed_disabled'])
+  res.status(status).json({ error: contentReasons.has(error?.code) ? error.code : reason })
 }
 
 const mount = app => {
@@ -50,5 +52,10 @@ const mount = app => {
 }
 
 addPeerRoute('GET', '/ping', require('../../routes/peerPing'))
+addPeerRoute('POST', '/content/manifests', require('../../routes/peerContentManifest'))
+addPeerRoute('PUT', '/content/:id/chunks/:fileId/:index', require('../../routes/peerContentChunk'), { raw: true })
+addPeerRoute('GET', '/content/:id/chunks/:fileId/:index', require('../../routes/peerContentChunk'))
+addPeerRoute('GET', '/content/:id/status', require('../../routes/peerContentStatus'))
+addPeerRoute('POST', '/content/:id/finalize', require('../../routes/peerContentFinalize'))
 
 module.exports = { mount, addPeerRoute, addAdminRoute }
