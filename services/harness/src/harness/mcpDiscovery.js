@@ -32,7 +32,7 @@ const discover = server => new Promise((resolve, reject) => {
 })
 
 const discoverHarnessTools = async servers => Object.fromEntries(await Promise.all((servers || [])
-  .filter(server => ['harness_agents', 'harness_mcp'].includes(server.name))
+  .filter(server => ['harness_agents', 'harness_mcp', 'vision'].includes(server.name))
   .map(async server => [server.name, await discover(server)])))
 
 module.exports = { discoverHarnessTools }

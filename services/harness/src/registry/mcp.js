@@ -9,6 +9,8 @@ const defaults = value => ({ enabled: true, alwaysInclude: false, aliases: [], k
   ...Object.fromEntries(['enabled', 'alwaysInclude', 'aliases', 'keywords', 'promptTriggers']
     .filter(key => value[key] !== undefined).map(key => [key, value[key]])) })
 const builtins = () => [
+  { id: 'harness:vision', name: 'vision', label: 'Vision MCP', aliases: ['vision'], alwaysInclude: true,
+    dynamic: 'run', requirements: ['HARNESS_MCP_URL', 'active authenticated workspace session'], available: Boolean(config.harnessMcpUrl) },
   { id: 'harness:operations', name: 'harness_mcp', label: 'Harness workspace operations', aliases: ['harness_mcp'],
     promptTriggers: ['newWorkspace'], alwaysInclude: false, dynamic: 'run',
     requirements: ['HARNESS_MCP_URL', 'workspace', 'active writable run', 'unrestricted internal role'], available: Boolean(config.harnessMcpUrl) },
@@ -113,6 +115,7 @@ const lookup = (resolved, reference) => {
   return entry
 }
 const availableFor = (entry, context) => entry.available
+  && (entry.id !== 'harness:vision' || require('../harness/visionAccess').availableFor(context))
   && (entry.id !== 'harness:operations' || require('../harness/workspaceAccess').availableFor(context))
   && (entry.id !== 'harness:dev-ids' || Boolean(context.workspaceId))
   && (entry.id !== 'harness:memory' || Boolean(context.memoryAllowed && context.sourceSessionId))
