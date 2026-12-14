@@ -1,8 +1,9 @@
 const MAX_CHUNK_LENGTH = 1800
 const MAX_SEGMENTS = 128
-const sentenceSegmenter = new Intl.Segmenter('en', { granularity: 'sentence' })
+const speechSentences = require('./speechSentences')
 
-const speechSegments = ({ text, spans, protectedRanges = [] }) => {
+const speechSegments = (source) => {
+  const { text, spans, protectedRanges = [] } = source
   const segments = []
   const safeBoundary = index => {
     if (index <= 0 || index >= text.length) return true
@@ -12,11 +13,11 @@ const speechSegments = ({ text, spans, protectedRanges = [] }) => {
     return !(/[\uD800-\uDBFF]/.test(text[index - 1]) && /[\uDC00-\uDFFF]/.test(text[index]))
   }
 
-  const append = (start, end) => {
+  const append = (start, end, kind) => {
     while (start < end && /\s/.test(text[start])) start += 1
     while (end > start && /\s/.test(text[end - 1])) end -= 1
     if (start === end || !/[\p{L}\p{N}\p{S}]/u.test(text.slice(start, end))) return
-    segments.push({ text: text.slice(start, end), spans: spans.slice(start, end), start: spans[start].start, end: spans[end - 1].end })
+    segments.push({ text: text.slice(start, end), spans: spans.slice(start, end), start: spans[start].start, end: spans[end - 1].end, ...(kind ? { kind } : {}) })
     if (segments.length > MAX_SEGMENTS) {
       throw Object.assign(new Error('text exceeds the limit of 128 spoken segments. Send shorter text'), { status: 413 })
     }
@@ -43,8 +44,14 @@ const speechSegments = ({ text, spans, protectedRanges = [] }) => {
   }
 
   let start = 0
-  for (const sentence of sentenceSegmenter.segment(text)) {
-    const end = sentence.index + sentence.segment.length
+  for (const sentence of speechSentences(source)) {
+    const { end, kind } = sentence
+    if (kind) {
+      if (start < sentence.start) appendSentence(start, sentence.start)
+      append(sentence.start, end, kind)
+      start = end
+      continue
+    }
     if (!safeBoundary(end)) continue
     appendSentence(start, end)
     start = end

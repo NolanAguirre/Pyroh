@@ -22,7 +22,9 @@ const alignedSpeech = async ({ source, tts, signal, speed, voice, speakerId, opt
       const index = next
       next += 1
       signal.throwIfAborted()
-      wavs[index] = await tts.synthesize(sentences[index].text, signal, speed, voice, speakerId, options)
+      const sentence = sentences[index]
+      const sentenceOptions = sentence.kind === 'table' ? { ...options, pronunciationDictionary: [] } : options
+      wavs[index] = await tts.synthesize(sentence.text, signal, speed, voice, speakerId, sentenceOptions)
     }
   }
   await Promise.all(Array.from({ length: Math.min(tts.concurrency || 1, sentences.length) }, worker))
@@ -34,6 +36,7 @@ const alignedSpeech = async ({ source, tts, signal, speed, voice, speakerId, opt
     segments.push({
       start: sentence.start,
       end: sentence.end,
+      ...(sentence.kind ? { kind: sentence.kind } : {}),
       startTime: timing.startTime,
       endTime: timing.endTime,
       words: sentence.wordTiming.estimate(timing),

@@ -3,19 +3,21 @@ const createSpeechSource = source => {
   let spans = Array.from({ length: source.length }, (_, start) => ({ start, end: start + 1 }))
   const protectedRanges = []
   const highlightExclusions = []
+  const sentenceRanges = []
 
   // Edits use offsets in the current text. Replacements retain their source range.
   const edit = edits => {
     const pieces = []
     const nextSpans = []
     let cursor = 0
-    for (const { start, end, replacement } of edits) {
+    for (const { start, end, replacement, kind } of edits) {
       pieces.push(text.slice(cursor, start), replacement)
       for (const span of spans.slice(cursor, start)) nextSpans.push(span)
       const span = {
         start: spans[start]?.start ?? source.length,
         end: spans[end - 1]?.end ?? spans[start]?.start ?? source.length,
       }
+      if (kind) sentenceRanges.push({ ...span, kind })
       replacement.split('').forEach(() => nextSpans.push(span))
       cursor = end
     }
@@ -45,7 +47,7 @@ const createSpeechSource = source => {
     if (end > start) highlightExclusions.push({ start: spans[start].start, end: spans[end - 1].end })
   }
 
-  const snapshot = () => ({ text, spans, protectedRanges, sourceLength: source.length,
+  const snapshot = () => ({ text, spans, protectedRanges, sentenceRanges, sourceLength: source.length,
     highlightExclusions: [...highlightExclusions].sort((left, right) => left.start - right.start) })
   return { edit, replace, protect, exclude, snapshot }
 }

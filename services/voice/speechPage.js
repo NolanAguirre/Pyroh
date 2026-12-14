@@ -1,3 +1,4 @@
+const speechSentences = require('./speechSentences')
 const sentenceSegmenter = new Intl.Segmenter('en', { granularity: 'sentence' })
 
 const nextSpokenStart = (text, cursor) => {
@@ -35,8 +36,8 @@ const speechPage = (source, cursor) => {
   let sentences = 0
   let boundary = start
   // Segment the remaining text so a character cap cannot invent a sentence end.
-  for (const sentence of sentenceSegmenter.segment(text.slice(start))) {
-    const next = start + sentence.index + sentence.segment.length
+  for (const sentence of speechSentences({ ...source, text: text.slice(start), spans: spans.slice(start) })) {
+    const next = start + sentence.end
     if (next > limit) break
     sentences += 1
     if (!safeBoundary(next)) continue

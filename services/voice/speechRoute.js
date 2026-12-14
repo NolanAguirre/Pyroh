@@ -29,7 +29,7 @@ const createSpeechRoute = ({ tts, available = config.ttsAvailable, wavenet = fal
     if (!paged && (req.body.text.length > 4000 || Buffer.byteLength(req.body.text, 'utf8') > 16000)) {
       return res.status(413).json({ error: 'text exceeds the limit of 4000 UTF-16 code units or 16000 UTF-8 bytes' })
     }
-    let source = await sanitizeSpeechText(req.body.text, aligned)
+    let source = await sanitizeSpeechText(req.body.text, true)
     let nextCursor = null
     if (paged) {
       try {
@@ -40,7 +40,8 @@ const createSpeechRoute = ({ tts, available = config.ttsAvailable, wavenet = fal
         return res.status(error.status || 400).json({ error: error.message })
       }
     }
-    const text = aligned ? source.text : source
+    const text = source.text
+    const segmented = aligned || source.sentenceRanges.length > 0
     if (!text.trim()) {
       return res.status(400).json({ error: 'text must be a nonempty string' })
     }
@@ -61,7 +62,7 @@ const createSpeechRoute = ({ tts, available = config.ttsAvailable, wavenet = fal
     if (wavenet && pitch === null) return res.status(400).json({ error: 'pitch must be a number from -20 to 20' })
     if (wavenet && pronunciationDictionary === null) return res.status(400).json({ error: dictionaryError })
     // Match WaveNet's final text without sending replacements through its dictionary twice.
-    const spokenText = wavenet ? applyPronunciation(text, pronunciationDictionary) : text
+    const spokenText = wavenet && !segmented ? applyPronunciation(text, pronunciationDictionary) : text
     if (wavenet && Buffer.byteLength(spokenText, 'utf8') > 64000) {
       return res.status(413).json({ error: 'Pronunciation replacements exceed the 64000-byte speech limit. Use shorter text or replacements' })
     }
@@ -90,13 +91,17 @@ const createSpeechRoute = ({ tts, available = config.ttsAvailable, wavenet = fal
 
     try {
       const options = wavenet ? { pitch, pronunciationDictionary } : undefined
-      if (aligned) {
+      if (segmented) {
         // The playback queue requests upcoming pages after receiving this one.
         const result = await alignedSpeech({
           source, tts, signal: controller.signal, speed, voice, speakerId,
           options,
         })
         if (timedOut || req.aborted || res.destroyed) return
+        if (!aligned) {
+          res.set('Content-Type', 'audio/wav')
+          return res.status(200).send(Buffer.from(result.audio, 'base64'))
+        }
         return res.status(200).json({ ...result, ...(paged ? { nextCursor } : {}) })
       }
       const audio = await tts.synthesize(text, controller.signal, speed, voice, speakerId, options)

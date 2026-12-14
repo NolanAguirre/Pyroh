@@ -28,6 +28,7 @@ const pauseWeight = text => Array.from(text).reduce((total, char) => {
 }, 0)
 
 const createSpeechWords = (sentence, dictionary) => {
+  if (sentence.kind === 'table') return { spokenText: sentence.text, estimate: () => [] }
   const { text, spans } = pronunciationSource(sentence, dictionary)
   const words = []
   let cursor = 0
