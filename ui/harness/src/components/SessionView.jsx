@@ -737,11 +737,11 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
                     disabled={composerBusy || dictation.pending || dictation.recoverable || !dictation.supported}
                     aria-pressed={dictation.recording}
                     devId="hr5v2m8"
-                    title={dictation.recording ? 'Stop dictation' : 'Start dictation'}
-                    aria-label={dictation.recording ? 'Stop dictation' : 'Start dictation'}
+                    title={dictation.recording ? 'Stop dictation' : 'Record and save'}
+                    aria-label={dictation.recording ? 'Stop dictation' : 'Record and save'}
                     aria-busy={dictation.pending}
                   >
-                    {dictation.recording ? 'Stop' : 'Start'}
+                    {dictation.recording ? 'Stop' : 'Record'}
                   </IconButton>
               </div>
               </DevScope>
