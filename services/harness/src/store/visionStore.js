@@ -152,7 +152,7 @@ const createVisionStore = () => {
   }
 
   const decodeCursor = (cursor, workspaceId, document) => {
-    if (typeof cursor !== 'string' || !cursor || cursor.length > 4096 || /[^A-Za-z0-9_-]/.test(cursor)) {
+    if (typeof cursor !== 'string' || !cursor || cursor.length > 2048 || /[^A-Za-z0-9_-]/.test(cursor)) {
       throw error(400, 'Invalid cursor')
     }
     let value

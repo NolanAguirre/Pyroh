@@ -16,13 +16,23 @@ const discover = server => new Promise((resolve, reject) => {
     response.on('data', chunk => chunks.push(chunk))
     response.on('error', reject)
     response.on('end', () => {
-      try {
-        const result = JSON.parse(Buffer.concat(chunks).toString('utf8'))
-        if (response.statusCode !== 200 || result.error || !Array.isArray(result.result?.tools)) {
-          return reject(new Error(`Could not discover ${server.name} tools: ${result.error?.message || result.error || response.statusCode}`))
-        }
-        resolve(result.result.tools)
-      } catch { reject(new Error(`Invalid ${server.name} discovery response`)) }
+      const status = `HTTP ${response.statusCode}`
+      const hint = response.statusCode === 404
+        ? ' MCP route is unavailable. Restart the affected harness-mcp service through its existing bounce target and check HARNESS_MCP_URL.' : ''
+      let result
+      try { result = JSON.parse(Buffer.concat(chunks).toString('utf8')) }
+      catch {
+        // HTML 404 bodies can contain the credential-bearing request path.
+        return reject(new Error(`Could not discover ${server.name} tools: ${status}, non-JSON response.${hint}`))
+      }
+      if (response.statusCode !== 200 || result?.error) {
+        const detail = result?.error?.message || (typeof result?.error === 'string' ? result.error : 'Discovery request failed')
+        return reject(new Error(`Could not discover ${server.name} tools: ${status}, ${detail}.${hint}`))
+      }
+      if (result?.jsonrpc !== '2.0' || result.id !== 1 || !Array.isArray(result.result?.tools)) {
+        return reject(new Error(`Invalid ${server.name} discovery response: ${status}, expected a JSON-RPC tools/list result`))
+      }
+      resolve(result.result.tools)
     })
   })
   const timeout = setTimeout(() => request.destroy(new Error(`Timed out discovering ${server.name} tools`)), 30000)
