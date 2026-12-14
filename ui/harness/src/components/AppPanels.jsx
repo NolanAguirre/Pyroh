@@ -8,6 +8,7 @@ import MemoriesView from './Memories/MemoriesView'
 import api from '../api'
 import KanbanView from '../pages/KanbanView'
 import CouncilView from '../pages/CouncilView'
+import VisionModeView from '../pages/VisionModeView'
 import UsageView from '../pages/UsageView'
 
 // Panels come from the registry; `?view=` holds the open panel id.
@@ -38,6 +39,9 @@ export const createPanelComponents = ({
 }) => ({
   council: () => {
     return <CouncilView workspace={workspace} onOpenSession={onOpenSession} onBack={() => closePanel('council')} />
+  },
+  vision: () => {
+    return <VisionModeView workspace={workspace} onOpenSession={onOpenSession} onBack={() => closePanel('vision')} />
   },
   usage: () => {
     return <UsageView onBack={() => closePanel('usage')} />

@@ -1,0 +1,84 @@
+import { useState } from 'react'
+import { Button, DevScope } from 'component-library'
+import { asText, formatTime, hasText, statusLabel, targetLabel } from '../common/visionModeFormat'
+import VisionModeCycle from './VisionModeCycle'
+
+const ANSWER_LIMIT = 20000
+
+const VisionModeRun = ({ devId, run, busy, onStop, onAnswer, onOpenSession }) => {
+  const [answer, setAnswer] = useState('')
+  const awaiting = run.status === 'awaiting_user'
+  const active = run.status === 'running' || awaiting
+  const { stopReason } = run
+  const questions = (run.questions || []).filter(item => item && ((item.questions || []).length || hasText(item.reason)))
+  const userInput = run.userInput || []
+  // Stable keys from the original order, then newest first.
+  const cycles = (run.cycles || [])
+    .map((cycle, index) => ({ cycle, key: cycle.key || `${cycle.number}-${cycle.attempt}-${index}` }))
+    .reverse()
+  const send = async () => {
+    if (await onAnswer(answer)) setAnswer('')
+  }
+
+  return (
+    <DevScope id={devId} state={{ run: run.id, status: run.status, phase: run.phase || undefined, cycle: run.cycle }}>
+      <section className="vision-mode__result card-section column">
+        <div className="vision-mode__row row">
+          <h2>{statusLabel(run.status)}</h2>
+          {active && <Button disabled={busy} onClick={onStop} devId="a8f2lmi">Stop Vision mode</Button>}
+        </div>
+        <p className="vision-mode__progress">Cycle {run.cycle ?? 0} of {run.cycleCount ?? 'unknown'} · {run.phase ? `Phase: ${statusLabel(run.phase)}` : 'No active phase'}</p>
+        <p className="hint">
+          Run {run.id} · started {formatTime(run.createdAt)}{run.endedAt ? ` · ended ${formatTime(run.endedAt)}` : ''}
+          {run.implementer ? ` · implementer ${targetLabel(run.implementer)}` : ''}
+        </p>
+        {stopReason && !(awaiting && !questions.length) && <p role="status">Stopping reason: {stopReason.message} ({stopReason.code})</p>}
+        {awaiting && (
+          <DevScope id="k0s5ewp" state={{ members: questions.length }}>
+            <section className="vision-mode__questions column" aria-label="Questions for you">
+              <h3>Vision mode is waiting for your answer</h3>
+              {questions.length ? questions.map((item, index) => (
+                <div key={`${item.memberId}-${index}`} className="vision-mode__entry">
+                  <strong>{item.memberId}</strong>
+                  <ul className="vision-mode__list">
+                    {(item.questions || []).map((question, position) => <li key={position}>{asText(question)}</li>)}
+                  </ul>
+                  {hasText(item.reason) && <p className="hint">Reason: {asText(item.reason)}</p>}
+                </div>
+              )) : (
+                <p role="status">{stopReason?.message || 'The run needs your direction before it can continue.'}{stopReason?.code ? ` (${stopReason.code})` : ''}</p>
+              )}
+              <label className="field">
+                <span className="field__label">Your answer</span>
+                <textarea className="vision-mode__input vision-mode__answer" value={answer} maxLength={ANSWER_LIMIT} disabled={busy}
+                  onChange={event => setAnswer(event.target.value)} />
+              </label>
+              <div className="vision-mode__row row">
+                <Button variant="primary" disabled={busy || !answer.trim()} onClick={send} devId="t3g9cvj">Send answers and resume</Button>
+              </div>
+            </section>
+          </DevScope>
+        )}
+        {userInput.length > 0 && (
+          <details>
+            <summary>Previous answers ({userInput.length})</summary>
+            {userInput.map((item, index) => (
+              <div key={index} className="vision-mode__entry">
+                <strong>Cycle {item.cycle} · {formatTime(item.at)}</strong>
+                <pre className="vision-mode__text">{asText(item.answer)}</pre>
+              </div>
+            ))}
+          </details>
+        )}
+        <h3>Cycles</h3>
+        {!cycles.length && <p className="hint">No cycle has started yet.</p>}
+        {cycles.map(({ cycle, key }, index) => (
+          <VisionModeCycle key={key} devId="n7q1xdu" cycle={cycle} open={index === 0} active={active && index === 0}
+            workspaceId={run.workspaceId} onOpenSession={onOpenSession} />
+        ))}
+      </section>
+    </DevScope>
+  )
+}
+
+export default VisionModeRun

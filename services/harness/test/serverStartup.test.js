@@ -21,6 +21,7 @@ test('HTTP serves requests while provider model discovery is still pending', { t
     '../../scripts/refresh-models': { refreshModels: () => { refreshStarted = true; return pending } },
     './sse': { startLifecycle: () => async () => {} },
     '../council': { startLifecycle: () => () => {} },
+    '../visionMode': { startLifecycle: () => () => {} },
     '../agents/providers/codexTelemetry': { receive: middleware },
   }
   const localRequire = id => {

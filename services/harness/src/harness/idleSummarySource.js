@@ -13,7 +13,7 @@ const { readJson } = require('../store/jsonFile')
 
 const eligible = source => Boolean(source && source.workspaceId !== workspaceStore.SYSTEM_WORKSPACE_ID &&
   !source.internalRole && !source.parentSessionId && !source.sourceSessionId &&
-  !source.parentRunId && !source.childKind && !source.councilRunId &&
+  !source.parentRunId && !source.childKind && !source.councilRunId && source.visionModeRole !== 'summarizer' &&
   !(source.depth > 0) && !source.lineage?.length &&
   (!source.rootSessionId || source.rootSessionId === source.id))
 

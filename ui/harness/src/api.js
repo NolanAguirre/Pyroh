@@ -119,6 +119,18 @@ const tagCouncil = (run, machine) => (machine && run ? {
   ...(run.members ? { members: run.members.map(member => ({ ...member, sessionId: tagId(member.sessionId, machine) })) } : {}),
 } : run)
 
+const tagVisionMode = (run, machine) => (machine && run ? {
+  ...run,
+  id: tagId(run.id, machine),
+  workspaceId: tagId(run.workspaceId, machine),
+  ...(Array.isArray(run.cycles) ? { cycles: run.cycles.map(cycle => ({
+    ...cycle,
+    ...(Array.isArray(cycle.summaries) ? { summaries: cycle.summaries.map(summary => ({ ...summary, sessionId: tagId(summary.sessionId, machine) })) } : {}),
+    ...(cycle.council ? { council: { ...cycle.council, runId: tagId(cycle.council.runId, machine) } } : {}),
+    ...(cycle.implementation ? { implementation: { ...cycle.implementation, sessionId: tagId(cycle.implementation.sessionId, machine) } } : {}),
+  })) } : {}),
+} : run)
+
 // Runs `fn(machine)` on every machine; unreachable machines are skipped.
 const eachMachine = async (fn) => {
   const { self, machines } = await loadMachines()
@@ -333,6 +345,35 @@ const api = {
     const { id, machine } = splitId(runId)
     return post(at(machine, `/api/council/runs/${encodeURIComponent(id)}/stop`))
       .then(data => ({ run: tagCouncil(data.run, machine) }))
+  },
+  getVisionModeSettings: (workspaceId, { signal } = {}) =>
+    fetch(at(splitId(workspaceId).machine, '/api/vision-mode/settings'), { signal, cache: 'no-store' }).then(json),
+  saveVisionModeSettings: (workspaceId, settings) =>
+    send('PUT', at(splitId(workspaceId).machine, '/api/vision-mode/settings'), settings).then(json),
+  startVisionMode: (body) => {
+    const { id, machine } = splitId(body.workspaceId)
+    return post(at(machine, '/api/vision-mode/runs'), { ...body, workspaceId: id })
+      .then(data => ({ run: tagVisionMode(data.run, machine) }))
+  },
+  listVisionModeRuns: (workspaceId, { signal } = {}) => {
+    const { id, machine } = splitId(workspaceId)
+    return fetch(at(machine, `/api/vision-mode/runs?${new URLSearchParams({ workspaceId: id })}`), { signal, cache: 'no-store' })
+      .then(json).then(data => ({ runs: data.runs.map(run => tagVisionMode(run, machine)), documents: data.documents || [] }))
+  },
+  getVisionModeRun: (runId, { signal } = {}) => {
+    const { id, machine } = splitId(runId)
+    return fetch(at(machine, `/api/vision-mode/runs/${encodeURIComponent(id)}`), { signal, cache: 'no-store' })
+      .then(json).then(data => ({ run: tagVisionMode(data.run, machine) }))
+  },
+  stopVisionModeRun: (runId) => {
+    const { id, machine } = splitId(runId)
+    return post(at(machine, `/api/vision-mode/runs/${encodeURIComponent(id)}/stop`))
+      .then(data => ({ run: tagVisionMode(data.run, machine) }))
+  },
+  answerVisionModeRun: (runId, answer) => {
+    const { id, machine } = splitId(runId)
+    return post(at(machine, `/api/vision-mode/runs/${encodeURIComponent(id)}/answer`), { answer })
+      .then(data => ({ run: tagVisionMode(data.run, machine) }))
   },
   getPromptTriggers: () => fetch(at(null, '/api/prompt-triggers')).then(json),
   evaluatePrompt: (sessionId, body, { signal } = {}) => {

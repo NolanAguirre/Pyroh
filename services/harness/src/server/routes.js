@@ -66,6 +66,14 @@ router.get('/council/runs', require('../routes/listCouncilRuns'))
 router.get('/council/runs/:id', require('../routes/getCouncilRun'))
 router.post('/council/runs/:id/stop', require('../routes/stopCouncilRun'))
 
+router.get('/vision-mode/settings', require('../routes/getVisionModeSettings'))
+router.put('/vision-mode/settings', require('../routes/saveVisionModeSettings'))
+router.post('/vision-mode/runs', require('../routes/startVisionModeRun'))
+router.get('/vision-mode/runs', require('../routes/listVisionModeRuns'))
+router.get('/vision-mode/runs/:id', require('../routes/getVisionModeRun'))
+router.post('/vision-mode/runs/:id/stop', require('../routes/stopVisionModeRun'))
+router.post('/vision-mode/runs/:id/answer', require('../routes/answerVisionModeRun'))
+
 router.get('/remotes', (_req, res) => {
   res.set('Cache-Control', 'no-store').json({ config: remotes.read() })
 })

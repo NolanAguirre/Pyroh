@@ -34,6 +34,7 @@ const start = async () => {
   const app = createApp()
   const stopLifecycle = require('./sse').startLifecycle()
   const stopCouncil = require('../council').startLifecycle()
+  const stopVisionMode = require('../visionMode').startLifecycle()
   let stopMaintenance = () => {}
   const server = app.listen(config.port, config.host, (err) => {
     if (err) throw err
@@ -47,6 +48,7 @@ const start = async () => {
     })
   })
   const stop = () => {
+    stopVisionMode()
     stopCouncil()
     stopLifecycle().catch(err => process.stderr.write(`SSE lifecycle shutdown: ${err.message}\n`))
     stopMaintenance()
@@ -57,6 +59,7 @@ const start = async () => {
   process.once('SIGTERM', stop)
   process.once('exit', () => stopMaintenance())
   server.once('close', () => {
+    stopVisionMode()
     stopCouncil()
     stopLifecycle().catch(err => process.stderr.write(`SSE lifecycle shutdown: ${err.message}\n`))
     stopMaintenance()

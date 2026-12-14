@@ -45,6 +45,10 @@ const normalizeMember = (value, index) => {
   } catch (error) { throw fail(error.message) }
   return { id, provider: value.provider, model, ...options }
 }
+const briefs = (value, members) => {
+  keys(value, members.map(member => member.id), 'briefs')
+  return Object.fromEntries(members.map(member => [member.id, text(value[member.id], `brief for ${member.id}`, 50000)]))
+}
 const defaults = () => ({ members: [], maxRounds: 3, timeoutMs: 1800000, turnTimeoutMs: 300000 })
 const normalize = (value) => {
   keys(value, ['members', 'maxRounds', 'timeoutMs', 'turnTimeoutMs'], 'council configuration')
@@ -62,4 +66,4 @@ const normalize = (value) => {
   }
 }
 
-module.exports = { defaults, normalize, fail, keys, text }
+module.exports = { defaults, normalize, fail, keys, text, briefs }

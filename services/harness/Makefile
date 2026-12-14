@@ -28,6 +28,9 @@ help: ## Show this help
 	@printf '%s\n' '  Existing stream limits must be reconciled explicitly before changing configured limits.'
 	@printf '%s\n' '  Move chat copies a transcript, with tool calls and results, to a new chat on another provider or model.'
 	@printf '%s\n' '  HARNESS_TRANSFER_MAX_CHARS defaults to 600000; longer transcripts have long entries shortened, tool output first.'
+	@printf '%s\n' '  Vision mode repeats: per-member summaries, council agreement, one implementation step, status refresh.'
+	@printf '%s\n' '  Its implementer and cycle count live in db/harness (make db.harness.deploy); members come from Council settings.'
+	@printf '%s\n' '  HARNESS_VISION_IMPLEMENT_TIMEOUT_MS defaults to 21600000, the longest one Vision mode implementation step may run.'
 
 bounce: ## Restart supervised app processes; reread configured env
 	@sh ../../infrastructure/local-stack/bounce harness
