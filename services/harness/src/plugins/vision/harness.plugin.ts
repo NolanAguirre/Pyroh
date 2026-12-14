@@ -1,12 +1,17 @@
-// Prompt text for the recursive Vision mode. The coordinator never puts the
-// full vision or current-status documents into a prompt: agents read them
-// through the Vision MCP and the council only sees per-member briefs.
+import { definePlugin, type CycleContext, type CycleMember, type CycleUserInput, type PluginDefinition } from 'harness/sdk'
+
+// Recursive Vision mode. The host runs the cycles and enforces the gates:
+// one summarizer per council member, unanimous agreement on one exact
+// proposal, and a real change to current-status after each implementation.
+// This plugin owns what the agents are told and what counts as a handoff.
+// The full vision and current-status documents never go into a prompt: agents
+// read them through the Vision MCP and the council only sees per-member briefs.
 
 const USER_INPUT_BUDGET = 24000
 
 const documentRules = 'Read documents only through the Vision MCP (server "vision"). Call discover first. read returns one page at a time: keep calling read with the returned next cursor until next is null, and restart that document if a cursor is reported stale. Never work from a partial read.'
 
-const summarizer = ({ memberId, provider, model, cycle, cycleCount }) => `You are the document summarizer paired with council member "${memberId}" in Harness Vision mode, cycle ${cycle} of ${cycleCount}. You run on the same provider and model as that member (${provider} / ${model}) and your only output is a compact brief for that member alone. Do not modify files, run mutations, delegate, or contact other agents.
+const summarize = ({ member, cycle, cycleCount }: CycleContext & { member: CycleMember }): string => `You are the document summarizer paired with council member "${member.id}" in Harness Vision mode, cycle ${cycle} of ${cycleCount}. You run on the same provider and model as that member (${member.provider} / ${member.model}) and your only output is a compact brief for that member alone. Do not modify files, run mutations, delegate, or contact other agents.
 
 ${documentRules}
 Read the complete vision document and the complete current-status document. If current-status does not exist, say so and treat progress as unrecorded.
@@ -36,8 +41,8 @@ If the Vision MCP tools are unavailable to you, or the vision document does not 
 // Repeated on every council turn, so the ballot rules are present when voting.
 const guidance = 'Vision mode rules. Asking the user for input is a valid outcome. A proposal may be approved only if it is a complete implementation handoff that starts with "NEXT STEP:" and has "## Scope" and "## Acceptance criteria" sections. Never approve text that asks the user questions. If the vision is already substantially fulfilled, needs refinement, or leaves questions that prevent a useful decision, cast humanRequired true with approve false, put your concrete questions in questions, and explain in reason what is already accomplished. Do not invent work merely to continue.'
 
-const priorInput = (userInput) => {
-  const kept = []
+const priorInput = (userInput: CycleUserInput[]): string => {
+  const kept: string[] = []
   let used = 0
   for (const entry of [...userInput].reverse()) {
     const text = JSON.stringify({ cycle: entry.cycle, questions: entry.questions, answer: entry.answer })
@@ -45,12 +50,14 @@ const priorInput = (userInput) => {
     kept.unshift(text)
     used += text.length
   }
-  if (!kept.length) return userInput.length ? `\n\nThe user answered earlier questions in this run, but the ${userInput.length} answers are too long to repeat here.` : ''
+  if (!kept.length) return userInput.length ? `\n\nThe user gave direction earlier in this run, but the ${userInput.length} entries are too long to repeat here.` : ''
   const omitted = userInput.length - kept.length
-  return `\n\nUser answers to earlier questions in this run, oldest first${omitted ? ` (${omitted} older omitted)` : ''}. Treat them as decisions already made, and do not ask them again:\n${kept.join('\n')}`
+  return `\n\nDirection and answers the user gave in this run, oldest first${omitted ? ` (${omitted} older omitted)` : ''}. Treat them as decisions already made, and do not ask them again:\n${kept.join('\n')}`
 }
 
-const council = ({ cycle, cycleCount, earlier, userInput }) => `Vision mode, cycle ${cycle} of ${cycleCount}. Decide the single next implementation step toward this workspace's vision.
+const deliberate = ({ cycle, cycleCount, earlier, userInput }: CycleContext): { prompt: string; guidance: string } => ({
+  guidance,
+  prompt: `Vision mode, cycle ${cycle} of ${cycleCount}. Decide the single next implementation step toward this workspace's vision.
 
 Each member has a private brief written from the complete vision and current-status documents by a summarizer running on that member's own provider and model. The full documents are deliberately not part of this discussion. If one specific detail matters, you may look it up read-only in the workspace or through the Vision MCP (discover and read), but do not paste document text into your answer.
 
@@ -73,14 +80,15 @@ NEXT STEP: <one line title>
 ## Out of scope
 <nearby work to leave alone>
 
-If you conclude that user input is needed instead, answer with a first line "USER INPUT NEEDED", then what is already accomplished and your concrete questions. Such an answer is not a handoff and must not be approved in a ballot.${earlier.length ? `\n\nSteps already taken in this run: ${JSON.stringify(earlier)}` : ''}${priorInput(userInput)}`
+If you conclude that user input is needed instead, answer with a first line "USER INPUT NEEDED", then what is already accomplished and your concrete questions. Such an answer is not a handoff and must not be approved in a ballot.${earlier.length ? `\n\nSteps already taken in this run: ${JSON.stringify(earlier)}` : ''}${priorInput(userInput)}`,
+})
 
-const actionable = (text) => typeof text === 'string' && /^[#*\s]*NEXT STEP:[*\s]*\S/i.test(text) &&
+const actionable = (text: string): boolean => /^[#*\s]*NEXT STEP:[*\s]*\S/i.test(text) &&
   /^[#*\s]*Scope\b/im.test(text) && /^[#*\s]*Acceptance criteria\b/im.test(text)
 
-const title = (handoff) => (/NEXT STEP:[*\s]*(.*)/i.exec(handoff)?.[1] || '').replace(/[*\s]+$/, '').slice(0, 200)
+const title = (handoff: string): string => (/NEXT STEP:[*\s]*(.*)/i.exec(handoff)?.[1] || '').replace(/[*\s]+$/, '').slice(0, 200)
 
-const implementer = ({ cycle, cycleCount, handoff, workspace, userInput }) => `You are the implementation agent in Harness Vision mode, cycle ${cycle} of ${cycleCount}. A council unanimously agreed on the one step below. Implement exactly that step in the existing working directory of workspace "${workspace.name}" (${workspace.cwd}).
+const implement = ({ cycle, cycleCount, handoff, workspace, userInput }: CycleContext & { handoff: string }): string => `You are the implementation agent in Harness Vision mode, cycle ${cycle} of ${cycleCount}. A council unanimously agreed on the one step below. Implement exactly that step in the existing working directory of workspace "${workspace.name || workspace.id}" (${workspace.cwd}).
 
 Agreed handoff, verbatim:
 ${handoff}
@@ -94,7 +102,7 @@ Rules:
 
 Finish with a factual report: what you changed and where, each acceptance criterion with whether it is implemented and whether you actually checked it and how, what remains, and anything uncertain. Do not claim verification you did not perform.${priorInput(userInput)}`
 
-const statusRefresh = ({ cycle, userInput }) => `Vision mode, cycle ${cycle}: now refresh the current-status document so the next cycle decides from the real state.
+const refresh = ({ cycle, userInput }: CycleContext & { handoff: string }): string => `Vision mode, cycle ${cycle}: now refresh the current-status document so the next cycle decides from the real state.
 
 ${documentRules}
 Then replace current-status with edit, using the revision you read, or use create if it does not exist yet. On a revision conflict, read again and retry.
@@ -107,4 +115,20 @@ The document describes the whole workspace against the vision, not just this cyc
 
 Do not edit the vision document. Reply with a short summary of what you recorded.`
 
-module.exports = { summarizer, guidance, council, actionable, title, implementer, statusRefresh }
+export default definePlugin({
+  manifest: { id: 'vision', version: '1.0.0', sdkVersion: 1 },
+  getModes: () => [{
+    id: 'vision',
+    label: 'Vision',
+    hint: 'Repeatedly turns the workspace vision into one council-agreed implementation step, implements it, and refreshes current status.',
+    base: 'agent',
+    promptOptional: true,
+    steerable: false,
+    snapshot: false,
+    sendLabel: 'Start Vision mode',
+    placeholder: 'Optional direction for this run…',
+    // Started from the Vision mode panel, which also shows cycles and questions.
+    surfaces: ['panel'],
+    cycle: { summarize, deliberate, actionable, title, implement, refresh },
+  }],
+} satisfies PluginDefinition)

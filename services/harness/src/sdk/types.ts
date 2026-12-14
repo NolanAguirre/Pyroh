@@ -1,6 +1,7 @@
 export type CoreMode = 'agent' | 'ask' | 'plan'
-// Where a mode is offered: the composer mode list, or the action on a Kanban epic card.
-export type ModeSurface = 'session' | 'kanban-epic'
+// Where a mode is offered: the composer mode list, the action on a Kanban epic
+// card, or the mode's own panel.
+export type ModeSurface = 'session' | 'kanban-epic' | 'panel'
 export type MaybePromise<T> = T | Promise<T>
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue }
 export type ModelSettingValue = {
@@ -138,6 +139,30 @@ export interface PipelineStep {
   requiresPlan?: boolean
 }
 export interface PhasePipeline { once: PipelineStep[]; eachPhase: PipelineStep[] }
+export interface CycleMember { id: string; provider: string; model: string }
+export interface CycleUserInput { cycle: number; answer: string; questions?: JsonValue }
+export interface CycleContext {
+  workspace: Workspace
+  cycle: number
+  cycleCount: number
+  // Direction and answers the user gave during this run, oldest first.
+  userInput: CycleUserInput[]
+  // Steps this run has already implemented.
+  earlier: { cycle: number; step: string }[]
+}
+// A recursive workflow over the workspace's vision and current-status documents.
+// The host runs each cycle: one summarizer per council member on that member's
+// provider and model, a unanimous council decision, one implementation step,
+// then a current-status refresh. The plugin supplies every prompt and decides
+// what counts as an implementation handoff. Hooks must be pure and synchronous.
+export interface VisionCycle {
+  summarize(ctx: CycleContext & { member: CycleMember }): string
+  deliberate(ctx: CycleContext): { prompt: string; guidance?: string }
+  actionable(handoff: string): boolean
+  title?(handoff: string): string
+  implement(ctx: CycleContext & { handoff: string }): string
+  refresh(ctx: CycleContext & { handoff: string }): string
+}
 export interface ModeBehavior {
   terse?: boolean
   delegationEligible?: boolean
@@ -166,6 +191,8 @@ export interface PluginMode extends ModeBehavior {
   onComplete?: ((ctx: PluginContext, result: RunResult, api: HarnessApi) => MaybePromise<void | { continuation: SessionRun }>) | null
   launch?: ((ctx: PluginContext, api: HarnessApi) => MaybePromise<RunHandle>) | null
   pipeline?: PhasePipeline
+  // Cannot be combined with pipeline or launch.
+  cycle?: VisionCycle
 }
 export interface PluginManifest { id: string; version: string; sdkVersion: 1 }
 export type RegistryKind = 'mode' | 'tool' | 'panel'

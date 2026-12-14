@@ -21,7 +21,7 @@ const { formatError }: { formatError(error: unknown): string } = require('../sto
 const log = (message: string): void => { process.stdout.write(`[${new Date().toISOString()}] [plugins] ${message}\n`) }
 export const PLUGIN_FILE = 'harness.plugin.js'
 export const PLUGIN_FILES = ['harness.plugin.ts', PLUGIN_FILE] as const
-export const BUNDLED_PLUGINS = ['decompose', 'token-waste', 'memory-extract', 'fork', 'new-chat', 'transfer', 'harness-plugin', 'epic'] as const
+export const BUNDLED_PLUGINS = ['decompose', 'token-waste', 'memory-extract', 'fork', 'new-chat', 'transfer', 'harness-plugin', 'epic', 'vision'] as const
 export interface PluginSource {
   scope: Scope
   name: string

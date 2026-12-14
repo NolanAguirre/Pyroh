@@ -15,7 +15,6 @@ const { resolveSessionDefaults } = require('../store/sessionDefaults')
 const { awaitTurn, awaitSettled } = require('../harness/sessionTurn')
 const store = require('../store/visionModeStore')
 const settings = require('../store/visionModeSettings')
-const prompts = require('./prompts')
 
 const HARNESS_VISION_IMPLEMENT_TIMEOUT_MS = process.env.HARNESS_VISION_IMPLEMENT_TIMEOUT_MS
 
@@ -26,6 +25,7 @@ const MAX_BRIEF = 20000
 const MAX_RESULT = 50000
 const MAX_ANSWER = 20000
 const MAX_RECOVERIES = 10
+const DEFAULT_MODE = 'vision'
 
 const errorText = (error) => error?.message || String(error)
 const sleep = (milliseconds) => new Promise(resolve => setTimeout(resolve, milliseconds))
@@ -35,8 +35,10 @@ const halt = (status, code, message) => Object.assign(new Error(message), { halt
 const shutdown = () => Object.assign(new Error('API server is shutting down'), { shutdown: true })
 const turnError = (message) => new Error(message)
 
-// Coordinates recursive Vision mode: per-member summaries, a council decision,
-// one implementation step, and a status refresh, repeated up to a cycle limit.
+// Runs the cycles of a plugin mode that declares `cycle`, such as the bundled
+// vision plugin: per-member summaries, a council decision, one implementation
+// step, and a status refresh, repeated up to a cycle limit. The plugin supplies
+// every prompt and the handoff test. This host owns sessions, gates, and state.
 // The coordinator is server code, not a session. Summarizers, council members,
 // and the implementer are root sessions, so subagent depth limits never apply
 // to them and the implementer keeps its full delegation depth.
@@ -97,6 +99,39 @@ const createVisionMode = () => {
     for (const member of members) registry.requireMode(workspace, 'ask', { provider: member.provider })
     return members
   }
+  // The mode comes from the registry, so rules and policies can deny it and
+  // global or workspace plugins can offer their own cycle modes.
+  const resolveMode = (workspace, mode) => {
+    const entry = registry.requireMode(workspace, mode)
+    if (!entry.cycle) throw store.fail(`${mode} is not a cycle mode`)
+    return entry
+  }
+  // Plugins are reloaded on each lookup, so hooks are resolved per cycle. A run
+  // never silently continues on a different plugin version.
+  const definitionFor = (run) => {
+    try {
+      run.mode ||= DEFAULT_MODE
+      const entry = resolveMode(requireWorkspace(run.workspaceId), run.mode)
+      if (run.plugin && (entry.manifest?.id !== run.plugin.id || entry.manifest.version !== run.plugin.version)) {
+        throw new Error(`mode ${run.mode} requires plugin ${run.plugin.id}@${run.plugin.version}`)
+      }
+      return entry.cycle
+    } catch (error) { throw halt('failed', 'configuration', errorText(error)) }
+  }
+  const hook = (name, call) => {
+    try { return call() }
+    catch (error) { throw halt('failed', 'configuration', `The mode's ${name} hook failed: ${errorText(error)}`) }
+  }
+  const promptFrom = (name, call) => {
+    const value = hook(name, call)
+    if (typeof value !== 'string' || !value.trim()) throw halt('failed', 'configuration', `The mode's ${name} hook returned no prompt`)
+    return value
+  }
+  const contextFor = (run, cycle) => ({
+    workspace: requireWorkspace(run.workspaceId), cycle: cycle.number, cycleCount: run.cycleCount,
+    userInput: run.userInput.map(({ cycle: number, answer, questions }) => ({ cycle: number, answer, questions })),
+    earlier: run.cycles.filter(item => item.outcome === 'implemented').map(item => ({ cycle: item.number, step: item.council.title || '' })),
+  })
   const assertIdle = (workspaceId, exceptId) => {
     const busy = store.listIds().map(store.read).find(run => run && run.id !== exceptId && run.workspaceId === workspaceId && run.status === 'running')
     if (busy) throw store.fail(`Vision mode run ${busy.id} is already active in this workspace`, 409)
@@ -146,7 +181,7 @@ const createVisionMode = () => {
       throw new Error('the brief does not cite the current vision revision, so a complete Vision MCP read cannot be confirmed')
     }
   }
-  const summarizeFor = async (run, cycle, member, summary) => {
+  const summarizeFor = async (run, cycle, definition, member, summary) => {
     const label = `${member.id} summarizer`
     try {
       check(run)
@@ -161,7 +196,9 @@ const createVisionMode = () => {
       }, config.writeDir)
       const started = Harness.spawnRun(session.id, 'run', {
         mode: 'ask',
-        prompt: prompts.summarizer({ memberId: member.id, provider: member.provider, model: member.model, cycle: cycle.number, cycleCount: run.cycleCount }),
+        prompt: promptFrom('summarize', () => definition.summarize({
+          ...contextFor(run, cycle), member: { id: member.id, provider: member.provider, model: member.model },
+        })),
         onPrepared: (record) => {
           summary.runId = record.id
           save(run)
@@ -187,7 +224,7 @@ const createVisionMode = () => {
       throw error
     }
   }
-  const summarize = async (run, cycle) => {
+  const summarize = async (run, cycle, definition) => {
     check(run)
     run.phase = 'summarizing'
     cycle.summaries = cycle.members.map(member => ({
@@ -195,7 +232,7 @@ const createVisionMode = () => {
       sessionId: null, runId: null, status: 'pending', brief: null, error: null,
     }))
     save(run)
-    const results = await Promise.allSettled(cycle.members.map((member, index) => summarizeFor(run, cycle, member, cycle.summaries[index])))
+    const results = await Promise.allSettled(cycle.members.map((member, index) => summarizeFor(run, cycle, definition, member, cycle.summaries[index])))
     const failures = results.filter(result => result.status === 'rejected').map(result => result.reason)
     if (!failures.length) return
     const control = failures.find(error => error.shutdown) || failures.find(error => error.halt)
@@ -203,10 +240,10 @@ const createVisionMode = () => {
     throw halt('failed', 'summary_failed', failures.map(errorText).join('\n'))
   }
 
-  const deliberate = async (run, cycle) => {
+  const deliberate = async (run, cycle, definition) => {
     check(run)
     run.phase = 'council'
-    const decision = { runId: crypto.randomUUID(), status: 'running', reason: null, handoff: null, rounds: 0, proposal: null, ballots: [] }
+    const decision = { runId: crypto.randomUUID(), status: 'running', reason: null, handoff: null, title: null, rounds: 0, proposal: null, ballots: [] }
     cycle.council = decision
     save(run)
     let result
@@ -214,12 +251,11 @@ const createVisionMode = () => {
       // The existing council supplies the agreement gate: every member must
       // approve the same proposal id and SHA-256, and one valid humanRequired
       // ballot stops deliberation.
+      const request = hook('deliberate', () => definition.deliberate(contextFor(run, cycle)))
+      if (!request || typeof request.prompt !== 'string' || !request.prompt.trim()) throw halt('failed', 'configuration', "The mode's deliberate hook returned no prompt")
       council.start({
-        id: decision.runId, workspaceId: run.workspaceId, members: cycle.members, guidance: prompts.guidance,
-        prompt: prompts.council({
-          cycle: cycle.number, cycleCount: run.cycleCount, userInput: run.userInput,
-          earlier: run.cycles.filter(item => item.outcome === 'implemented').map(item => ({ cycle: item.number, step: prompts.title(item.council.handoff) })),
-        }),
+        id: decision.runId, workspaceId: run.workspaceId, members: cycle.members, prompt: request.prompt,
+        ...(typeof request.guidance === 'string' && request.guidance.trim() ? { guidance: request.guidance } : {}),
         briefs: Object.fromEntries(cycle.summaries.map(summary => [summary.memberId, summary.brief])),
       })
       while (true) {
@@ -252,10 +288,12 @@ const createVisionMode = () => {
       memberId, valid, approve, humanRequired, reason, questions: questions || [],
     }))
     if (result.status === 'agreed') {
-      if (!prompts.actionable(result.message)) {
+      if (hook('actionable', () => definition.actionable(result.message)) !== true) {
         save(run)
         throw halt('awaiting_user', 'not_actionable', 'The council agreed on a message that is not an implementation handoff. Review it, then answer with the direction to take.')
       }
+      const title = definition.title ? hook('title', () => definition.title(result.message)) : null
+      decision.title = String(title || result.message.trim().split('\n')[0]).slice(0, 200)
       decision.handoff = result.message
       save(run)
       return
@@ -281,7 +319,7 @@ const createVisionMode = () => {
     throw halt('failed', 'council_failed', result.reason || 'The council stopped without a decision')
   }
 
-  const implement = async (run, cycle) => {
+  const implement = async (run, cycle, definition) => {
     check(run)
     // Agreement gate: nothing is implemented without a unanimously approved handoff.
     if (cycle.council?.status !== 'agreed' || !cycle.council.handoff) throw halt('failed', 'council_failed', 'No agreed handoff exists for this cycle')
@@ -317,7 +355,7 @@ const createVisionMode = () => {
         else {
           Harness.spawnRun(implementation.sessionId, 'run', {
             mode: 'agent',
-            prompt: prompts.implementer({ cycle: cycle.number, cycleCount: run.cycleCount, handoff: cycle.council.handoff, workspace, userInput: run.userInput }),
+            prompt: promptFrom('implement', () => definition.implement({ ...contextFor(run, cycle), handoff: cycle.council.handoff })),
             onPrepared: (record) => {
               implementation.runId = record.id
               save(run)
@@ -356,7 +394,7 @@ const createVisionMode = () => {
   // The implementer's report is recorded as a report only. The cycle counts as
   // complete once the current-status document really changed, so the next
   // cycle's summarizers read status written after this implementation.
-  const refreshStatus = async (run, cycle) => {
+  const refreshStatus = async (run, cycle, definition) => {
     check(run)
     if (cycle.statusRefresh?.status === 'completed') return
     run.phase = 'status'
@@ -370,7 +408,7 @@ const createVisionMode = () => {
     try {
       if (!refresh.runId) {
         Harness.spawnRun(sessionId, 'run', {
-          mode: 'agent', prompt: prompts.statusRefresh({ cycle: cycle.number, userInput: run.userInput }),
+          mode: 'agent', prompt: promptFrom('refresh', () => definition.refresh({ ...contextFor(run, cycle), handoff: cycle.council.handoff })),
           onPrepared: (record) => {
             refresh.runId = record.id
             save(run)
@@ -411,6 +449,7 @@ const createVisionMode = () => {
     try {
       while (true) {
         check(run)
+        const definition = definitionFor(run)
         let cycle = run.cycles.at(-1)
         if (cycle && !cycle.endedAt && !cycle.council?.handoff) {
           abandon(run, cycle)
@@ -418,11 +457,11 @@ const createVisionMode = () => {
         }
         if (!cycle || cycle.endedAt) cycle = beginCycle(run)
         if (!cycle.council?.handoff) {
-          await summarize(run, cycle)
-          await deliberate(run, cycle)
+          await summarize(run, cycle, definition)
+          await deliberate(run, cycle, definition)
         }
-        await implement(run, cycle)
-        await refreshStatus(run, cycle)
+        await implement(run, cycle, definition)
+        await refreshStatus(run, cycle, definition)
         cycle.outcome = 'implemented'
         cycle.endedAt = Date.now()
         if (run.cycle >= run.cycleCount) {
@@ -479,12 +518,12 @@ const createVisionMode = () => {
   const get = (id) => store.publicRun(store.read(id))
   const list = (workspaceId) => store.listIds().map(get).filter(run => run && (!workspaceId || run.workspaceId === workspaceId))
     .sort((a, b) => b.createdAt - a.createdAt).slice(0, 50)
-    .map(({ id, workspaceId: workspace, status, phase, cycle, cycleCount, stopReason, createdAt, endedAt }) => ({
-      id, workspaceId: workspace, status, phase, cycle, cycleCount, stopReason, createdAt, endedAt,
+    .map(({ id, workspaceId: workspace, mode, status, phase, cycle, cycleCount, stopReason, createdAt, endedAt }) => ({
+      id, workspaceId: workspace, mode, status, phase, cycle, cycleCount, stopReason, createdAt, endedAt,
     }))
   const start = (body) => {
     if (closing) throw store.fail('Vision mode is shutting down', 503)
-    plain(body, ['id', 'workspaceId', 'implementer', 'cycleCount'], 'vision mode request')
+    plain(body, ['id', 'workspaceId', 'mode', 'direction', 'implementer', 'cycleCount'], 'vision mode request')
     const id = store.validId(body.id === undefined ? crypto.randomUUID() : body.id)
     const { id: suppliedId, ...request } = body
     const requestKey = councilStore.canonical(request)
@@ -496,6 +535,11 @@ const createVisionMode = () => {
       }
       if (typeof body.workspaceId !== 'string' || !/^w_[a-zA-Z0-9]+$/.test(body.workspaceId)) throw store.fail('workspaceId must be an existing workspace id')
       const workspace = requireWorkspace(body.workspaceId)
+      const mode = body.mode === undefined ? DEFAULT_MODE : body.mode
+      if (typeof mode !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(mode)) throw store.fail('mode must be a mode id')
+      const entry = resolveMode(workspace, mode)
+      const direction = body.direction === undefined ? '' : typeof body.direction === 'string' ? body.direction.trim() : null
+      if (direction === null || direction.length > MAX_ANSWER) throw store.fail(`direction must be text of at most ${MAX_ANSWER} characters`)
       if (!config.harnessMcpUrl) throw store.fail('Vision mode needs the Vision MCP, but HARNESS_MCP_URL is not configured', 409)
       const saved = settings.read()
       const implementer = settings.normalizeImplementer(body.implementer === undefined ? saved.implementer : body.implementer)
@@ -506,8 +550,11 @@ const createVisionMode = () => {
       if (!revisions(workspace.id).vision) throw store.fail('This workspace has no vision document yet. Have an agent create it through the Vision MCP first.', 409)
       assertIdle(workspace.id, id)
       const run = {
-        id, request: requestKey, owner, workspaceId: workspace.id, status: 'running', phase: null,
-        cycle: 1, cycleCount, implementer, stopReason: null, questions: [], userInput: [], cycles: [],
+        id, request: requestKey, owner, workspaceId: workspace.id, mode,
+        plugin: entry.manifest ? { id: entry.manifest.id, version: entry.manifest.version } : null,
+        status: 'running', phase: null, cycle: 1, cycleCount, implementer, stopReason: null, questions: [],
+        userInput: direction ? [{ cycle: 1, code: 'direction', questions: [], answer: direction, at: Date.now() }] : [],
+        cycles: [],
         recoveries: 0, createdAt: Date.now(), pausedAt: null, endedAt: null,
       }
       save(run)

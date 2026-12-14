@@ -14,7 +14,7 @@ const FIRST_MESSAGE_TEMPLATES = [
   {
     id: 'sqitchMigrations',
     name: 'Sqitch migrations',
-    template: 'Use Sqitch within db/<project>. Do not implement revert or verify scripts; leave them empty.',
+    template: 'Use Sqitch within db/<project>. Do not implement revert or verify scripts; leave them empty. After creating or changing database migrations, deploy them yourself before bouncing affected backend app services and before the final response. Run make db.<project>.deploy from the project root, or make deploy in db/<project>, using the existing Sqitch configuration. Do this without asking for permission, even when the write-code-only rule is active. Do not tell the user to run the deployment. If deployment fails, report the failure and stop. Report the deployment result without running verification scripts.',
   },
   {
     id: 'javascriptConventions',
@@ -24,12 +24,12 @@ const FIRST_MESSAGE_TEMPLATES = [
   {
     id: 'codeOnly',
     name: 'Write code only',
-    template: 'Make the requested changes, restart affected backend app services as described below, and stop. The user builds and verifies.\nRun database deployments and npm installs as needed, but do not run any other deployments, builds, servers, tests, linters, curl checks, or verification scripts unless the user asks in that message. Exception: after backend code or configured environment changes, restart the affected app services through their existing Makefile bounce targets without asking for permission. This exception does not authorize builds, tests, linting, or readiness checks. Do not re-read the code in place of a lint pass.',
+    template: 'Make the requested changes, deploy affected databases through Sqitch, restart affected backend app services through their existing Makefile bounce targets, and stop. Perform these deployments and bounces yourself before the final response; do not leave them as instructions for the user. The user builds and verifies.\nRun database deployments and npm installs as needed, but do not run any other deployments, builds, servers, tests, linters, curl checks, or verification scripts unless the user asks in that message. Database deployments and backend app bounces are required exceptions to the write-code-only rule and do not require asking for permission. These exceptions do not authorize builds, tests, linting, or readiness checks. Do not re-read the code in place of a lint pass.',
   },
   {
     id: 'backendRestart',
     name: 'Restart backend after changes',
-    template: 'After completing backend code or configured environment changes, run make services.<name>.bounce from the project root for each affected backend app service, or make bounce in services/<name>. Do this before the final response without asking for permission, even when the write-code-only rule is active. Use the existing supervisor to restart only that app\'s registered start and consumer processes so changes take effect. Keep root make start, the supervisor, and other services running. Exclude UI, database, infrastructure, proxy, and cache services. If the bounce target or supervision is missing, or bounce fails, report the failure and stop; do not start another stack, register an absent service, or fall back to starting processes directly. Report the bounce result without running builds, tests, linters, curl checks, or verification scripts.',
+    template: 'After completing backend code or configured environment changes and any required database deployments, run make services.<name>.bounce from the project root for each affected backend app service, or make bounce in services/<name>. Execute the bounce yourself before the final response without asking for permission, even when the write-code-only rule is active. Do not tell the user to run the bounce. Use the existing supervisor to restart only that app\'s registered start and consumer processes so changes take effect. Keep root make start, the supervisor, and other services running. Exclude UI, database, infrastructure, proxy, and cache services. If the bounce target or supervision is missing, or bounce fails, report the failure and stop; do not start another stack, register an absent service, or fall back to starting processes directly. Report the bounce result without running builds, tests, linters, curl checks, or verification scripts.',
   },
   {
     id: 'documentationOnRequest',

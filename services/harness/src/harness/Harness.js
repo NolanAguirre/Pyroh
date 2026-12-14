@@ -420,6 +420,14 @@ const run = async (sessionId, input = {}) => {
   if (images.length && (entry.pipeline || (entry.launch && !['fork', 'transfer'].includes(mode)))) {
     throw Object.assign(new Error(`Image attachments are not supported in ${mode} mode`), { status: 400 })
   }
+  if (entry.cycle) {
+    // The host runs the mode's cycles for the whole workspace. This session only starts them.
+    if (!workspace) throw Object.assign(new Error(`${mode}: plugin modes need a workspace`), { status: 400 })
+    if (images.length) throw Object.assign(new Error(`Image attachments are not supported in ${mode} mode`), { status: 400 })
+    if (runAfterSessionId) throw Object.assign(new Error(`${mode} cannot be scheduled with run after`), { status: 400 })
+    const started = require('../visionMode').start({ workspaceId: workspace.id, mode, ...(prompt?.trim() ? { direction: prompt } : {}) })
+    return { sessionId, mode, cycleRunId: started.id, status: started.status }
+  }
   if (entry.launch) {
     if (!harness) throw Object.assign(new Error(`${mode}: plugin modes need a workspace`), { status: 400 })
     if (runAfterSessionId) throw Object.assign(new Error(`${mode} cannot be scheduled with run after`), { status: 400 })

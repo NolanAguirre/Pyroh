@@ -1,8 +1,8 @@
-import type { CoreMode, ModeSurface, ModelSettingDefinition, ModelSettingValue, PhasePipeline, PluginDefinition, PluginManifest, PluginMode, PromptDocument, PromptOverlay, PromptProvenance, RunOptions, SavedModeDescriptor } from './types'
+import type { CoreMode, ModeSurface, ModelSettingDefinition, ModelSettingValue, PhasePipeline, PluginDefinition, PluginManifest, PluginMode, PromptDocument, PromptOverlay, PromptProvenance, RunOptions, SavedModeDescriptor, VisionCycle } from './types'
 
 export const SDK_VERSION = 1 as const
 export const CORE_MODES: readonly CoreMode[] = ['agent', 'ask', 'plan']
-export const MODE_SURFACES: readonly ModeSurface[] = ['session', 'kanban-epic']
+export const MODE_SURFACES: readonly ModeSurface[] = ['session', 'kanban-epic', 'panel']
 export const BOOLEAN_MODE_FIELDS = ['terse', 'delegationEligible', 'promptOptional', 'newSession', 'autoName', 'snapshot', 'savePlan', 'steerable'] as const
 const ID = /^[a-z0-9][a-z0-9-]*$/
 const UNSAFE_KEYS = new Set(['__proto__', 'prototype', 'constructor'])
@@ -151,6 +151,14 @@ export const validatePipeline = (value: unknown): PhasePipeline => {
   }
   return value as PhasePipeline
 }
+export const validateCycle = (value: unknown): VisionCycle => {
+  const input = record(value, 'cycle')
+  for (const key of ['summarize', 'deliberate', 'actionable', 'implement', 'refresh']) {
+    if (typeof input[key] !== 'function') throw validationError(`cycle.${key} must be a function`)
+  }
+  if (input.title !== undefined && typeof input.title !== 'function') throw validationError('cycle.title must be a function')
+  return value as VisionCycle
+}
 const validateJson = (value: unknown, name: string, seen = new Set<object>()): void => {
   if (value === null || typeof value === 'string' || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))) return
   if (typeof value !== 'object' || !value || seen.has(value)) throw validationError(`${name} must contain JSON values`)
@@ -192,6 +200,8 @@ export const validateMode = (value: unknown): PluginMode => {
   }
   if (input.pipeline !== undefined) validatePipeline(input.pipeline)
   if (input.pipeline && input.launch) throw validationError(`${input.id}: pipeline and launch cannot be combined`)
+  if (input.cycle !== undefined) validateCycle(input.cycle)
+  if (input.cycle && (input.pipeline || input.launch)) throw validationError(`${input.id}: cycle cannot be combined with pipeline or launch`)
   return value as PluginMode
 }
 export const validatePlugin = (value: unknown): PluginDefinition => {

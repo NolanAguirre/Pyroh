@@ -17,7 +17,7 @@ Commands:
   workspace list                                          List workspaces
   workspace show <wid>                                    Show a workspace
   workspace modes <wid> [--surface s]                     List the workspace's allowed modes
-                                                          Surfaces: session | kanban-epic (default: all)
+                                                          Surfaces: session | kanban-epic | panel (default: all)
   session create --workspace <wid> [--provider p] [--model m]
                                                           Create a session in a workspace
                                                           Unspecified settings use external session defaults
