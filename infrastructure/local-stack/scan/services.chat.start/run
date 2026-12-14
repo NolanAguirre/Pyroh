@@ -3,6 +3,6 @@ set -e
 cd "$(dirname "$0")"
 # Preserve the process group for finish on older s6 releases.
 printf '%s\n' "$$" > .run-pid
-cd "../../../../ui/chatgpt"
+cd "../../../../services/chat"
 exec >>start.log 2>&1
 exec "${STACK_MAKE:-make}" --no-print-directory start

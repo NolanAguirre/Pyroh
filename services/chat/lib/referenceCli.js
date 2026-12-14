@@ -21,14 +21,14 @@ const configuredDatabase = async () => {
   }
   if (ENV_USER && !/^[A-Za-z0-9_-]+$/.test(ENV_USER)) throw failure(400, 'ENV_USER must be an env-dir profile name')
   const databaseUrl = (ENV_USER ? await read(ENV_USER) : null) ?? await read('default')
-  if (!databaseUrl) throw failure(400, 'Set DATABASE_URL or configure services/chatgpt/env-dir/<profile>/DATABASE_URL')
+  if (!databaseUrl) throw failure(400, 'Set DATABASE_URL or configure services/chat/env-dir/<profile>/DATABASE_URL')
   return databaseUrl
 }
 
 const main = async () => {
   const references = process.argv.slice(2)
   if (!references.length || references.includes('--help')) {
-    console.log('Usage: services/chatgpt/scripts/read-reference <chatgpt_c_...|chatgpt_m_...> [...]')
+    console.log('Usage: services/chat/scripts/read-reference <chatgpt_c_...|chatgpt_m_...> [...]')
     console.log('Prints a JSON array of visible transcripts or individual messages with conversation context.')
     console.log('Uses DATABASE_URL, or env-dir/<ENV_USER or USER>/DATABASE_URL with env-dir/default as fallback.')
     console.log('Requires installed service dependencies and database SELECT access. No browser session is used.')

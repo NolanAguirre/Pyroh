@@ -84,7 +84,7 @@ module.exports = {
     COMPUTE_CONCURRENCY: system('Sets the number of analytics computations that can run concurrently.'),
   },
   'services/categorizer': { ...queuedModel },
-  'services/chatgpt': {
+  'services/chat': {
     ...listener,
     DATABASE_URL: { ...system('Supplies the required PostgreSQL connection string for Chat data.'), sensitive: true, required: true },
     HARNESS_WRITE_DIR: system('Selects the Harness state root used for Chat attachment storage.'),
@@ -252,7 +252,7 @@ module.exports = {
     WAVENET_MAX_CONCURRENCY: system('Caps the number of concurrent WaveNet requests before the service returns HTTP 503.'),
   },
   'ui/analytics': { ...listener },
-  'ui/chatgpt': {
+  'ui/chat': {
     ...listener,
     API_TARGET: system('Sets the upstream Chat API URL for the Vite development proxy.'),
     EDITOR_API_TARGET: system('Sets the upstream editor API URL for the Vite development proxy.'),

@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 
 help:
-	@echo 'Database: chatgpt (PostgreSQL, postgres@localhost:5432)'
+	@echo 'Database project: chat (existing PostgreSQL database: chatgpt, postgres@localhost:5432)'
 	@echo '  init    Create the database on the existing shared server (fails if present)'
 	@echo '  deploy  Deploy pending Sqitch changes to local'
 	@echo '  status  Show Sqitch deployment status'

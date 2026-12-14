@@ -187,7 +187,7 @@ services.categorizer.bounce: ## Restart supervised categorizer app processes; re
 	$(MAKE) -C services/categorizer bounce
 
 services.chat.bounce: ## Restart supervised chat app processes; reread configured env
-	$(MAKE) -C services/chatgpt bounce
+	$(MAKE) -C services/chat bounce
 
 services.editor.bounce: ## Restart supervised editor app processes; reread configured env
 	$(MAKE) -C services/editor bounce
@@ -705,54 +705,54 @@ infrastructure.kanban.register:
 
 db.chat.help:
 	@echo 'db/chatgpt: db.chat.init db.chat.deploy db.chat.status db.chat.verify db.chat.revert'
-	@$(MAKE) --no-print-directory -C db/chatgpt help
+	@$(MAKE) --no-print-directory -C db/chat help
 
 db.chat.init:
-	$(MAKE) -C db/chatgpt init
+	$(MAKE) -C db/chat init
 
 db.chat.deploy:
-	$(MAKE) -C db/chatgpt deploy
+	$(MAKE) -C db/chat deploy
 
 db.chat.status:
-	$(MAKE) -C db/chatgpt status
+	$(MAKE) -C db/chat status
 
 db.chat.verify:
-	$(MAKE) -C db/chatgpt verify
+	$(MAKE) -C db/chat verify
 
 db.chat.revert:
-	$(MAKE) -C db/chatgpt revert
+	$(MAKE) -C db/chat revert
 
 .PHONY: services.chat.help services.chat.install services.chat.build services.chat.start ui.chat.help ui.chat.install ui.chat.build ui.chat.start infrastructure.chat.help infrastructure.chat.reload
 
 services.chat.help:
-	$(MAKE) -C services/chatgpt help
+	$(MAKE) -C services/chat help
 
 services.chat.install:
-	$(MAKE) -C services/chatgpt install
+	$(MAKE) -C services/chat install
 
 services.chat.build:
-	$(MAKE) -C services/chatgpt build
+	$(MAKE) -C services/chat build
 
 services.chat.start:
-	$(MAKE) -C services/chatgpt start
+	$(MAKE) -C services/chat start
 
 ui.chat.help:
-	$(MAKE) -C ui/chatgpt help
+	$(MAKE) -C ui/chat help
 
 ui.chat.install:
-	$(MAKE) -C ui/chatgpt install
+	$(MAKE) -C ui/chat install
 
 ui.chat.build:
-	$(MAKE) -C ui/chatgpt build
+	$(MAKE) -C ui/chat build
 
 ui.chat.start:
-	$(MAKE) -C ui/chatgpt start
+	$(MAKE) -C ui/chat start
 
 infrastructure.chat.help:
-	$(MAKE) -C infrastructure/chatgpt help
+	$(MAKE) -C infrastructure/chat help
 
 infrastructure.chat.reload:
-	$(MAKE) -C infrastructure/chatgpt reload
+	$(MAKE) -C infrastructure/chat reload
 
 .PHONY: services.kokoro.help services.kokoro.install services.kokoro.install.js services.kokoro.install.python services.kokoro.install.model services.kokoro.build services.kokoro.start services.kokoro.consumer services.kokoro.package services.kokoro.deploy services.kokoro.bounce
 
