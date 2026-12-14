@@ -63,15 +63,15 @@ self.addEventListener('push', event => {
   event.waitUntil((async () => {
     let data
     try { data = event.data?.json() } catch { return }
-    if (!data || !/^[a-f0-9]{64}$/.test(data.id) || typeof data.sessionId !== 'string' ||
+    if (!data || data.type !== 'task-completion' || !/^[a-f0-9]{64}$/.test(data.id) || typeof data.sessionId !== 'string' ||
         !Number.isFinite(data.expiresAt) || data.expiresAt <= Date.now()) return
     if (!(await claimNotification(data.id))) return
     try {
-      await self.registration.showNotification(data.title || 'Agent finished', {
-        body: data.body || 'Your agent is idle.',
+      await self.registration.showNotification(data.title || 'Task finished', {
+        body: data.body || 'Your task update is ready in Brief.',
         icon: new URL('icons/harness-192.png', self.registration.scope).href,
         badge: new URL('icons/harness-badge.png', self.registration.scope).href,
-        tag: `harness-idle-${data.id}`,
+        tag: `harness-completion-${data.id}`,
         renotify: false,
         data: { url: sessionUrl(data) },
       })

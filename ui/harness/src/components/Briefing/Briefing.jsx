@@ -2,6 +2,7 @@ import { useEffect, useId, useRef } from 'react'
 import { Button } from 'component-library'
 import MarkdownPreview from '../../common/MarkdownPreview'
 import useBriefingPlayback from './useBriefingPlayback'
+import SaveBriefNote from './SaveBriefNote'
 import { selectionFromUrl } from '../../appUrl'
 import './Briefing.css'
 
@@ -119,7 +120,7 @@ const Briefing = ({ briefing, onOpenSession }) => {
       <header className="briefing__header row">
         <div>
           <h2 id={titleId} className="briefing__title">Briefing</h2>
-          <p className="briefing__summary">Across Harness workspaces{state?.topics && ` · ${briefs.length} unread ${briefs.length === 1 ? 'brief' : 'briefs'}`}</p>
+          <p className="briefing__summary">Requested task updates{state?.topics && ` · ${briefs.length} unread ${briefs.length === 1 ? 'brief' : 'briefs'}`}</p>
         </div>
         <div className="briefing__actions row">
           <Button
@@ -140,12 +141,15 @@ const Briefing = ({ briefing, onOpenSession }) => {
           <Button type="button" variant="secondary" size="sm" onClick={prune} disabled={agentsOff || requesting || pruning || prunePending || !state || (pruneJob?.status === 'failed' ? !pruneJob.retryable : !briefs.length || (briefs.length === 1 && briefs[0].id === pruneJob?.id))}>
             {pruning ? 'Requesting digest…' : prunePending ? 'Summarizing…' : pruneJob?.status === 'failed' ? 'Retry digest' : 'Prune and summarize'}
           </Button>
-          <Button variant="secondary" size="sm" onClick={refresh} disabled={agentsOff || requesting || pruning || Boolean(pending)}>Refresh briefing</Button>
+          <Button variant="secondary" size="sm" onClick={refresh} disabled={requesting || pruning}>Refresh briefing</Button>
           <Button variant="secondary" size="sm" onClick={close} aria-label="Close briefing">Close</Button>
         </div>
       </header>
       <div className="briefing__status" role="status" aria-live="polite">
-        {agentsOff && <p>Briefing agents are off. Turn them on in General settings to resume.</p>}
+        <p>Choose “Notify me when this task finishes” in a session to add its outcome here.</p>
+        {state?.remoteError && <p className="hint hint--error">{state.remoteError}</p>}
+        {briefs.some(brief => brief.id.includes('@')) && <p>Prune and summarize applies to this server’s briefs. Remote task updates stay separate.</p>}
+        {agentsOff && <p>Background memory and digest agents are off. Requested completion updates still appear here.</p>}
         {requesting || (!state && !error) ? <p>Loading briefing…</p> : pending && <p>Generating briefing… Existing unread briefs remain below.</p>}
         {pending && <p>Requested: <Timestamp value={pending.createdAt} /> · Snapshot: <Timestamp value={pending.snapshotAt} /></p>}
         {pruning && <p>Requesting prune and summary…</p>}
@@ -191,6 +195,8 @@ const Briefing = ({ briefing, onOpenSession }) => {
                     {speech.activeId === brief.id && <span className="briefing__playing">{speech.paused ? 'Paused here' : 'Current brief'}</span>}
                   </div>
                   <div><MarkdownPreview text={brief.brief} /></div>
+                  {brief.deliveryError && <p className="hint hint--error" role="alert">{brief.deliveryError}</p>}
+                  <SaveBriefNote brief={brief} />
                   <Acknowledgements ids={[brief.id]} label={`brief from ${brief.title || brief.sessionId}`} disabled={savingIds.has(brief.id)} onAcknowledge={mark} />
                 </article>
               ))}

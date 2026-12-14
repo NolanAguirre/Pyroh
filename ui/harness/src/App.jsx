@@ -36,6 +36,7 @@ import useNewChatHotkey from './useNewChatHotkey'
 import useNavigationHotkeys from './useNavigationHotkeys'
 import Notepad from './components/Notepad/Notepad'
 import Briefing from './components/Briefing/Briefing'
+import CompletionDelivery from './components/CompletionDelivery'
 import SpeechCommandPage from '../../chat/src/pages/SpeechCommandPage.jsx'
 import useBriefing from './components/Briefing/useBriefing'
 import api from './api'
@@ -425,6 +426,7 @@ const App = () => {
   return (
     <DevInspector enabled={import.meta.env.DEV} forms={harnessPlugin.forms} views={harnessPlugin.views}>
       <DevScope id="hr7k2m9" state={{ workspace: activeWorkspaceId, session: activeId, view: activePanel ? view : 'sessions', file, term, running: runningCount, mobile }}>
+        <CompletionDelivery />
         {hotkeyError && <p className="hint hint--error" role="alert">{hotkeyError}</p>}
         {registry.pluginErrors.map((plugin) => (
           <p key={`${plugin.scope}:${plugin.name}`} className="hint hint--error" role="alert" title={`${plugin.file || plugin.name}\n${plugin.error}`}>

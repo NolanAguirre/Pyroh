@@ -2,9 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { createSpeechMusicSession, createSpeechQueue } from 'component-library'
 import api from '../../api'
 
-const createPlayback = (onChange, onWarning) => {
+export const createPlayback = (onChange, onWarning, audio = new Audio()) => {
   const controller = new AbortController()
-  const audio = new Audio()
   const warn = warning => {
     if (!controller.signal.aborted) onWarning(warning)
   }

@@ -77,7 +77,9 @@ const capture = (baseline, settings) => {
   const previous = new Map((baseline?.sources || []).map(source => [source.sessionId, source]))
   let excludedIdle = 0
   for (const source of sessionStore.listSessions(config.writeDir)) {
-    if (!eligible(source) || source.archived) continue
+    // Brief is populated by explicit completion requests. Durable session
+    // summaries continue independently for memory and existing consumers.
+    if (!eligible(source) || source.archived || source.briefingOptIn !== true) continue
     const state = readJson(summaryFile(source.id))
     const runs = runMetadata(source.id)
     if (!state && source.createdAt < activatedAt &&
@@ -145,6 +147,14 @@ const withSource = (source, callback) => withIdleSource(source.sessionId, idle =
 
 const view = (state, settings, snapshot = observedSnapshot(state, settings.briefingAgentsEnabled)) => {
   const topics = unreadTopics(state)
+  const events = require('../store/completionNotifications').read().events || {}
+  for (const topic of topics) for (const brief of topic.briefs) {
+    const event = events[brief.id]
+    if (event) {
+      brief.deliveryStatus = event.deliveryStatus
+      brief.deliveryError = event.deliveryError || event.summaryError || null
+    }
+  }
   return {
     briefingAgentsEnabled: settings.briefingAgentsEnabled,
     report: state.report ? { ...state.report, text: render(topics) } : null,
@@ -663,4 +673,20 @@ const pump = () => {
   }
 }
 
-module.exports = { get, request, requestPrune, acknowledge, pump, pumpPrune }
+const publishCompletion = event => withStateLock(state => {
+  if (state.briefs.some(brief => brief.id === event.id)) return
+  let topic = state.topics.find(item => item.completions && item.workspaceId === event.workspaceId)
+  if (!topic) {
+    topic = { id: crypto.randomUUID(), name: 'Task completions', completions: true,
+      workspaceId: event.workspaceId, workspaceName: event.workspaceName, createdAt: event.at }
+    state.topics.push(topic)
+  }
+  state.briefs.push({ id: event.id, topicId: topic.id, brief: event.text,
+    sessionId: event.sessionId, title: event.name, workspaceId: event.workspaceId,
+    workspaceName: event.workspaceName, createdAt: event.at,
+    url: `/?workspace=${encodeURIComponent(event.workspaceId)}&session=${encodeURIComponent(event.sessionId)}`,
+    seenAt: null, listenedAt: null, completion: true })
+  save(state)
+})
+
+module.exports = { get, request, requestPrune, acknowledge, pump, pumpPrune, publishCompletion }

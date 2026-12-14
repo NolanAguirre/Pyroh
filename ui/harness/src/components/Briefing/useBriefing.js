@@ -74,7 +74,8 @@ const useBriefing = () => {
     return acknowledge([id], 'listened')
   }, [acknowledge])
 
-  // Generation is requested only by an open or refresh click, never an effect.
+  // Completion requests publish their own briefs. Opening or refreshing
+  // never opts every conversation into summarization.
   const refresh = useCallback(async () => {
     if (busy.current) return
     busy.current = true
@@ -82,8 +83,7 @@ const useBriefing = () => {
     setError('')
     const version = ++readVersion.current
     try {
-      const { settings } = await api.getUiSettings()
-      const next = settings.briefingAgentsEnabled ? await api.requestBriefing() : await api.getBriefing()
+      const next = await api.getBriefing()
       if (version === readVersion.current) apply(next)
     } catch (err) {
       if (version === readVersion.current) setError(err.message || 'Could not request a briefing. Try Refresh briefing.')
@@ -122,7 +122,7 @@ const useBriefing = () => {
 
   useEffect(() => {
     if (!isOpen || requesting || pruning) return
-    const shouldPoll = state?.briefingAgentsEnabled && (state.pending || state.prune?.status === 'pending')
+    const shouldPoll = true
     const controller = new AbortController()
     const timer = { id: null }
     const poll = async () => {
@@ -143,11 +143,13 @@ const useBriefing = () => {
     if (shouldPoll) timer.id = setTimeout(poll, POLL_INTERVAL_MS)
     window.addEventListener('focus', poll)
     window.addEventListener('harness:briefing-agents-changed', poll)
+    window.addEventListener('harness:completion-delivered', poll)
     return () => {
       controller.abort()
       clearTimeout(timer.id)
       window.removeEventListener('focus', poll)
       window.removeEventListener('harness:briefing-agents-changed', poll)
+      window.removeEventListener('harness:completion-delivered', poll)
     }
   }, [isOpen, requesting, pruning, state, apply])
 

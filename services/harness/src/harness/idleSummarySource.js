@@ -42,7 +42,7 @@ const eventSize = sessionId => {
 
 // Synchronous callbacks only. Match delivery's lock order and never hold a
 // source lease across transcript reads or a provider run.
-const withIdleSource = (sessionId, callback) => {
+const withIdleSource = (sessionId, callback, { completion = false } = {}) => {
   const delegation = require('./delegation')
   let entered = false
   try {
@@ -56,14 +56,17 @@ const withIdleSource = (sessionId, callback) => {
       }
       try {
         const source = sessionStore.loadSession(sessionId, config.writeDir)
-        if (!eligible(source) || source.archived || !['idle', 'finished'].includes(source.status) ||
+        const allowed = completion ? source && !source.internalRole : eligible(source) && !source.archived
+        const statuses = completion ? ['idle', 'finished', 'stopped', 'error'] : ['idle', 'finished']
+        if (!allowed || !statuses.includes(source.status) ||
           source.runAfter || source.fork?.initialMessagePending) return null
         const runs = runMetadata(sessionId)
         if (runs.some(run => !run.endedAt || run.status === 'running') ||
           queuedMessageStore.hasWork(sessionId, config.writeDir) || steerStore.hasPending(sessionId, config.writeDir) ||
           delegation.hasPendingChildren(sessionId) || delegation.childrenFor(sessionId).some(child => !child.done)) return null
         const questions = questionStore.listQuestions(sessionId, config.writeDir)
-        if (questions.some(question => question.status === 'pending')) return null
+        if (!(completion && ['stopped', 'error'].includes(source.status)) &&
+          questions.some(question => question.status === 'pending')) return null
         const boundary = {
           offset: eventSize(sessionId),
           runs: Object.fromEntries(runs.map(run => [run.id, { prompt: true, result: true }])),

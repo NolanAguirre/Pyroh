@@ -205,16 +205,32 @@ const mcpUrl = (workspaceId, suffix = '') => {
 }
 
 const api = {
-  getPushConfig: async () => {
+  getPushConfig: async sessionId => {
+    const { machine } = splitId(sessionId)
     const [push, machines] = await Promise.all([
-      fetch(at(null, '/api/push/config'), { cache: 'no-store' }).then(json),
+      fetch(at(machine, '/api/push/config'), { cache: 'no-store' }).then(json),
       loadMachines(),
     ])
-    return { ...push, machine: machines.self && machines.machines.includes(machines.self) ? machines.self : null }
+    return { ...push, machine: machine || (machines.self && machines.machines.includes(machines.self) ? machines.self : null) }
   },
-  getPushSubscription: endpoint => post(at(null, '/api/push/subscriptions/status'), { endpoint }),
-  savePushSubscription: (subscription, machine, { refreshOnly = false } = {}) => send('PUT', at(null, '/api/push/subscriptions'), { subscription, machine, refreshOnly }).then(json),
-  deletePushSubscription: endpoint => send('DELETE', at(null, '/api/push/subscriptions'), { endpoint }).then(json),
+  getPushSubscription: (endpoint, sessionId) => post(at(splitId(sessionId).machine, '/api/push/subscriptions/status'), { endpoint }),
+  savePushSubscription: (subscription, machine, { refreshOnly = false, sessionId } = {}) => send('PUT', at(splitId(sessionId).machine, '/api/push/subscriptions'), { subscription, machine, refreshOnly }).then(json),
+  deletePushSubscription: (endpoint, sessionId) => send('DELETE', at(splitId(sessionId).machine, '/api/push/subscriptions'), { endpoint }).then(json),
+  getCompletionNotification: sessionId => {
+    const { id, machine } = splitId(sessionId)
+    return fetch(at(machine, `/api/sessions/${encodeURIComponent(id)}/completion-notification`), { cache: 'no-store' }).then(json)
+  },
+  saveCompletionNotification: (sessionId, body) => {
+    const { id, machine } = splitId(sessionId)
+    return send('PUT', at(machine, `/api/sessions/${encodeURIComponent(id)}/completion-notification`), body).then(json)
+  },
+  claimCompletionSpeech: async clientId => (await eachMachine(async machine => {
+    const result = await post(at(machine, '/api/completion-notifications/speech/claim'), { clientId })
+    return result.events.map(event => ({ ...event, machine,
+      sessionId: tagId(event.sessionId, machine), workspaceId: tagId(event.workspaceId, machine) }))
+  })).flat(),
+  finishCompletionSpeech: (event, clientId, status) => post(at(event.machine,
+    `/api/completion-notifications/${encodeURIComponent(event.id)}/speech`), { clientId, status }),
   ...createVoiceClient({ voiceBaseUrl: at(null, '/api/voice'), getUiSettings: options => api.getUiSettings(options) }),
   getSetup: ({ signal } = {}) =>
     fetch(at(null, '/api/setup'), { signal, cache: 'no-store' }).then(json),
@@ -235,10 +251,41 @@ const api = {
   },
   requestKanbanAssistant: (input) => post(at(null, '/api/kanban/requests'), input),
   getKanbanAssistant: (id, { signal } = {}) => fetch(at(null, `/api/kanban/requests/${encodeURIComponent(id)}`), { signal, cache: 'no-store' }).then(json),
-  getBriefing: ({ signal } = {}) => fetch(at(null, '/api/briefing'), { signal, cache: 'no-store' }).then(json),
+  getBriefing: async ({ signal } = {}) => {
+    const [local, machines] = await Promise.all([
+      fetch(at(null, '/api/briefing'), { signal, cache: 'no-store' }).then(json), loadMachines(),
+    ])
+    const remotes = await Promise.allSettled(machines.machines.filter(machine => machine !== machines.self)
+      .map(async machine => {
+        const state = await fetch(at(machine, '/api/briefing'), { signal, cache: 'no-store' }).then(json)
+        return (state.topics || []).map(topic => ({ ...topic, id: tagId(topic.id, machine),
+          workspaceId: tagId(topic.workspaceId, machine),
+          briefs: topic.briefs.map(brief => {
+            const sessionId = tagId(brief.sessionId, machine)
+            const workspaceId = tagId(brief.workspaceId, machine)
+            return { ...brief, id: tagId(brief.id, machine), sessionId, workspaceId,
+              url: `${base}/?workspace=${encodeURIComponent(workspaceId)}&session=${encodeURIComponent(sessionId)}` }
+          }) }))
+      }))
+    const localTopics = (local.topics || []).map(topic => ({ ...topic, briefs: topic.briefs.map(brief => ({ ...brief,
+      url: `${base}/?workspace=${encodeURIComponent(brief.workspaceId || '')}&session=${encodeURIComponent(brief.sessionId || '')}` })) }))
+    return { ...local, topics: [...localTopics, ...remotes.filter(result => result.status === 'fulfilled').flatMap(result => result.value)],
+      remoteError: remotes.some(result => result.status === 'rejected') ? 'Some servers are unavailable. Their briefs will appear when they reconnect.' : null }
+  },
   requestBriefing: () => post(at(null, '/api/briefing')),
-  requestBriefingPrune: previousJobId => post(at(null, '/api/briefing/prune'), { previousJobId }),
-  acknowledgeBriefing: (briefIds, kind) => post(at(null, '/api/briefing/acknowledge'), { briefIds, kind }),
+  requestBriefingPrune: async previousJobId => {
+    await post(at(null, '/api/briefing/prune'), { previousJobId })
+    return api.getBriefing()
+  },
+  acknowledgeBriefing: (briefIds, kind) => {
+    const groups = new Map()
+    for (const value of briefIds) {
+      const { id, machine } = splitId(value)
+      if (!groups.has(machine)) groups.set(machine, [])
+      groups.get(machine).push(id)
+    }
+    return Promise.all([...groups].map(([machine, ids]) => post(at(machine, '/api/briefing/acknowledge'), { briefIds: ids, kind })))
+  },
   loadMachines,
   getRemotes: () => fetch(at(null, '/api/remotes'), { cache: 'no-store' }).then(json),
   setRemotes: async (config) => {

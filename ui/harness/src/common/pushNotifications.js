@@ -76,3 +76,32 @@ export const refreshPushSubscription = async () => {
     await api.savePushSubscription(subscription.toJSON(), config.machine, { refreshOnly: true })
   }
 }
+
+export const enableCompletionPush = async sessionId => {
+  const unavailable = pushUnavailableReason()
+  if (unavailable) throw new Error(unavailable)
+  // Ask inside the arm click, before doing any network work.
+  const permission = await Notification.requestPermission()
+  if (permission !== 'granted') throw new Error('Allow notifications in browser settings, then try again.')
+  const [registration, config] = await Promise.all([registerPushWorker(), api.getPushConfig(sessionId)])
+  let subscription = await registration.pushManager.getSubscription()
+  if (subscription && !keyMatches(subscription, config.publicKey)) {
+    // One service-worker scope has one push subscription. Do not silently
+    // replace another server's key and break its already-armed requests.
+    throw new Error('This browser is subscribed to another server key. Open this server directly to enable its notifications.')
+  }
+  let created = false
+  try {
+    if (!subscription) {
+      subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true, applicationServerKey: applicationServerKey(config.publicKey),
+      })
+      created = true
+    }
+    await api.savePushSubscription(subscription.toJSON(), config.machine, { sessionId })
+    return subscription.endpoint
+  } catch (error) {
+    if (created) await subscription.unsubscribe().catch(() => {})
+    throw error
+  }
+}

@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AudioDictationRecovery, DevScope, IconButton, ImageAttachments, Popup, SplitPane, randomUUID, useSubmitShortcut } from 'component-library'
 import { INPUT_COMMANDS, parseInputCommand } from 'prompt-triggers'
 import PromptInput from '../common/PromptInput'
+import CompletionNotification from './Session/CompletionNotification'
 import useSessionEvents from '../useSessionEvents'
 import api from '../api'
 import Transcript from './Transcript'
@@ -453,6 +454,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
           onToggleSide={() => setSideOpen((prev) => !prev)}
         />
 
+        {!session.internalRole && <CompletionNotification key={session.id} session={session} />}
         <SplitPane
           className="session-view__split"
           direction="vertical"

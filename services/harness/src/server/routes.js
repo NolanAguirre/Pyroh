@@ -26,6 +26,11 @@ const remotes = require('./remotes')
 
 const router = express.Router()
 
+router.get('/sessions/:id/completion-notification', require('../routes/getCompletionNotification'))
+router.put('/sessions/:id/completion-notification', require('../routes/saveCompletionNotification'))
+router.post('/completion-notifications/speech/claim', require('../routes/claimCompletionSpeech'))
+router.post('/completion-notifications/:id/speech', require('../routes/finishCompletionSpeech'))
+
 router.get('/push/config', require('../routes/getPushConfig'))
 router.post('/push/subscriptions/status', require('../routes/getPushSubscription'))
 router.put('/push/subscriptions', require('../routes/savePushSubscription'))

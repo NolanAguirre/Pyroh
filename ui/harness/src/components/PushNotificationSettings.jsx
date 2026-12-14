@@ -83,8 +83,8 @@ const PushNotificationSettings = () => {
   const enabled = device?.enabled && !denied && keyMatches(device.subscription, device.config.publicKey)
   return (
     <div className="field ui-settings__card">
-      <span className="field__label">Agent notifications on this device</span>
-      <span className="hint">Notify when an agent on this server finishes and becomes idle, including while Harness is closed. Session names appear in alerts.</span>
+      <span className="field__label">Browser completion notifications</span>
+      <span className="hint">Allows alerts for sessions where you choose “Notify me when this task finishes”. Alerts include the session name and a short outcome. Push may work while Harness is closed.</span>
       {unavailable ? <span className="hint">{unavailable}</span> : <>
         <span className="hint" role="status">{busy ? 'Saving…' : enabled ? 'Enabled for this browser.' : device ? 'Disabled for this browser.' : 'Loading…'}</span>
         {denied && <span className="hint">Notifications are blocked. Allow them in browser or system settings, then reload.</span>}

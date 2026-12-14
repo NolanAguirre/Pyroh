@@ -117,6 +117,10 @@ const runMaintenance = () => {
     await initiallyReconciled
     await require('../store/pushNotifications').pump(config.writeDir)
   })
+  schedule('completion notifications', 5000, async () => {
+    await initiallyReconciled
+    await require('../harness/completionNotifications').pump()
+  })
   schedule('queued messages', 1000, () => require('../harness/queuedMessages').pump())
   schedule('session summaries', 30000, async () => {
     await initiallyReconciled

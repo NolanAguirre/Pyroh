@@ -2,7 +2,8 @@ const crypto = require('crypto')
 const webPush = require('web-push')
 const config = require('../config')
 const metadata = require('./metadata')
-const { MAX_AGE } = require('./idleNotifications')
+const completions = require('./completionNotifications')
+const { MAX_AGE } = completions
 const { endpointId, validateEndpoint, validateSubscription } = require('./pushSubscriptions')
 
 const HARNESS_PUSH_SUBJECT = process.env.HARNESS_PUSH_SUBJECT
@@ -100,9 +101,10 @@ const deliver = async (job, writeDir) => {
   try {
     const subscription = validateSubscription(device.subscription)
     await webPush.sendNotification(subscription, JSON.stringify({
+      type: 'task-completion',
       id: job.event.id,
-      title: 'Agent finished',
-      body: `${job.event.name} is idle.`,
+      title: job.event.name,
+      body: job.event.text,
       sessionId: job.event.sessionId,
       workspaceId: job.event.workspaceId,
       machine: device.machine,
@@ -132,25 +134,27 @@ const deliver = async (job, writeDir) => {
     // Never persist provider response bodies: they can contain endpoint secrets.
     delivery.lastStatus = error ? status || 'network' : 'sent'
   })
+  const result = read(writeDir).deliveries?.[job.id]
+  completions.update(current => {
+    const event = current.events[job.event.completionId]
+    if (!event) return
+    event.deliveryStatus = !error ? 'sent' : !result || result.done ? 'failed' : 'retrying'
+    event.deliveryError = error ? 'Browser delivery failed. Check notification permissions and read the update in Brief.' : null
+  })
 }
 
 const pump = async writeDir => {
-  if (!Object.keys(read(writeDir).subscriptions || {}).length) return
   const now = Date.now()
-  let sessions
-  try {
-    sessions = require('./sessionIndex').query({ includeArchived: true, updatedSince: now - MAX_AGE })
-  } catch {
-    sessions = await require('./sessionList').listSessionsAsync(writeDir)
-  }
-  const events = sessions.flatMap(session => session.pushIdleEvents || []).filter(event => event.at > now - MAX_AGE)
+  const events = Object.values(completions.read().events || {})
+    .filter(event => event.delivery === 'browser' && event.publishedAt && event.at > now - MAX_AGE)
+    .map(event => ({ ...event, id: event.pushId, completionId: event.id }))
   const jobs = []
   update(writeDir, state => {
     prune(state, now)
     let count = Object.keys(state.deliveries).length
     for (const event of events) {
       for (const [deviceId, device] of Object.entries(state.subscriptions)) {
-        if (device.createdAt >= event.at) continue
+        if (deviceId !== event.deviceId || device.createdAt >= event.at) continue
         const id = `${event.id}:${deviceId}`
         if (!state.deliveries[id] && count < MAX_DELIVERIES) {
           state.deliveries[id] = { id, event, deviceId, attempts: 0, nextAt: now, done: false }
@@ -159,6 +163,11 @@ const pump = async writeDir => {
       }
     }
     for (const delivery of Object.values(state.deliveries)) {
+      // Never replay legacy device-wide idle alerts after this upgrade.
+      if (!delivery.event.completionId) {
+        delivery.done = true
+        continue
+      }
       if (delivery.done || delivery.nextAt > now) continue
       if (delivery.event.at <= now - MAX_AGE || delivery.attempts >= MAX_ATTEMPTS) {
         delivery.done = true
@@ -169,6 +178,16 @@ const pump = async writeDir => {
       delivery.claim = crypto.randomUUID()
       delivery.nextAt = now + 60000
       jobs.push({ ...delivery })
+    }
+  })
+  const subscriptions = read(writeDir).subscriptions || {}
+  completions.update(state => {
+    for (const event of Object.values(state.events)) {
+      if (event.delivery !== 'browser' || !['queued', 'retrying'].includes(event.deliveryStatus)) continue
+      if (!subscriptions[event.deviceId] || event.at <= now - MAX_AGE) {
+        event.deliveryStatus = 'failed'
+        event.deliveryError = 'Browser notifications are unavailable or expired. Read the update in Brief.'
+      }
     }
   })
   const results = await Promise.allSettled(jobs.map(job => deliver(job, writeDir)))

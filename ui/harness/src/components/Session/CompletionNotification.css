@@ -1,0 +1,24 @@
+.completion-notification {
+  gap: 0.3rem;
+  padding: 0.5rem 0.75rem;
+}
+
+.completion-notification__controls {
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+}
+
+.completion-notification__toggle,
+.completion-notification__delivery {
+  gap: 0.5rem;
+}
+
+.completion-notification__delivery select {
+  max-width: 13rem;
+  font: inherit;
+}
+
+.completion-delivery {
+  padding: 0.5rem 0.75rem;
+  gap: 0.5rem;
+}
