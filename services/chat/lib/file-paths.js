@@ -1,9 +1,12 @@
 import { constants } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import { open, mkdir, lstat, readlink } from 'node:fs/promises'
 import { resolve, parse } from 'node:path'
 import { failure, requireUuid } from './errors.js'
 
-const TEMP_PREFIX = '.chatgpt-'
+export const TEMP_PREFIX = '.chatgpt-'
+const DELETED = '.deleted'
+export const isPrivateName = name => name === DELETED || name.startsWith(TEMP_PREFIX)
 const LINK_LIMIT = 40
 const STEP_LIMIT = 1024
 const PATH_LIMIT = 16384
@@ -63,6 +66,27 @@ const storageDirectory = async (root, create, signal, handles) => {
   return stack.at(-1)
 }
 
+// Reserve a new directory for each move so rename cannot replace an earlier version.
+const prepareDeletion = async (workspace, parts, signal, handles) => {
+  let directory = workspace
+  const descend = async (name, existing = false) => {
+    signal.throwIfAborted()
+    const path = `${descriptor(directory)}/${name}`
+    if (existing) await makeDirectory(path)
+    else await mkdir(path, { mode: 0o700 })
+    directory = await open(path, directoryFlags)
+    handles.add(directory)
+  }
+  await descend(DELETED, true)
+  await descend(randomUUID())
+  for (const name of parts.slice(0, -1)) await descend(name)
+  const basename = parts.at(-1)
+  const filename = `${basename}${DELETED}`
+  if (Buffer.byteLength(filename) <= 255) return `${descriptor(directory)}/${filename}`
+  await descend(basename)
+  return `${descriptor(directory)}/content${DELETED}`
+}
+
 export const createWorkspacePaths = root => {
   const rootPath = resolve(root)
   const within = async (accountId, workspaceId, parts, createParents, signal, operation, createWorkspace = true, intent = 'directory') => {
@@ -115,7 +139,7 @@ export const createWorkspacePaths = root => {
               await ascend()
               continue
             }
-            if (name.startsWith(TEMP_PREFIX)) throw invalid('Symlinks to internal temporary files are not supported')
+            if (isPrivateName(name)) throw invalid('Internal workspace paths are not accessible')
             const directory = descriptor(stack.at(-1).handle)
             const path = `${directory}/${name}`
             const last = pending.length === 0
@@ -123,6 +147,7 @@ export const createWorkspacePaths = root => {
             // Check the requested leaf before expanding it, including dangling links.
             if (last && options.intent === 'create' && stat) throw invalid('The path already exists. Read the file before replacing or appending.')
             if (stat?.isSymbolicLink()) {
+              if (options.intent === 'delete') throw invalid('Use the real file path to delete a file. Symlinks are not supported for deletion.')
               if (++links > LINK_LIMIT) throw loop()
               const target = await readlink(path)
               trace.push(['link', name, identity(stat), target])
@@ -160,7 +185,7 @@ export const createWorkspacePaths = root => {
           for (const handle of [...owned].reverse()) await handle.close().catch(() => {})
         }
       }
-      return await access(parts, { intent, createParents }, target => operation(target, access))
+      return await access(parts, { intent, createParents }, target => operation(target, access, () => prepareDeletion(workspace, parts, signal, handles)))
     } finally {
       for (const handle of [...handles].reverse()) await handle.close().catch(() => {})
     }
