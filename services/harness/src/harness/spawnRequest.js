@@ -2,11 +2,12 @@ const path = require('node:path')
 const { randomUUID } = require('node:crypto')
 const { spawnSync } = require('node:child_process')
 const sessionLock = require('../store/sessionLock')
-const { timeout } = require('./spawnConfig')
-const { withRecord } = require('./spawnRecord')
 const { VERSION, failure, validateArgs, validateReply, serializeError } = require('./spawnProtocol')
 
 const requestSpawn = (args, lock) => {
+  if (process.platform === 'win32') return require('./process').spawnLocal(args, lock)
+  const { timeout } = require('./spawnConfig')
+  const { withRecord } = require('./spawnRecord')
   validateArgs(args)
   const request = { version: VERSION, requestId: randomUUID(), sessionId: args[1] }
   withRecord(request, (previous, save) => save({

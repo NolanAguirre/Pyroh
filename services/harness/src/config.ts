@@ -3,30 +3,38 @@ import os = require('node:os')
 import fs = require('node:fs')
 import './usage/config'
 
+const {
+  HARNESS_WRITE_DIR, HARNESS_BASE_PATH, HARNESS_CODEX_BIN, HARNESS_GROK_BIN, HARNESS_CLAUDE_BIN,
+  HARNESS_CODEX_HOME, HARNESS_CODEX_SYSTEM_PROMPT_FILE, HARNESS_CODEX_API_KEY, HARNESS_CODEX_REQUEST_TELEMETRY,
+  HARNESS_CATEGORIZER_URL, HARNESS_ANALYTICS_URL, HARNESS_SPELLCHECK_URL, HARNESS_SPELLCHECK_TIMEOUT_MS,
+  HARNESS_MEMORY_MCP_URL, HARNESS_MEMORY_SEARCH, HARNESS_DEVID_MCP_URL, HARNESS_PUBLIC_URL,
+  PATH, PORT, HOST, CURSOR_API_KEY,
+} = process.env
 const HARNESS_DB_PATH = process.env.HARNESS_DB_PATH
 const HARNESS_MEMORY_URL = process.env.HARNESS_MEMORY_URL
 const HARNESS_MEMORY_TIMEOUT_MS = process.env.HARNESS_MEMORY_TIMEOUT_MS
 const HARNESS_MCP_URL = process.env.HARNESS_MCP_URL
 const HARNESS_FAL_MCP_URL = process.env.HARNESS_FAL_MCP_URL
 const HARNESS_WORKSPACE_PARENT = process.env.HARNESS_WORKSPACE_PARENT
+const WINDOWS = process.platform === 'win32'
 
 // Expand a leading `~` to the current user's home dir. Env-dir files are
 // exported verbatim, so `~` would otherwise stay literal.
 const expandHome = (raw: string): string => {
   if (raw === '~') return os.homedir()
-  if (raw.startsWith('~/')) return path.join(os.homedir(), raw.slice(2))
+  if (raw.startsWith('~/') || (WINDOWS && raw.startsWith('~\\'))) return path.join(os.homedir(), raw.slice(2))
   return raw
 }
 
 const resolveWriteDir = () => {
-  const raw = process.env.HARNESS_WRITE_DIR || '~/.harness'
+  const raw = HARNESS_WRITE_DIR || '~/.harness'
   return path.resolve(process.cwd(), expandHome(raw))
 }
 
 // Machine-local default work dir. Relative work dirs resolve against it; any
 // dir under the home dir is allowed.
 const resolveWorkBase = () => {
-  const raw = process.env.HARNESS_BASE_PATH || os.homedir()
+  const raw = HARNESS_BASE_PATH || os.homedir()
   return path.resolve(expandHome(raw))
 }
 
@@ -42,11 +50,16 @@ const codexBinFallbacks = (): string[] => {
   ]
 }
 
-const resolveBin = (envName: string, name: string, fallbacks: string[] = [], preferred: string[] = []): string => {
-  const explicit = (process.env[envName] || '').trim()
-  if (explicit) return expandHome(explicit)
-  const executable = process.platform === 'win32' ? `${name}.exe` : name
-  const candidates = (process.env.PATH || '').split(path.delimiter)
+const explicitBin = (value: string): string => {
+  const file = expandHome(WINDOWS ? value.replace(/^"(.+)"$/, '$1') : value)
+  return WINDOWS && /[\\/]/.test(file) ? path.resolve(file) : file
+}
+
+const resolveBin = (override: string | undefined, name: string, fallbacks: string[] = [], preferred: string[] = []): string => {
+  if (override?.trim()) return explicitBin(override.trim())
+  const executable = WINDOWS ? `${name}.exe` : name
+  const candidates = (PATH || '').split(path.delimiter)
+    .map(dir => WINDOWS ? dir.trim().replace(/^"(.+)"$/, '$1') : dir)
     .filter(Boolean).map((dir) => path.resolve(dir, executable))
   candidates.unshift(...preferred)
   candidates.push(...fallbacks)
@@ -66,7 +79,7 @@ const positiveInteger = (raw: string | undefined, fallback: number, name: string
   if (!Number.isSafeInteger(value) || value <= 0) throw new Error(`${name} must be a positive integer`)
   return value
 }
-const port = positiveInteger(process.env.PORT, 6000, 'PORT')
+const port = positiveInteger(PORT, 6000, 'PORT')
 if (port > 65535) throw new Error('PORT must be at most 65535')
 
 interface HarnessConfiguration {
@@ -99,7 +112,11 @@ interface HarnessConfiguration {
 }
 
 const writeDir = resolveWriteDir()
-const codexSystemPromptFile = process.env.HARNESS_CODEX_SYSTEM_PROMPT_FILE?.trim()
+const codexSystemPromptFile = HARNESS_CODEX_SYSTEM_PROMPT_FILE?.trim()
+const codexPackage = path.resolve(__dirname, '..', 'node_modules', '@openai')
+const localCodex = WINDOWS
+  ? path.join(codexPackage, 'codex-win32-x64', 'vendor', 'x86_64-pc-windows-msvc', 'bin', 'codex.exe')
+  : path.join(codexPackage, 'codex', 'bin', 'codex.js')
 
 const config: HarnessConfiguration = {
   writeDir,
@@ -109,44 +126,42 @@ const config: HarnessConfiguration = {
   dbPath: HARNESS_DB_PATH
     ? path.resolve(expandHome(HARNESS_DB_PATH))
     : path.resolve(__dirname, '..', '..', '..', 'db', 'harness', 'harness.sqlite'),
-  cursorApiKey: (process.env.CURSOR_API_KEY || '').trim(),
+  cursorApiKey: (CURSOR_API_KEY || '').trim(),
   // Prefer the service-local CLI after an explicit override, before PATH and desktop bundles.
-  codexBin: resolveBin('HARNESS_CODEX_BIN', 'codex', codexBinFallbacks(), [
-    path.resolve(__dirname, '..', 'node_modules', '@openai', 'codex', 'bin', 'codex.js'),
-  ]),
-  grokBin: resolveBin('HARNESS_GROK_BIN', 'grok', [path.join(os.homedir(), '.local', 'bin', 'grok')]),
+  codexBin: resolveBin(HARNESS_CODEX_BIN, 'codex', codexBinFallbacks(), [localCodex]),
+  grokBin: resolveBin(HARNESS_GROK_BIN, 'grok', [path.join(os.homedir(), '.local', 'bin', WINDOWS ? 'grok.exe' : 'grok')]),
   // Unset uses the Claude Code binary bundled with the Agent SDK, which matches its protocol version.
-  claudeBin: (process.env.HARNESS_CLAUDE_BIN || '').trim() ? expandHome(process.env.HARNESS_CLAUDE_BIN.trim()) : null,
-  codexHome: process.env.HARNESS_CODEX_HOME ? path.resolve(expandHome(process.env.HARNESS_CODEX_HOME)) : null,
+  claudeBin: HARNESS_CLAUDE_BIN?.trim() ? explicitBin(HARNESS_CLAUDE_BIN.trim()) : null,
+  codexHome: HARNESS_CODEX_HOME ? path.resolve(expandHome(HARNESS_CODEX_HOME)) : null,
   codexSystemPromptFile: codexSystemPromptFile ? path.resolve(writeDir, expandHome(codexSystemPromptFile)) : null,
-  codexApiKey: (process.env.HARNESS_CODEX_API_KEY || '').trim(),
+  codexApiKey: (HARNESS_CODEX_API_KEY || '').trim(),
   // Opt this harness's app-server processes into local request evidence export.
   // Uses the existing API via publicUrl/nginx; no separate listener or port.
-  codexRequestTelemetry: process.env.HARNESS_CODEX_REQUEST_TELEMETRY !== '0',
-  host: process.env.HOST || '0.0.0.0',
+  codexRequestTelemetry: HARNESS_CODEX_REQUEST_TELEMETRY !== '0',
+  host: HOST || '0.0.0.0',
   port,
   // Unset disables automatic chat naming.
-  categorizerUrl: (process.env.HARNESS_CATEGORIZER_URL || '').trim().replace(/\/+$/, '') || null,
+  categorizerUrl: (HARNESS_CATEGORIZER_URL || '').trim().replace(/\/+$/, '') || null,
   // Unset disables analytics (tool-stats and run notifications).
-  analyticsUrl: (process.env.HARNESS_ANALYTICS_URL || '').trim().replace(/\/+$/, '') || null,
+  analyticsUrl: (HARNESS_ANALYTICS_URL || '').trim().replace(/\/+$/, '') || null,
   // Spellcheck base URL. Unset disables spellchecking.
-  spellcheckUrl: (process.env.HARNESS_SPELLCHECK_URL || '').trim().replace(/\/+$/, '') || null,
-  spellcheckTimeoutMs: positiveInteger(process.env.HARNESS_SPELLCHECK_TIMEOUT_MS, 20000, 'HARNESS_SPELLCHECK_TIMEOUT_MS'),
+  spellcheckUrl: (HARNESS_SPELLCHECK_URL || '').trim().replace(/\/+$/, '') || null,
+  spellcheckTimeoutMs: positiveInteger(HARNESS_SPELLCHECK_TIMEOUT_MS, 20000, 'HARNESS_SPELLCHECK_TIMEOUT_MS'),
   // mcp-memory base URL. Unset disables the create_memory tool.
-  memoryMcpUrl: (process.env.HARNESS_MEMORY_MCP_URL || '').trim().replace(/\/+$/, '') || null,
+  memoryMcpUrl: (HARNESS_MEMORY_MCP_URL || '').trim().replace(/\/+$/, '') || null,
   // Memory service base URL. Unset disables both memory writes and retrieval.
   // Writes come from the session summarizer and follow the Briefing agents setting.
   memoryUrl: (HARNESS_MEMORY_URL || '').trim().replace(/\/+$/, '') || null,
   // Memory search for queued messages. Off until written memories are validated.
-  memorySearch: process.env.HARNESS_MEMORY_SEARCH === '1',
+  memorySearch: HARNESS_MEMORY_SEARCH === '1',
   memoryTimeoutMs: positiveInteger(HARNESS_MEMORY_TIMEOUT_MS, 75000, 'HARNESS_MEMORY_TIMEOUT_MS'),
   // mcpdevid base URL. Unset disables dev id allocation on prompts that ask for dev ids.
-  devIdMcpUrl: (process.env.HARNESS_DEVID_MCP_URL || '').trim().replace(/\/+$/, '') || null,
+  devIdMcpUrl: (HARNESS_DEVID_MCP_URL || '').trim().replace(/\/+$/, '') || null,
   harnessMcpUrl: (HARNESS_MCP_URL || '').trim().replace(/\/+$/, '') || null,
   // An empty override disables the local fal MCP registration.
   falMcpUrl: (HARNESS_FAL_MCP_URL ?? 'http://localhost:6022/mcp').trim().replace(/\/+$/, '') || null,
   // Callbacks and MCP use nginx: Node fetch blocks the backend's port 6000.
-  publicUrl: (process.env.HARNESS_PUBLIC_URL || '').trim().replace(/\/+$/, '') || 'http://localhost:6060',
+  publicUrl: (HARNESS_PUBLIC_URL || '').trim().replace(/\/+$/, '') || 'http://localhost:6060',
 }
 
 export = config

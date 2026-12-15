@@ -2,6 +2,11 @@ const crypto = require('crypto')
 const path = require('path')
 const pty = require('node-pty')
 
+const ENV = process.env
+const COMSPEC = ENV.ComSpec || ENV.COMSPEC
+const SHELL = ENV.SHELL
+const WINDOWS = process.platform === 'win32'
+const DEFAULT_SHELL = WINDOWS ? COMSPEC || 'cmd.exe' : SHELL || '/bin/sh'
 const SCROLLBACK_LIMIT = 1024 * 1024
 const DEFAULT_COLS = 80
 const DEFAULT_ROWS = 24
@@ -20,8 +25,9 @@ const SERVICE_ENV_KEYS = new Set([
 
 const shellEnv = () => {
   const env = Object.create(null)
-  Object.entries(process.env).forEach(([key, value]) => {
-    if (SERVICE_ENV_KEYS.has(key) || key.startsWith('npm_')) return
+  Object.entries(ENV).forEach(([key, value]) => {
+    const name = WINDOWS ? key.toUpperCase() : key
+    if (SERVICE_ENV_KEYS.has(name) || name.startsWith(WINDOWS ? 'NPM_' : 'npm_')) return
     env[key] = value
   })
   env.TERM = 'xterm-256color'
@@ -82,10 +88,9 @@ const createPtyStore = ({ onOutput, onExit }) => {
   const create = ({ id, workspaceId, cwd, cols, rows, prepared = false } = {}) => {
     if (id && data.terminals.has(id)) return summary(find(id))
     const size = { cols: clampSize(cols, DEFAULT_COLS), rows: clampSize(rows, DEFAULT_ROWS) }
-    const shell = process.env.SHELL || '/bin/sh'
     const env = shellEnv()
     const args = []
-    switch (path.basename(shell)) {
+    switch (path.basename(DEFAULT_SHELL)) {
       case 'bash':
         args.push('--rcfile', path.join(__dirname, 'shellIntegration', 'bashrc'))
         break
@@ -95,7 +100,7 @@ const createPtyStore = ({ onOutput, onExit }) => {
         env.ZDOTDIR = path.join(__dirname, 'shellIntegration', 'zsh')
         break
     }
-    const proc = pty.spawn(shell, args, {
+    const proc = pty.spawn(DEFAULT_SHELL, args, {
       name: 'xterm-256color',
       cols: size.cols,
       rows: size.rows,
@@ -184,7 +189,8 @@ const createPtyStore = ({ onOutput, onExit }) => {
     data.terminals.delete(id)
     if (!entry.exited) {
       try {
-        entry.pty.kill(signal)
+        if (WINDOWS) entry.pty.kill()
+        else entry.pty.kill(signal)
       } catch {
         // Already gone.
       }

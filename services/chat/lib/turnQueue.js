@@ -1,7 +1,7 @@
-import { constants } from 'node:fs'
-import { chmod, lstat, mkdir, open, readdir, rename, unlink } from 'node:fs/promises'
+import { readdir, rename, unlink } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
+import { ensurePrivateDirectory, isPrivateFile, openExclusive, openRead, syncDirectory } from './storage.js'
 
 export const createTurnQueue = stateDir => {
   const directory = join(stateDir, 'queue')
@@ -10,19 +10,11 @@ export const createTurnQueue = stateDir => {
     if (!validName(name)) throw new Error('Invalid queue filename')
     return join(directory, name)
   }
-  const syncDirectory = async path => {
-    const handle = await open(path, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW)
-    try {
-      await handle.sync()
-    } finally {
-      await handle.close()
-    }
-  }
   const write = async job => {
     const temporary = join(directory, `.${randomUUID()}.tmp`)
     let handle
     try {
-      handle = await open(temporary, 'wx', 0o600)
+      handle = await openExclusive(temporary)
       await handle.writeFile(JSON.stringify(job))
       await handle.sync()
       await handle.close()
@@ -43,10 +35,7 @@ export const createTurnQueue = stateDir => {
     await syncDirectory(directory)
   }
   const initialize = async () => {
-    await mkdir(directory, { recursive: true, mode: 0o700 })
-    const stat = await lstat(directory)
-    if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error('Unsafe queue directory')
-    await chmod(directory, 0o700)
+    await ensurePrivateDirectory(directory)
     await syncDirectory(stateDir)
     const jobs = []
     for (const name of (await readdir(directory)).sort()) {
@@ -57,9 +46,9 @@ export const createTurnQueue = stateDir => {
       if (!validName(name)) continue
       let handle
       try {
-        handle = await open(pathFor(name), constants.O_RDONLY | constants.O_NOFOLLOW)
+        handle = await openRead(pathFor(name))
         const entry = await handle.stat()
-        if (!entry.isFile() || (entry.mode & 0o077)) throw new Error('Unsafe queue file permissions')
+        if (!isPrivateFile(entry)) throw new Error('Unsafe queue file permissions')
         const job = JSON.parse(await handle.readFile('utf8'))
         const uuid = value => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value)
         if (job.name !== name || job.version !== 1 || !['queued', 'running', 'interrupted'].includes(job.state) || ![job.accountId, job.sessionId, job.conversationId, job.userId, job.assistantId].every(uuid) || !job.settings || typeof job.settings.model !== 'string') throw new Error('Invalid queue record')

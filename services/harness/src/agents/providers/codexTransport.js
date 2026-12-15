@@ -1,5 +1,6 @@
 const { spawn } = require('child_process')
 const readline = require('readline')
+const { killTree } = require('../../harness/processTree')
 
 // One stdio app-server per driver. Never attach to the desktop's live server.
 const createTransport = ({ binary, env, cwd, onNotification, onRequest, onFailure, onDiagnostic, telemetry, timeoutMs = 30000, quiet = false }) => {
@@ -53,7 +54,7 @@ const createTransport = ({ binary, env, cwd, onNotification, onRequest, onFailur
   const start = async () => {
     if (child) return
     child = spawn(binary, ['app-server', '--listen', 'stdio://', ...(telemetry?.configArgs || [])], {
-      env, cwd, stdio: ['pipe', 'pipe', 'pipe'], detached: process.platform !== 'win32',
+      env, cwd, stdio: ['pipe', 'pipe', 'pipe'], detached: process.platform !== 'win32', windowsHide: true,
     })
     exited = new Promise((resolve) => {
       child.once('close', (code, signal) => {
@@ -111,8 +112,8 @@ const createTransport = ({ binary, env, cwd, onNotification, onRequest, onFailur
   const kill = (signal) => {
     if (!child?.pid) return
     try {
-      if (process.platform === 'win32') child.kill(signal)
-      else process.kill(-child.pid, signal)
+      if (process.platform === 'win32' && (child.exitCode !== null || child.signalCode !== null)) return
+      killTree(child.pid, signal)
     } catch (err) {
       if (err.code !== 'ESRCH') throw err
     }

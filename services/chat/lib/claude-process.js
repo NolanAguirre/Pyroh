@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process'
 import { StringDecoder } from 'node:string_decoder'
 
+const windows = process.platform === 'win32'
+
 export const claudeError = (message, code = 'claude_runtime_error', status = 502) => {
   return Object.assign(new Error(message), { code, status, safe: true })
 }
@@ -9,7 +11,7 @@ export const runClaudeProcess = async ({ command, args, env, cwd, input = '', si
   if (signal?.aborted) throw claudeError('Claude request cancelled', 'aborted', 499)
   if (Buffer.byteLength(input) > 8388608) throw claudeError('Claude input exceeds 8 MiB', 'input_too_large', 413)
 
-  const child = spawn(command, args, { env, cwd, detached: true, stdio: ['pipe', 'pipe', 'pipe'], shell: false })
+  const child = spawn(command, args, { env, cwd, detached: !windows, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], shell: false })
   let failure
   let complete = false
   let killTimer
@@ -19,7 +21,8 @@ export const runClaudeProcess = async ({ command, args, env, cwd, input = '', si
   const kill = (kind) => {
     if (!child.pid) return
     try {
-      process.kill(-child.pid, kind)
+      if (windows) child.kill(kind)
+      else process.kill(-child.pid, kind)
     } catch {
       // The process group may already have exited
     }

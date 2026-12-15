@@ -1,5 +1,6 @@
 const { spawn } = require('child_process')
 const readline = require('readline')
+const { killTree } = require('../../harness/processTree')
 
 const rpcError = (error) => Object.assign(new Error(error.message || JSON.stringify(error)), { code: error.code, data: error.data })
 
@@ -83,7 +84,7 @@ const createTransport = ({ bin, args = [], env, onNotification, onRequest, onFai
   const start = () => {
     if (child) return
     child = spawn(bin, args, {
-      env, stdio: ['pipe', 'pipe', 'pipe'], detached: process.platform !== 'win32',
+      env, stdio: ['pipe', 'pipe', 'pipe'], detached: process.platform !== 'win32', windowsHide: true,
     })
     exited = new Promise((resolve) => {
       child.once('close', (code, signal) => {
@@ -104,8 +105,8 @@ const createTransport = ({ bin, args = [], env, onNotification, onRequest, onFai
   const kill = (signal) => {
     if (!child?.pid) return
     try {
-      if (process.platform === 'win32') child.kill(signal)
-      else process.kill(-child.pid, signal)
+      if (process.platform === 'win32' && (child.exitCode !== null || child.signalCode !== null)) return
+      killTree(child.pid, signal)
     } catch (err) {
       if (err.code !== 'ESRCH') throw err
     }

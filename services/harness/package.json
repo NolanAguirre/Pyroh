@@ -10,6 +10,7 @@
   "scripts": {
     "start": "node src/server/index.js",
     "cli": "node bin/harness",
+    "build:windows": "node scripts/build-windows.js",
     "test": "echo \"Error: no test specified\" && exit 1",
     "typecheck": "tsc --noEmit",
     "build:sdk": "tsc --declaration --emitDeclarationOnly --outDir dist/types"

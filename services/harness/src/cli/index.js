@@ -1,16 +1,8 @@
 const fs = require('fs')
-const config = require('../config')
-const Harness = require('../harness/Harness')
-const sessionStore = require('../store/sessionStore')
 const { createDriver, listProviders } = require('../agents/driver')
-const { resolveWorkDir } = require('../store/workDir')
-const workspaceStore = require('../store/workspaceStore')
-const registry = require('../registry')
-const prompts = require('../prompts')
-const { sessionContext } = require('../prompt/context')
-const { getSessionDefaults, resolveSessionDefaults } = require('../store/sessionDefaults')
 
-const USAGE = `harness <command> [options]
+const WINDOWS = process.platform === 'win32'
+const USAGE = `${WINDOWS ? 'harness.exe' : 'harness'} <command> [options]
 
 Commands:
   workspace create [--name n] [--cwd dir]                 Create a workspace
@@ -44,6 +36,8 @@ Commands:
   list [--workspace wid]                                   List sessions
   reindex                                                  Rebuild the SQLite session index from session.json files
   models [--provider p]                                    List provider models
+  providers                                                List providers
+  help | --help | -h                                       Show this help
   tool-stats [--since t] [--until t] [--bucket hour|day|week] [--by workspace|provider|model|session]
              [--workspace wid] [--session sid] [--provider p] [--tool name] [--top n] [--json]
                                                           Tool-call analytics (t: 2026-09-01 or 30m|24h|7d|4w)
@@ -54,10 +48,16 @@ Codex session options (with --provider codex):
   --approval-policy <policy>     on-request | never (default)
   --web-search <mode>            disabled | cached (default) | live
 
-File locking: requires s6-setlock (s6), mkfifo, and cat on PATH.
+${WINDOWS ? `Windows runtime: keep harness.exe, node.exe and the distribution folders together.
+  HARNESS_ENV_DIR                Defaults to services\\harness\\env-dir beside the executable
+                                Loads default, then ENV_USER, USER or USERNAME.
+  HARNESS_DB_PATH                Path to a Sqitch-deployed Harness SQLite database
+
+Codex runtime: the Windows distribution includes codex.exe. Use codex login or HARNESS_CODEX_API_KEY.
+  HARNESS_CODEX_BIN              Optional path to another codex.exe` : `File locking: requires s6-setlock (s6), mkfifo, and cat on PATH.
 
 Codex runtime: install the Codex CLI and run codex login before use.
-  HARNESS_CODEX_BIN              Executable path (default: PATH, then the ChatGPT desktop bundle)
+  HARNESS_CODEX_BIN              Executable path (default: service-local CLI, PATH, then the ChatGPT desktop bundle)`}
   HARNESS_CODEX_HOME             Optional persistent Codex home; otherwise use CLI state
   HARNESS_CODEX_SYSTEM_PROMPT_FILE
                                 Use this file as the Codex system prompt. Relative paths
@@ -69,7 +69,7 @@ Grok session options (with --provider grok):
   --reasoning-effort <effort>    low | medium | high | xhigh (per model; see models --provider grok)
 
 Grok runtime: install the Grok CLI and run grok login before use.
-  HARNESS_GROK_BIN               Executable path (default: PATH, then ~/.local/bin/grok)
+  HARNESS_GROK_BIN               Executable path (default: PATH, then ~/.local/bin/grok${WINDOWS ? '.exe' : ''})
 
 Claude session options (with --provider claude):
   --reasoning-effort <effort>    low | medium | high | xhigh | max (per model; see models --provider claude)
@@ -111,10 +111,23 @@ const fail = (msg, code = 2) => {
   process.exit(code)
 }
 
+const detach = (args, lock) => {
+  if (!WINDOWS) return require('../harness/spawnRequest').requestSpawn(args, lock)
+  try {
+    return require('../harness/process').spawnLocal(args, lock)
+  } finally { lock.release() }
+}
+
 // plan/run/resume share this driver. In foreground it runs the daemon inline;
 // with --detach it re-spawns itself detached and prints the run id.
 const handleTurn = async (action, sessionId, flags) => {
   if (!sessionId) return fail(`${action}: missing <sid>`)
+  const config = require('../config')
+  const Harness = require('../harness/Harness')
+  const sessionStore = require('../store/sessionStore')
+  const registry = require('../registry')
+  const prompts = require('../prompts')
+  const { sessionContext } = require('../prompt/context')
   const current = flags['run-id'] ? null : sessionStore.loadSession(sessionId, config.writeDir)
   if (current?.status === 'queued') return fail(`${action}: session is queued`)
   if (current && action !== 'plan' && !flags.mode) flags = { ...flags, mode: Harness.replyMode(current) }
@@ -161,6 +174,9 @@ const handleTurn = async (action, sessionId, flags) => {
     let prompt = flags.prompt
     if (action === 'resume' && !prompt) prompt = prompts.text('resume', session.provider, sessionContext(session, mode))
     if (!prompt) return fail(`${action}: --prompt is required`)
+    // A force-stopped Windows daemon cannot clear its own control file.
+    // Only the caller starting a new run may clear it, never the child.
+    if (WINDOWS) fs.rmSync(require('../store/paths').controlFile(sessionId, config.writeDir), { force: true })
     const saved = sessionStore.listRuns(sessionId, config.writeDir).findLast(item => item.mode === mode && item.plugin)?.plugin
     const plugin = prepared?.plugin || (entry?.kind === 'plugin' ? saved || registry.turnDescriptor(entry) : undefined)
     run = sessionStore.createRun(sessionId, { mode, prompt, plugin, promptProvenance: prepared?.promptProvenance })
@@ -168,7 +184,7 @@ const handleTurn = async (action, sessionId, flags) => {
   }
 
   if (flags.detach) {
-    require('../harness/spawnRequest').requestSpawn([action, sessionId, '--run-id', run.id], lock)
+    detach([action, sessionId, '--run-id', run.id], lock)
     print(run.id)
     process.exit(0)
   }
@@ -183,6 +199,9 @@ const handleTurn = async (action, sessionId, flags) => {
 }
 
 const handleWorkflow = async (sessionId, flags) => {
+  const config = require('../config')
+  const sessionStore = require('../store/sessionStore')
+  const registry = require('../registry')
   const mode = flags.mode || 'decompose'
   if (!sessionId) return fail(`${mode}: missing <sid>`)
   const existing = sessionStore.loadSession(sessionId, config.writeDir)
@@ -205,11 +224,13 @@ const handleWorkflow = async (sessionId, flags) => {
         ...target, resume, prompt,
         ...(!suppliedPrompt && prompt ? { promptProvenance: session.sourcePlanProvenance } : {}),
       })
+      if (WINDOWS) fs.rmSync(require('../store/paths').controlFile(sessionId, config.writeDir), { force: true })
     }
     if (flags.detach) {
-      const args = ['workflow', sessionId, '--mode', mode, '--prepared']
+      const args = ['workflow', sessionId, '--mode', mode]
+      if (!WINDOWS) args.push('--prepared')
       if (resume) args.push('--resume')
-      require('../harness/spawnRequest').requestSpawn(args, lock)
+      detach(args, lock)
       print({ sessionId, mode, resume })
       process.exit(0)
     }
@@ -244,14 +265,59 @@ const handleToolStats = async (flags) => {
 const resolveWorkspaceFlag = async (flags) => {
   const workspaceId = flags.workspace || flags.wid
   if (workspaceId) return workspaceId
-  const workspaces = await Harness.listWorkspaces()
+  const workspaces = await require('../harness/Harness').listWorkspaces()
   if (workspaces.length === 1) return workspaces[0].id
   return null
 }
 
+const listSessions = async workspaceId => {
+  const config = require('../config')
+  const Harness = require('../harness/Harness')
+  if (!WINDOWS) return Harness.list(workspaceId)
+
+  // A fresh distribution has the Sqitch project but no deployed index.
+  // Only fall back for an absent index. Surface other database errors.
+  if (fs.existsSync(config.dbPath)) {
+    try { return await Harness.list(workspaceId) }
+    catch (error) {
+      if (!error.message.startsWith('main.session is missing in ')) throw error
+    }
+  }
+  const { latest } = require('../store/chatInteractionStore')
+  const sessions = await require('../store/sessionStore').listSessionsAsync(config.writeDir)
+  return Promise.all(sessions
+    .filter(session => !session.archived && (!workspaceId || session.workspaceId === workspaceId))
+    .map(async session => ({ ...session, lastInteractionAt: await latest(session.id, config.writeDir) })))
+}
+
 const main = async (argv) => {
   const [command, ...rest] = argv
+  if (command === undefined || ['help', '--help', '-h'].includes(command)) return print(USAGE)
+  if (command === 'providers') return print(listProviders())
+  if (WINDOWS) require('./windowsEnv').loadWindowsEnv()
   const { positionals, flags } = parseArgs(rest)
+  if (command === 'models') {
+    const provider = flags.provider || 'cursor'
+    let driver
+    let modelError
+    try {
+      driver = createDriver({ provider })
+      return print(await driver.listModels())
+    } catch (err) {
+      modelError = err
+    } finally {
+      await driver?.close()
+    }
+    return fail(`models: ${modelError.message}`, 1)
+  }
+
+  const config = require('../config')
+  const Harness = require('../harness/Harness')
+  const sessionStore = require('../store/sessionStore')
+  const { resolveWorkDir } = require('../store/workDir')
+  const workspaceStore = require('../store/workspaceStore')
+  const registry = require('../registry')
+  const { getSessionDefaults, resolveSessionDefaults } = require('../store/sessionDefaults')
   workspaceStore.ensureLayout(config.writeDir)
 
   switch (command) {
@@ -373,31 +439,11 @@ const main = async (argv) => {
       return print(s)
     }
     case 'list':
-      return print(await Harness.list(flags.workspace || flags.wid))
+      return print(await listSessions(flags.workspace || flags.wid))
     case 'reindex':
       return print(await require('../store/sessionIndex').reconcile(config.writeDir, { force: true }))
-    case 'models': {
-      const provider = flags.provider || 'cursor'
-      let driver
-      let modelError
-      try {
-        driver = createDriver({ provider })
-        const models = await driver.listModels()
-        return print(models)
-      } catch (err) {
-        modelError = err
-      } finally {
-        await driver?.close()
-      }
-      if (modelError) return fail(`models: ${modelError.message}`, 1)
-    }
-    case 'providers':
-      return print(listProviders())
     case 'tool-stats':
       return handleToolStats(flags)
-    case 'help':
-    case undefined:
-      return print(USAGE)
     default:
       return fail(`unknown command: ${command}\n\n${USAGE}`)
   }

@@ -4,6 +4,7 @@ const { createHash } = require('node:crypto')
 const { connect, JSONCodec, AckPolicy, DeliverPolicy, ReplayPolicy, nanos } = require('nats')
 const { DEFAULTS, contentDigest, validateContract } = require('../distributed/contracts')
 const { readJson, readJsonAsync, writeJson } = require('../store/jsonFile')
+const { syncDirectorySync } = require('../store/storageFs')
 const fileLock = require('../store/fileLock')
 const paths = require('../store/paths')
 const { ensureStream, retryDelay, consumerName, transportError } = require('./natsConfig')
@@ -42,8 +43,7 @@ const createInbox = (transport, durable) => {
           }
           writeJson(file, state)
           for (const dir of [directory, path.dirname(directory), path.dirname(path.dirname(directory))]) {
-            const fd = fs.openSync(dir, 'r')
-            try { fs.fsyncSync(fd) } finally { fs.closeSync(fd) }
+            syncDirectorySync(dir)
           }
         } finally { capacity.release() }
       }

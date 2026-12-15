@@ -1,13 +1,10 @@
-import { constants } from 'node:fs'
-import { mkdir, open, unlink } from 'node:fs/promises'
+import { mkdir, unlink } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
-import { resolve, parse } from 'node:path'
+import { join, resolve, parse, sep } from 'node:path'
 import { failure, requireUuid } from './errors.js'
 import { attachmentType, ATTACHMENT_FILE_LIMIT, ATTACHMENT_TOTAL_LIMIT, ATTACHMENT_COUNT_LIMIT } from './attachmentTypes.js'
+import { isPrivateFile, openDirectory, openExclusive, openRead } from './storage.js'
 
-const directoryFlags = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW
-const readFlags = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
-const writeFlags = constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW
 const invalid = message => failure(400, message, 'attachment_error')
 const publicAttachment = ({ id, filename, size, mime, kind }) => ({ id, filename, size, mime, kind })
 
@@ -15,35 +12,33 @@ export const createAttachments = writeDir => {
   const root = resolve(writeDir, 'chatgpt', 'attachments')
   const tickets = new Map()
 
-  // Pin every directory component so symlinks cannot redirect reads or writes.
+  // Reject links at every directory component, including the storage prefix.
   const within = async (accountId, create, operation) => {
-    const handles = []
+    const handles = new Set()
     try {
-      let directory = await open(parse(root).root, directoryFlags)
-      handles.push(directory)
-      const parts = [...root.slice(parse(root).root.length).split('/').filter(Boolean), requireUuid(accountId).toLowerCase()]
+      let directory = await openDirectory(parse(root).root, handles)
+      const parts = [...root.slice(parse(root).root.length).split(sep).filter(Boolean), requireUuid(accountId).toLowerCase()]
       for (const [index, part] of parts.entries()) {
-        const path = `/proc/self/fd/${directory.fd}/${part}`
+        const path = join(directory.path, part)
         if (create) await mkdir(path, { mode: 0o700 }).catch(error => {
           if (error.code !== 'EEXIST') throw error
         })
         const parent = directory
-        directory = await open(path, directoryFlags)
-        handles.push(directory)
-        if (index >= parts.length - 2) await directory.chmod(0o700)
-        if (create) await parent.sync()
+        directory = await openDirectory(path, handles)
+        if (index >= parts.length - 2) await directory.handle?.chmod(0o700)
+        if (create) await parent.handle?.sync()
       }
-      return await operation(`/proc/self/fd/${directory.fd}`, directory)
+      return await operation(directory.path, directory.handle)
     } finally {
-      for (const handle of handles.reverse()) await handle.close().catch(() => {})
+      for (const handle of [...handles].reverse()) await handle.close().catch(() => {})
     }
   }
 
   const read = async (directory, name, limit) => {
-    const handle = await open(`${directory}/${name}`, readFlags)
+    const handle = await openRead(join(directory, name))
     try {
       const stat = await handle.stat()
-      if (!stat.isFile() || stat.nlink !== 1 || (stat.mode & 0o077) || stat.size > limit) throw invalid('The attachment is unavailable or unsafe. Attach it again.')
+      if (!isPrivateFile(stat) || stat.size > limit) throw invalid('The attachment is unavailable or unsafe. Attach it again.')
       const bytes = Buffer.alloc(stat.size + 1)
       let length = 0
       while (length < bytes.length) {
@@ -60,7 +55,7 @@ export const createAttachments = writeDir => {
   }
 
   const write = async (directory, name, bytes) => {
-    const handle = await open(`${directory}/${name}`, writeFlags, 0o600)
+    const handle = await openExclusive(join(directory, name))
     try {
       await handle.writeFile(bytes)
       await handle.sync()
@@ -121,10 +116,10 @@ export const createAttachments = writeDir => {
         wroteBytes = true
         await write(directory, `${id}.json`, JSON.stringify({ ...publicAttachment(ticket), conversation_id: ticket.conversationId }))
         wroteMetadata = true
-        await handle.sync()
+        await handle?.sync()
       } catch (error) {
-        if (wroteMetadata) await unlink(`${directory}/${id}.json`).catch(() => {})
-        if (wroteBytes) await unlink(`${directory}/${id}`).catch(() => {})
+        if (wroteMetadata) await unlink(join(directory, `${id}.json`)).catch(() => {})
+        if (wroteBytes) await unlink(join(directory, id)).catch(() => {})
         throw error
       }
     })

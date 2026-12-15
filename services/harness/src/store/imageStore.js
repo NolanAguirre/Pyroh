@@ -3,6 +3,7 @@ const path = require('path')
 const crypto = require('crypto')
 const config = require('../config')
 const paths = require('./paths')
+const { openRegularSync, syncDirectorySync, validStorageName } = require('./storageFs')
 
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024
 const MAX_IMAGES = 5
@@ -12,7 +13,7 @@ const sessionIdPattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/
 const imageIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 const fail = (message, status = 400) => Object.assign(new Error(message), { status })
 const requireId = (id, pattern, label) => {
-  if (typeof id !== 'string' || !pattern.test(id)) throw fail(`invalid ${label}`)
+  if (typeof id !== 'string' || !pattern.test(id) || !validStorageName(id)) throw fail(`invalid ${label}`)
 }
 const validName = (name) => typeof name === 'string' && name.trim().length > 0 &&
   Buffer.byteLength(name, 'utf8') <= 255 && !/[\x00-\x1f\x7f/\\]/.test(name) && name !== '.' && name !== '..'
@@ -173,7 +174,7 @@ const sessionLocation = (id, writeDir) => {
 const readFile = (file, limit) => {
   let fd
   try {
-    fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK)
+    fd = openRegularSync(file)
     const stat = fs.fstatSync(fd)
     if (!stat.isFile() || stat.size > limit) throw fail('invalid stored image')
     return fs.readFileSync(fd)
@@ -220,12 +221,14 @@ const storeImage = (sessionId, upload, writeDir = config.writeDir) => {
   // Exclusive files make generated IDs immutable; metadata is published last.
   const write = (file, contents) => {
     const fd = fs.openSync(file, 'wx', 0o600)
-    try { fs.writeFileSync(fd, contents); fs.fsyncSync(fd) } finally { fs.closeSync(fd) }
+    try {
+      fs.writeFileSync(fd, contents)
+      fs.fsyncSync(fd)
+    } finally { fs.closeSync(fd) }
   }
   write(files.path, bytes)
   write(files.metadata, JSON.stringify(image))
-  const directory = fs.openSync(files.dir, 'r')
-  try { fs.fsyncSync(directory) } finally { fs.closeSync(directory) }
+  syncDirectorySync(files.dir)
   return image
 }
 const loadImages = (sessionId, images, writeDir) => {

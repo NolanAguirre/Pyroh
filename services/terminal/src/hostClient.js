@@ -10,6 +10,7 @@ const paths = require('./store/paths')
 const { createLineReader, encode } = require('./hostProtocol')
 const { preparePty } = require('../scripts/prepare-pty')
 
+const ENV = process.env
 const HOST_ENTRY = path.join(__dirname, 'ptyHost', 'index.js')
 const REQUEST_TIMEOUT = 5000
 const CONNECT_ATTEMPTS = 50
@@ -41,24 +42,28 @@ const createHostClient = () => {
     socket.once('error', reject)
   })
 
-  // `detached` runs setsid, so the host leaves the process groups that
-  // `make start` kills on Ctrl+C.
-  const spawnHost = () => {
+  // Keep the host independent of the API's console and process group.
+  const spawnHost = () => new Promise((resolve, reject) => {
     fs.mkdirSync(paths.terminalsDir(), { recursive: true })
     const logFd = fs.openSync(paths.ptyHostLog(), 'a')
     try {
       const child = spawn(process.execPath, [HOST_ENTRY], {
         detached: true,
+        windowsHide: true,
         stdio: ['ignore', logFd, logFd],
         cwd: os.homedir(),
         // The host runs from $HOME, so pin the already-resolved write dir.
-        env: { ...process.env, HARNESS_WRITE_DIR: config.writeDir },
+        env: { ...ENV, HARNESS_WRITE_DIR: config.writeDir },
       })
-      child.unref()
+      child.once('error', reject)
+      child.once('spawn', () => {
+        child.unref()
+        resolve()
+      })
     } finally {
       fs.closeSync(logFd)
     }
-  }
+  })
 
   const connect = async () => {
     try {
@@ -66,7 +71,7 @@ const createHostClient = () => {
     } catch {
       // Finish any native rebuild before starting the host's five-second wait.
       await preparePty()
-      spawnHost()
+      await spawnHost()
     }
     for (let attempt = 0; attempt < CONNECT_ATTEMPTS; attempt += 1) {
       await delay(CONNECT_RETRY)

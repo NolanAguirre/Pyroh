@@ -8,7 +8,9 @@ const { readJson, writeJson, ensureDir } = require('./jsonFile')
 const fileLock = require('./fileLock')
 const { loadSession } = require('./sessionRecord')
 const { ownerAlive, identity } = require('./sessionLock')
+const { killTree } = require('../harness/processTree')
 
+const ENV = process.env
 const directory = writeDir => path.join(writeDir, 'prompt-automation-jobs')
 const stateFile = writeDir => path.join(directory(writeDir), 'state.json')
 const change = (writeDir, action) => {
@@ -150,7 +152,8 @@ const execute = async (job, writeDir) => {
   }
   const terminate = () => {
     if (!child?.pid) return
-    try { process.kill(-child.pid, 'SIGKILL') } catch { try { child.kill('SIGKILL') } catch {} }
+    if (process.platform === 'win32' && (child.exitCode !== null || child.signalCode !== null)) return
+    try { killTree(child.pid, 'SIGKILL') } catch { try { child.kill('SIGKILL') } catch {} }
   }
   let result
   try {
@@ -163,8 +166,8 @@ const execute = async (job, writeDir) => {
       child = rulesStore.withRulesLock(writeDir, () => {
         const current = rulesStore.listRules(writeDir).find(rule => rule.id === job.ruleId)
         if (!current?.enabled || hash(current) !== job.fingerprint) return null
-        return spawn(job.rule.program, argv, { cwd: job.cwd, shell: false, detached: true,
-          stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PWD: job.cwd } })
+        return spawn(job.rule.program, argv, { cwd: job.cwd, shell: false, detached: process.platform !== 'win32',
+          windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...ENV, PWD: job.cwd } })
       })
       if (!child) {
         resolve({ status: 'skipped', error: 'Rule changed, disabled, or deleted' })
@@ -226,7 +229,7 @@ const pump = (writeDir = config.writeDir) => {
       for (const item of state.executions) {
         if (item.status === 'running' && !ownerAlive(item.owner)) {
           if (ownerAlive(item.process)) {
-            try { process.kill(-item.process.pid, 'SIGKILL') } catch {}
+            try { killTree(item.process.pid, 'SIGKILL') } catch {}
           }
           Object.assign(item, { status: 'interrupted', endedAt: Date.now(),
             error: 'Executor stopped. Not retried because program side effects are uncertain.' })

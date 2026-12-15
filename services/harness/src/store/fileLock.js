@@ -106,7 +106,8 @@ const fromDescriptors = (fd, statusFd, pipes = null) => {
 }
 
 // Named pipes let another local process own the same lease without sending FDs.
-const fromPipes = (pipes) => {
+const fromPipes = (pipes, file) => {
+  if (process.platform === 'win32') return require('./windowsLock').join(pipes, file)
   if (!pipes || typeof pipes.control !== 'string' || typeof pipes.status !== 'string') {
     throw new Error('Invalid file lock lease')
   }
@@ -130,6 +131,7 @@ const acquire = (file, { nonblock = false, timeout = 1000, shareable = false } =
   if (!Number.isSafeInteger(timeout) || timeout <= 0 || timeout > 2147483647 - HANDSHAKE_TIMEOUT) {
     throw new RangeError('File lock timeout must be a positive integer within the supported timer range')
   }
+  if (process.platform === 'win32') return require('./windowsLock').acquire(file, { nonblock, timeout, shareable })
   const deadline = now() + HANDSHAKE_TIMEOUT + (nonblock ? 0 : timeout)
   // Never unlink the lock file: another process may already be waiting on it.
   fs.closeSync(fs.openSync(file, 'a', 0o600))

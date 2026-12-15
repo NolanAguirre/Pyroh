@@ -1,0 +1,50 @@
+const { execFileSync } = require('node:child_process')
+const { cpSync, existsSync, mkdirSync } = require('node:fs')
+const path = require('node:path')
+
+const COMSPEC = process.env.ComSpec || 'cmd.exe'
+
+const command = (cwd, ...args) => execFileSync(COMSPEC, ['/d', '/s', '/c', ...args], {
+  cwd, stdio: 'inherit',
+})
+
+const install = cwd => command(cwd, 'npm.cmd', 'ci', '--include=dev', '--include=optional', '--ignore-scripts=false')
+
+const stage = (source, destination, files) => {
+  mkdirSync(destination, { recursive: true })
+  for (const file of files) {
+    cpSync(path.join(source, file), path.join(destination, file), { recursive: true })
+  }
+}
+
+const setup = (root, services, ui) => {
+  // Use the same relative SQLite target as db/harness/Makefile. cmd also
+  // resolves Sqitch installations that provide a .bat or .cmd launcher.
+  command(path.join(root, 'db/harness'), 'sqitch', 'deploy', '--target', 'local')
+
+  // Git for Windows can leave the tracked component-library link as a text file.
+  // Mirror the relative paths used by npm and Vite without replacing that link.
+  const output = path.resolve(ui, '../..')
+  const library = path.join(output, 'component-library')
+  const source = [path.join(root, 'component-library'), path.resolve(root, '../component-library')]
+    .find(dir => existsSync(path.join(dir, 'src/index.js')))
+  const manifests = ['package.json', 'package-lock.json']
+  mkdirSync(output, { recursive: true })
+  if (source) {
+    stage(source, library, [...manifests, 'src', 'patches'])
+  } else if (!existsSync(path.join(library, 'src/index.js'))) {
+    execFileSync('git.exe', ['clone', '--depth', '1', 'git@github.com:NolanAguirre/component-library.git', library], {
+      stdio: 'inherit',
+    })
+  }
+  install(library)
+  stage(root, output, ['packages/prompt-triggers'])
+  stage(path.join(root, 'ui/harness'), ui, [...manifests, 'vite.config.js', 'index.html', 'public', 'src'])
+  install(ui)
+  command(ui, 'npm.cmd', 'run', 'build')
+
+  // Includes terminal's native node-pty postinstall.
+  for (const name of services) install(path.join(root, 'services', name))
+}
+
+module.exports = { setup }

@@ -1,5 +1,6 @@
 const fs = require('fs')
 const path = require('path')
+const { syncDirectorySync } = require('./storageFs')
 
 const ensureDir = (dir) => {
   fs.mkdirSync(dir, { recursive: true })
@@ -29,14 +30,13 @@ const writeJson = (file, data) => {
   const dir = path.dirname(file)
   ensureDir(dir)
   const tmp = path.join(dir, `.${path.basename(file)}.${process.pid}.${Date.now()}.tmp`)
-  const fd = fs.openSync(tmp, 'w', 0o600)
+  const fd = fs.openSync(tmp, 'wx', 0o600)
   try {
     fs.writeFileSync(fd, `${JSON.stringify(data, null, 2)}\n`)
     fs.fsyncSync(fd)
   } finally { fs.closeSync(fd) }
   fs.renameSync(tmp, file)
-  const directory = fs.openSync(dir, 'r')
-  try { fs.fsyncSync(directory) } finally { fs.closeSync(directory) }
+  syncDirectorySync(dir)
   return data
 }
 

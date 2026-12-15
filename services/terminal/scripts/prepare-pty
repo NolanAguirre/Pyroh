@@ -1,16 +1,46 @@
 #!/usr/bin/env node
+const os = require('os')
 const path = require('path')
 const { execFile } = require('child_process')
 const { promisify } = require('util')
 
+const ENV = process.env
+const COMSPEC = ENV.ComSpec || ENV.COMSPEC || 'cmd.exe'
+const PATH = ENV.PATH || ''
+const WINDOWS = process.platform === 'win32'
+const INSTALL = WINDOWS ? 'npm.cmd install in services/terminal' : 'make services.terminal.install from the project root'
 const run = promisify(execFile)
 const serviceDir = path.resolve(__dirname, '..')
 let preparation
 
-const probe = () => run(process.execPath, ['-e', "require('node-pty')"], {
+// node-pty 1.0 loads Windows bindings only on first spawn. Mirror its backend selection.
+const probeSource = () => {
+  const load = "require('node-pty')"
+  if (!WINDOWS) return load
+  const build = Number(os.release().split('.')[2])
+  const bindings = build >= 18309 ? ['conpty', 'conpty_console_list'] : ['pty']
+  return [load, ...bindings.map(name => `require('node-pty/build/Release/${name}.node')`)].join('\n')
+}
+
+const probe = () => run(process.execPath, ['-e', probeSource()], {
   cwd: serviceDir,
+  windowsHide: true,
   timeout: 10000,
 })
+
+const rebuild = () => {
+  const args = ['rebuild', 'node-pty', '--ignore-scripts=false', '--foreground-scripts']
+  // Preserve the spelling of Path on Windows so the child sees just one entry.
+  const pathKey = WINDOWS && Object.keys(ENV).find(key => key.toUpperCase() === 'PATH') || 'PATH'
+  const options = {
+    cwd: serviceDir,
+    windowsHide: true,
+    env: { ...ENV, [pathKey]: `${path.dirname(process.execPath)}${path.delimiter}${PATH}` },
+    maxBuffer: 4 * 1024 * 1024,
+  }
+  if (WINDOWS) return run(COMSPEC, ['/d', '/s', '/c', 'npm.cmd', ...args], options)
+  return run('npm', args, options)
+}
 
 const prepare = async () => {
   try {
@@ -21,25 +51,17 @@ const prepare = async () => {
     try {
       require.resolve('node-pty')
     } catch {
-      throw new Error('node-pty is missing. Run make services.terminal.install from the project root.')
+      throw new Error(`node-pty is missing. Run ${INSTALL}.`)
     }
     console.error(`node-pty failed to load with ${process.execPath} (${process.version}, ${process.arch}); rebuilding once.`)
     console.error(error.stderr || error.message)
   }
 
   try {
-    await run('npm', ['rebuild', 'node-pty', '--ignore-scripts=false', '--foreground-scripts'], {
-      cwd: serviceDir,
-      // npm and node-gyp must use the same Node executable as the host.
-      env: {
-        ...process.env,
-        PATH: `${path.dirname(process.execPath)}${path.delimiter}${process.env.PATH || ''}`,
-      },
-      maxBuffer: 4 * 1024 * 1024,
-    })
+    await rebuild()
     await probe()
   } catch (error) {
-    throw new Error(`node-pty preparation failed for ${process.execPath} (${process.version}, ${process.arch}). Fix the native build error below, run make services.terminal.install from the project root, then restart the terminal service.\n${error.stderr || error.stdout || error.message}`)
+    throw new Error(`node-pty preparation failed for ${process.execPath} (${process.version}, ${process.arch}). Fix the native build error below, run ${INSTALL}, then restart the terminal service.\n${error.stderr || error.stdout || error.message}`)
   }
 }
 

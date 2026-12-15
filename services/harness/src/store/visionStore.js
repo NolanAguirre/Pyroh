@@ -3,6 +3,7 @@ const path = require('path')
 const { randomUUID } = require('crypto')
 const paths = require('./paths')
 const fileLock = require('./fileLock')
+const { isWindows, hasProcFd, validStorageName, sameFile, openRegularSync, assertNamedFile } = require('./storageFs')
 
 const createVisionStore = () => {
   const documents = ['vision', 'current-status']
@@ -28,14 +29,30 @@ const createVisionStore = () => {
     if (!Object.hasOwn(args, 'content') || typeof args.content !== 'string') throw error(400, 'content must be a string')
   }
 
-  const openDirectory = (file, create, parent) => {
+  const openDirectory = (file, descriptors, create = false, parent) => {
     if (create) {
       try { fs.mkdirSync(file, { mode: 0o700 }) }
       catch (err) { if (err.code !== 'EEXIST') throw err }
-      fs.fsyncSync(parent)
+      if (!isWindows) fs.fsyncSync(parent.fd)
     }
     try {
-      return fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW)
+      let fd
+      if (!isWindows) {
+        fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW)
+        descriptors.push(fd)
+        if (hasProcFd) return { fd, directory: () => descriptorPath(fd) }
+      }
+      const initial = isWindows ? fs.lstatSync(file, { bigint: true }) : fs.fstatSync(fd, { bigint: true })
+      const resolved = parent ? file : fs.realpathSync.native(file)
+      const directory = () => {
+        const named = fs.lstatSync(file, { bigint: true })
+        if (!named.isDirectory() || !sameFile(initial, named) || fs.realpathSync.native(file) !== resolved) {
+          throw error(400, 'Unsafe Vision storage path')
+        }
+        return resolved
+      }
+      directory()
+      return { fd, directory }
     } catch (err) {
       if (err.code === 'ENOENT' && !create) return null
       throw err
@@ -44,15 +61,16 @@ const createVisionStore = () => {
 
   const withWorkspace = (workspaceId, create, action, writeDir) => {
     const workspace = paths.visionWorkspaceDir(workspaceId, writeDir)
+    if (!validStorageName(workspaceId)) throw error(400, 'Invalid workspaceId')
     const root = path.dirname(path.dirname(workspace))
     const descriptors = []
     let lock
     try {
-      // The configured root is trusted. Every child lookup stays anchored to an
-      // open directory, so replacing a path with a symlink cannot redirect I/O.
+      // Linux anchors child lookups to open descriptors. Elsewhere, recheck
+      // the directory identity and canonical path before using its name.
       if (create) {
         const firstCreated = fs.mkdirSync(root, { recursive: true, mode: 0o700 })
-        if (firstCreated) {
+        if (firstCreated && !isWindows) {
           const lastParent = path.dirname(path.resolve(firstCreated))
           let directory = path.resolve(root)
           for (;;) {
@@ -63,23 +81,22 @@ const createVisionStore = () => {
           }
         }
       }
-      const rootFd = openDirectory(root, false)
-      if (rootFd === null) return action(null)
-      descriptors.push(rootFd)
-      const visionFd = openDirectory(path.join(descriptorPath(rootFd), 'vision'), create, rootFd)
-      if (visionFd === null) return action(null)
-      descriptors.push(visionFd)
-      const workspaceFd = openDirectory(path.join(descriptorPath(visionFd), workspaceId), create, visionFd)
-      if (workspaceFd === null) return action(null)
-      descriptors.push(workspaceFd)
-      const directory = descriptorPath(workspaceFd)
-      const lockFd = fs.openSync(path.join(directory, '.lock'), fs.constants.O_RDWR | fs.constants.O_CREAT | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK, 0o600)
+      const base = openDirectory(root, descriptors)
+      if (!base) return action(null)
+      const vision = openDirectory(path.join(base.directory(), 'vision'), descriptors, create, base)
+      if (!vision) return action(null)
+      const storage = openDirectory(path.join(vision.directory(), workspaceId), descriptors, create, vision)
+      if (!storage) return action(null)
+      const lockFile = path.join(storage.directory(), '.lock')
+      const lockFd = openRegularSync(lockFile, { create: true })
       descriptors.push(lockFd)
       const stat = fs.fstatSync(lockFd)
       if (!stat.isFile() || stat.nlink !== 1) throw error(400, 'Unsafe Vision lock file')
-      // fileLock's helper opens this pinned inode instead of a caller-controlled path.
-      lock = fileLock.acquire(descriptorPath(lockFd))
-      return action({ directory, fd: workspaceFd })
+      lock = fileLock.acquire(hasProcFd ? descriptorPath(lockFd) : lockFile)
+      if (!hasProcFd && assertNamedFile(path.join(storage.directory(), '.lock'), lockFd).nlink !== 1n) {
+        throw error(400, 'Unsafe Vision lock file')
+      }
+      return action(storage)
     } catch (err) {
       if (err.status) throw err
       if (['ELOOP', 'ENOTDIR', 'ENAMETOOLONG'].includes(err.code)) throw error(400, 'Unsafe Vision storage path')
@@ -100,7 +117,7 @@ const createVisionStore = () => {
     if (!storage) return null
     let fd
     try {
-      fd = fs.openSync(path.join(storage.directory, `${document}.json`), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK)
+      fd = openRegularSync(path.join(storage.directory(), `${document}.json`))
     } catch (err) {
       if (err.code === 'ENOENT') return null
       throw err
@@ -122,16 +139,19 @@ const createVisionStore = () => {
 
   const save = (storage, document, content, exclusive) => {
     const record = { revision: randomUUID(), content }
-    const target = path.join(storage.directory, `${document}.json`)
-    const temporary = path.join(storage.directory, `.${document}.${randomUUID()}.tmp`)
-    const fd = fs.openSync(temporary, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW, 0o600)
+    const target = path.join(storage.directory(), `${document}.json`)
+    const temporary = path.join(storage.directory(), `.${document}.${randomUUID()}.tmp`)
+    const flags = isWindows ? 'wx' : fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW
+    const fd = fs.openSync(temporary, flags, 0o600)
     try {
       try {
         fs.writeFileSync(fd, `${JSON.stringify(record)}\n`, 'utf8')
         fs.fsyncSync(fd)
+        if (!hasProcFd) assertNamedFile(temporary, fd)
       } finally {
         fs.closeSync(fd)
       }
+      storage.directory()
       if (exclusive) {
         // Linking a complete, synced file publishes it without overwriting an
         // existing name. Rename provides atomic replacement for edits.
@@ -144,9 +164,10 @@ const createVisionStore = () => {
         fs.renameSync(temporary, target)
       }
     } finally {
+      storage.directory()
       try { fs.unlinkSync(temporary) }
       catch (err) { if (err.code !== 'ENOENT') throw err }
-      fs.fsyncSync(storage.fd)
+      if (!isWindows) fs.fsyncSync(storage.fd)
     }
     return { document, revision: record.revision }
   }
@@ -156,7 +177,7 @@ const createVisionStore = () => {
     for (const document of documents) {
       // Preserve every existing entry, including corrupt files and dangling
       // symlinks. Initialization never reads or replaces document contents.
-      if (fs.lstatSync(path.join(storage.directory, `${document}.json`), { throwIfNoEntry: false })) {
+      if (fs.lstatSync(path.join(storage.directory(), `${document}.json`), { throwIfNoEntry: false })) {
         counts.existing += 1
         continue
       }

@@ -8,6 +8,7 @@ const { createLineReader, encode } = require('../hostProtocol')
 const { preparePty } = require('../../scripts/prepare-pty')
 
 const FOREGROUND = process.argv.includes('--foreground')
+const WINDOWS = process.platform === 'win32'
 
 const log = (line) => process.stdout.write(`[pty-host ${new Date().toISOString()}] ${line}\n`)
 
@@ -87,9 +88,11 @@ const createPtyHost = () => {
     store.killAll()
     data.clients.forEach((socket) => socket.destroy())
     if (data.server) data.server.close()
-    removeFile(data.socketPath)
+    if (!WINDOWS) removeFile(data.socketPath)
     removeFile(data.pidFile, String(process.pid))
-    process.exit(0)
+    // ConPTY uses an asynchronous helper to terminate the console process tree.
+    if (WINDOWS) setTimeout(() => process.exit(0), 6000).unref()
+    else process.exit(0)
   }
 
   const listening = () => {
@@ -103,11 +106,16 @@ const createPtyHost = () => {
       log(`listen failed: ${err.message}`)
       process.exit(1)
     }
+    const alreadyRunning = () => {
+      log('another pty host is running; exiting')
+      process.exit(0)
+    }
+    // Windows removes a pipe when its last handle closes.
+    if (WINDOWS) return alreadyRunning()
     const probe = net.createConnection(data.socketPath)
     probe.once('connect', () => {
       probe.destroy()
-      log('another pty host is running; exiting')
-      process.exit(0)
+      alreadyRunning()
     })
     probe.once('error', () => {
       removeFile(data.socketPath)
@@ -123,7 +131,7 @@ const createPtyHost = () => {
     data.server.listen(data.socketPath)
 
     process.on('SIGTERM', () => stop('SIGTERM'))
-    process.on('SIGHUP', () => {})
+    if (!WINDOWS) process.on('SIGHUP', () => {})
     process.on('SIGINT', FOREGROUND ? () => stop('SIGINT') : () => {})
   }
 

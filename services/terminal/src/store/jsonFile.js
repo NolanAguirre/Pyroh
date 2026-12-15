@@ -26,8 +26,10 @@ const writeJson = (file, data) => {
     fs.fsyncSync(fd)
   } finally { fs.closeSync(fd) }
   fs.renameSync(tmp, file)
-  const directory = fs.openSync(dir, 'r')
-  try { fs.fsyncSync(directory) } finally { fs.closeSync(directory) }
+  if (process.platform !== 'win32') {
+    const directory = fs.openSync(dir, 'r')
+    try { fs.fsyncSync(directory) } finally { fs.closeSync(directory) }
+  }
   return data
 }
 

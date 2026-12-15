@@ -1,18 +1,21 @@
 const fs = require('node:fs/promises')
-const { constants } = require('node:fs')
 const path = require('node:path')
 const { randomUUID } = require('node:crypto')
+const { isWindows, openReadOnly, validStorageName } = require('../store/storageFs')
 
+const ENV_USER = process.env.ENV_USER
+const USER = process.env.USER
+const USERNAME = process.env.USERNAME
 const root = path.resolve(__dirname, '../../../..')
 const envName = /^[A-Za-z_][A-Za-z0-9_]*$/
 
-async function projectComponents() {
+const projectComponents = async () => {
   const components = []
   for (const group of ['db', 'services', 'ui', 'infrastructure']) {
     const directory = path.join(root, group)
     for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
       if (!entry.isDirectory()) continue
-      const component = path.join(group, entry.name)
+      const component = path.posix.join(group, entry.name)
       const defaults = await fs.lstat(path.join(root, component, 'env-dir/default')).catch(err => {
         if (err.code !== 'ENOENT') throw err
       })
@@ -22,15 +25,15 @@ async function projectComponents() {
   return components.sort()
 }
 
-function profileName() {
-  const name = process.env.ENV_USER || process.env.USER
-  if (!name?.trim() || name.startsWith('.') || /[/\\\x00-\x1f]/.test(name) || name.toLowerCase() === 'default') {
+const profileName = () => {
+  const name = ENV_USER || USER || (isWindows && USERNAME)
+  if (!name || !name.trim() || name.startsWith('.') || /[/\\\x00-\x1f]/.test(name) || !validStorageName(name) || name.toLowerCase() === 'default') {
     throw new Error('Set ENV_USER to a personal profile name before using Setup.')
   }
   return name
 }
 
-async function listFiles(directory, optional = false) {
+const listFiles = async (directory, optional = false) => {
   let entries
   try {
     // The API must only access real env directories inside this checkout.
@@ -40,10 +43,10 @@ async function listFiles(directory, optional = false) {
     if (optional && err.code === 'ENOENT') return new Map()
     throw err
   }
-  return new Map(entries.filter(entry => envName.test(entry.name)).map(entry => [entry.name, entry]))
+  return new Map(entries.filter(entry => envName.test(entry.name) && validStorageName(entry.name)).map(entry => [entry.name, entry]))
 }
 
-async function componentFiles(component, profile) {
+const componentFiles = async (component, profile) => {
   const directory = path.join(root, component, 'env-dir')
   const defaultsDir = path.join(directory, 'default')
   const profileDir = path.join(directory, profile)
@@ -52,8 +55,13 @@ async function componentFiles(component, profile) {
   return { defaultsDir, profileDir, defaults, overrides }
 }
 
-async function readFile(directory, key) {
-  const file = await fs.open(path.join(directory, key), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+const envPath = (directory, key) => {
+  if (!envName.test(key) || !validStorageName(key)) throw new Error('Invalid env file name.')
+  return path.join(directory, key)
+}
+
+const readFile = async (directory, key) => {
+  const file = await openReadOnly(envPath(directory, key))
   try {
     if (!(await file.stat()).isFile()) throw new Error(`Expected a regular env file for ${key}.`)
     return await file.readFile('utf8')
@@ -62,7 +70,7 @@ async function readFile(directory, key) {
   }
 }
 
-async function ensureProfile(directory) {
+const ensureProfile = async directory => {
   try {
     await fs.mkdir(directory, { mode: 0o700 })
   } catch (err) {
@@ -73,8 +81,8 @@ async function ensureProfile(directory) {
   }
 }
 
-async function writeFile(directory, key, value, onlyMissing) {
-  const destination = path.join(directory, key)
+const writeFile = async (directory, key, value, onlyMissing) => {
+  const destination = envPath(directory, key)
   // Loaders skip dotfiles. Publish only complete, owner-readable values.
   const temporary = path.join(directory, `.setup-${randomUUID()}`)
   try {
@@ -95,7 +103,7 @@ async function writeFile(directory, key, value, onlyMissing) {
   }
 }
 
-async function copyDefaults(files) {
+const copyDefaults = async files => {
   const { defaultsDir, defaults, profileDir, overrides } = files
   await ensureProfile(profileDir)
   let created = 0
@@ -107,7 +115,7 @@ async function copyDefaults(files) {
   return created
 }
 
-async function writeChanges(changes) {
+const writeChanges = async changes => {
   const prepared = []
   for (const { files, key, value } of changes) {
     const directory = files.profileDir
@@ -127,7 +135,7 @@ async function writeChanges(changes) {
     }
   } catch (err) {
     for (const { directory, key, previous } of applied.reverse()) {
-      if (previous === null) await fs.unlink(path.join(directory, key))
+      if (previous === null) await fs.unlink(envPath(directory, key))
       else await writeFile(directory, key, previous, false)
     }
     throw err

@@ -4,6 +4,7 @@ const path = require('node:path')
 const crypto = require('node:crypto')
 const fileLock = require('../../store/fileLock')
 const { readJson, writeJson } = require('../../store/jsonFile')
+const { isWindows } = require('../../store/storageFs')
 const { validateContract, canonicalJson } = require('../contracts/protocol')
 
 const fail = (code, message) => {
@@ -25,7 +26,7 @@ const hostBinding = () => {
 }
 const privateDirectory = dir => {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
-  fs.chmodSync(dir, 0o700)
+  if (!isWindows) fs.chmodSync(dir, 0o700)
 }
 
 // Anchors live outside the copied application data. A move is recognized only

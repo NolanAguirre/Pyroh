@@ -6,18 +6,55 @@ const { Transform } = require('node:stream')
 const { pipeline } = require('node:stream/promises')
 const { fail, uuid } = require('./attachment-http')
 
-const ATTACHMENT_DIR = process.env.ATTACHMENT_DIR || path.join(os.homedir(), '.harness/kanban')
+const ATTACHMENT_DIR = process.env.ATTACHMENT_DIR || path.join(os.homedir(), '.harness', 'kanban')
 const ATTACHMENT_MAX_BYTES = Number(process.env.ATTACHMENT_MAX_BYTES || 104857600)
+const WINDOWS = process.platform === 'win32'
+const READ_FLAGS = WINDOWS ? 'r' : fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW
 
 const createLocalStorage = (pool) => {
-  const root = path.resolve(ATTACHMENT_DIR)
+  let root = path.resolve(ATTACHMENT_DIR)
   const active = new Set()
   let cleanupTimer
   let cleaning = false
 
   const objectPath = (key, partial = false) => {
-    if (!/^[a-f0-9]{64}$/.test(key)) throw fail(400, 'Invalid object key')
+    if (typeof key !== 'string' || !/^[a-f0-9]{64}$/.test(key)) throw fail(400, 'Invalid object key')
     return path.join(root, `${key}${partial ? '.part' : ''}`)
+  }
+
+  const openObject = async (row, unavailable) => {
+    const filename = objectPath(row.object_key)
+    let file
+    try {
+      let entry
+      if (WINDOWS) {
+        // Windows lacks O_NOFOLLOW. Check the direct child and match its identity after opening.
+        entry = await fs.promises.lstat(filename, { bigint: true })
+        if (!entry.isFile() || entry.isSymbolicLink()) throw unavailable
+        const resolved = await fs.promises.realpath(filename)
+        if (path.relative(root, resolved) !== row.object_key) throw unavailable
+      }
+      file = await fs.promises.open(filename, READ_FLAGS)
+      const stat = await file.stat({ bigint: WINDOWS })
+      if (entry && (entry.dev !== stat.dev || entry.ino !== stat.ino)) throw unavailable
+      if (!stat.isFile() || Number(stat.size) !== Number(row.size)) throw unavailable
+      return file
+    } catch (error) {
+      if (file) await file.close()
+      if (error.code === 'ENOENT' || error.code === 'ELOOP') throw unavailable
+      throw error
+    }
+  }
+
+  const syncDirectory = async () => {
+    // Windows supports flushing the file stream but not syncing a directory handle.
+    if (WINDOWS) return
+    const directory = await fs.promises.open(root, fs.constants.O_RDONLY)
+    try {
+      await directory.sync()
+    } finally {
+      await directory.close()
+    }
   }
 
   const metadata = (row) => {
@@ -66,6 +103,7 @@ const createLocalStorage = (pool) => {
       throw new Error('ATTACHMENT_MAX_BYTES must be between 1 and 1073741824')
     }
     await fs.promises.mkdir(root, { recursive: true, mode: 0o700 })
+    if (WINDOWS) root = await fs.promises.realpath(root)
     await cleanup()
     cleanupTimer = setInterval(() => {
       cleanup().catch((error) => console.error('Attachment cleanup failed:', error.message))
@@ -153,12 +191,7 @@ const createLocalStorage = (pool) => {
       if (received !== expected) throw fail(400, 'Upload was incomplete. Choose the file again.')
       // Only a complete, flushed file is published. Completion can recover if its DB update fails.
       await fs.promises.rename(temporary, destination)
-      const directory = await fs.promises.open(root, fs.constants.O_RDONLY)
-      try {
-        await directory.sync()
-      } finally {
-        await directory.close()
-      }
+      await syncDirectory()
       published = true
       const result = await pool.query(`UPDATE kanban.card_attachment SET uploaded_at = pg_catalog.now()
         WHERE id = $1 RETURNING id`, [row.id])
@@ -187,17 +220,8 @@ const createLocalStorage = (pool) => {
     if (!row) throw fail(404, 'Upload no longer exists. Choose the file again.')
     if (row.completed_at) return metadata(row)
     if (active.has(row.object_key)) throw fail(409, 'Upload is still finishing. Retry saving the attachment.')
-    let file
-    try {
-      file = await fs.promises.open(objectPath(row.object_key), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW)
-      const stat = await file.stat()
-      if (!stat.isFile() || stat.size !== Number(row.size)) throw fail(409, 'Upload is incomplete. Choose the file again.')
-    } catch (error) {
-      if (error.code === 'ENOENT') throw fail(409, 'Upload is incomplete. Choose the file again.')
-      throw error
-    } finally {
-      if (file) await file.close()
-    }
+    const file = await openObject(row, fail(409, 'Upload is incomplete. Choose the file again.'))
+    await file.close()
     const result = await pool.query(`UPDATE kanban.card_attachment
       SET uploaded_at = COALESCE(uploaded_at, pg_catalog.now()),
         completed_at = COALESCE(completed_at, pg_catalog.now()), token_hash = NULL
@@ -225,27 +249,21 @@ const createLocalStorage = (pool) => {
       WHERE id = $1 AND completed_at IS NOT NULL`, [uuid(id)])
     const row = rows[0]
     if (!row) throw fail(404, 'Attachment no longer exists')
-    let file
+    const file = await openObject(row, fail(404, 'Attachment file is unavailable'))
     try {
-      file = await fs.promises.open(objectPath(row.object_key), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW)
-      const stat = await file.stat()
-      if (!stat.isFile() || stat.size !== Number(row.size)) throw fail(404, 'Attachment file is unavailable')
       const fallback = row.filename.replace(/[^a-z0-9._ -]/gi, '_')
       const encoded = encodeURIComponent(row.filename).replace(/['()*]/g, (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`)
       response.writeHead(200, {
         'Content-Type': 'application/octet-stream',
-        'Content-Length': stat.size,
+        'Content-Length': Number(row.size),
         'Content-Disposition': `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`,
         'X-Content-Type-Options': 'nosniff',
         'Content-Security-Policy': "sandbox; default-src 'none'",
         'Cache-Control': 'no-store',
       })
       await pipeline(file.createReadStream({ autoClose: false }), response)
-    } catch (error) {
-      if (error.code === 'ENOENT') throw fail(404, 'Attachment file is unavailable')
-      throw error
     } finally {
-      if (file) await file.close()
+      await file.close()
     }
   }
 

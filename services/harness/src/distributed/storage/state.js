@@ -4,6 +4,7 @@ const { randomUUID } = require('node:crypto')
 const fileLock = require('../../store/fileLock')
 const paths = require('../../store/paths')
 const { readJson, writeJson } = require('../../store/jsonFile')
+const { isWindows, syncDirectorySync } = require('../../store/storageFs')
 const { canonicalJson, validateContract, aggregateKey, contractError } = require('../contracts')
 
 const demand = (condition, message, code = 'invalid_contract') => {
@@ -49,11 +50,10 @@ const createStorageState = ({ writeDir, peerId, maxBytes = 67108864 }) => {
       }
     }
     fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
-    fs.chmodSync(directory, 0o700)
+    if (!isWindows) fs.chmodSync(directory, 0o700)
     // Persist newly created directory entries as well as the state file.
     for (const dir of [directory, path.dirname(directory), path.dirname(path.dirname(directory))]) {
-      const fd = fs.openSync(dir, 'r')
-      try { fs.fsyncSync(fd) } finally { fs.closeSync(fd) }
+      syncDirectorySync(dir)
     }
     const lease = fileLock.acquire(path.join(directory, 'state.lock'), { timeout: 5000 })
     try {

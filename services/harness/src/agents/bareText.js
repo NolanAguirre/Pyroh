@@ -4,6 +4,7 @@ const path = require('path')
 const { spawn } = require('child_process')
 const config = require('../config')
 const { loadSdk } = require('./providers/claude')
+const { killTree } = require('../harness/processTree')
 
 const ENV = process.env
 const MAX_OUTPUT_BYTES = 1024 * 1024
@@ -29,6 +30,7 @@ const prepare = ({ provider, model, messages, max_new_tokens }) => {
 // prompt, plugin, or tool configuration from the service's environment.
 const environment = maxTokens => ({
   ...Object.fromEntries(Object.entries(ENV).filter(([key]) =>
+    (process.platform === 'win32' && /^(PATH|SYSTEMROOT|WINDIR|COMSPEC|PATHEXT|USERPROFILE|USERNAME|HOMEDRIVE|HOMEPATH|APPDATA|LOCALAPPDATA|PROGRAMFILES|PROGRAMFILES\(X86\))$/i.test(key)) ||
     /^(PATH|HOME|USER|LOGNAME|TMPDIR|TMP|TEMP|SYSTEMROOT|SystemRoot|WINDIR|COMSPEC|PATHEXT|LANG|LC_ALL|XDG_CONFIG_HOME|XDG_CACHE_HOME|SSL_CERT_FILE|SSL_CERT_DIR|NODE_EXTRA_CA_CERTS|HTTPS?_PROXY|ALL_PROXY|NO_PROXY|https?_proxy|all_proxy|no_proxy|ANTHROPIC_API_KEY|ANTHROPIC_AUTH_TOKEN|ANTHROPIC_BASE_URL|CLAUDE_CONFIG_DIR|CLAUDE_CODE_OAUTH_TOKEN|CLAUDE_CODE_USE_BEDROCK|CLAUDE_CODE_USE_VERTEX|CLAUDE_CODE_USE_FOUNDRY)$/.test(key) ||
     /^(AWS_|GOOGLE_|AZURE_|ANTHROPIC_(BEDROCK|VERTEX|FOUNDRY)_)/.test(key))),
   CLAUDE_AGENT_SDK_CLIENT_APP: 'harness/0.1.0',
@@ -53,8 +55,7 @@ const generate = async ({ model, prompt, system, maxTokens }, controller) => {
   const kill = signalName => {
     if (!child?.pid || child.exitCode !== null || child.signalCode !== null) return
     try {
-      if (process.platform === 'win32') child.kill(signalName)
-      else process.kill(-child.pid, signalName)
+      killTree(child.pid, signalName)
     } catch (err) {
       if (err.code !== 'ESRCH') throw err
     }
@@ -72,7 +73,7 @@ const generate = async ({ model, prompt, system, maxTokens }, controller) => {
     signal.throwIfAborted()
     child = spawn(options.command, options.args, {
       cwd: options.cwd, env: options.env, stdio: ['pipe', 'pipe', 'pipe'],
-      detached: process.platform !== 'win32',
+      detached: process.platform !== 'win32', windowsHide: true,
     })
     child.stderr.resume()
     exited = new Promise(resolve => {

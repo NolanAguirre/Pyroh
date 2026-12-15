@@ -1,3 +1,4 @@
+const { createHash } = require('crypto')
 const path = require('path')
 const config = require('../config')
 
@@ -25,7 +26,13 @@ const terminalPreparationFile = (ticket, writeDir = config.writeDir) => {
   return path.join(terminalsDir(writeDir), 'preparations', `${ticket}.json`)
 }
 
-const ptyHostSocket = (writeDir = config.writeDir) => path.join(terminalsDir(writeDir), 'pty-host.sock')
+const ptyHostSocket = (writeDir = config.writeDir) => {
+  const dir = terminalsDir(writeDir)
+  if (process.platform !== 'win32') return path.join(dir, 'pty-host.sock')
+  // Pipe names share a machine-wide namespace and cannot contain path separators.
+  const key = createHash('sha256').update(path.resolve(dir).toLowerCase()).digest('hex')
+  return '\\\\.\\pipe\\harness-pty-' + key
+}
 
 const ptyHostPidFile = (writeDir = config.writeDir) => path.join(terminalsDir(writeDir), 'pty-host.pid')
 

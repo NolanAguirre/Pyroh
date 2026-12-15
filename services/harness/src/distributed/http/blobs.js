@@ -1,8 +1,8 @@
 const fs = require('node:fs/promises')
-const { constants } = require('node:fs')
 const path = require('node:path')
 const { createHash, randomUUID } = require('node:crypto')
 const config = require('../../config')
+const { isWindows, openReadOnly } = require('../../store/storageFs')
 
 const validateHash = hash => {
   if (typeof hash !== 'string' || !/^[0-9a-f]{64}$/.test(hash)) {
@@ -12,6 +12,7 @@ const validateHash = hash => {
 }
 
 const syncDirectory = async directory => {
+  if (isWindows) return
   const handle = await fs.open(directory, 'r')
   try { await handle.sync() } finally { await handle.close() }
 }
@@ -61,22 +62,17 @@ const createBlobStore = ({ writeDir = config.writeDir } = {}) => {
   }
 
   const has = async hash => {
-    try { return (await fs.stat(filename(hash))).isFile() }
+    try { return (await fs.lstat(filename(hash))).isFile() }
     catch (error) {
       if (error.code === 'ENOENT') return false
       throw error
     }
   }
 
-  const open = async hash => {
-    const handle = await fs.open(filename(hash), 'r')
-    return handle.createReadStream({ autoClose: true })
-  }
-
   // Transfer/materialization callers must not follow symlinks or block opening
   // a FIFO if private blob storage contains an unexpected filesystem object.
   const openRegular = async (hash, { start, end, byteLength } = {}) => {
-    const handle = await fs.open(filename(hash), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+    const handle = await openReadOnly(filename(hash))
     try {
       const stat = await handle.stat()
       if (!stat.isFile() || byteLength !== undefined && stat.size !== byteLength) {
@@ -99,7 +95,7 @@ const createBlobStore = ({ writeDir = config.writeDir } = {}) => {
     return true
   }
 
-  return { put, has, open, openRegular, remove }
+  return { put, has, open: openRegular, openRegular, remove }
 }
 
 let store

@@ -1,6 +1,6 @@
 const fs = require('node:fs/promises')
-const { constants } = require('node:fs')
 const { createHash } = require('node:crypto')
+const { openReadOnly } = require('../../store/storageFs')
 
 const CHUNK_BYTES = 64 * 1024
 
@@ -11,7 +11,7 @@ const hash = bytes => createHash('sha256').update(bytes).digest('hex')
 const open = async file => {
   let handle
   try {
-    handle = await fs.open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+    handle = await openReadOnly(file)
     const stat = await handle.stat()
     if (!stat.isFile() || !Number.isSafeInteger(stat.size)) {
       fail('transcript_invalid', 'Transcript must be a regular file with a safe byte length')
@@ -29,13 +29,13 @@ const open = async file => {
 const stable = async snapshot => {
   const current = await snapshot.handle.stat()
   let named
-  try { named = await fs.stat(snapshot.file) }
+  try { named = await fs.lstat(snapshot.file) }
   catch (error) {
     if (error.code === 'ENOENT') fail('transcript_checkpoint_mismatch', 'Transcript disappeared during the read')
     throw error
   }
   const before = snapshot.stat
-  if (named.dev !== before.dev || named.ino !== before.ino || current.size < before.size ||
+  if (!named.isFile() || named.dev !== before.dev || named.ino !== before.ino || current.size < before.size ||
     named.size < before.size || current.size === before.size &&
     (current.mtimeMs !== before.mtimeMs || current.ctimeMs !== before.ctimeMs)) {
     fail('transcript_checkpoint_mismatch', 'Transcript changed during the read')

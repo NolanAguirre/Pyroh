@@ -1,8 +1,10 @@
 const { spawnSync } = require('child_process')
 const fs = require('fs')
+const { devNull } = require('node:os')
 const path = require('path')
 const fileLock = require('./fileLock')
 
+const ENV = process.env
 const HARNESS_GIT_NAME = 'harness'
 const HARNESS_GIT_EMAIL = 'harness@localhost'
 const SNAPSHOT_TIMEOUT_MS = 60000
@@ -20,7 +22,7 @@ const isGitRepo = (cwd) => {
 }
 
 const gitEnv = () => {
-  const env = { ...process.env }
+  const env = { ...ENV }
   env.GIT_AUTHOR_NAME = HARNESS_GIT_NAME
   env.GIT_AUTHOR_EMAIL = HARNESS_GIT_EMAIL
   env.GIT_COMMITTER_NAME = HARNESS_GIT_NAME
@@ -28,8 +30,8 @@ const gitEnv = () => {
   env.GIT_TERMINAL_PROMPT = '0'
   env.GIT_ASKPASS = 'echo'
   env.GIT_EDITOR = 'true'
-  env.GIT_CONFIG_GLOBAL = '/dev/null'
-  env.GIT_CONFIG_SYSTEM = '/dev/null'
+  env.GIT_CONFIG_GLOBAL = devNull
+  env.GIT_CONFIG_SYSTEM = devNull
   env.GIT_CONFIG_NOSYSTEM = '1'
   return env
 }
@@ -44,6 +46,7 @@ const gitConfigArgs = () => [
 const runGit = (cwd, args) => {
   const result = spawnSync('git', ['-C', cwd, ...gitConfigArgs(), ...args], {
     env: gitEnv(),
+    windowsHide: true,
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
     timeout: SNAPSHOT_TIMEOUT_MS,
