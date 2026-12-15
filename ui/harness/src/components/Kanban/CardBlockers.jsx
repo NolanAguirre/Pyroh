@@ -1,6 +1,6 @@
 import { Button } from 'component-library'
 import { BLOCKERS_QUERY, resolveBlocker } from './api'
-import { getCardLabel } from './cardReference'
+import { getCardLabel } from './cardLabels'
 import KanbanQuery from './KanbanQuery'
 import { routeUrl } from './navigation'
 

@@ -1,5 +1,5 @@
 import CopyButton from '../../common/CopyButton'
-import { getCardReference } from './cardReference'
+import { getCardReference } from './cardLabels'
 import './CardReference.css'
 
 const CardReference = ({ card }) => {

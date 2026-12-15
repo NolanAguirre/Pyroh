@@ -1,4 +1,4 @@
-import { getCardLabel } from './cardReference'
+import { getCardLabel } from './cardLabels'
 
 const CardRelationships = ({ card, hierarchy, busy, onOpenCard, expanded = false }) => {
   const parent = hierarchy.getCard(card.parentId)
