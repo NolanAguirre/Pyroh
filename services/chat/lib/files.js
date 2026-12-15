@@ -57,7 +57,7 @@ export const fileTools = [
   {
     type: 'function',
     name: 'write_file',
-    description: 'Save UTF-8 text only when the user explicitly requests saving or editing a file, note, lore, or decision. Never automatically save ordinary chat. create requires a new path, including no existing or dangling symlink, replace requires an unchanged file read in this turn, and append preserves all existing text in an existing file. Replace and append through a symlink update its target and preserve the link. Targets must remain within this workspace. Parent directories are created for create.',
+    description: 'Save UTF-8 text only when the user explicitly requests saving or editing a file, note, lore, or decision. Never automatically save ordinary chat. All modes create missing parent directories and write the supplied content if the file is missing. No separate create step is needed. For existing files, replace requires an unchanged file read in this turn and append adds to the existing text. Both follow symlinks within this workspace and preserve the link. Use create only to require a new path. It rejects existing paths, including dangling symlinks.',
     strict: true,
     parameters: { type: 'object', properties, required: ['path', 'content', 'mode'], additionalProperties: false }
   }
@@ -261,8 +261,10 @@ export const createFiles = root => {
             return { ok: true, path: args.path, entries, truncated }
           })
         }
-        if (name === 'write_file' && !['create', 'replace', 'append'].includes(args.mode)) throw invalid('Choose create, replace, or append')
-        return await within(accountId, workspaceId, parts, name === 'write_file' && args.mode === 'create', signal, async target => {
+        const writing = name === 'write_file'
+        if (writing && !['create', 'replace', 'append'].includes(args.mode)) throw invalid('Choose create, replace, or append')
+        const intent = writing ? (args.mode === 'create' ? 'create' : 'upsert') : 'read'
+        return await within(accountId, workspaceId, parts, writing, signal, async target => {
           const { directory, path } = target
           if (name === 'read_file') {
             const value = await read(target, signal)
@@ -271,7 +273,7 @@ export const createFiles = root => {
           }
           let bytes = textBuffer(args.content)
           let original
-          if (args.mode !== 'create') {
+          if (target.stat) {
             original = await read(target, signal)
             const previous = reads.get(args.path)
             if (args.mode === 'replace' && (previous?.revision !== digest(original.bytes) || previous?.signature !== target.signature)) throw invalid('Read the current file in this turn before replacing it')
@@ -279,14 +281,14 @@ export const createFiles = root => {
           }
           if (bytes.length > FILE_LIMIT) throw invalid('Files are limited to 1 MiB including appended content')
           await atomicWrite(directory, path, bytes, signal, {
-            create: args.mode === 'create',
+            create: !target.stat,
             beforeCommit: () => target.revalidate(async current => {
               if (original && digest((await read(current, signal)).bytes) !== digest(original.bytes)) throw invalid('The file changed during this write. Read it again before retrying.')
             })
           })
           reads.delete(args.path)
           return { ok: true, path: args.path, mode: args.mode, bytes: bytes.length }
-        }, true, name === 'write_file' && args.mode === 'create' ? 'create' : 'read')
+        }, true, intent)
       } catch (error) {
         if (signal.aborted) throw error
         return { ok: false, error: fileError(error) }
