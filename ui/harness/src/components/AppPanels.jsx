@@ -10,6 +10,7 @@ import KanbanView from '../pages/KanbanView'
 import CouncilView from '../pages/CouncilView'
 import VisionModeView from '../pages/VisionModeView'
 import UsageView from '../pages/UsageView'
+import SchedulerView from '../pages/SchedulerView'
 
 // Panels come from the registry; `?view=` holds the open panel id.
 export const EDITOR_PANEL = 'editor'
@@ -45,6 +46,9 @@ export const createPanelComponents = ({
   },
   usage: () => {
     return <UsageView onBack={() => closePanel('usage')} />
+  },
+  scheduler: () => {
+    return <SchedulerView onBack={() => closePanel('scheduler')} />
   },
   kanban: () => {
     return <KanbanView devId="c2yy0pk" workspace={workspace} workspaces={workspaces} providers={providers} onCreated={onCreated} onOpenSession={onOpenSession} onBack={() => closePanel('kanban')} />

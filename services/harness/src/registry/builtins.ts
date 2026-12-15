@@ -92,6 +92,7 @@ export const PANELS: Panel[] = [
   { id: 'code-stats', label: 'Code stats', title: 'Show file length stats for this workspace', icon: 'codeStats', placement: 'main', needsWorkspace: true },
   { id: 'analytics', label: 'Analytics', title: 'Open tool-call analytics', icon: 'analytics', placement: 'page', needsWorkspace: false },
   { id: 'usage', label: 'Usage', title: 'Usage for this machine’s configured accounts', icon: 'usage', placement: 'page', needsWorkspace: false },
+  { id: 'scheduler', label: 'Scheduler', title: 'View scheduled jobs and their latest runs', icon: 'clock', placement: 'page', needsWorkspace: false },
   { id: 'memories', label: 'Memories', title: 'View extracted memories', icon: 'memory', placement: 'page', needsWorkspace: false },
   { id: 'registry', label: 'Registry', title: 'Show loaded plugins, rules, modes, tools, and panels', icon: 'registry', placement: 'page', needsWorkspace: false },
 ]

@@ -261,6 +261,8 @@ const api = {
     if (refresh) query.set('refresh', 'true')
     return fetch(at(null, `/api/usage?${query}`), { signal, cache: 'no-store' }).then(json)
   },
+  getSchedulerJobs: ({ signal } = {}) =>
+    fetch(at(null, '/api/scheduler/jobs'), { signal, cache: 'no-store' }).then(json),
   requestKanbanAssistant: (input) => post(at(null, '/api/kanban/requests'), input),
   getKanbanAssistant: (id, { signal } = {}) => fetch(at(null, `/api/kanban/requests/${encodeURIComponent(id)}`), { signal, cache: 'no-store' }).then(json),
   getBriefing: async ({ signal } = {}) => {

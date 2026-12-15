@@ -1,0 +1,3 @@
+#!/bin/sh
+set -eu
+exec "${HISTORICAL_TRANSFER_PRICING_PROGRAM:?Missing transfer pricing executable}"

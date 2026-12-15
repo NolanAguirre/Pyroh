@@ -17,20 +17,21 @@ const PANEL_DEV_IDS = {
   'code-stats': 'c7q2x9a',
   analytics: 'vqx75km',
   usage: 'f5dhw0q',
+  scheduler: 'scheduler-menu',
   registry: 'r3g8x2k',
   memories: 'm7e4q2z',
   council: 'qu2zgmg',
   vision: 'e2r8vbc',
 }
 
-// Workspace create, settings panels, setup, council, vision mode, file breakdown, usage, memories, and registry live in the more menu.
-const MENU_PANEL_IDS = ['council', 'vision', 'code-stats', 'usage', 'memories', 'registry']
+const MENU_PANEL_IDS = ['council', 'vision', 'code-stats', 'usage', 'scheduler', 'memories', 'registry']
 
 const MENU_PANEL_DESCRIPTIONS = {
   council: 'Configure and run a council',
   vision: 'Run council-agreed implementation cycles toward the workspace vision',
   'code-stats': 'Inspect file sizes, line counts, and split candidates',
   usage: 'Subscription limits and API spending for configured accounts',
+  scheduler: 'View scheduled jobs, upcoming runs, and failures',
   memories: 'Browse and manage stored agent memories',
   registry: 'Configure modes, panels, and prompt automations',
 }

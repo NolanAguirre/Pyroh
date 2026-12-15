@@ -12,6 +12,7 @@ export const ICONS = {
   codeStats: 'M2 3.5h12M2 6.5h8M2 9.5h10M2 12.5h5',
   analytics: 'M2 13.5V9M6 13.5V5M10 13.5V7.5M14 13.5V3M1.5 13.5h13',
   usage: 'M2 12a6 6 0 1 1 12 0M8 10l3-4M4 12h8',
+  clock: 'M8 1.5a6.5 6.5 0 1 1 0 13 6.5 6.5 0 1 1 0-13zM8 4v4l3 2',
   registry: 'M2.5 2.5h4v4h-4zM9.5 2.5h4v4h-4zM2.5 9.5h4v4h-4zM9.5 9.5h4v4h-4z',
   memory: 'M4 1.5h6l2.5 2.5v10.5h-8.5zM10 1.5V4h2.5M6 7h4.5M6 9.5h4.5M6 12h3',
   notepad: 'M3 1.5h10v13H3zM5.5 4.5h5M5.5 7h5M5.5 9.5h5M5.5 12h3',
