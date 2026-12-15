@@ -4,6 +4,9 @@ import {
   Popup,
   Button,
   DevScope,
+  FoldDisplay,
+  FoldTrigger,
+  FoldContent,
   FormSearch,
   FormToggle,
   Tooltip,
@@ -32,6 +35,25 @@ const writeCollapsed = (ids) => {
   } catch {
     // ignore
   }
+}
+
+const groupCouncilSessions = (nodes, enclosingCouncilRunId) => {
+  const groups = new Map()
+  const rows = []
+  for (const node of nodes) {
+    const councilRunId = node.session.councilRunId
+    if (!councilRunId || councilRunId === enclosingCouncilRunId) {
+      rows.push(node)
+      continue
+    }
+    if (!groups.has(councilRunId)) {
+      const group = { councilRunId, members: [] }
+      groups.set(councilRunId, group)
+      rows.push(group)
+    }
+    groups.get(councilRunId).members.push(node)
+  }
+  return rows
 }
 
 const SessionsSidebar = ({
@@ -153,7 +175,35 @@ const SessionsSidebar = ({
     return [...roots, ...shownSessions.filter(session => !visited.has(session.id)).map(branch).filter(Boolean)]
   }, [shownSessions])
 
-  const renderSession = ({ session, children }, nested = false) => {
+  const renderSessions = (nodes, nested = false, enclosingCouncilRunId = null) => {
+    return groupCouncilSessions(nodes, enclosingCouncilRunId).map(node => {
+      if (!node.councilRunId) return renderSession(node, nested, enclosingCouncilRunId)
+      const { councilRunId, members } = node
+      const collapseId = `council:${councilRunId}`
+      const collapsed = collapsedIds.has(collapseId)
+      return (
+        <div key={collapseId} className="sidebar__council-group">
+          <FoldDisplay isOpen={!collapsed} toggle={() => toggleCollapsed(collapseId)}>
+            <FoldTrigger>
+              <span className="sidebar__council-heading" title={`Council ${councilRunId}`}>
+                <span>Council {councilRunId.slice(0, 8)}</span>
+                <Badge size="small" variant="neutral">{members.length}</Badge>
+              </span>
+            </FoldTrigger>
+            <FoldContent>
+              {!collapsed && (
+                <div className="sidebar__council-members">
+                  {members.map(member => renderSession(member, nested, councilRunId))}
+                </div>
+              )}
+            </FoldContent>
+          </FoldDisplay>
+        </div>
+      )
+    })
+  }
+
+  const renderSession = ({ session, children }, nested = false, enclosingCouncilRunId = null) => {
     const waste = session.mode === 'token-waste' && session.sourceSessionId
     const collapsible = !nested && children.length > 0
     const collapsed = collapsible && collapsedIds.has(session.id)
@@ -177,7 +227,7 @@ const SessionsSidebar = ({
           collapsed={collapsed}
           onToggleCollapsed={toggleCollapsed}
         />
-        {!collapsed && children.map(child => renderSession(child, true))}
+        {!collapsed && renderSessions(children, true, session.councilRunId || enclosingCouncilRunId)}
       </div>
     )
   }
@@ -318,7 +368,7 @@ const SessionsSidebar = ({
                 <p className="hint sidebar__empty-hint">No sessions match &ldquo;{searchQuery}&rdquo;</p>
               </DevScope>
             )}
-            {groupedSessions.map(root => renderSession(root))}
+            {renderSessions(groupedSessions)}
             {hiddenArchived > 0 && (
               <DevScope id="m4r8s2v" state={{ hidden: hiddenArchived }}>
                 <div className="sidebar__show-more">

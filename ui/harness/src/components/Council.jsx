@@ -138,6 +138,11 @@ const Council = ({ devId, workspace, onOpenSession }) => {
   const running = runs.some(item => item.status === 'running')
   const frozen = busy || Boolean(pending)
   const valid = configuration?.members.length >= 2 && configuration.members.every(member => member.model.trim() && providers.some(provider => provider.id === member.provider && provider.implemented))
+  const runMemberName = id => {
+    const configured = run?.configuration?.members?.find(member => member.id === id)
+    const member = run?.members.find(item => item.id === id)
+    return configured?.name?.trim() || member?.name?.trim() || id
+  }
 
   return (
     <DevScope id={devId} state={{ selected: selectedId || undefined, busy: busy || undefined }}>
@@ -186,7 +191,7 @@ const Council = ({ devId, workspace, onOpenSession }) => {
                 <Button disabled={!valid || frozen} onClick={save}>Save defaults</Button>
                 <DevScope id="hngwoxx">
                   <label className="field">
-                    <span className="field__label">Prompt</span>
+                    <span className="field__label">Council prompt</span>
                     <textarea className="council__input council__prompt" value={prompt} maxLength={50000} onChange={event => setPrompt(event.target.value)} />
                   </label>
                 </DevScope>
@@ -225,7 +230,7 @@ const Council = ({ devId, workspace, onOpenSession }) => {
               <h3>Independent answers</h3>
               {run.members.map(member => (
                 <details key={member.id}>
-                  <summary>{member.id} · {member.provider} / {member.model}{member.error ? ' · failed' : ''}</summary>
+                  <summary className="council__member-name" title={member.id}>{runMemberName(member.id)} · {member.provider} / {member.model}{member.error ? ' · failed' : ''}</summary>
                   {member.sessionId && <Button variant="ghost" size="sm" onClick={() => onOpenSession(run.workspaceId, member.sessionId)}>Open session {member.sessionId}</Button>}
                   {member.error && <p className="hint hint--error">{member.error}</p>}
                   {member.stopError && <p className="hint hint--error">Could not stop member: {member.stopError}</p>}
@@ -240,7 +245,7 @@ const Council = ({ devId, workspace, onOpenSession }) => {
                   <pre className="council__text">{round.proposal.text}</pre>
                   {round.ballots.map(ballot => (
                     <div key={ballot.memberId} className="council__ballot">
-                      <strong>{ballot.memberId}: {!ballot.valid ? 'invalid ballot' : ballot.humanRequired ? 'human required' : ballot.approve ? 'approved' : 'rejected'}</strong>
+                      <strong className="council__member-name" title={ballot.memberId}>{runMemberName(ballot.memberId)}: {!ballot.valid ? 'invalid ballot' : ballot.humanRequired ? 'human required' : ballot.approve ? 'approved' : 'rejected'}</strong>
                       <p className="council__text">{ballot.reason}</p>
                       <details><summary>Raw ballot</summary><pre className="council__text">{ballot.raw}</pre></details>
                     </div>

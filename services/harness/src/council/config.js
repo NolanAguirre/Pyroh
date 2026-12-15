@@ -4,6 +4,7 @@ const { normalizeGrokOptions } = require('../agents/providers/grokOptions')
 const { normalizeClaudeOptions } = require('../agents/providers/claudeOptions')
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status })
+const memberName = (member) => member.name || member.id
 const object = (value, name) => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw fail(`${name} must be an object`)
   return value
@@ -25,9 +26,17 @@ const text = (value, name, maximum) => {
   return value
 }
 const normalizeMember = (value, index) => {
-  keys(value, ['id', 'provider', 'model', 'codex', 'grok', 'claude'], 'member')
+  keys(value, ['id', 'name', 'prompt', 'provider', 'model', 'codex', 'grok', 'claude'], 'member')
   const id = value.id === undefined ? `member_${index + 1}` : value.id
   if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(id)) throw fail('Invalid member id')
+  const optional = {}
+  for (const [field, maximum] of [['name', 200], ['prompt', 50000]]) {
+    if (value[field] === undefined) continue
+    if (typeof value[field] !== 'string' || value[field].length > maximum) {
+      throw fail(`Member ${field} must be text of at most ${maximum} characters`)
+    }
+    optional[field] = field === 'name' ? value[field].trim() : value[field]
+  }
   if (!listProviders().includes(value.provider)) throw fail(`Unknown provider: ${value.provider}`)
   if (require(`../agents/providers/${value.provider}`).implemented === false) throw fail(`Provider unavailable: ${value.provider}`)
   const model = text(value.model, 'model', 200).trim()
@@ -43,7 +52,7 @@ const normalizeMember = (value, index) => {
         ? { sandbox: 'read-only', ...value.codex } : value[value.provider]),
     }
   } catch (error) { throw fail(error.message) }
-  return { id, provider: value.provider, model, ...options }
+  return { id, ...optional, provider: value.provider, model, ...options }
 }
 const briefs = (value, members) => {
   keys(value, members.map(member => member.id), 'briefs')
@@ -66,4 +75,4 @@ const normalize = (value) => {
   }
 }
 
-module.exports = { defaults, normalize, fail, keys, text, briefs }
+module.exports = { defaults, normalize, fail, keys, text, briefs, memberName }

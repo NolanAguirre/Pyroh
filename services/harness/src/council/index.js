@@ -72,15 +72,16 @@ const createCouncil = () => {
   }
   const turn = async (run, member, prompt, phase) => {
     check(run)
+    const memberPrompt = member.turns.length === 0 && member.prompt ? `\n\n${member.prompt}` : ''
     const attempt = { phase, startedAt: Date.now(), runId: null, status: 'running' }
     member.turns.push(attempt)
     save(run)
     try {
       const session = sessions.loadSession(member.sessionId, config.writeDir)
-      if (!session || !['idle', 'completed'].includes(session.status)) throw interrupted(`${member.id}: session is not idle`)
+      if (!session || !['idle', 'completed'].includes(session.status)) throw interrupted(`${settings.memberName(member)}: session is not idle`)
       registry.requireMode(workspaces.loadWorkspace(run.workspaceId, config.writeDir), 'ask', { provider: member.provider })
       const started = Harness.spawnRun(member.sessionId, 'run', {
-        mode: 'ask', prompt: `${instruction}${run.guidance ? `\n\n${run.guidance}` : ''}\n\n${prompt}`,
+        mode: 'ask', prompt: `${instruction}${memberPrompt}${run.guidance ? `\n\n${run.guidance}` : ''}\n\n${prompt}`,
         onPrepared: (record) => {
           attempt.runId = record.id
           member.activeRunId = record.id
@@ -89,7 +90,7 @@ const createCouncil = () => {
       })
       const deadline = Math.min(run.deadlineAt, attempt.startedAt + run.configuration.turnTimeoutMs)
       const result = await awaitTurn({
-        sessionId: member.sessionId, runId: started.id, label: member.id, startedAt: attempt.startedAt,
+        sessionId: member.sessionId, runId: started.id, label: settings.memberName(member), startedAt: attempt.startedAt,
         deadline, check: () => check(run), fail: interrupted, maxAnswer: MAX_ANSWER,
       })
       attempt.status = 'completed'
@@ -116,7 +117,7 @@ const createCouncil = () => {
         const session = Harness.createSession({ ...member, workspaceId: run.workspaceId })
         member.sessionId = session.id
         save(run)
-        sessions.updateSession(session.id, { name: `Council ${run.id.slice(0, 8)} / ${member.id}`, mode: 'ask', councilRunId: run.id }, config.writeDir)
+        sessions.updateSession(session.id, { name: `Council ${run.id.slice(0, 8)} / ${settings.memberName(member)}`, mode: 'ask', councilRunId: run.id }, config.writeDir)
       }
       const first = await Promise.allSettled(run.members.map(async member => {
         // A brief is private to its member. Other members only ever see the answer.

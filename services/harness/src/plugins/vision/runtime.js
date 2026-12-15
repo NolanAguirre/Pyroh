@@ -170,7 +170,7 @@ const createVisionRuntime = (host, definition) => {
     }
   }
   const summarizeFor = async (run, cycle, definition, member, summary) => {
-    const label = `${member.id} summarizer`
+    const label = `${councilSettings.memberName(member)} summarizer`
     try {
       check(run)
       const api = host.api(run.workspaceId)
@@ -299,7 +299,8 @@ const createVisionRuntime = (host, definition) => {
         }
       })
       save(run)
-      throw halt('awaiting_user', 'user_input', `${asked.map(ballot => ballot.memberId).join(', ')} asked for user input before a next step is chosen`)
+      const names = asked.map(ballot => councilSettings.memberName(cycle.members.find(member => member.id === ballot.memberId) || { id: ballot.memberId }))
+      throw halt('awaiting_user', 'user_input', `${names.join(', ')} asked for user input before a next step is chosen`)
     }
     save(run)
     if (result.status === 'cannot_agree') {

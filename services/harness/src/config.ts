@@ -42,12 +42,13 @@ const codexBinFallbacks = (): string[] => {
   ]
 }
 
-const resolveBin = (envName: string, name: string, fallbacks: string[] = []): string => {
+const resolveBin = (envName: string, name: string, fallbacks: string[] = [], preferred: string[] = []): string => {
   const explicit = (process.env[envName] || '').trim()
   if (explicit) return expandHome(explicit)
   const executable = process.platform === 'win32' ? `${name}.exe` : name
   const candidates = (process.env.PATH || '').split(path.delimiter)
     .filter(Boolean).map((dir) => path.resolve(dir, executable))
+  candidates.unshift(...preferred)
   candidates.push(...fallbacks)
   for (const candidate of candidates) {
     try {
@@ -109,8 +110,10 @@ const config: HarnessConfiguration = {
     ? path.resolve(expandHome(HARNESS_DB_PATH))
     : path.resolve(__dirname, '..', '..', '..', 'db', 'harness', 'harness.sqlite'),
   cursorApiKey: (process.env.CURSOR_API_KEY || '').trim(),
-  // The desktop bundles Codex without necessarily adding it to service PATHs.
-  codexBin: resolveBin('HARNESS_CODEX_BIN', 'codex', codexBinFallbacks()),
+  // Prefer the service-local CLI after an explicit override, before PATH and desktop bundles.
+  codexBin: resolveBin('HARNESS_CODEX_BIN', 'codex', codexBinFallbacks(), [
+    path.resolve(__dirname, '..', 'node_modules', '@openai', 'codex', 'bin', 'codex.js'),
+  ]),
   grokBin: resolveBin('HARNESS_GROK_BIN', 'grok', [path.join(os.homedir(), '.local', 'bin', 'grok')]),
   // Unset uses the Claude Code binary bundled with the Agent SDK, which matches its protocol version.
   claudeBin: (process.env.HARNESS_CLAUDE_BIN || '').trim() ? expandHome(process.env.HARNESS_CLAUDE_BIN.trim()) : null,

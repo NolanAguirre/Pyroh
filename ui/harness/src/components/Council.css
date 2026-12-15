@@ -7,6 +7,7 @@
 
 .council__content,
 .council__settings,
+.council__member,
 .council__result {
   display: flex;
   flex-direction: column;
@@ -62,6 +63,15 @@
 .council__prompt {
   min-height: 8rem;
   resize: vertical;
+}
+
+.council__prompt--member {
+  min-height: 6rem;
+}
+
+.council__member-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .council__text {

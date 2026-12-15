@@ -1,4 +1,4 @@
-import { Button, DevScope } from 'component-library'
+import { Button, DevScope, FormInput, FormTextarea } from 'component-library'
 import CodexSettings from './CodexSettings'
 import GrokSettings from './GrokSettings'
 import ClaudeSettings from './ClaudeSettings'
@@ -7,20 +7,30 @@ const CouncilMemberSettings = ({ devId, member, providers, onChange, onRemove, r
   const provider = providers.find(item => item.id === member.provider)
   const model = provider?.models?.find(item => item.id === member.model)
   const modelList = `council-models-${member.id}`
+  const nameHintId = `council-name-hint-${member.id}`
+  const promptHintId = `council-prompt-hint-${member.id}`
   const changeProvider = (value) => {
     const next = providers.find(item => item.id === value)
-    onChange({ id: member.id, provider: value, model: next?.models?.[0]?.id || '',
-      ...(value === 'codex' ? { codex: { sandbox: 'read-only', approvalPolicy: 'never', webSearch: 'cached' } } : {}),
+    onChange({ ...member, provider: value, model: next?.models?.[0]?.id || '',
+      ...(value === 'codex' ? { codex: member.codex || { sandbox: 'read-only', approvalPolicy: 'never', webSearch: 'cached' } } : {}),
     })
   }
 
   return (
     <DevScope id={devId} state={{ member: member.id }}>
-      <div className="council__member card-section">
+      <div className="council__member card-section column">
         <div className="council__row row">
-          <strong>{member.id}</strong>
+          <strong className="council__member-name">{member.name?.trim() || member.id}</strong>
           <Button variant="ghost" size="sm" disabled={!removable} onClick={onRemove}>Remove</Button>
         </div>
+        <label className="field">
+          <span className="field__label">Display name (optional)</span>
+          <FormInput className="council__input" type="text" maxLength={200} placeholder={member.id}
+            aria-describedby={nameHintId} field={{ name: `council-name-${member.id}`, value: member.name ?? '',
+              onChange: event => onChange({ ...member, name: event.target.value }),
+            }} />
+          <span id={nameHintId} className="hint">Member ID: {member.id}. Used as the display name when blank.</span>
+        </label>
         <DevScope id="euo9a2y">
           <label className="field">
             <span className="field__label">Provider</span>
@@ -45,6 +55,14 @@ const CouncilMemberSettings = ({ devId, member, providers, onChange, onRemove, r
         {member.provider === 'codex' && <CodexSettings devId="9onmlps" value={member.codex || {}} model={model} onChange={codex => onChange({ ...member, codex })} />}
         {member.provider === 'grok' && <GrokSettings devId="92e3afc" value={member.grok || {}} model={model} onChange={grok => onChange({ ...member, grok })} />}
         {member.provider === 'claude' && <ClaudeSettings devId="b8zryzq" value={member.claude || {}} model={model} onChange={claude => onChange({ ...member, claude })} />}
+        <label className="field">
+          <span className="field__label">Startup prompt (optional)</span>
+          <FormTextarea className="council__input council__prompt council__prompt--member" maxLength={50000}
+            aria-describedby={promptHintId} field={{ name: `council-prompt-${member.id}`, value: member.prompt ?? '',
+              onChange: event => onChange({ ...member, prompt: event.target.value }),
+            }} />
+          <span id={promptHintId} className="hint">Sent once at the start of each member session. Leave blank for no added prompt.</span>
+        </label>
         {provider?.error && <p className="hint">{provider.error} You can enter a model id directly.</p>}
       </div>
     </DevScope>
