@@ -5,6 +5,7 @@ const config = require('../config')
 const paths = require('./paths')
 const { readJson, readJsonAsync, writeJson, ensureDir } = require('./jsonFile')
 const fileLock = require('./fileLock')
+const visionStore = require('./visionStore')
 
 const SYSTEM_WORKSPACE_ID = 'w_system'
 const KANBAN_WORKSPACE_ID = 'w_kanban'
@@ -67,6 +68,7 @@ const createWorkspace = ({ name, cwd }, writeDir) => {
     createdAt: now,
     updatedAt: now,
   }
+  visionStore.initialize(id, writeDir)
   writeJson(paths.workspaceFile(id, writeDir), workspace)
   ensureDir(paths.sessionsDir(id, writeDir))
   return workspace
@@ -85,7 +87,10 @@ const createWorkspaceWithRetry = (args, workspaceId, writeDir = config.writeDir)
     if (receipt && JSON.stringify(receipt.request) !== JSON.stringify(request)) {
       throw Object.assign(new Error('retryKey was already used with different arguments'), { status: 409 })
     }
-    if (receipt?.result) return receipt.result
+    if (receipt?.result) {
+      visionStore.initialize(receipt.result.id, writeDir)
+      return receipt.result
+    }
     if (!receipt) {
       const cwd = resolveWorkspaceDir(args.name, args.cwd)
       const now = Date.now()
@@ -102,6 +107,7 @@ const createWorkspaceWithRetry = (args, workspaceId, writeDir = config.writeDir)
       throw Object.assign(new Error('Reserved workspace record changed'), { status: 409 })
     }
     ensureDir(paths.sessionsDir(workspace.id, writeDir))
+    visionStore.initialize(workspace.id, writeDir)
     if (!existing) writeJson(paths.workspaceFile(workspace.id, writeDir), workspace)
     receipt.result = existing || workspace
     writeJson(file, receipt)
@@ -129,6 +135,22 @@ const listWorkspaces = (writeDir) => {
   }
   workspaces.sort((a, b) => a.name.localeCompare(b.name) || b.createdAt - a.createdAt)
   return workspaces
+}
+
+const backfillWorkspaceDocuments = (writeDir = config.writeDir) => {
+  const counts = { workspaces: 0, skippedBuiltins: 0, documentsCreated: 0, documentsExisting: 0 }
+  // Include deleted user records so restoring a workspace needs no repair.
+  for (const workspace of listWorkspaces(writeDir)) {
+    if (workspace.builtin || [SYSTEM_WORKSPACE_ID, KANBAN_WORKSPACE_ID].includes(workspace.id)) {
+      counts.skippedBuiltins += 1
+      continue
+    }
+    const documents = visionStore.initialize(workspace.id, writeDir)
+    counts.workspaces += 1
+    counts.documentsCreated += documents.created
+    counts.documentsExisting += documents.existing
+  }
+  return counts
 }
 
 const loadWorkspaceAsync = (workspaceId, writeDir) =>
@@ -316,6 +338,7 @@ module.exports = {
   defaultNameForCwd,
   createWorkspace,
   createWorkspaceWithRetry,
+  backfillWorkspaceDocuments,
   loadWorkspace,
   loadWorkspaceAsync,
   listWorkspaces,

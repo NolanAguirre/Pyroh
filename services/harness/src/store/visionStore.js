@@ -42,8 +42,8 @@ const createVisionStore = () => {
     }
   }
 
-  const withWorkspace = (workspaceId, create, action) => {
-    const workspace = paths.visionWorkspaceDir(workspaceId)
+  const withWorkspace = (workspaceId, create, action, writeDir) => {
+    const workspace = paths.visionWorkspaceDir(workspaceId, writeDir)
     const root = path.dirname(path.dirname(workspace))
     const descriptors = []
     let lock
@@ -137,7 +137,7 @@ const createVisionStore = () => {
         // existing name. Rename provides atomic replacement for edits.
         try { fs.linkSync(temporary, target) }
         catch (err) {
-          if (err.code === 'EEXIST') throw error(409, 'Document already exists')
+          if (err.code === 'EEXIST') throw Object.assign(error(409, 'Document already exists'), { code: 'EEXIST' })
           throw err
         }
       } else {
@@ -150,6 +150,27 @@ const createVisionStore = () => {
     }
     return { document, revision: record.revision }
   }
+
+  const initialize = (workspaceId, writeDir) => withWorkspace(workspaceId, true, (storage) => {
+    const counts = { created: 0, existing: 0 }
+    for (const document of documents) {
+      // Preserve every existing entry, including corrupt files and dangling
+      // symlinks. Initialization never reads or replaces document contents.
+      if (fs.lstatSync(path.join(storage.directory, `${document}.json`), { throwIfNoEntry: false })) {
+        counts.existing += 1
+        continue
+      }
+      try {
+        save(storage, document, '', true)
+        counts.created += 1
+      } catch (err) {
+        // Exclusive publication also protects against writers outside our lock.
+        if (err.code !== 'EEXIST') throw err
+        counts.existing += 1
+      }
+    }
+    return counts
+  }, writeDir)
 
   const decodeCursor = (cursor, workspaceId, document) => {
     if (typeof cursor !== 'string' || !cursor || cursor.length > 2048 || /[^A-Za-z0-9_-]/.test(cursor)) {
@@ -228,7 +249,7 @@ const createVisionStore = () => {
     })
   }
 
-  return { discover, read, create, edit }
+  return { discover, read, create, edit, initialize }
 }
 
 module.exports = createVisionStore()
