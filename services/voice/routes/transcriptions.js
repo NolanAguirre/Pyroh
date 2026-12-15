@@ -1,6 +1,6 @@
 const express = require('express')
-const { Blob } = require('node:buffer')
 const config = require('../config')
+const { transcribe } = require('../providers/openaiTranscription')
 const { recordTranscription } = require('../usageStore')
 
 const createTranscriptionsRoute = () => {
@@ -69,51 +69,46 @@ const createTranscriptionsRoute = () => {
     timeout.unref()
 
     try {
-      const form = new FormData()
-      form.append('file', new Blob([req.body], { type: format.type }), `recording.${format.extension}`)
-      form.append('model', config.transcriptionModel)
-      const response = await fetch('https://api.openai.com/v1/audio/transcriptions', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${config.openaiApiKey}` },
-        body: form,
+      const { ok, status, transcript, quotaExceeded, modelNotFound } = await transcribe({
+        audio: req.body,
+        format,
+        model: config.transcriptionModel,
+        apiKey: config.openaiApiKey,
         signal: controller.signal,
-        redirect: 'error',
       })
-      const payload = await response.json().catch(() => null)
-      if (response.ok && typeof payload?.text === 'string') {
-        try { await recordTranscription(config.transcriptionModel, payload) }
+      if (transcript) {
+        try { await recordTranscription(config.transcriptionModel, transcript) }
         catch { process.stderr.write('Voice usage record could not be saved\n') }
       }
       if (req.aborted || res.destroyed) return
       if (timedOut) return res.status(504).json({ error: 'Transcription timed out. Try a shorter recording' })
-      if (!response.ok) {
-        if (response.status === 401) {
+      if (!ok) {
+        if (status === 401) {
           return res.status(503).json({ error: 'OpenAI rejected the transcription API key. Update OPENAI_API_KEY for services/voice and restart the service' })
         }
-        if (response.status === 403) {
+        if (status === 403) {
           return res.status(503).json({ error: 'OpenAI denied transcription access. Check the API key permissions and transcription model access' })
         }
-        if (response.status === 429) {
-          const quotaExceeded = payload?.error?.code === 'insufficient_quota' || payload?.error?.type === 'insufficient_quota'
+        if (status === 429) {
           return res.status(429).json({ error: quotaExceeded
             ? 'OpenAI transcription quota is exhausted. Check billing and usage limits for the API key project'
             : 'OpenAI transcription is rate limited. Try again shortly',
           })
         }
-        if (response.status === 404 || payload?.error?.code === 'model_not_found') {
+        if (status === 404 || modelNotFound) {
           return res.status(503).json({ error: 'The transcription model is unavailable. Check VOICE_TRANSCRIPTION_MODEL and model access for services/voice' })
         }
-        if (response.status === 413) return res.status(413).json({ error: 'OpenAI rejected the recording size. Try a shorter recording' })
-        if (response.status === 400 || response.status === 422) {
+        if (status === 413) return res.status(413).json({ error: 'OpenAI rejected the recording size. Try a shorter recording' })
+        if (status === 400 || status === 422) {
           return res.status(400).json({ error: 'OpenAI could not transcribe this recording. Record it again and check that VOICE_TRANSCRIPTION_MODEL supports file transcription' })
         }
         return res.status(502).json({ error: 'OpenAI transcription is unavailable. Try again shortly' })
       }
-      if (typeof payload?.text !== 'string') {
+      if (!transcript) {
         return res.status(502).json({ error: 'OpenAI returned an invalid transcription response' })
       }
       clearTimeout(timeout)
-      return res.json({ text: payload.text })
+      return res.json({ text: transcript.text })
     } catch {
       if (req.aborted || res.destroyed) return
       return res.status(timedOut ? 504 : 502).json({ error: timedOut
