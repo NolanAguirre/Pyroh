@@ -2,12 +2,12 @@ import { createServer } from 'node:http'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { claudeError } from './claude-process.js'
 
-export const createClaudeBridge = async ({ tools, execute, signal }) => {
+export const createClaudeBridge = async ({ tools, execute, signal, callLimit = 32 }) => {
   const token = randomBytes(32).toString('hex')
   const authorization = Buffer.from(`Bearer ${token}`)
   const catalog = new Map(tools.map(tool => [tool.name, tool]))
   const sockets = new Set()
-  const tasks = new Set()
+  const pending = new Map()
   let closed = false
   let calls = 0
   let requests = 0
@@ -62,6 +62,7 @@ export const createClaudeBridge = async ({ tools, execute, signal }) => {
       }
       const id = message.id
       if (id === undefined) {
+        if (message.method === 'notifications/cancelled') pending.get(message.params?.requestId)?.abort()
         respond(response, 202)
         return
       }
@@ -95,17 +96,26 @@ export const createClaudeBridge = async ({ tools, execute, signal }) => {
         reject(-32602, 'Tool or arguments not allowed')
         return
       }
-      if (calls >= 32) {
+      if (pending.has(id)) {
+        reject(-32600, 'Duplicate request ID')
+        return
+      }
+      if (calls >= callLimit) {
         reply({ isError: true, content: [{ type: 'text', text: 'Tool call limit reached' }] })
         return
       }
+      if (closed || response.destroyed || signal?.aborted) return
       calls += 1
+      const controller = new AbortController()
+      const callSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal
+      const cancel = () => controller.abort()
+      pending.set(id, controller)
+      response.once('close', cancel)
       const task = queue.then(async () => {
-        if (closed || signal?.aborted) throw claudeError('Claude request cancelled', 'aborted', 499)
-        return execute(name, args)
+        if (closed || callSignal.aborted) throw claudeError('Claude request cancelled', 'aborted', 499)
+        return execute(name, args, callSignal)
       })
       queue = task.catch(() => {})
-      tasks.add(task)
       try {
         const result = await task
         const text = typeof result === 'string' ? result : JSON.stringify(result)
@@ -117,7 +127,8 @@ export const createClaudeBridge = async ({ tools, execute, signal }) => {
       } catch {
         reply({ isError: true, content: [{ type: 'text', text: 'Scoped tool execution failed' }] })
       } finally {
-        tasks.delete(task)
+        response.off('close', cancel)
+        pending.delete(id)
       }
     } finally {
       requests -= 1
@@ -126,7 +137,9 @@ export const createClaudeBridge = async ({ tools, execute, signal }) => {
   const server = createServer((request, response) => {
     handle(request, response).catch(() => respond(response, 500, { error: 'Request failed' }))
   })
+  // Limit incoming request bodies only. Tool execution uses the turn deadline.
   server.requestTimeout = 15000
+  server.timeout = 0
   server.headersTimeout = 10000
   server.keepAliveTimeout = 1000
   server.maxHeadersCount = 32
@@ -144,15 +157,16 @@ export const createClaudeBridge = async ({ tools, execute, signal }) => {
       resolve()
     })
   })
-  server.on('error', () => {
+  const cancelPending = () => {
     closed = true
+    for (const controller of pending.values()) controller.abort()
     for (const socket of sockets) socket.destroy()
-  })
+  }
+  server.on('error', cancelPending)
   const close = async () => {
-    closed = true
-    for (const socket of sockets) socket.destroy()
+    cancelPending()
     await new Promise(resolve => server.close(resolve))
-    await Promise.allSettled([...tasks])
+    await queue
   }
   return {
     config: { mcpServers: { app: { type: 'http', url: `http://127.0.0.1:${port}/mcp`, headers: { Authorization: `Bearer ${token}` } } } },

@@ -46,6 +46,34 @@ export const publicConversation = row => {
     replay_limitations: state.replay_limitations
   }
 }
+const publicActivity = (activity, active) => (activity || []).map(item => {
+  if (active || item.status !== 'running') return item
+  const error = item.name === 'fetch' ? 'The web fetch was interrupted.' : 'The operation was interrupted. Read the file before retrying a write.'
+  return { ...item, status: 'interrupted', result: { ok: false, error } }
+})
+
+// A recovered turn can still have running child records from its last snapshot.
+const childTranscripts = row => (row.provider_response?.subagents || []).map(child => {
+  const interrupted = child.status === 'running' && row.status !== 'streaming'
+  const status = interrupted ? 'interrupted' : child.status
+  return {
+    id: child.id,
+    call_id: child.call_id,
+    task: child.task,
+    mode: child.mode,
+    provider: child.provider,
+    model: child.model,
+    status,
+    content: child.content,
+    tool_activity: publicActivity(child.tool_activity, status === 'running'),
+    usage: child.usage,
+    started_at: child.started_at,
+    completed_at: interrupted ? row.updated_at : child.completed_at,
+    error: interrupted ? 'The file task was interrupted. Check saved changes before retrying.' : child.error,
+    truncated: child.truncated
+  }
+})
+
 export const publicMessage = row => ({
   id: row.id,
   reference_id: messageReference(row.id),
@@ -54,9 +82,7 @@ export const publicMessage = row => ({
   attachments: ['user', 'assistant'].includes(row.role) ? (row.provider_response?.attachments || []).map(({ id, filename, size, mime, kind }) => ({ id, filename, size, mime, kind })) : [],
   status: row.status,
   created_at: row.created_at,
-  tool_activity: (row.provider_response?.tool_activity || []).map(item => item.status === 'running' && row.status !== 'streaming'
-    ? { ...item, status: 'interrupted', result: { ok: false, error: item.name === 'fetch' ? 'The web fetch was interrupted.' : 'The operation was interrupted. Read the file before retrying a write.' } }
-    : item),
+  tool_activity: publicActivity(row.provider_response?.tool_activity, row.status === 'streaming'),
   ...(row.error ? { error: row.error } : {})
 })
 
@@ -164,7 +190,10 @@ export const createConversations = (pool, workspaces) => {
   const detail = async (accountId, id) => {
     const conversation = await get(accountId, id)
     const history = await messages(id)
-    return { conversation: publicConversation({ ...conversation, provider_state: conversationState(conversation, history) }), messages: history.map(publicMessage) }
+    return {
+      conversation: publicConversation({ ...conversation, provider_state: conversationState(conversation, history) }),
+      messages: history.map(row => ({ ...publicMessage(row), subagents: childTranscripts(row) }))
+    }
   }
   const exported = async (accountId, id) => {
     const conversation = await get(accountId, id)

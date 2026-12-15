@@ -1021,6 +1021,11 @@ select:focus,
   gap: 0.55rem;
 }
 
+.chatgpt__toolbar .chatgpt__tabs {
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+
 .chatgpt__control-label {
   color: var(--text-muted);
   font-size: 0.75rem;
@@ -1468,6 +1473,7 @@ select:focus,
 .tool-activity__meta {
   color: var(--text-muted);
   font-size: 0.75rem;
+  overflow-wrap: anywhere;
 }
 
 .tool-activity__error {

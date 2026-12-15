@@ -11,6 +11,6 @@ export const toolArguments = args => ({
 })
 
 export const toolResultMetadata = result => {
-  const { content, results, ...metadata } = result
+  const { content, report, results, ...metadata } = result
   return { ...metadata, ...(Array.isArray(results) ? { results: results.map(toolResultMetadata) } : {}) }
 }

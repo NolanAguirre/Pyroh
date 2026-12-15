@@ -1,9 +1,7 @@
 import { randomUUID, createHash } from 'node:crypto'
 import { mkdtemp, writeFile, rm } from 'node:fs/promises'
 import path from 'node:path'
-import { fileTools, fileInstructions } from './files.js'
-import { web, webTools, webInstructions } from './web.js'
-import { chatTools, chatInstructions } from './chats.js'
+import { createTurnTools } from './turn-tools.js'
 import { createClaudeAccounts } from './claude-accounts.js'
 import { createClaudeModels } from './claude-models.js'
 import { createClaudeBridge } from './claude-bridge.js'
@@ -11,7 +9,6 @@ import { claudeError, runClaudeProcess } from './claude-process.js'
 import { prepareClaudeInput, claudeReplayInstructions, claudeAssistantOutput, claudeToolName } from './claude-history.js'
 import { toolArguments, toolResultMetadata } from './tool-activity.js'
 import { createClaudeContextUsage, normalizeClaudeUsage } from './claude-usage.js'
-import { applyStoryInstructions } from './story-instructions.js'
 
 const canonicalArguments = value => {
   if (Array.isArray(value)) return value.map(canonicalArguments)
@@ -54,7 +51,7 @@ export const createClaude = ({ config, files }) => {
   const modelMetadata = catalog.modelMetadata
   const loginInstructions = async accountId => (await accounts.prepare(accountId)).login
 
-  const run = async ({ model, input, signal, accountId, workspaceId = null, chatReader, filesEnabled = false, instructions = null, reasoningEffort = null, onDelta, onText, onState, onTool }) => {
+  const run = async ({ model, input, signal, accountId, workspaceId = null, chatReader, filesEnabled = false, spawn, childMode, instructions = null, reasoningEffort = null, onDelta, onText, onState, onTool }) => {
     if (disconnecting.has(accountId)) throw claudeError('Claude is disconnecting.', 'claude_disconnecting', 409)
     if (typeof model !== 'string' || !model.startsWith('claude:')) throw claudeError('Choose an available Claude model', 'claude_invalid_model', 400)
     if (reasoningEffort && !['low', 'medium', 'high', 'xhigh'].includes(reasoningEffort)) throw claudeError('Choose a supported Claude reasoning effort', 'claude_invalid_effort', 400)
@@ -63,6 +60,8 @@ export const createClaude = ({ config, files }) => {
     // Validate all history and attachments before authentication probes or tools.
     const payload = prepareClaudeInput(input)
     if (signal?.aborted) throw claudeError('Claude request cancelled', 'aborted', 499)
+    const turn = createTurnTools({ files, accountId, workspaceId, chatReader, filesEnabled, instructions, spawn, childMode })
+    const { allowed } = turn
     const controller = new AbortController()
     if (!running.has(accountId)) running.set(accountId, new Set())
     running.get(accountId).add(controller)
@@ -70,18 +69,16 @@ export const createClaude = ({ config, files }) => {
     signal?.addEventListener('abort', abort, { once: true })
     if (signal?.aborted) abort()
     const runId = `claude_${randomUUID()}`
-    const definitions = [...(filesEnabled ? fileTools : []), ...webTools, ...chatTools]
-    const allowed = new Set(definitions.map(tool => tool.name))
-    const sharedInstructions = [filesEnabled ? fileInstructions : null, webInstructions, chatInstructions].filter(Boolean).reduce((value, instruction) => value.includes(instruction) ? value : [value, instruction].filter(Boolean).join('\n\n'), applyStoryInstructions(instructions))
-    const currentInstructions = [claudeReplayInstructions, sharedInstructions].filter(Boolean).join('\n\n')
+    const inputInstructions = childMode ? 'The JSON conversation contains your assigned task. Use only the provided workspace file tools.' : claudeReplayInstructions
+    const currentInstructions = [inputInstructions, turn.instructions].join('\n\n')
     const requestContext = {
       model,
       reasoning: reasoningEffort ? { effort: reasoningEffort } : null,
       mode: 'replay',
       previous_response_id: null,
-      instructions: sharedInstructions,
+      instructions: turn.instructions,
       files_enabled: Boolean(filesEnabled),
-      tools: definitions
+      tools: turn.tools
     }
     const contextOutput = []
     const activity = []
@@ -100,7 +97,6 @@ export const createClaude = ({ config, files }) => {
     let terminal = null
     let bridge
     let directory
-    let session
     let snapshotQueue = Promise.resolve()
     const update = () => {
       const snapshot = structuredClone({
@@ -156,7 +152,7 @@ export const createClaude = ({ config, files }) => {
       const key = signature(name, args)
       let record = records.find(item => item.key === key && (nativeId ? !item.nativeId : !item.started && !item.result))
       if (!record) {
-        if (records.length >= 32) throw claudeError('Claude tool call limit reached', 'tool_call_limit')
+        if (records.length >= turn.callLimit) throw claudeError('Claude tool call limit reached', 'tool_call_limit')
         const callId = `claude_call_${randomUUID()}`
         const call = { type: 'function_call', call_id: callId, name, arguments: JSON.stringify(args) }
         const item = {
@@ -184,19 +180,16 @@ export const createClaude = ({ config, files }) => {
       record.item.result = toolResultMetadata(result)
       await notifyTool(record)
     }
-    const execute = async (name, args) => {
+    const execute = async (name, args, callSignal) => {
       const record = callRecord(name, args)
       record.started = true
       await notifyTool(record)
       try {
-        controller.signal.throwIfAborted()
-        const result = name === 'read_chat' ? await chatReader.execute(args, controller.signal)
-          : name === 'fetch' ? await web.execute(name, args, controller.signal)
-            : await session.execute(name, args, controller.signal)
-        await saveResult(record, result)
+        const result = await turn.execute({ name, callId: record.call.call_id, args, signal: callSignal })
+        await saveResult(record, result, callSignal.aborted)
         return result
       } catch (error) {
-        const interrupted = controller.signal.aborted
+        const interrupted = callSignal.aborted
         const result = { ok: false, error: interrupted ? 'The operation was interrupted. Read the file before retrying a write.' : 'The scoped tool could not complete this operation.' }
         await saveResult(record, result, interrupted)
         if (interrupted) throw claudeError('Claude request cancelled', 'aborted', 499)
@@ -285,10 +278,10 @@ export const createClaude = ({ config, files }) => {
       const effectiveEffort = selectedModel.supports_reasoning_effort ? reasoningEffort : null
       requestContext.reasoning = effectiveEffort ? { effort: effectiveEffort } : null
       controller.signal.throwIfAborted()
-      session = filesEnabled ? files.createSession(accountId, workspaceId) : null
       directory = await mkdtemp(path.join(connection.account.cwd, 'turn-'))
       bridge = await createClaudeBridge({
-        tools: definitions.map(tool => ({ name: tool.name, description: tool.description, inputSchema: tool.parameters })),
+        tools: turn.tools.map(tool => ({ name: tool.name, description: tool.description, inputSchema: tool.parameters })),
+        callLimit: turn.callLimit,
         execute,
         signal: controller.signal
       })
@@ -305,12 +298,14 @@ export const createClaude = ({ config, files }) => {
         '--allowedTools', bridge.allowedTools.join(','),
         '--permission-mode', 'dontAsk', '--permission-prompts', 'none',
         '--no-session-persistence', '--disable-slash-commands', '--no-chrome',
-        '--max-turns', '30',
+        '--max-turns', String(turn.roundLimit),
         '--system-prompt-file', instructionsPath,
         ...(effectiveEffort ? ['--effort', effectiveEffort] : [])
       ]
       await update()
-      const result = await runClaudeProcess({ command: connection.account.command, env: connection.account.env, cwd: directory, args, input: payload, signal: controller.signal, onMessage })
+      // Queued MCP calls can each include a 120s child. Keep the CLI's turn deadline.
+      const env = allowed.has('spawn_subagent') ? { ...connection.account.env, MCP_TOOL_TIMEOUT: '600000' } : connection.account.env
+      const result = await runClaudeProcess({ command: connection.account.command, env, cwd: directory, args, input: payload, signal: controller.signal, onMessage })
       if (result.code !== 0 || !terminal) throw claudeError('Claude ended without a completed response. Check the native login and CLI version', 'claude_stream_interrupted')
       if (terminal.isError || terminal.subtype !== 'success' || terminal.denied) throw claudeError('Claude could not complete this response. Check tool activity and subscription limits before retrying', 'claude_response_failed')
       if (records.some(record => !record.result)) throw claudeError('Claude ended with an unfinished tool call', 'claude_stream_interrupted')
@@ -322,6 +317,9 @@ export const createClaude = ({ config, files }) => {
     } catch (error) {
       const cancelled = controller.signal.aborted || signal?.aborted
       controller.abort()
+      // Drain running tools before recording any missing results as interrupted.
+      await bridge?.close()
+      bridge = null
       state = cancelled ? 'interrupted' : 'failed'
       contextUsage.finish(state)
       for (const record of records) {

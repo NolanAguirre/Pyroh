@@ -14,6 +14,7 @@ import Transcript from '../common/Transcript.jsx'
 import { DownloadIcon, PinIcon, RestoreIcon, TrashIcon } from '../common/ConversationIcons.jsx'
 import CacheTimer from './CacheTimer.jsx'
 import ChatMetrics from './ChatMetrics.jsx'
+import ChatSubagents from './ChatSubagents.jsx'
 import ContextSpend from './ContextSpend.jsx'
 import ForkConversation from './ForkConversation.jsx'
 import RenameConversation from '../common/RenameConversation.jsx'
@@ -303,6 +304,7 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
   const chooseTurnSettings = value => {
     saveTurnSelection(turnSelectionKey, { model: activeModel, reasoningEffort: activeReasoningEffort, ...value })
   }
+  const subagents = messages.flatMap(message => message.subagents ?? [])
   const turnStatus = messages.find(message => message.role === 'assistant' && ['pending', 'streaming'].includes(message.status))?.status
   const turnBusy = Boolean(turnStatus)
   const turnUnconfirmed = unconfirmedTurns.includes(conversation?.id)
@@ -1169,12 +1171,15 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
               <DevScope id="p5q26vw" state={{ model: activeModel, filesEnabled }}>
                 <div className="row chatgpt__toolbar">
                   <DevScope id="qbu5tya" state={{ view }}>
-                    <nav className="row chatgpt__tabs" role="tablist">
+                    <nav className="row chatgpt__tabs" role="tablist" aria-label="Conversation views">
                       <DevScope id="be982y3" state={{ tabId: 'chat', active: view === 'chat' }}>
                         <Button type="button" role="tab" aria-selected={view === 'chat'} variant={view === 'chat' ? 'secondary' : 'ghost'} size="sm" onClick={() => setView('chat')}>Chat</Button>
                       </DevScope>
                       <DevScope id="8kv3vza" state={{ tabId: 'metrics', active: view === 'metrics' }}>
                         <Button type="button" role="tab" aria-selected={view === 'metrics'} variant={view === 'metrics' ? 'secondary' : 'ghost'} size="sm" onClick={() => setView('metrics')}>Metrics</Button>
+                      </DevScope>
+                      <DevScope id="f7m2vqs" state={{ tabId: 'subagents', active: view === 'subagents' }}>
+                        <Button type="button" role="tab" aria-selected={view === 'subagents'} variant={view === 'subagents' ? 'secondary' : 'ghost'} size="sm" onClick={() => setView('subagents')}>Subagents ({subagents.length})</Button>
                       </DevScope>
                     </nav>
                   </DevScope>
@@ -1269,6 +1274,14 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
               <div className="chatgpt__metrics-pane">
                 {conversation ? <ChatMetrics metrics={metrics?.conversationId === conversation.id ? metrics : null} loading={metricsLoading} error={metricsError} /> : <p className="chatgpt__hint">Select a chat to see its context and token usage.</p>}
               </div>
+            ) : view === 'subagents' ? (
+              <ChatSubagents
+                key={conversation?.id}
+                subagents={subagents}
+                accountId={accountId}
+                workspaceId={conversation ? conversation.workspace_id : workspaceId}
+                conversationId={conversation?.id}
+              />
             ) : <Transcript
               accountId={accountId}
               workspaceId={conversation ? conversation.workspace_id : workspaceId}

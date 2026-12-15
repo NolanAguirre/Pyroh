@@ -1,12 +1,7 @@
 import { failure, providerFailure } from './errors.js'
-import { fileTools, fileInstructions } from './files.js'
-import { web, webTools, webInstructions } from './web.js'
-import { chatTools, chatInstructions } from './chats.js'
+import { createTurnTools } from './turn-tools.js'
 import { toolArguments, toolResultMetadata } from './tool-activity.js'
-import { applyStoryInstructions } from './story-instructions.js'
 
-const ROUND_LIMIT = 30
-const CALL_LIMIT = 32
 const INPUT_LIMIT = 36 * 1024 * 1024
 
 const addUsage = (total, value) => {
@@ -19,21 +14,20 @@ const addUsage = (total, value) => {
 }
 
 export const createResponses = (provider, files) => {
-  const run = async ({ token, model, input, signal, accountId, workspaceId, chatReader, filesEnabled, instructions = null, reasoningEffort = null, onDelta, onText, onState, onTool }) => {
-    const session = filesEnabled ? files.createSession(accountId, workspaceId) : null
+  const run = async ({ token, model, input, signal, accountId, workspaceId, chatReader, filesEnabled, spawn, childMode, instructions = null, reasoningEffort = null, onDelta, onText, onState, onTool }) => {
+    const turn = createTurnTools({ files, accountId, workspaceId, chatReader, filesEnabled, instructions, spawn, childMode })
     const activity = []
     const rounds = []
     const seenCalls = new Set()
     const contextOutput = []
-    const currentInstructions = [filesEnabled ? fileInstructions : null, webInstructions, chatInstructions].filter(Boolean).reduce((value, instruction) => value.includes(instruction) ? value : [value, instruction].filter(Boolean).join('\n\n'), applyStoryInstructions(instructions))
     const requestContext = {
       model,
       reasoning: reasoningEffort ? { effort: reasoningEffort } : null,
       mode: 'replay',
       previous_response_id: null,
-      instructions: currentInstructions,
+      instructions: turn.instructions,
       // Persisted definitions are historical context, not the current tool registry.
-      tools: [...(filesEnabled ? fileTools : []), ...webTools, ...chatTools],
+      tools: turn.tools,
       files_enabled: filesEnabled
     }
     let usage = null
@@ -44,7 +38,7 @@ export const createResponses = (provider, files) => {
     const update = async () => onState({ raw: snapshot(), usage, status })
 
     try {
-      for (const round of Array.from({ length: ROUND_LIMIT + 1 }, (_, index) => index)) {
+      for (const round of Array.from({ length: turn.roundLimit + 1 }, (_, index) => index)) {
         signal.throwIfAborted()
         status = 'interrupted'
         let terminal
@@ -56,7 +50,7 @@ export const createResponses = (provider, files) => {
           include: ['reasoning.encrypted_content'],
           tools: requestContext.tools,
           parallel_tool_calls: false,
-          ...(continuedEmptyResponse || round === ROUND_LIMIT || seenCalls.size >= CALL_LIMIT ? { tool_choice: 'none' } : {})
+          ...(continuedEmptyResponse || round === turn.roundLimit || seenCalls.size >= turn.callLimit ? { tool_choice: 'none' } : {})
         }
         if (requestContext.reasoning) options.reasoning = { ...requestContext.reasoning }
         const body = await provider.open(token, requestContext.model, input, signal, options)
@@ -100,7 +94,7 @@ export const createResponses = (provider, files) => {
         const calls = terminal.output.filter(item => item.type === 'function_call')
         if (!calls.length) {
           if (!roundText.trim()) {
-            if (continuedEmptyResponse || round === ROUND_LIMIT) {
+            if (continuedEmptyResponse || round === turn.roundLimit) {
               status = 'failed'
               throw failure(502, 'OpenAI returned no visible reply. Review any tool activity before retrying.', 'empty_response')
             }
@@ -118,7 +112,7 @@ export const createResponses = (provider, files) => {
           await update()
           return
         }
-        if (continuedEmptyResponse || round === ROUND_LIMIT || seenCalls.size + calls.length > CALL_LIMIT) throw failure(502, 'The tool call limit was reached. Send another message to continue.', 'tool_call_limit')
+        if (continuedEmptyResponse || round === turn.roundLimit || seenCalls.size + calls.length > turn.callLimit) throw failure(502, 'The tool call limit was reached. Send another message to continue.', 'tool_call_limit')
         for (const call of calls) {
           if (!call.call_id || typeof call.call_id !== 'string' || seenCalls.has(call.call_id) || typeof call.name !== 'string' || typeof call.arguments !== 'string' || (call.status && call.status !== 'completed')) throw failure(502, 'OpenAI returned an invalid or duplicate tool call', 'invalid_tool_call')
           seenCalls.add(call.call_id)
@@ -141,11 +135,7 @@ export const createResponses = (provider, files) => {
           activity.push(item)
           await update()
           await onTool(item)
-          const available = requestContext.tools.some(tool => tool.name === call.name)
-          const result = !available ? { ok: false, error: 'This tool is not available in this turn.' }
-            : call.name === 'read_chat' ? await chatReader.execute(args, signal)
-            : webTools.some(tool => tool.name === call.name) ? await web.execute(call.name, args, signal)
-              : await session.execute(call.name, args, signal)
+          const result = await turn.execute({ name: call.name, callId: call.call_id, args, signal })
           item.status = result.ok ? 'completed' : 'failed'
           item.result = toolResultMetadata(result)
           await update()

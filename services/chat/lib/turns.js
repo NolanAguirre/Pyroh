@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { failure, logUnexpectedError, publicError } from './errors.js'
 import { conversationState, publicConversation, publicMessage, REASONING_EFFORTS } from './conversations.js'
 import { createResponses } from './responses.js'
+import { createSubagents } from './subagents.js'
 import { createChatReader } from './chats.js'
 import { createTurnQueue } from './turnQueue.js'
 import { isClaudeModel } from './modelCatalog.js'
@@ -61,6 +62,8 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
     let assistant
     let partial = ''
     let raw = null
+    let subagents
+    let saving = Promise.resolve()
     let usage = null
     let lastPersisted = 0
     let lastLength = 0
@@ -68,13 +71,20 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
     let timeout
     let transactionOpen = false
     const providerState = job.settings.providerState
-    const persistPartial = async force => {
+    const snapshot = () => subagents?.records.length ? { ...raw, subagents: subagents.records } : raw
+    const savePartial = async force => {
       if (!assistant || (!force && Date.now() - lastPersisted < 750 && partial.length - lastLength < 4096)) return
-      await connection.query("UPDATE chatgpt.messages SET content = $2, provider_response = $3, usage = $4, updated_at = NOW() WHERE id = $1 AND status = 'streaming'", [assistant.id, partial, raw, usage])
+      await connection.query("UPDATE chatgpt.messages SET content = $2, provider_response = $3, usage = $4, updated_at = NOW() WHERE id = $1 AND status = 'streaming'", [assistant.id, partial, snapshot(), usage])
       lastPersisted = Date.now()
       lastLength = partial.length
     }
+    const persistPartial = force => {
+      const next = saving.then(() => savePartial(force))
+      saving = next.catch(() => {})
+      return next
+    }
     const finalize = async (status, error) => {
+      await saving
       const context = raw?.request_context
       const rounds = raw?.tool_rounds || []
       const activity = rounds.findLast(round => round.usage)
@@ -86,7 +96,7 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
       }
       transactionOpen = true
       await connection.query('BEGIN')
-      await connection.query('UPDATE chatgpt.messages SET content = $2, status = $3, error = $4, provider_response = $5, usage = $6, updated_at = NOW() WHERE id = $1', [assistant.id, partial, status, error || null, raw, usage])
+      await connection.query('UPDATE chatgpt.messages SET content = $2, status = $3, error = $4, provider_response = $5, usage = $6, updated_at = NOW() WHERE id = $1', [assistant.id, partial, status, error || null, snapshot(), usage])
       await connection.query("UPDATE chatgpt.conversations SET provider_state = COALESCE(provider_state, '{}'::JSONB) || $2::JSONB, updated_at = NOW() WHERE id = $1", [id, state])
       await connection.query('COMMIT')
       transactionOpen = false
@@ -134,17 +144,26 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
       const input = await attachments.input(account.id, id, replay, job.settings.model)
       controller.signal.throwIfAborted()
       await connection.query("UPDATE chatgpt.messages SET status = 'streaming', updated_at = NOW() WHERE id = $1 AND status = 'pending'", [assistant.id])
-      await (useClaude ? claude : responses).run({
+      const engine = useClaude ? claude : responses
+      const providerName = useClaude ? 'claude' : 'openai'
+      const options = {
         token,
         model: job.settings.model,
-        input,
         signal: controller.signal,
         accountId: account.id,
         workspaceId: job.settings.workspaceId,
-        chatReader: createChatReader({ conversations, accountId: account.id, workspaceId: job.settings.workspaceId, conversationId: id }),
         filesEnabled: job.settings.filesEnabled,
         instructions: providerState.instructions,
-        reasoningEffort: job.settings.reasoningEffort,
+        reasoningEffort: job.settings.reasoningEffort
+      }
+      if (options.filesEnabled) {
+        subagents = createSubagents({ run: engine.run, options, provider: providerName, userRequest: user.content, persist: persistPartial })
+      }
+      await engine.run({
+        ...options,
+        input,
+        spawn: subagents?.spawn,
+        chatReader: createChatReader({ conversations, accountId: account.id, workspaceId: job.settings.workspaceId, conversationId: id }),
         onDelta: async delta => {
           partial += delta
           await persistPartial(false)
@@ -154,7 +173,7 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
           await persistPartial(true)
         },
         onState: async state => {
-          raw = { ...state.raw, provider: useClaude ? 'claude' : 'openai', model: job.settings.model }
+          raw = { ...state.raw, provider: providerName, model: job.settings.model }
           usage = state.usage
           terminalStatus = state.status
           await persistPartial(true)

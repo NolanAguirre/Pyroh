@@ -42,7 +42,7 @@ const requestsFor = message => {
   return requests
 }
 
-const usageFor = message => {
+const parentUsageFor = message => {
   const raw = object(message.provider_response)
   // Claude's terminal result already includes all internal requests, once.
   if (raw.usage_scope === 'turn') return normalizeUsage(message.usage ?? raw.usage)
@@ -54,6 +54,12 @@ const usageFor = message => {
     return sumUsage(usages)
   }
   return normalizeUsage(message.usage ?? raw.usage)
+}
+
+// Child requests count toward usage but have their own context windows.
+const usageFor = message => {
+  const children = message.provider_response?.subagents || []
+  return sumUsage([parentUsageFor(message), ...children.map(child => normalizeUsage(child.usage))])
 }
 
 const contextRequestsFor = message => {
@@ -155,6 +161,12 @@ export const createUsage = (pool, { getInheritance, getModelMetadata } = {}) => 
           'created_at', p.raw->'created_at', 'completed_at', p.raw->'completed_at',
           'context_window', p.raw->'context_window', 'usage', p.raw->'usage',
           'usage_scope', COALESCE(m.provider_response->'usage_scope', p.raw->'usage_scope'),
+          'subagents', (
+            SELECT JSONB_AGG(JSONB_BUILD_OBJECT('usage', child.value->'usage'))
+            FROM JSONB_ARRAY_ELEMENTS(CASE
+              WHEN JSONB_TYPEOF(m.provider_response->'subagents') = 'array' THEN m.provider_response->'subagents'
+              ELSE '[]'::JSONB END) AS child(value)
+          ),
           'tool_rounds', (
             SELECT JSONB_AGG(JSONB_BUILD_OBJECT(
               'id', r.value->'id', 'status', r.value->'status', 'model', r.value->'model',
