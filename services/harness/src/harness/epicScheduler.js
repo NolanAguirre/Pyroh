@@ -7,7 +7,7 @@ const plans = require('./epicPlan')
 const worker = require('./epicWorker')
 
 const fail = (message, status = 409) => { throw Object.assign(new Error(message), { status }) }
-const active = job => ['launching', 'running'].includes(job.state)
+const { active, competing, historyFor } = require('./epicContinuation')
 const included = execution => execution.plan.tickets.filter(ticket => ticket.disposition === 'included')
 const save = execution => executions.save(execution)
 const canonicalCwd = cwd => fs.realpathSync(cwd)
@@ -28,36 +28,17 @@ const prepare = async (sessionId, runId, ready) => {
     const run = sessions.loadRun(sessionId, runId, config.writeDir)
     if (!source || !run || run.mode !== 'epic' || source.epicJob || source.parentRunId || source.stopRequestedAt ||
         (run.endedAt && run.status !== 'completed')) fail('Epic preparation requires its original successful preparation run')
-    const history = executions.list().filter(item => item.ready.boardId === ready.boardId && item.ready.epicId === ready.epicId)
-    const competing = history.find(item =>
-      (Object.values(item.jobs).some(active) || ['staged', 'running', 'paused'].includes(item.state)))
-    if (competing) fail(`Epic already has execution ${competing.id}. Pause points must be resumed on that execution.`)
-    const prepared = await board().readPreparation(source, ready)
+    const history = historyFor(ready.epicId, null, ready.boardId)
+    const busy = history.find(competing)
+    if (busy) fail(`Epic already has execution ${busy.id}. Pause points must be resumed on that execution.`)
+    const prepared = await board().readPreparation(source, ready, history)
     for (const ticket of prepared.plan.tickets) worker.ownership(source.cwd, ticket)
     const execution = {
       version: 1, id: ready.preparationCommentId, workspaceId: source.workspaceId, cwd: canonicalCwd(source.cwd),
       sourceSessionId: sessionId, sourceRunId: runId, ready, plan: prepared.plan, snapshot: prepared.snapshot,
       target: require('./Harness').resolveNewChatTarget(source, { mode: 'agent' }),
       state: 'staged', createdAt: Date.now(), acknowledgedPauses: [], boardReceipts: {},
-      jobs: Object.fromEntries(prepared.plan.tickets.map(ticket => [ticket.id, {
-        state: ticket.disposition === 'included' ? 'pending' : ticket.disposition,
-        attempts: [], reason: ticket.reason, handoff: ticket.disposition === 'completed'
-          ? { summary: ticket.handoff, prepared: true } : null,
-      }])),
-    }
-    for (const ticket of included(execution)) {
-      const previous = history.map(item => item.jobs[ticket.id]).filter(Boolean)
-        .sort((left, right) => right.attempts.length - left.attempts.length)[0]
-      if (previous?.attempts.length) execution.jobs[ticket.id].attempts = previous.attempts
-      const legacy = prepared.history[ticket.id]
-      while (execution.jobs[ticket.id].attempts.length < legacy.attempts) {
-        execution.jobs[ticket.id].attempts.push({ number: execution.jobs[ticket.id].attempts.length + 1,
-          executionId: 'legacy', settledAt: Date.now(), reason: 'Earlier worker attempt', handoff: { summary: legacy.partial } })
-      }
-      if (execution.jobs[ticket.id].attempts.length >= 2) {
-        execution.jobs[ticket.id].state = 'blocked'
-        execution.jobs[ticket.id].reason = 'Both permitted ticket attempts were used in an earlier execution.'
-      }
+      jobs: prepared.jobs,
     }
     save(execution)
     sessions.updateRun(sessionId, runId, { epicExecutionId: execution.id }, config.writeDir)
@@ -154,8 +135,13 @@ const reconcile = execution => {
   }
 }
 
+const missingHandoffs = (execution, ticket) => ticket.dependencies.filter(id => {
+  const job = execution.jobs[id]
+  return job.state === 'completed' && !(job.handoff?.handoff || job.handoff?.summary)?.trim()
+})
+
 const eligible = execution => included(execution).filter(ticket => ['pending', 'launching'].includes(execution.jobs[ticket.id].state) &&
-  ticket.dependencies.every(id => execution.jobs[id].state === 'completed'))
+  ticket.dependencies.every(id => execution.jobs[id].state === 'completed') && !missingHandoffs(execution, ticket).length)
 
 const finishState = execution => {
   if (execution.state !== 'running') return
@@ -165,9 +151,11 @@ const finishState = execution => {
     for (const ticket of included(execution)) {
       const job = execution.jobs[ticket.id]
       const blockers = ticket.dependencies.filter(id => ['failed', 'blocked', 'paused', 'excluded'].includes(execution.jobs[id].state))
-      if (job.state === 'pending' && blockers.length) {
+      const missing = missingHandoffs(execution, ticket)
+      if (job.state === 'pending' && (blockers.length || missing.length)) {
         job.state = 'blocked'
-        job.reason = `Unfinished dependencies: ${blockers.join(', ')}`
+        job.reason = missing.length ? `Recover completion handoffs before continuing: ${missing.join(', ')}`
+          : `Unfinished dependencies: ${blockers.join(', ')}`
         changed = true
       }
     }
@@ -272,8 +260,20 @@ const tick = async (execution, all) => {
         item.execution.plan.pauseAfter.includes(item.ticket.id) || execution.plan.pauseAfter.includes(ticket.id)))) continue
     execution.reason = null
     const job = execution.jobs[ticket.id]
-    if (job.state === 'pending') reserve(execution, ticket)
-    await board().project(execution)
+    try {
+      // Earlier launches in this batch may have taken time. Check each card
+      // both before reserving it and after publishing its worker intent.
+      await board().assertLaunch(execution, ticket)
+      if (job.state === 'pending') reserve(execution, ticket)
+      await board().project(execution)
+      if (job.state === 'launching') await board().assertLaunch(execution, ticket)
+    } catch (error) {
+      if (!error.stale) throw error
+      execution.state = 'paused'
+      execution.pause = { key: 'stale', reason: error.message }
+      save(execution)
+      return
+    }
     if (job.state === 'launching') {
       try { worker.launch(execution, ticket, job, () => save(execution)) }
       catch (error) {

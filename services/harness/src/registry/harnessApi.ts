@@ -157,6 +157,7 @@ export const makeHarnessApi = (workspace: Workspace, source?: Session): HarnessA
       },
     },
     epics: {
+      continuation: epicId => require('../harness/epicContinuation').contextFor(workspace.id, epicId),
       prepare: (sessionId, runId, ready) => {
         loadSession(sessionId)
         return require('../harness/epicScheduler').prepare(sessionId, runId, ready)

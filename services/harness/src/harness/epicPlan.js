@@ -41,6 +41,15 @@ const parse = (body, ready) => {
     text(ticket.description, 'ticket description', false)
     text(ticket.reason, 'inclusion reason', ticket.disposition !== 'included')
     text(ticket.handoff, 'prepared handoff', ticket.disposition === 'completed')
+    if (ticket.blockedReason !== undefined) text(ticket.blockedReason, 'blocked reason')
+    if (ticket.retryResolution !== undefined) {
+      const fix = ticket.retryResolution
+      if (!fix || fix.attempt !== 1 || !['prerequisite', 'revised', 'resolved'].includes(fix.kind)) fail(`invalid retry resolution: ${ticket.id}`)
+      text(fix.evidence, 'blocker resolution evidence')
+      if (fix.kind === 'prerequisite' && (typeof fix.prerequisiteId !== 'string' || !UUID.test(fix.prerequisiteId))) {
+        fail(`invalid prerequisite ID: ${ticket.id}`)
+      }
+    }
     if (!['included', 'excluded', 'completed'].includes(ticket.disposition) ||
         typeof ticket.archived !== 'boolean' || typeof ticket.external !== 'boolean' ||
         typeof ticket.exclusive !== 'boolean' || typeof ticket.requiresVerification !== 'boolean') fail(`invalid ticket disposition or boundaries: ${ticket.id}`)

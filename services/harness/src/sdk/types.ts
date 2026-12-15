@@ -333,6 +333,7 @@ export interface HarnessApi {
   workspace: Workspace
   run(sessionId: string, options?: RunOptions): MaybePromise<RunHandle>
   epics: {
+    continuation(epicId: string): object | null
     prepare(sessionId: string, runId: string, ready: EpicPreparationReady): MaybePromise<object>
   }
   sessions: {
