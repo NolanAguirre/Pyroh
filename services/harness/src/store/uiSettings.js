@@ -55,6 +55,18 @@ const parseMaxSubagentDepth = (value) =>
 
 const parseBoolean = (value) => (typeof value === 'boolean' ? value : null)
 
+const parseModelFavorites = (value) => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const entries = Object.entries(value)
+  if (!entries.every(([provider, models]) =>
+    /^[a-z0-9][a-z0-9_-]*$/.test(provider)
+    && !['__proto__', 'constructor', 'prototype'].includes(provider)
+    && Array.isArray(models)
+    && models.every(model => typeof model === 'string' && model.trim().length > 0)
+  )) return null
+  return Object.fromEntries(entries.map(([provider, models]) => [provider, [...new Set(models)]]))
+}
+
 const parseTtsSpeed = (value) =>
   Number.isFinite(value) && value >= MIN_TTS_SPEED && value <= MAX_TTS_SPEED ? value : null
 
@@ -107,6 +119,7 @@ const normalize = (stored) => {
     ttsVoice: ttsMode ? parseTtsVoice(stored && stored.ttsVoice) ?? '' : '',
     ttsSpeakerId: ttsMode ? parseTtsSpeakerId(stored && stored.ttsSpeakerId) ?? '' : '',
     hotkeys: parseHotkeys(stored && stored.hotkeys) || { newChat: { ...DEFAULT_NEW_CHAT_HOTKEY } },
+    modelFavorites: parseModelFavorites(stored?.modelFavorites) || {},
   }
 }
 
@@ -134,9 +147,10 @@ const updateUiSettings = (patch, writeDir) => normalize(updateSection('ui', (sto
     ['ttsVoice', parseTtsVoice],
     ['ttsSpeakerId', parseTtsSpeakerId],
     ['hotkeys', parseHotkeys],
+    ['modelFavorites', parseModelFavorites],
   ]
   if (!fields.some(([key]) => Object.prototype.hasOwnProperty.call(patch || {}, key))) {
-    const err = new Error('transcriptFontSize, chatgptTranscriptFontSize, maxSubagentDepth, sessionNaming, spellcheckEnabled, inPageTools, briefingAgentsEnabled, briefingSystemPrompts, groupIncludedPrompts, audioAutoSubmit, chatgptAudioAutoSubmit, ttsSpeed, chatgptTtsSpeed, ttsMode, ttsVoice, ttsSpeakerId, ttsPitch, ttsPronunciationDictionary, or hotkeys is required')
+    const err = new Error(`${fields.map(([key]) => key).join(', ')} is required`)
     err.status = 400
     throw err
   }
@@ -152,6 +166,8 @@ const updateUiSettings = (patch, writeDir) => normalize(updateSection('ui', (sto
         ? 'ttsVoice must be an installed voice ID or an empty string'
         : key === 'ttsSpeakerId'
         ? 'ttsSpeakerId must be a nonnegative integer or an empty string'
+        : key === 'modelFavorites'
+        ? 'modelFavorites must map provider IDs to arrays of nonempty model IDs'
         : key === 'hotkeys'
         ? `hotkeys must include a supported action (${HOTKEY_ACTIONS.join(', ')}), set to null or a key with boolean ctrl, alt, shift, and meta modifiers; newChat requires Ctrl, Alt, Meta, or F1–F12`
         : min == null ? `${key} must be a boolean` : `${key} must be ${parse === parseTtsSpeed || parse === parseChatgptTtsSpeed || parse === parsePitch ? 'a number' : 'an integer'} from ${min} to ${max}`
@@ -168,6 +184,8 @@ const updateUiSettings = (patch, writeDir) => normalize(updateSection('ui', (sto
         throw err
       }
       next.hotkeys = bindings
+    } else if (key === 'modelFavorites') {
+      next.modelFavorites = { ...normalize(next).modelFavorites, ...value }
     } else {
       if (key === 'ttsMode' && parseTtsMode(next.ttsMode) !== value) {
         next.ttsVoice = ''

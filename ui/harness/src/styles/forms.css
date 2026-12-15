@@ -326,6 +326,30 @@
   border-radius: 0.625rem;
 }
 
+.new-session__model-selector {
+  flex-wrap: nowrap;
+}
+
+.new-session__model-picker {
+  flex: 1;
+  min-width: 0;
+}
+
+.new-session__model-favorite {
+  flex-shrink: 0;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  border-radius: 0.375rem;
+  color: var(--text-dim);
+  font-size: 1.125rem;
+  line-height: 1;
+}
+
+.new-session__model-favorite[aria-pressed="true"] {
+  color: #e8b34e;
+}
+
 .new-session__provider-settings > * {
   grid-area: 1 / 1;
   min-width: 0;

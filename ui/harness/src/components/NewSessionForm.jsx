@@ -5,6 +5,7 @@ import {
   DropdownTypeaheadMenu,
   Button,
   DevScope,
+  fuzzyScore,
 } from 'component-library'
 import api from '../api'
 import useProviders from '../useProviders'
@@ -13,6 +14,16 @@ import GrokSettings from './GrokSettings'
 import ClaudeSettings from './ClaudeSettings'
 import ProviderPicker from '../common/ProviderPicker'
 import { DEFAULT_PROVIDER, DEFAULT_CODEX_SETTINGS, DEFAULT_GROK_SETTINGS, DEFAULT_CLAUDE_SETTINGS, providerSessionDefaults } from '../newSessionDefaults'
+
+const filterModels = (options, query) => {
+  const normalizedQuery = query.trim()
+  if (!normalizedQuery) return options
+  return options
+    .map(option => ({ option, score: fuzzyScore(option.displayValue, normalizedQuery) }))
+    .filter(({ score }) => score !== null)
+    .sort((a, b) => Number(b.option.favorite) - Number(a.option.favorite) || b.score - a.score)
+    .map(({ option }) => option)
+}
 
 const NewSessionForm = ({
   devId,
@@ -43,6 +54,12 @@ const NewSessionForm = ({
   const [savingDefaults, setSavingDefaults] = useState(false)
   const [saveDefaultsError, setSaveDefaultsError] = useState('')
   const [defaultsSaved, setDefaultsSaved] = useState(false)
+  const [modelFavorites, setModelFavorites] = useState({})
+  const [favoritesReady, setFavoritesReady] = useState(false)
+  const [favoritesAttempt, setFavoritesAttempt] = useState(0)
+  const [favoriteBusy, setFavoriteBusy] = useState(false)
+  const [favoriteError, setFavoriteError] = useState('')
+  const favoriteLock = useRef(false)
   const initialDefaults = useRef(defaults)
   const submissionLock = useRef(false)
 
@@ -51,6 +68,21 @@ const NewSessionForm = ({
   const workspaceOptions = (workspaces || []).map((item) => ({ value: item.id, displayValue: item.name }))
   const defaultsMachine = api.machineOf(selectedWorkspace?.id)
   const defaultsReady = loadedDefaults?.machine === defaultsMachine && loadedDefaults?.attempt === defaultsAttempt
+
+  useEffect(() => {
+    let cancelled = false
+    setFavoriteError('')
+    api.getUiSettings()
+      .then(({ settings }) => {
+        if (cancelled) return
+        setModelFavorites(settings.modelFavorites || {})
+        setFavoritesReady(true)
+      })
+      .catch(err => {
+        if (!cancelled) setFavoriteError(`Could not load model favorites: ${err.message || String(err)}`)
+      })
+    return () => { cancelled = true }
+  }, [favoritesAttempt])
 
   useEffect(() => {
     setSaveDefaultsError('')
@@ -83,11 +115,33 @@ const NewSessionForm = ({
     [providers, provider],
   )
 
+  const providerFavorites = modelFavorites[provider] || []
+  const modelFavorite = Boolean(model && providerFavorites.includes(model))
   const modelOptions = [
     { value: '', displayValue: 'Provider default' },
     ...(model && !current?.models?.some(entry => entry.id === model) ? [{ value: model, displayValue: model }] : []),
     ...(current?.models || []).map(entry => ({ value: entry.id, displayValue: entry.displayName || entry.id })),
-  ]
+  ].map(option => ({ ...option, favorite: Boolean(option.value && providerFavorites.includes(option.value)) }))
+    .sort((a, b) => Number(b.favorite) - Number(a.favorite))
+
+  const toggleModelFavorite = async () => {
+    if (!model || !favoritesReady || favoriteLock.current || submissionLock.current || !defaultsReady || createdSession) return
+    favoriteLock.current = true
+    setFavoriteBusy(true)
+    setFavoriteError('')
+    try {
+      const { settings: latest } = await api.getUiSettings()
+      const favorites = latest.modelFavorites?.[provider] || []
+      const next = modelFavorite ? favorites.filter(id => id !== model) : [...new Set([...favorites, model])]
+      const { settings } = await api.setUiSettings({ modelFavorites: { [provider]: next } })
+      setModelFavorites(settings.modelFavorites || {})
+    } catch (err) {
+      setFavoriteError(`Could not save model favorites: ${err.message || String(err)}`)
+    } finally {
+      favoriteLock.current = false
+      setFavoriteBusy(false)
+    }
+  }
 
   const defaultModelId = provider === 'cursor'
     ? (current?.models?.find((entry) => entry.id === 'grok-4.7')?.id || current?.models?.[0]?.id || '')
@@ -228,14 +282,17 @@ const NewSessionForm = ({
           </div>
         </DevScope>
 
-        <DevScope id="hr1s7b3" state={{ model }}>
+        <DevScope id="hr1s7b3" state={{ model, favorite: modelFavorite, favoriteBusy }}>
           <div className="field">
             <span className="field__label">Model</span>
+            <div className="row new-session__model-selector">
+            <div className="new-session__model-picker">
             <DropdownTypeahead
               key={`${provider}:${model || ''}`}
               filter
+              filterOptions={filterModels}
               defaultValue={model || ''}
-              options={modelOptions.length ? modelOptions : [{ value: '', displayValue: 'default' }]}
+              options={modelOptions}
               change={(value) => {
                 if (submissionLock.current || !defaultsReady || createdSession) return
                 setError(null)
@@ -248,6 +305,26 @@ const NewSessionForm = ({
               <DropdownTypeaheadTrigger />
               <DropdownTypeaheadMenu />
             </DropdownTypeahead>
+            </div>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              addClassName="new-session__model-favorite"
+              title={modelFavorite ? 'Remove model from favorites' : 'Favorite model'}
+              aria-label={modelFavorite ? 'Remove model from favorites' : 'Favorite model'}
+              aria-pressed={modelFavorite}
+              disabled={!model || !favoritesReady || favoriteBusy || busy || savingDefaults || !defaultsReady || Boolean(createdSession)}
+              onClick={toggleModelFavorite}
+            >
+              <span aria-hidden="true">{modelFavorite ? '★' : '☆'}</span>
+            </Button>
+            </div>
+            {favoriteBusy ? <span className="hint" role="status">Saving model favorites…</span> : null}
+            {favoriteError ? <p className="hint hint--error" role="alert">{favoriteError}</p> : null}
+            {!favoritesReady && favoriteError ? (
+              <Button type="button" size="sm" onClick={() => setFavoritesAttempt(previous => previous + 1)}>Retry loading favorites</Button>
+            ) : null}
           </div>
         </DevScope>
 
