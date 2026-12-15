@@ -638,6 +638,11 @@ const runOneTurn = async ({
         })))
         const metadata = { userItemId: `steer:${steers[0].id}`, messageType,
           triggerText: mcpSources.map(source => source.context.triggerText).join('\n\n') }
+        const dictated = sources.filter(source => source.speechToText)
+        if (dictated.length) {
+          metadata.speechToText = true
+          if (dictated.every(source => source.speechRewritten)) metadata.speechRewritten = true
+        }
         if (sources.every(source => typeof source.originalText === 'string')) {
           metadata.originalText = sources.map(source => source.originalText).join('\n\n')
         }
