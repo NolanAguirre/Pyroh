@@ -1,6 +1,18 @@
 import { Button, DevScope, DropdownTypeahead, DropdownTypeaheadMenu, DropdownTypeaheadTrigger } from 'component-library'
 import ProviderPicker from '../../common/ProviderPicker'
 
+// DropdownTypeahead reads child.type on every child, so a `false` child from
+// `{!disabled && <Menu />}` crashes it. Drop the menu by branching instead.
+const TargetDropdown = ({ disabled, ...rest }) => {
+  if (disabled) return <DropdownTypeahead {...rest}><DropdownTypeaheadTrigger disabled /></DropdownTypeahead>
+  return (
+    <DropdownTypeahead {...rest}>
+      <DropdownTypeaheadTrigger />
+      <DropdownTypeaheadMenu />
+    </DropdownTypeahead>
+  )
+}
+
 const NewChatTarget = ({ providers, provider, model, onProvider, onModel, modes, targetMode, onTargetMode, workflow, disabled = false }) => {
   const usesWorkflow = workflow?.enabled
   const showTarget = !usesWorkflow || workflow.choice === 'custom'
@@ -28,24 +40,14 @@ const NewChatTarget = ({ providers, provider, model, onProvider, onModel, modes,
         {usesWorkflow && (
           <div className="field composer__spawn-field">
             <span className="field__label">Run target</span>
-            <DropdownTypeahead key={workflow.choice} defaultValue={workflow.choice} options={choices} change={workflow.choose}>
-              <DropdownTypeaheadTrigger disabled={disabled} />
-              {!disabled && <DropdownTypeaheadMenu />}
-            </DropdownTypeahead>
+            <TargetDropdown key={workflow.choice} defaultValue={workflow.choice} options={choices} change={workflow.choose} disabled={disabled} />
           </div>
         )}
         {onTargetMode && (
           <DevScope id="n5t9r3m" state={{ targetMode }}>
             <div className="field composer__spawn-field">
               <span className="field__label">Spawn mode</span>
-              <DropdownTypeahead
-                defaultValue={targetMode}
-                options={modeOptions}
-                change={onTargetMode}
-              >
-                <DropdownTypeaheadTrigger disabled={disabled} />
-                {!disabled && <DropdownTypeaheadMenu />}
-              </DropdownTypeahead>
+              <TargetDropdown defaultValue={targetMode} options={modeOptions} change={onTargetMode} disabled={disabled} />
             </div>
           </DevScope>
         )}
@@ -64,15 +66,7 @@ const NewChatTarget = ({ providers, provider, model, onProvider, onModel, modes,
         {showTarget && <DevScope id="n7m1c5d" state={{ model }}>
           <div className="field composer__spawn-field">
             <span className="field__label">Spawn model</span>
-            <DropdownTypeahead
-              key={`${provider}:${model || ''}`}
-              defaultValue={model || ''}
-              options={modelOptions}
-              change={onModel}
-            >
-              <DropdownTypeaheadTrigger disabled={disabled} />
-              {!disabled && <DropdownTypeaheadMenu />}
-            </DropdownTypeahead>
+            <TargetDropdown key={`${provider}:${model || ''}`} defaultValue={model || ''} options={modelOptions} change={onModel} disabled={disabled} />
           </div>
         </DevScope>}
         {usesWorkflow && <p className="hint" role="status">{workflow.choice === 'inherit' ? workflow.inheritLabel : workflow.notice}</p>}
