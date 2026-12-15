@@ -12,4 +12,6 @@
 .epic-execution__handoff p, .epic-execution__handoff ul { white-space: pre-wrap; margin: .5rem 0 0; }
 .epic-execution__handoff ul { padding-left: 1.25rem; }
 .epic-execution__handoff summary { cursor: pointer; }
+.epic-execution__details > summary { cursor: pointer; color: #8ec0ff; }
+.epic-execution__details[open] > summary { margin-bottom: .75rem; }
 .epic-execution a { color: #8ec0ff; }

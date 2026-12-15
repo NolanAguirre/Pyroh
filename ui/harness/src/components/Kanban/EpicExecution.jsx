@@ -3,6 +3,7 @@ import { Button } from 'component-library'
 import api from '../../api'
 import { urlWithSelection } from '../../appUrl'
 import { controlEpicExecution, getEpicExecution, listEpicExecutions } from './epicExecutionApi'
+import { client } from './client'
 import './EpicExecution.css'
 
 const label = value => String(value || 'unknown').replaceAll('_', ' ')
@@ -94,8 +95,13 @@ const EpicExecution = ({ workspaceId, epicId, boardId, onOpenSession }) => {
 
   const tickets = execution?.plan?.tickets || []
   const jobs = execution?.jobs || {}
-  const completed = tickets.filter(ticket => jobs[ticket.id]?.state === 'completed').length
-  const excluded = tickets.filter(ticket => jobs[ticket.id]?.state === 'excluded').length
+  const counts = new Map()
+  for (const ticket of tickets) {
+    const state = jobs[ticket.id]?.state || 'unknown'
+    counts.set(state, (counts.get(state) || 0) + 1)
+  }
+  const completed = counts.get('completed') || 0
+  const remaining = [...counts].filter(([state]) => state !== 'completed')
   const canPause = execution?.state === 'running'
   const canResume = execution?.state === 'paused' && execution.pause?.key !== 'stale'
   const canStop = ['staged', 'running', 'paused', 'blocked'].includes(execution?.state)
@@ -104,14 +110,17 @@ const EpicExecution = ({ workspaceId, epicId, boardId, onOpenSession }) => {
   return <section className="epic-execution card-section column" aria-label="Epic execution" aria-busy={Boolean(busy)}>
     <div className="epic-execution__heading row">
       <h3>Latest execution</h3>
-      <Button type="button" variant="secondary" size="sm" disabled={Boolean(busy)} onClick={refresh} devId="kbexecutionrefresh">{busy === 'refresh' ? 'Refreshing…' : 'Refresh'}</Button>
+      <Button type="button" variant="secondary" size="sm" disabled={Boolean(busy)} onClick={() => {
+        refresh()
+        client.refresh().catch(() => {})
+      }} devId="kbexecutionrefresh">{busy === 'refresh' ? 'Refreshing…' : 'Refresh'}</Button>
     </div>
     {error && <p className="kanban__error" role="alert">{error}{execution && ' Displayed status may be out of date.'}</p>}
     {!execution && !busy && !error && <p>No execution recorded for this epic.</p>}
     {execution && <>
       <div className="epic-execution__heading row" role="status">
         <strong>{label(execution.state)}</strong>
-        <span>{completed} of {tickets.length} completed · {excluded} excluded</span>
+        <span>{completed} of {tickets.length} completed{remaining.map(([state, count]) => ` · ${count} ${label(state)}`)}</span>
       </div>
       {tickets.length > 0 && <progress className="epic-execution__progress" value={completed} max={tickets.length} aria-label="Completed tickets" />}
       {execution.reason && <p>{execution.reason}</p>}
@@ -128,6 +137,8 @@ const EpicExecution = ({ workspaceId, epicId, boardId, onOpenSession }) => {
         </div>
         <p className="epic-execution__hint">Pause stops new work while active tickets may finish. Stop cancels active ticket sessions and this execution.</p>
       </div>}
+      {tickets.length > 0 && <details className="epic-execution__details">
+      <summary>Ticket status and handoffs ({tickets.length})</summary>
       <ul className="epic-execution__jobs column">
         {tickets.map(ticket => {
           const job = jobs[ticket.id]
@@ -156,6 +167,7 @@ const EpicExecution = ({ workspaceId, epicId, boardId, onOpenSession }) => {
           </li>
         })}
       </ul>
+      </details>}
     </>}
   </section>
 }
