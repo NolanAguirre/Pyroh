@@ -14,6 +14,13 @@ TRANSCRIPT (JSON):`
 
 const TARGETS = [{ provider: 'grok', model: 'grok-4.7' }, { provider: 'claude', model: 'haiku' }]
 
+// Leave room for session setup within the voice service's 60-second deadline.
+const SPEECH_TARGETS = [
+  { provider: 'grok', model: 'grok-4.7', grok: { reasoningEffort: 'low' }, timeoutMs: 20000 },
+  { provider: 'claude', model: 'haiku', timeoutMs: 15000 },
+  { provider: 'cursor', model: 'grok-4.7', timeoutMs: 20000 },
+]
+
 const attempt = async (prompt, target, signal, { name = 'Prompt rewrite', label = 'Speech-to-text rewrite', timeoutMs = 25000 } = {}) => {
   signal?.throwIfAborted()
   const workspace = workspaces.ensureSystemWorkspace(config.writeDir)
@@ -34,13 +41,17 @@ const attempt = async (prompt, target, signal, { name = 'Prompt rewrite', label 
       const current = sessions.loadRun(session.id, run.id, config.writeDir)
       if (current && current.status !== 'running') {
         if (current.status !== 'completed' || typeof current.result !== 'string' || !current.result.trim()) {
-          throw new Error(`${label} failed or returned empty text`)
+          throw new Error(current.error || `${label} failed or returned empty text (${current.status})`)
         }
         completed = true
         return current.result.trim()
       }
       await delay(100, undefined, { signal: controller.signal })
     }
+  } catch (error) {
+    signal?.throwIfAborted()
+    if (controller.signal.aborted) throw new Error(`${label} timed out after ${timeoutMs}ms`)
+    throw error
   } finally {
     clearTimeout(timeout)
     signal?.removeEventListener('abort', abort)
@@ -52,9 +63,9 @@ const attempt = async (prompt, target, signal, { name = 'Prompt rewrite', label 
 
 const rewriteTranscript = async (text, { signal } = {}) => {
   const prompt = `${INSTRUCTION}\n${JSON.stringify(text)}`
-  for (const target of TARGETS) {
+  for (const { timeoutMs, ...target } of SPEECH_TARGETS) {
     signal?.throwIfAborted()
-    try { return await attempt(prompt, target, signal) }
+    try { return await attempt(prompt, target, signal, { timeoutMs }) }
     catch (error) {
       signal?.throwIfAborted()
       process.stderr.write(`Speech rewrite ${target.provider}: ${error.message}\n`)

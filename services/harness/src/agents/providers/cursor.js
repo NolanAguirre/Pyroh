@@ -2,7 +2,7 @@ const crypto = require('crypto')
 const config = require('../../config')
 const { errorMessage } = require('../../store/formatError')
 const { composePromptWithProvenance } = require('../modes')
-const { capture } = require('../../prompt/provenance')
+const { capture, supplied } = require('../../prompt/provenance')
 const { imageMetadata } = require('../images')
 const { providerMode } = require('../providerModes')
 const prompts = require('../../prompts')
@@ -254,7 +254,8 @@ const createDriver = ({ apiKey = config.cursorApiKey, tools = {}, sdkStoreDir } 
     // dead prior daemon; force expires it without discarding its checkpoint.
     const options = { ...(mode ? { mode: sdkMode(mode) } : {}), ...(selectedModel ? { model: { id: selectedModel } } : {}),
       ...(resumed ? { local: { force: true } } : {}) }
-    const composed = composePromptWithProvenance(prompt, { mode, logicalMode, model: selectedModel, instructions, provider: 'cursor', promptProvenance, promptContext })
+    const composed = tools.summaryOnly ? supplied(prompt, promptProvenance)
+      : composePromptWithProvenance(prompt, { mode, logicalMode, model: selectedModel, instructions, provider: 'cursor', promptProvenance, promptContext })
     const text = composed.text
     let streamError = null
     const notify = (event) => {
