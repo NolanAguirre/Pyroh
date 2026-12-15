@@ -1,5 +1,4 @@
-const config = require('../config')
-const tts = require('../providers/cloud')
+const tts = require('../providers')
 const createSpeechRoute = require('../speechRoute')
 
-module.exports = createSpeechRoute({ tts, available: config.wavenetAvailable, wavenet: true, aligned: true }).handlers
+module.exports = createSpeechRoute({ tts, provider: 'wavenet', aligned: true }).handlers

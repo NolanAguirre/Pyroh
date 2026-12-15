@@ -3,7 +3,7 @@ const config = require('./config')
 const maxActiveRequests = 2
 let activeRequests = 0
 
-const createVoicesRoute = ({ tts, available = config.ttsAvailable }) => {
+const createVoicesRoute = ({ tts, provider }) => {
 
   const unavailable = error => ({
     available: false,
@@ -14,7 +14,8 @@ const createVoicesRoute = ({ tts, available = config.ttsAvailable }) => {
 
   const voices = async (req, res) => {
     res.set('Cache-Control', 'no-store')
-    if (!available) return res.json(unavailable())
+    const selection = tts.select(provider ?? req.query.provider)
+    if (selection.error) return res.status(400).json(unavailable(selection.error))
     if (req.aborted || res.destroyed) return
     if (activeRequests >= maxActiveRequests) {
       res.set('Retry-After', '1')
@@ -36,7 +37,7 @@ const createVoicesRoute = ({ tts, available = config.ttsAvailable }) => {
     }, config.ttsTimeoutMs)
 
     try {
-      const catalog = await tts.listVoices(controller.signal)
+      const catalog = await selection.execute(controller.signal, (engine, signal) => engine.listVoices(signal))
       if (timedOut || req.aborted || res.destroyed) return
       return res.json(catalog)
     } catch (err) {

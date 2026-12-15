@@ -10,7 +10,25 @@ const speechPage = require('./speechPage')
 const maxActiveRequests = 1
 let activeRequests = 0
 
-const createSpeechRoute = ({ tts, available = config.ttsAvailable, wavenet = false, aligned = false }) => {
+const speechOptions = (tts, body, text, segmented) => {
+  const options = {}
+  if (tts.supportsPitch) {
+    options.pitch = body.pitch === undefined ? 0 : parsePitch(body.pitch)
+    if (options.pitch === null) throw Object.assign(new Error('pitch must be a number from -20 to 20'), { status: 400 })
+  }
+  if (tts.supportsPronunciation) {
+    const dictionary = body.pronunciationDictionary === undefined ? [] : parsePronunciationDictionary(body.pronunciationDictionary)
+    if (dictionary === null) throw Object.assign(new Error(dictionaryError), { status: 400 })
+    // Aligned speech checks the combined length after sentence and table processing.
+    if (!segmented && Buffer.byteLength(applyPronunciation(text, dictionary), 'utf8') > 64000) {
+      throw Object.assign(new Error('Pronunciation replacements exceed the 64000-byte speech limit. Use shorter text or replacements'), { status: 413 })
+    }
+    options.pronunciationDictionary = dictionary
+  }
+  return options
+}
+
+const createSpeechRoute = ({ tts, provider, aligned = false }) => {
 
   const validateRequest = (req, res, next) => {
     res.set('Cache-Control', 'no-store')
@@ -22,6 +40,8 @@ const createSpeechRoute = ({ tts, available = config.ttsAvailable, wavenet = fal
     if (!req.body || Array.isArray(req.body) || typeof req.body.text !== 'string' || !req.body.text.trim()) {
       return res.status(400).json({ error: 'text must be a nonempty string' })
     }
+    const selection = tts.select(provider ?? req.body.provider)
+    if (selection.error) return res.status(400).json({ error: selection.error })
     const paged = aligned && req.body.cursor !== undefined
     if (paged && (req.body.text.length > 1000000 || Buffer.byteLength(req.body.text, 'utf8') > 4000000)) {
       return res.status(413).json({ error: 'text exceeds the limit of 1000000 UTF-16 code units or 4000000 UTF-8 bytes' })
@@ -57,17 +77,6 @@ const createSpeechRoute = ({ tts, available = config.ttsAvailable, wavenet = fal
     if (speakerId !== '' && (!Number.isSafeInteger(speakerId) || speakerId < 0)) {
       return res.status(400).json({ error: 'speakerId must be a nonnegative integer or an empty string' })
     }
-    const pitch = req.body.pitch === undefined ? 0 : parsePitch(req.body.pitch)
-    const pronunciationDictionary = req.body.pronunciationDictionary === undefined ? [] : parsePronunciationDictionary(req.body.pronunciationDictionary)
-    if (wavenet && pitch === null) return res.status(400).json({ error: 'pitch must be a number from -20 to 20' })
-    if (wavenet && pronunciationDictionary === null) return res.status(400).json({ error: dictionaryError })
-    // Match WaveNet's final text without sending replacements through its dictionary twice.
-    const spokenText = wavenet && !segmented ? applyPronunciation(text, pronunciationDictionary) : text
-    if (wavenet && Buffer.byteLength(spokenText, 'utf8') > 64000) {
-      return res.status(413).json({ error: 'Pronunciation replacements exceed the 64000-byte speech limit. Use shorter text or replacements' })
-    }
-    if (req.aborted || res.destroyed) return
-    if (!available) return res.status(503).json({ error: 'Text to speech is disabled. Set TTS_ENABLED to true and start Kokoro or Piper, or set OPENAI_TTS_ENABLED to true' })
     if (req.aborted || res.destroyed) return
     if (activeRequests >= maxActiveRequests) {
       res.set('Retry-After', '1')
@@ -90,25 +99,22 @@ const createSpeechRoute = ({ tts, available = config.ttsAvailable, wavenet = fal
     }, config.ttsTimeoutMs)
 
     try {
-      const options = wavenet ? { pitch, pronunciationDictionary } : undefined
+      const result = await selection.execute(controller.signal, (engine, signal) => {
+        const options = speechOptions(engine, req.body, text, segmented)
+        if (segmented) return alignedSpeech({ source, tts: engine, signal, speed, voice, speakerId, options })
+        return engine.synthesize(text, signal, speed, voice, speakerId, options)
+      })
+      clearTimeout(timer)
+      if (timedOut || req.aborted || res.destroyed) return
       if (segmented) {
-        // The playback queue requests upcoming pages after receiving this one.
-        const result = await alignedSpeech({
-          source, tts, signal: controller.signal, speed, voice, speakerId,
-          options,
-        })
-        if (timedOut || req.aborted || res.destroyed) return
         if (!aligned) {
           res.set('Content-Type', 'audio/wav')
           return res.status(200).send(Buffer.from(result.audio, 'base64'))
         }
         return res.status(200).json({ ...result, ...(paged ? { nextCursor } : {}) })
       }
-      const audio = await tts.synthesize(text, controller.signal, speed, voice, speakerId, options)
-      clearTimeout(timer)
-      if (timedOut || req.aborted || res.destroyed) return
       res.set('Content-Type', 'audio/wav')
-      return res.status(200).send(audio)
+      return res.status(200).send(result)
     } catch (err) {
       if (timedOut || req.aborted || res.destroyed) return
       const status = [400, 413, 415, 422, 429, 502, 503, 504].includes(err.status) ? err.status : 502

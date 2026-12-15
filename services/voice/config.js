@@ -4,7 +4,8 @@ const VOICE_ENABLED = process.env.VOICE_ENABLED
 const OPENAI_API_KEY = process.env.OPENAI_API_KEY
 const VOICE_TRANSCRIPTION_MODEL = process.env.VOICE_TRANSCRIPTION_MODEL
 const TTS_ENABLED = process.env.TTS_ENABLED
-const OPENAI_TTS_ENABLED = process.env.OPENAI_TTS_ENABLED
+const TTS_PROVIDER = process.env.TTS_PROVIDER
+const TTS_FALLBACKS = process.env.TTS_FALLBACKS
 const OPENAI_TTS_MODEL = process.env.OPENAI_TTS_MODEL
 const OPENAI_TTS_VOICE = process.env.OPENAI_TTS_VOICE
 const WAVENET_ENABLED = process.env.WAVENET_ENABLED
@@ -52,12 +53,6 @@ if (!['http:', 'https:'].includes(rewriteUrl.protocol) || rewriteUrl.username ||
   throw new Error('VOICE_REWRITE_URL must be an HTTP or HTTPS URL without credentials, query, or fragment')
 }
 
-// Short-term switch: OpenAI speech replaces Kokoro, Piper and WaveNet on every speech route.
-const openaiTts = OPENAI_TTS_ENABLED === 'true'
-if (openaiTts && !(OPENAI_API_KEY || '').trim()) {
-  throw new Error('OPENAI_TTS_ENABLED requires OPENAI_API_KEY')
-}
-
 module.exports = {
   host: HOST || 'localhost',
   port,
@@ -65,9 +60,10 @@ module.exports = {
   openaiApiKey: (OPENAI_API_KEY || '').trim(),
   transcriptionModel: (VOICE_TRANSCRIPTION_MODEL || '').trim() || 'gpt-transcribe',
   rewriteUrl: rewriteUrl.href,
-  ttsAvailable: TTS_ENABLED === 'true' || openaiTts,
-  wavenetAvailable: (TTS_ENABLED === 'true' || openaiTts) && WAVENET_ENABLED === 'true',
-  openaiTts,
+  localTtsAvailable: TTS_ENABLED === 'true',
+  wavenetAvailable: TTS_ENABLED === 'true' && WAVENET_ENABLED === 'true',
+  ttsProvider: (TTS_PROVIDER || '').trim() || 'kokoro',
+  ttsFallbacks: (TTS_FALLBACKS ?? 'piper').split(',').map(id => id.trim()).filter(Boolean),
   // tts-1 honors the speed field; gpt-4o-mini-tts may ignore it.
   openaiTtsModel: (OPENAI_TTS_MODEL || '').trim() || 'tts-1',
   openaiTtsVoice: (OPENAI_TTS_VOICE || '').trim() || 'alloy',

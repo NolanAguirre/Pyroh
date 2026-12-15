@@ -1,5 +1,4 @@
-const config = require('../config')
-const tts = require('../providers/cloud')
+const tts = require('../providers')
 const createVoicesRoute = require('../voicesRoute')
 
-module.exports = createVoicesRoute({ tts, available: config.wavenetAvailable }).handler
+module.exports = createVoicesRoute({ tts, provider: 'wavenet' }).handler

@@ -1,5 +1,4 @@
 const speechCache = require('../speechCache')
-const { applyPronunciation } = require('../../wavenet/pronunciation')
 const createCachedMetadata = require('./cachedMetadata')
 
 const MAX_AUDIO_BYTES = 32 * 1024 * 1024
@@ -67,7 +66,10 @@ const isWav = audio => {
   return offset === audio.length && blockAlign === 2 && dataBytes > 0
 }
 
-const createHttpTts = ({ url, name, provider, defaultVoice = '', catalogTimeoutMs = 3000, exposeProviderErrors = false, wavenet = false, synthesisForVoice = voice => voice.synthesis }) => {
+const createHttpTts = ({
+  url, name, provider, defaultVoice = '', catalogTimeoutMs = 3000, exposeProviderErrors = false,
+  synthesisForVoice = voice => voice.synthesis, prepare = text => ({ cache: { text } }),
+}) => {
   const request = async (path, signal, options = {}) => {
     let response
     try {
@@ -143,14 +145,13 @@ const createHttpTts = ({ url, name, provider, defaultVoice = '', catalogTimeoutM
     const catalog = await listVoices(signal)
     // Saved voice IDs from another provider use this catalog default.
     const selected = catalog.voices.find(item => item.id === voice) || catalog.voices.find(item => item.id === catalog.defaultVoice)
-    const requestBody = { text, voice: selected.id, speed, ...(wavenet ? { pitch: options.pitch ?? 0, pronunciationDictionary: options.pronunciationDictionary ?? [] } : {}) }
+    const { fields, cache } = prepare(text, options)
+    const requestBody = { text, voice: selected.id, speed, ...fields }
     const synthesis = synthesisForVoice(selected)
     // Older engines without effective settings remain usable but cannot safely share cached WAVs.
     const cacheKey = synthesis ? speechCache.keyFor({
       provider, engine: url, synthesis, format: 'wav-pcm16-mono',
-      text: wavenet ? applyPronunciation(text, requestBody.pronunciationDictionary).trim() : text,
-      voice: requestBody.voice, speed: requestBody.speed,
-      ...(wavenet ? { pitch: requestBody.pitch } : {}),
+      voice: requestBody.voice, speed: requestBody.speed, ...cache,
     }) : null
     const cachedAudio = cacheKey ? await speechCache.read(cacheKey) : null
     signal.throwIfAborted()

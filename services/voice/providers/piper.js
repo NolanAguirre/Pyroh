@@ -42,7 +42,8 @@ const voiceLabel = (id, metadata = {}) => {
   return [title, location, metadata.audio?.quality || quality].filter(Boolean).join(' · ')
 }
 
-const createPiper = ({ url, defaultVoice = '' }) => {
+const createPiper = ({ url, defaultVoice = '', available }) => {
+  const id = 'piper'
   const listVoices = async (parentSignal, includeSynthesis = false) => {
     const signal = AbortSignal.any([parentSignal, AbortSignal.timeout(3000)])
     const read = async path => {
@@ -105,7 +106,7 @@ const createPiper = ({ url, defaultVoice = '' }) => {
     // Send the same resolved speaker and inference settings that identify the cached recording.
     const requestBody = { text: text.trim(), length_scale: 1 / speed, ...chosen.request }
     const cacheKey = speechCache.keyFor({
-      provider: 'piper', engine: url, model: chosen.model, request: requestBody,
+      provider: id, engine: url, model: chosen.model, request: requestBody,
       format: 'wav-pcm16-mono', sentenceSilence: 0,
     })
     const cachedAudio = await speechCache.read(cacheKey)
@@ -164,7 +165,7 @@ const createPiper = ({ url, defaultVoice = '' }) => {
     return audio
   }
 
-  return { synthesize, listVoices }
+  return { id, available, synthesize, listVoices }
 }
 
 module.exports = createPiper

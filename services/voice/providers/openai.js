@@ -1,4 +1,3 @@
-// Short-term OpenAI speech provider, selected by OPENAI_TTS_ENABLED=true in place of the local and WaveNet engines.
 const speechCache = require('../speechCache')
 const { applyPronunciation } = require('../../wavenet/pronunciation')
 
@@ -38,6 +37,7 @@ const untilAborted = (promise, signal) => new Promise((resolve, reject) => {
 })
 
 const createOpenai = ({ apiKey, model, defaultVoice = 'alloy', timeoutMs = 120000 }) => {
+  const id = 'openai'
   const inflight = new Map()
   // tts-1 models have the base voices only.
   const ids = /^tts-1/.test(model) ? BASE_VOICES : [...BASE_VOICES, ...EXTRA_VOICES].sort()
@@ -54,7 +54,7 @@ const createOpenai = ({ apiKey, model, defaultVoice = 'alloy', timeoutMs = 12000
     const selected = ids.includes(voice) ? voice : catalog.defaultVoice
     const input = applyPronunciation(text, options.pronunciationDictionary ?? []).trim()
     const cacheKey = speechCache.keyFor({
-      provider: 'openai', model, voice: selected, speed, text: input, format: 'wav-pcm16-mono', sampleRate: SAMPLE_RATE,
+      provider: id, model, voice: selected, speed, text: input, format: 'wav-pcm16-mono', sampleRate: SAMPLE_RATE,
     })
     const cachedAudio = await speechCache.read(cacheKey)
     signal.throwIfAborted()
@@ -120,7 +120,7 @@ const createOpenai = ({ apiKey, model, defaultVoice = 'alloy', timeoutMs = 12000
   }
 
   // Sentences of a page are requested together, and the next page is read ahead.
-  return { synthesize, listVoices, concurrency: 4 }
+  return { id, available: Boolean(apiKey), synthesize, listVoices, concurrency: 4, supportsPronunciation: true }
 }
 
 module.exports = createOpenai

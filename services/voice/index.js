@@ -19,9 +19,7 @@ const createVoiceService = () => {
   app.post('/api/voice/wavenet/speech', wavenetSpeech)
   app.post('/api/voice/speech/aligned', speechAligned)
   app.post('/api/voice/wavenet/speech/aligned', wavenetSpeechAligned)
-  if (config.wavenetAvailable) {
-    app.get('/api/voice/wavenet/voices', wavenetVoices)
-  }
+  app.get('/api/voice/wavenet/voices', wavenetVoices)
 
   const start = () => {
     const server = app.listen(config.port, config.host, () => {
