@@ -10,7 +10,7 @@ const KanbanQuery = ({ devId, query, variables = {}, children }) => {
   return <DevScope id={devId}>
     {snapshot.error && <DevScope id="f84ws79"><div className="kanban__error-banner" role="alert">
       {snapshot.error.message}
-      <Button devId="r7r4oxt" variant="secondary" size="sm" disabled={snapshot.loading} onClick={() => entry.load().catch(() => {})}>Retry</Button>
+      <Button type="button" devId="r7r4oxt" variant="secondary" size="sm" disabled={snapshot.loading} onClick={() => entry.load().catch(() => {})}>Retry</Button>
     </div></DevScope>}
     {!snapshot.data && snapshot.loading && <DevScope id="3q9s49i"><p className="kanban__loading" role="status">Loading Kanban…</p></DevScope>}
     {snapshot.data && cloneElement(children, snapshot.data)}

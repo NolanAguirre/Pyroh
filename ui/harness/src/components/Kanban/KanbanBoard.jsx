@@ -2,6 +2,8 @@ import { Children, useEffect, useMemo, useRef, useState } from 'react'
 import { readRoute, routeUrl } from './navigation'
 import { BOARDS_QUERY, archiveCard, mutate, moveCard, moveColumn, moveTask, moveEpicRow, restoreCard, saveCard } from './api'
 import TaskComments from './TaskComments'
+import CardBlockers, { BlockerBadge } from './CardBlockers'
+import { client } from './client'
 import TaskAttachments from './TaskAttachments'
 import CardRelationships from './CardRelationships'
 import CardReference from './CardReference'
@@ -84,6 +86,8 @@ const Editor = ({ devId, user, editor, boards, hierarchy, busy, error, onSave, o
       <fieldset disabled={busy}>
         <label className={editor.kind === 'card' ? 'kanban__editor-title' : undefined}>Title<DevScope id="ox3tq2n"><input autoFocus required maxLength={200} value={title} onChange={(event) => setTitle(event.target.value)} /></DevScope></label>
         {editor.kind === 'card' && <>
+          {editor.item.id && <CardBlockers card={editor.item} busy={busy} onChange={onCommentChange} onOpenCard={onOpenCard} />}
+          {savedEpic && epicWorkspace?.id && <EpicExecution key={`${epicWorkspace.id}:${editor.boardId}:${editor.item.id}`} workspaceId={epicWorkspace.id} epicId={editor.item.id} boardId={editor.boardId} onOpenSession={onOpenSession} />}
           <DevScope id="dw8r404"><label>Description<textarea rows={7} maxLength={20000} placeholder="Add a little more detail…" value={description} onChange={(event) => setDescription(event.target.value)} /></label></DevScope>
           <div className="kanban__description-actions row">
             <Button type="button" size="sm" variant={dictation.recording ? 'danger' : 'secondary'}
@@ -151,7 +155,6 @@ const Editor = ({ devId, user, editor, boards, hierarchy, busy, error, onSave, o
         </div>
       </fieldset>
     </form>
-    {editor.kind === 'card' && savedEpic && epicWorkspace?.id && <EpicExecution key={`${epicWorkspace.id}:${editor.boardId}:${editor.item.id}`} workspaceId={epicWorkspace.id} epicId={editor.item.id} boardId={editor.boardId} onOpenSession={onOpenSession} />}
     {editor.kind === 'card' && <DevScope id="oggwvfi" state={{ card: editor.item.id || undefined }}><TaskAttachments cardId={editor.item.id} busy={busy} /></DevScope>}
     {editor.kind === 'card' && (editor.item.id
       ? <TaskComments devId="d6klsew" user={user} cardId={editor.item.id} busy={busy} onChange={onCommentChange} />
@@ -223,11 +226,11 @@ const ProjectMatrix = ({ devId, boards, hierarchy, busy, matchesCard, searching,
       const cellKey = `${project.id}:${column.id}`
       return <div className={`kanban__cards kanban__matrix-cell ${dropTarget === cellKey ? 'kanban__drop-target' : ''}`} onDragOver={(event) => dragOver(event, cellKey, project.id)} onDrop={(event) => dropCard(event, project, column)}>
         <span className="kanban__matrix-card-count">{cards.length} cards</span>
-        {!countOnly && cards.map((card) => <DevScope key={card.id} id="b9bhybr" state={{ card: card.id }}>
+        {cards.filter(card => !countOnly || hierarchy.getBlockerCount(card.id)).map((card) => <DevScope key={card.id} id="b9bhybr" state={{ card: card.id }}>
           <AttachmentDropCard cardId={card.id} busy={busy} className={`kanban__task-card ${dragged?.id === card.id ? 'kanban__dragging' : ''} ${dropTarget === card.id ? 'kanban__drop-before' : ''}`} {...getDragProps({ id: card.id, boardId: project.id, columnId: card.columnId, card })} onDragOver={(event) => dragOver(event, card.id, project.id)} onDrop={(event) => dropCard(event, project, column, card.id)}>
             <CardReference card={card} />
             <DevScope id="20wmwyd">
-              <button className="kanban__card-content" draggable={!busy} disabled={busy} onClick={() => onOpenCard(project.id, card)}><span>{card.title}</span>{card.description && <small>{card.description}</small>}<small>By {card.userByAuthorId?.name || 'Unknown author'}</small></button>
+              <button className="kanban__card-content" draggable={!busy} disabled={busy} onClick={() => onOpenCard(project.id, card)}><span>{card.title}</span><BlockerBadge count={hierarchy.getBlockerCount(card.id)} />{card.description && <small>{card.description}</small>}<small>By {card.userByAuthorId?.name || 'Unknown author'}</small></button>
             </DevScope>
             <CardRelationships card={card} hierarchy={hierarchy} busy={busy} onOpenCard={onOpenCard} />
             <div className="kanban__card-actions"><SpawnAgentButton card={card} busy={busy} onSpawn={onSpawn} /><EpicModeActions devId="8qmap3v" card={card} childCount={hierarchy.getChildren(card.id).length} modes={getEpicModes(card)} busy={busy} onRun={onRunEpic} /></div>
@@ -241,7 +244,7 @@ const BoardLayout = ({ scoped, children }) => {
   return <SplitPane devId="7tb882x" defaultSize={236} minSize={200} maxSize={480} storageKey="kanban-sidebar-width" stackBelow={760} stackedSize="auto">{children}</SplitPane>
 }
 
-const BoardWorkspace = ({ devId, user, onSwitchUser, allBoards, scopedBoardId = '', workspaceId, workspace, workspaces = [], providers = [], onCreated, onOpenSession }) => {
+const BoardWorkspace = ({ devId, user, onSwitchUser, allBoards, openBlockers, scopedBoardId = '', workspaceId, workspace, workspaces = [], providers = [], onCreated, onOpenSession }) => {
   const { url, navigate } = useBrowserLocation()
   const [scopedTaskId, setScopedTaskId] = useState('')
   const route = scopedBoardId
@@ -252,12 +255,19 @@ const BoardWorkspace = ({ devId, user, onSwitchUser, allBoards, scopedBoardId = 
   const query = search.trim().toLowerCase()
   const matchesCard = (card) => !query || `${getCardLabel(card)}\n${card.description || ''}`.toLowerCase().includes(query)
   const boards = allBoards.nodes
-  const hierarchy = useMemo(() => createCardHierarchy(boards), [boards])
+  const hierarchy = useMemo(() => createCardHierarchy(boards, openBlockers.nodes), [boards, openBlockers])
   const board = route.invalid ? null : route.boardId
     ? boards.find((item) => item.id === route.boardId) || null
     : boards.find((item) => item.id === rememberedBoard()) || boards[0] || null
   const activeId = board?.id || ''
   const [saving, setBusy] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
+  const refreshBoard = async () => {
+    setRefreshing(true)
+    // Each KanbanQuery displays its own error and retry action.
+    await client.refresh().catch(() => {})
+    setRefreshing(false)
+  }
   const [spawning, setSpawning] = useState(false)
   const [spawnTarget, setSpawnTarget] = useState(null)
   const [agentNotice, setAgentNotice] = useState('')
@@ -533,6 +543,8 @@ const BoardWorkspace = ({ devId, user, onSwitchUser, allBoards, scopedBoardId = 
               <div className="kanban__eyebrow">{scopedBoardId ? board?.title || 'Workspace board' : `MY WORKSPACE / ${view === 'matrix' ? 'MATRIX' : 'BOARD'}`}</div>
               <DevScope id="86i9hrw"><FormInput type="search" className="kanban__search" field={{ value: search, onChange: (event) => setSearch(event.target.value) }} aria-label={view === 'matrix' ? 'Search cards across all projects' : 'Search cards on this board'} placeholder={view === 'matrix' ? 'Search all projects’ cards…' : 'Search this board’s cards…'} /></DevScope>
               <span role="status">{busy ? 'Saving…' : query ? `${matchingCount} of ${cardCount} cards` : `${cardCount} cards`}</span>
+              <BlockerBadge count={hierarchy.getBoardBlockerCount(visibleBoards)} />
+              <Button variant="ghost" size="sm" disabled={busy || refreshing} onClick={refreshBoard}>{refreshing ? 'Refreshing…' : 'Refresh board'}</Button>
               {!routeError && <KanbanAssistant key={view === 'matrix' ? 'matrix' : activeId} board={view === 'matrix' ? null : board} boards={boards} workspaceId={scopedBoardId ? workspaceId : undefined} />}
               {scopedBoardId && <Button devId="u0xllzl" variant="ghost" size="sm" disabled={busy} onClick={onSwitchUser}>Switch user</Button>}
               {scopedBoardId && board && <DevScope id="2nhp82l"><a className="kanban__expand" href={fullPageUrl.href} aria-label={`Open ${board.title} full page`}>Full page <span aria-hidden="true">↗</span></a></DevScope>}
