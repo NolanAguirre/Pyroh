@@ -233,7 +233,7 @@
     {
       "id": "default",
       "displayName": "Default (recommended)",
-      "description": "Use the default model (currently Opus 5.5) · $4/$20 per Mtok",
+      "description": "Opus 5.5 · Best for everyday, complex tasks",
       "isDefault": true,
       "defaultReasoningEffort": null,
       "supportedReasoningEfforts": [
@@ -256,32 +256,8 @@
     },
     {
       "id": "opus",
-      "displayName": "Opus",
-      "description": "Opus 5.5 · Best for everyday, complex tasks · $4/$20 per Mtok",
-      "isDefault": false,
-      "defaultReasoningEffort": null,
-      "supportedReasoningEfforts": [
-        {
-          "reasoningEffort": "low"
-        },
-        {
-          "reasoningEffort": "medium"
-        },
-        {
-          "reasoningEffort": "high"
-        },
-        {
-          "reasoningEffort": "xhigh"
-        },
-        {
-          "reasoningEffort": "max"
-        }
-      ]
-    },
-    {
-      "id": "claude-fable-5-2[1m]",
-      "displayName": "Fable",
-      "description": "Fable 5.2 · Most capable for your hardest and longest-running tasks",
+      "displayName": "Opus 5.5",
+      "description": "For complex work and everyday tasks",
       "isDefault": false,
       "defaultReasoningEffort": null,
       "supportedReasoningEfforts": [
@@ -304,8 +280,32 @@
     },
     {
       "id": "sonnet",
-      "displayName": "Sonnet",
-      "description": "Sonnet 5.5 · Efficient for routine tasks · $2/$10 per Mtok",
+      "displayName": "Sonnet 5.5",
+      "description": "Most efficient for simpler tasks",
+      "isDefault": false,
+      "defaultReasoningEffort": null,
+      "supportedReasoningEfforts": [
+        {
+          "reasoningEffort": "low"
+        },
+        {
+          "reasoningEffort": "medium"
+        },
+        {
+          "reasoningEffort": "high"
+        },
+        {
+          "reasoningEffort": "xhigh"
+        },
+        {
+          "reasoningEffort": "max"
+        }
+      ]
+    },
+    {
+      "id": "fable",
+      "displayName": "Fable 5.2",
+      "description": "For your toughest challenges",
       "isDefault": false,
       "defaultReasoningEffort": null,
       "supportedReasoningEfforts": [
@@ -328,8 +328,8 @@
     },
     {
       "id": "haiku",
-      "displayName": "Haiku",
-      "description": "Haiku 5.5 · Fastest for quick answers · $0.10/$0.50 per Mtok ($0.50/$2.50 for prompts over 100k)",
+      "displayName": "Haiku 5.5",
+      "description": "Fastest for quick answers",
       "isDefault": false,
       "defaultReasoningEffort": null,
       "supportedReasoningEfforts": [
@@ -344,6 +344,200 @@
         },
         {
           "reasoningEffort": "xhigh"
+        },
+        {
+          "reasoningEffort": "max"
+        }
+      ]
+    },
+    {
+      "id": "claude-fable-5-1",
+      "displayName": "Fable 5.1",
+      "description": "Most capable for your hardest and longest-running tasks",
+      "isDefault": false,
+      "defaultReasoningEffort": null,
+      "supportedReasoningEfforts": [
+        {
+          "reasoningEffort": "low"
+        },
+        {
+          "reasoningEffort": "medium"
+        },
+        {
+          "reasoningEffort": "high"
+        },
+        {
+          "reasoningEffort": "xhigh"
+        },
+        {
+          "reasoningEffort": "max"
+        }
+      ]
+    },
+    {
+      "id": "claude-haiku-4-5-20251001",
+      "displayName": "Haiku 4.5",
+      "description": "Fastest for quick answers",
+      "isDefault": false,
+      "defaultReasoningEffort": null,
+      "supportedReasoningEfforts": []
+    },
+    {
+      "id": "claude-sonnet-5",
+      "displayName": "Sonnet 5",
+      "description": "Efficient for routine tasks",
+      "isDefault": false,
+      "defaultReasoningEffort": null,
+      "supportedReasoningEfforts": [
+        {
+          "reasoningEffort": "low"
+        },
+        {
+          "reasoningEffort": "medium"
+        },
+        {
+          "reasoningEffort": "high"
+        },
+        {
+          "reasoningEffort": "xhigh"
+        },
+        {
+          "reasoningEffort": "max"
+        }
+      ]
+    },
+    {
+      "id": "claude-opus-5",
+      "displayName": "Opus 5",
+      "description": "Best for everyday, complex tasks",
+      "isDefault": false,
+      "defaultReasoningEffort": null,
+      "supportedReasoningEfforts": [
+        {
+          "reasoningEffort": "low"
+        },
+        {
+          "reasoningEffort": "medium"
+        },
+        {
+          "reasoningEffort": "high"
+        },
+        {
+          "reasoningEffort": "xhigh"
+        },
+        {
+          "reasoningEffort": "max"
+        }
+      ]
+    },
+    {
+      "id": "claude-fable-5",
+      "displayName": "Fable 5",
+      "description": "Most capable for your hardest and longest-running tasks",
+      "isDefault": false,
+      "defaultReasoningEffort": null,
+      "supportedReasoningEfforts": [
+        {
+          "reasoningEffort": "low"
+        },
+        {
+          "reasoningEffort": "medium"
+        },
+        {
+          "reasoningEffort": "high"
+        },
+        {
+          "reasoningEffort": "xhigh"
+        },
+        {
+          "reasoningEffort": "max"
+        }
+      ]
+    },
+    {
+      "id": "claude-opus-4-8",
+      "displayName": "Opus 4.8",
+      "description": "Best for everyday, complex tasks",
+      "isDefault": false,
+      "defaultReasoningEffort": null,
+      "supportedReasoningEfforts": [
+        {
+          "reasoningEffort": "low"
+        },
+        {
+          "reasoningEffort": "medium"
+        },
+        {
+          "reasoningEffort": "high"
+        },
+        {
+          "reasoningEffort": "xhigh"
+        },
+        {
+          "reasoningEffort": "max"
+        }
+      ]
+    },
+    {
+      "id": "claude-opus-4-7",
+      "displayName": "Opus 4.7",
+      "description": "Best for everyday, complex tasks",
+      "isDefault": false,
+      "defaultReasoningEffort": null,
+      "supportedReasoningEfforts": [
+        {
+          "reasoningEffort": "low"
+        },
+        {
+          "reasoningEffort": "medium"
+        },
+        {
+          "reasoningEffort": "high"
+        },
+        {
+          "reasoningEffort": "xhigh"
+        },
+        {
+          "reasoningEffort": "max"
+        }
+      ]
+    },
+    {
+      "id": "claude-opus-4-6",
+      "displayName": "Opus 4.6",
+      "description": "Best for everyday, complex tasks",
+      "isDefault": false,
+      "defaultReasoningEffort": null,
+      "supportedReasoningEfforts": [
+        {
+          "reasoningEffort": "low"
+        },
+        {
+          "reasoningEffort": "medium"
+        },
+        {
+          "reasoningEffort": "high"
+        },
+        {
+          "reasoningEffort": "max"
+        }
+      ]
+    },
+    {
+      "id": "claude-sonnet-4-6",
+      "displayName": "Sonnet 4.6",
+      "description": "Efficient for routine tasks",
+      "isDefault": false,
+      "defaultReasoningEffort": null,
+      "supportedReasoningEfforts": [
+        {
+          "reasoningEffort": "low"
+        },
+        {
+          "reasoningEffort": "medium"
+        },
+        {
+          "reasoningEffort": "high"
         },
         {
           "reasoningEffort": "max"
@@ -389,8 +583,8 @@
       ]
     },
     {
-      "id": "gpt-6.2-sol",
-      "displayName": "GPT-6.2-Sol",
+      "id": "gpt-6.2-astra",
+      "displayName": "GPT-6.2-Astra",
       "isDefault": false,
       "defaultReasoningEffort": "low",
       "supportedReasoningEfforts": [
@@ -421,8 +615,8 @@
       ]
     },
     {
-      "id": "gpt-6.2-astra",
-      "displayName": "GPT-6.2-Astra",
+      "id": "gpt-6.2-sol",
+      "displayName": "GPT-6.2-Sol",
       "isDefault": false,
       "defaultReasoningEffort": "low",
       "supportedReasoningEfforts": [
