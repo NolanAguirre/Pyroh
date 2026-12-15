@@ -1,19 +1,17 @@
 const express = require('express')
 const config = require('./config')
-const catalog = require('./voices.json')
 const createEngine = require('./engine')
-const createSynthesize = require('./routes/synthesize')
-const createVoices = require('./routes/voices')
+const createRun = require('./routes/run')
+const options = require('./routes/options')
 const createHealthz = require('./routes/healthz')
 
 const createKokoro = () => {
-  if (!catalog.some(voice => voice.id === config.defaultVoice)) throw new Error('KOKORO_VOICE must be a voice from voices.json')
   const engine = createEngine()
   const app = express()
   app.disable('x-powered-by')
   app.get(['/healthz', '/kokoro/healthz'], createHealthz(engine))
-  app.get(['/voices', '/kokoro/voices'], createVoices(engine))
-  app.post(['/synthesize', '/kokoro/synthesize'], express.json({ limit: '32kb', inflate: false }), createSynthesize(engine))
+  app.get(['/options', '/kokoro/options'], options)
+  app.post(['/run', '/kokoro/run'], express.json({ limit: config.maxJsonBytes, inflate: false }), createRun(engine))
   app.use((error, req, res, next) => {
     if (res.headersSent) return next(error)
     res.set('Cache-Control', 'no-store')

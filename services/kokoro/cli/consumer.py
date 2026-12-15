@@ -54,7 +54,7 @@ def synthesize(model, pipelines, voice_ids, device, request):
         raise ValueError("Expected a JSON object")
     text = request.get("text")
     voice = request.get("voice")
-    speed = request.get("speed", 1)
+    speed = request.get("speed")
     if not isinstance(text, str) or not text.strip():
         raise ValueError("text must be a nonempty string")
     if len(text.encode("utf-16-le")) > 8000 or len(text.encode("utf-8")) > 16000:

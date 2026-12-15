@@ -27,11 +27,11 @@ help:
 	@printf '%s\n' '  make install.model preloads the model and 11 English voices. Otherwise the worker fetches them on startup.'
 	@printf '%s\n' '  HF_HOME may select the Hugging Face cache. Models stay loaded in RAM across requests.'
 	@printf '%s\n' '  CUDA inference holds the generated GPU_LOCK_PATH; weights return to CPU before releasing it.'
-	@printf '%s\n' '  KOKORO_CPU_THREADS defaults to 2. KOKORO_VOICE defaults to af_heart.'
+	@printf '%s\n' '  KOKORO_CPU_THREADS defaults to 2.'
 	@printf '%s\n' '  KOKORO_TIMEOUT_MS defaults to 110000; KOKORO_STARTUP_TIMEOUT_MS defaults to 300000.'
 	@printf '%s\n' '  Concurrent requests queue on disk; one consumer processes them in order.'
-	@printf '%s\n' '  POST /synthesize {"text":"Hello","voice":"af_heart","speed":1} returns mono 24 kHz PCM16 WAV.'
-	@printf '%s\n' '  GET /voices lists supported voices; GET /healthz reports readiness and busy state.'
+	@printf '%s\n' '  POST /run requires text, voice and speed in JSON and returns mono 24 kHz PCM16 WAV.'
+	@printf '%s\n' '  GET /options lists supported voices and limits. GET /healthz reports readiness and busy state.'
 	@printf '%s\n' '  Limits: 32 KiB JSON, 4000 UTF-16 units / 16000 UTF-8 bytes, speed 0.5..2, 32 MiB WAV.'
 	@printf '%s\n' '  QUEUE_DIR must be the same host-local directory for the API and consumer.'
 	@printf '%s\n' '  KOKORO_TIMEOUT_MS includes queue wait; the consumer enforces each job deadline.'
@@ -42,7 +42,7 @@ help:
 	@printf '%s\n' '  Remote consumer venv: /var/service-dir/harness-kokoro-consumer/venv (host-installed).'
 	@printf '%s\n' '  The packaged consumer/install accepts python3.12 and cpu or cu126; run as root on the host.'
 	@printf '%s\n' '  Grant both runtime users read/write access to QUEUE_DIR and the consumer access to GPU_LOCK_PATH.'
-	@printf '%s\n' '  Point services/voice KOKORO_URL at the remote API or /kokoro proxy; no network filesystem is used.'
+	@printf '%s\n' '  Point services/voice KOKORO_URL at the remote API or the /api/models/kokoro/ proxy.'
 
 install:
 	npm install

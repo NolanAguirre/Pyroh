@@ -176,7 +176,6 @@ module.exports = {
     GPU_LOCK_PATH: system('Selects the shared GPU lock file acquired for CUDA synthesis.'),
     KOKORO_DEVICE: setting('Selects CPU, CUDA or automatic device selection for synthesis.', { options: ['cpu', 'cuda', 'auto'] }),
     KOKORO_CPU_THREADS: system('Sets the number of CPU threads available to the synthesis worker.'),
-    KOKORO_VOICE: setting('Selects the default Kokoro synthesis voice.'),
     KOKORO_TIMEOUT_MS: system('Limits queue wait and synthesis time together, in milliseconds.'),
     KOKORO_STARTUP_TIMEOUT_MS: system('Limits worker startup and model loading time, in milliseconds.'),
     HF_HOME: system('Selects the Hugging Face cache directory used for model downloads.'),

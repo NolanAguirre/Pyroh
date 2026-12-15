@@ -68,6 +68,7 @@ const isWav = audio => {
 
 const createHttpTts = ({
   url, name, provider, defaultVoice = '', catalogTimeoutMs = 3000, exposeProviderErrors = false,
+  catalogPath = 'voices', synthesisPath = 'synthesize', normalizeCatalog = catalog => catalog,
   synthesisForVoice = voice => voice.synthesis, prepare = text => ({ cache: { text } }),
 }) => {
   const request = async (path, signal, options = {}) => {
@@ -112,8 +113,8 @@ const createHttpTts = ({
   }, 5000)
 
   const readVoices = async signal => {
-    const response = await request('voices', signal)
-    const catalog = await response.json()
+    const response = await request(catalogPath, signal)
+    const catalog = normalizeCatalog(await response.json())
     if (catalog?.available === false) {
       throw providerError(503, `${name} voices are unavailable`, response.headers.get('retry-after'))
     }
@@ -156,7 +157,7 @@ const createHttpTts = ({
     const cachedAudio = cacheKey ? await speechCache.read(cacheKey) : null
     signal.throwIfAborted()
     if (cachedAudio) return cachedAudio
-    const response = await request('synthesize', signal, {
+    const response = await request(synthesisPath, signal, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(requestBody),
