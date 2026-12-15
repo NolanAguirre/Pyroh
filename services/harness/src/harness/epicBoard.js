@@ -63,6 +63,7 @@ const assertTicket = (execution, item, column) => {
 }
 const latestPreparation = comments => comments.filter(item => /^EPIC PREPARATION (READY|BLOCKED)(\s|$)/.test(item.body)).at(-1)
 const commentSnapshot = comments => Object.fromEntries(comments.map(item => [item.id, digest(item.body)]))
+const openGeneratedBlocker = comment => comment.isBlocker && !comment.blockerResolved && comment.blockerExecutionId
 
 const readPlan = (comments, ready) => {
   const comment = comments.find(item => item.id === ready.preparationCommentId)
@@ -158,6 +159,8 @@ const readPreparation = async (source, ready, history) => {
   if (continuation.done(epicColumn.title)) fail('The epic is already in a completed column')
   const snapshot = { boardExternalId: selected.externalId || null, epic: snapshotItem(epic, epicColumn),
     comments: { [epic.id]: commentSnapshot(epicComments) }, tickets: {} }
+  const blockerCards = {}
+  if (epicComments.some(openGeneratedBlocker)) blockerCards[epic.id] = 'pending'
   const jobs = {}
   checkWorkers(epicComments, epic.id)
   for (const ticket of plan.tickets) {
@@ -172,9 +175,10 @@ const readPreparation = async (source, ready, history) => {
     jobs[ticket.id] = continuation.reconcileTicket(ticket, column, work, checkWorkers(comments, item.id))
     snapshot.tickets[ticket.id] = snapshotItem(item, column)
     snapshot.comments[ticket.id] = commentSnapshot(comments)
+    if (!ticket.external && !ticket.archived && comments.some(openGeneratedBlocker)) blockerCards[ticket.id] = 'pending'
   }
   plan.pauseBefore = plan.pauseBefore.filter(id => jobs[id].state !== 'completed')
-  return { plan, snapshot, jobs }
+  return { plan, snapshot, jobs, blockerCards }
 }
 
 const assertCurrent = async execution => {
@@ -208,7 +212,7 @@ const assertLaunch = async (execution, ticket) => {
   if (continuation.done(column.title)) stale(`Card ${item.id} is already done`)
 }
 
-const commentOnce = async (execution, itemId, key, heading, content) => {
+const commentOnce = async (execution, itemId, key, heading, content, blockerReason) => {
   const receiptKey = `${itemId}:${key}`
   let receipt = execution.boardReceipts[receiptKey]
   if (!receipt) {
@@ -221,9 +225,32 @@ const commentOnce = async (execution, itemId, key, heading, content) => {
     executions.save(execution)
   }
   if (receipt.done) return
-  await kanban.addItemComment({ itemId, body: receipt.body, commentId: receipt.commentId })
+  await kanban.addItemComment({ itemId, body: receipt.body, commentId: receipt.commentId,
+    ...(blockerReason ? { isBlocker: true, blockerExecutionId: execution.id, blockerReason } : {}) })
+  if (blockerReason) execution.blockerCards[itemId] = 'started'
   receipt.done = true
   executions.save(execution)
+}
+
+const retireBlockers = async execution => {
+  const epicId = execution.ready.epicId
+  // Executions staged before blocker metadata was available have no candidate index.
+  execution.blockerCards ??= Object.fromEntries([epicId, ...execution.plan.tickets
+    .filter(ticket => !ticket.external && !ticket.archived).map(ticket => ticket.id)].map(id => [id, 'pending']))
+  for (const [itemId, phase] of Object.entries(execution.blockerCards)) {
+    const completed = itemId === epicId ? ['completed', 'scope_completed'].includes(execution.state)
+      : execution.jobs[itemId].state === 'completed'
+    if (phase === 'completed' || (phase === 'started' && !completed)) continue
+    // Refresh the flags in case a user changed them after READY. An old projection
+    // may only retire earlier comments from its snapshot or its own finished work.
+    for (const comment of await commentsFor(itemId)) {
+      if (!openGeneratedBlocker(comment)) continue
+      if (comment.blockerExecutionId === execution.id ? !completed : !Object.hasOwn(execution.snapshot.comments[itemId], comment.id)) continue
+      await kanban.setCommentBlocker({ itemId, commentId: comment.id, action: 'resolve' })
+    }
+    execution.blockerCards[itemId] = completed ? 'completed' : 'started'
+    executions.save(execution)
+  }
 }
 
 const moveOnce = async (execution, itemId, column, key, columns) => {
@@ -262,6 +289,7 @@ const project = async execution => {
     preparationCommentId: execution.ready.preparationCommentId, maxConcurrency: execution.plan.maxConcurrency,
     statusUrl, planLocation: 'The referenced READY comment and its ticket comments contain the immutable execution plan.',
   })
+  await retireBlockers(execution)
   for (const ticket of execution.plan.tickets.filter(item => item.disposition === 'included')) {
     const job = execution.jobs[ticket.id]
     const attempt = job.attempts.at(-1)
@@ -285,7 +313,7 @@ const project = async execution => {
     }
     if (['blocked', 'failed', 'paused'].includes(job.state)) await commentOnce(execution, ticket.id, `blocked:${digest(job.reason || '')}`, 'EPIC BLOCKED', {
       ticketId: ticket.id, state: job.state, reason: job.reason, transcriptLink: link, statusUrl,
-    })
+    }, job.reason?.trim())
     if (job.state === 'completed') await moveOnce(execution, ticket.id, done, 'completed', columns)
   }
   const counts = Object.values(execution.jobs).reduce((result, job) => ({ ...result, [job.state]: (result[job.state] || 0) + 1 }), {})

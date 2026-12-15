@@ -7,6 +7,7 @@ const LINEAR_TEAM_ID = process.env.LINEAR_TEAM_ID
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const TYPES = new Set(['board', 'column', 'card', 'comment', 'reply', 'user', 'epic_row', 'attachment'])
+const BLOCKER_FIELDS = new Set(['is_blocker', 'blocker_resolved', 'blocker_execution_id', 'blocker_reason'])
 const normalize = value => String(value || '').trim().toLowerCase()
 const reference = mapping => `Combine sync reference: ${mapping.owner}`
 const indexKey = (type, id) => `linear:dependents:${type}:${id}`
@@ -366,7 +367,11 @@ const createLinearPlugin = (options = {}) => {
       if (type === 'epic_row') enqueue('card', row.epic_id)
     }
 
-    enqueue(event.entity_type, event.entity_id)
+    // Keep a delivery receipt for local blocker changes without rewriting the issue or its replies.
+    const blockerOnly = event.entity_type === 'comment' && event.operation === 'update' &&
+      Array.isArray(event.changed_fields) && event.changed_fields.length > 0 &&
+      event.changed_fields.every(field => BLOCKER_FIELDS.has(field))
+    if (!blockerOnly) enqueue(event.entity_type, event.entity_id)
     enqueueLinks(event.entity_type, event.before)
     enqueueLinks(event.entity_type, event.after)
     for (const item of queue) {

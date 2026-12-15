@@ -7,7 +7,7 @@ const createKanban = () => {
   const columnFields = 'id boardId title position'
   const itemFields = 'id referenceNumber title columnId parentId epic position archivedAt userByAuthorId { id name }'
   const itemDetails = `${itemFields} description boardColumnByColumnId { boardId }`
-  const commentFields = 'id cardId body createdAt userByAuthorId { id name }'
+  const commentFields = 'id cardId body createdAt userByAuthorId { id name } isBlocker blockerResolved blockerExecutionId blockerReason'
   const pageFields = 'pageInfo { hasNextPage }'
 
   const withReferences = value => {
@@ -123,16 +123,23 @@ const createKanban = () => {
     }`, { id: itemId, limit, offset })
     return page(data.allCardComments, offset, limit)
   }
-  const addItemComment = async ({ itemId, body, authorName = 'Harness', commentId }) => {
+  const findComment = async commentId => {
+    const data = await request(`query Comment($id: UUID!) { cardCommentById(id: $id) { ${commentFields} } }`, { id: commentId })
+    return data.cardCommentById
+  }
+  const addItemComment = async ({
+    itemId, body, authorName = 'Harness', commentId, isBlocker = false, blockerExecutionId = null, blockerReason = null,
+  }) => {
     if (typeof body !== 'string' || !body.trim() || body.length > 20000) throw new Error('Comment body must contain 1 to 20,000 characters and not be blank')
     if (typeof authorName !== 'string' || !authorName.trim() || authorName.length > 100) throw new Error('Author name must contain 1 to 100 characters and not be blank')
-    await getItem({ itemId })
-    const author = await mutate('signIn', 'SignInInput', { userName: authorName.trim() }, 'user', 'id name')
+    if (typeof isBlocker !== 'boolean') throw new Error('Invalid isBlocker')
     if (commentId !== undefined && (typeof commentId !== 'string' || !/^[0-9a-f-]{36}$/i.test(commentId))) throw new Error('Invalid comment identity')
+    const item = await getItem({ itemId })
+    const author = await mutate('signIn', 'SignInInput', { userName: authorName.trim() }, 'user', 'id name')
     const existing = async () => {
-      const data = await request(`query Comment($id: UUID!) { cardCommentById(id: $id) { ${commentFields} } }`, { id: commentId })
-      const comment = data.cardCommentById
-      if (comment && (comment.cardId !== itemId || comment.body !== body.trim() || comment.userByAuthorId?.id !== author.id)) throw new Error('Comment identity conflict')
+      const comment = await findComment(commentId)
+      if (comment && (comment.cardId !== item.id || comment.body !== body.trim() || comment.userByAuthorId?.id !== author.id)) throw new Error('Comment identity conflict')
+      // A retry must preserve any blocker changes made since the original write.
       return comment
     }
     if (commentId) {
@@ -140,8 +147,11 @@ const createKanban = () => {
       if (comment) return comment
     }
     try {
-      return await mutate('createCardComment', 'CreateCardCommentInput',
-        { cardComment: { ...(commentId ? { id: commentId } : {}), cardId: itemId, body: body.trim(), authorId: author.id } }, 'cardComment', commentFields)
+      const cardComment = {
+        ...(commentId ? { id: commentId } : {}), cardId: item.id, body: body.trim(), authorId: author.id,
+        isBlocker, blockerExecutionId, blockerReason,
+      }
+      return await mutate('createCardComment', 'CreateCardCommentInput', { cardComment }, 'cardComment', commentFields)
     } catch (error) {
       if (commentId) {
         const comment = await existing()
@@ -149,6 +159,82 @@ const createKanban = () => {
       }
       throw error
     }
+  }
+  const setCommentBlocker = async ({ itemId, commentId, action }) => {
+    if (!['mark', 'unmark', 'resolve', 'reopen'].includes(action)) throw new Error('Invalid blocker action')
+    const comment = required(await findComment(commentId), 'Comment')
+    if (comment.cardId !== itemId.toLowerCase()) throw new Error('Comment does not belong to the specified item')
+    const changeMark = action === 'mark' || action === 'unmark'
+    if (!changeMark && !comment.isBlocker) throw new Error('Only a blocker can be resolved or reopened')
+    const cardCommentPatch = changeMark
+      ? { isBlocker: action === 'mark', blockerResolved: false }
+      : { blockerResolved: action === 'resolve' }
+    return mutate('updateCardCommentById', 'UpdateCardCommentByIdInput', { id: comment.id, cardCommentPatch }, 'cardComment', commentFields)
+  }
+  const listBlockers = async ({ itemId, limit = 50, offset = 0, boardId }) => {
+    const open = 'isBlocker: true, blockerResolved: false'
+    const blockerFields = 'id body blockerReason blockerExecutionId createdAt'
+    const cardFields = `id referenceNumber title boardColumnByColumnId { boardId }
+      blockers: cardCommentsByCardId(condition: { ${open} }, first: 1, orderBy: [CREATED_AT_ASC, ID_ASC]) {
+        totalCount nodes { ${blockerFields} }
+      }`
+    const data = await request(`query BlockerItem($id: UUID!) {
+      cardById(id: $id) { epic parentId ${cardFields} }
+    }`, { id: itemId })
+    const item = required(data.cardById, 'Item')
+    if (boardId && item.boardColumnByColumnId.boardId !== boardId.toLowerCase()) throw new Error('Item does not belong to the specified board')
+
+    // Apply the offset across open comments, skipping entire cards when possible.
+    const items = []
+    let skip = offset
+    const appendCard = async card => {
+      const { totalCount, nodes } = card.blockers
+      if (skip >= totalCount) {
+        skip -= totalCount
+        return false
+      }
+      const remaining = limit - items.length
+      if (!remaining) return true
+      const count = Math.min(remaining, totalCount - skip)
+      let comments = nodes
+      if (skip || count > 1) {
+        const result = await request(`query OpenBlockers($id: UUID!, $limit: Int!, $offset: Int!) {
+          allCardComments(condition: { cardId: $id, ${open} }, first: $limit, offset: $offset, orderBy: [CREATED_AT_ASC, ID_ASC]) {
+            nodes { ${blockerFields} }
+          }
+        }`, { id: card.id, limit: count, offset: skip })
+        comments = result.allCardComments.nodes
+      }
+      for (const comment of comments) {
+        items.push({
+          itemId: card.id, boardId: card.boardColumnByColumnId.boardId, referenceNumber: card.referenceNumber,
+          reference: card.reference, title: card.title, commentId: comment.id, createdAt: comment.createdAt,
+          reason: comment.blockerReason?.trim() || comment.body, blockerExecutionId: comment.blockerExecutionId,
+        })
+      }
+      const more = skip + count < totalCount
+      skip = 0
+      return more
+    }
+    const next = { offset: offset + limit }
+    if (await appendCard(item)) return { items, next }
+    if (item.epic && !item.parentId) {
+      let childPage = { offset: 0 }
+      while (childPage) {
+        const result = await request(`query BlockerChildren($id: UUID!, $offset: Int!) {
+          allCards(condition: { parentId: $id, archivedAt: null }, first: 100, offset: $offset, orderBy: [ID_ASC]) {
+            nodes { ${cardFields} } ${pageFields}
+          }
+        }`, { id: item.id, offset: childPage.offset })
+        const children = page(result.allCards, childPage.offset, 100)
+        for (const child of children.items) {
+          if (boardId && child.boardColumnByColumnId.boardId !== boardId.toLowerCase()) continue
+          if (await appendCard(child)) return { items, next }
+        }
+        childPage = children.next
+      }
+    }
+    return { items, next: null }
   }
   const getWorkspaceKanban = async (context, { create = false }) => {
     const session = required(await sessions.loadSessionAsync(context.sessionId, config.writeDir), 'Authenticated session')
@@ -281,7 +367,7 @@ const createKanban = () => {
 
   return {
     getWorkspaceKanban, listBoards, getBoard, getColumn, listColumns, searchItems, listItems, getItem, getEpic, getReference, createItem, updateItem, moveItem, listEpics,
-    listItemComments, addItemComment,
+    listItemComments, addItemComment, setCommentBlocker, listBlockers,
     moveItemColumn: ({ itemId, columnId }) => mutate('moveCard', 'MoveCardInput',
       { cardId: itemId, targetColumnId: columnId, beforeCardId: null }, 'card', itemDetails),
     createBoard: ({ title }) => mutate('createBoard', 'CreateBoardInput', { board: { title: titleValue(title) } }, 'board', boardFields),

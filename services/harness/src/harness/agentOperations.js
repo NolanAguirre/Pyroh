@@ -42,6 +42,8 @@ const kanbanOperations = {
   kanban_get_epic: 'getEpic',
   kanban_list_item_comments: 'listItemComments',
   kanban_add_item_comment: 'addItemComment',
+  kanban_set_comment_blocker: 'setCommentBlocker',
+  kanban_list_blockers: 'listBlockers',
   kanban_search_items: 'searchItems',
   kanban_create_item: 'createItem',
   kanban_update_item: 'updateItem',

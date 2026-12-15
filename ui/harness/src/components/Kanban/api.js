@@ -5,11 +5,23 @@ const CARD_FIELDS = `__typename id referenceNumber title description columnId pa
 const COLUMN_FIELDS = `__typename id title cardsByColumnId(orderBy: [POSITION_ASC, ID_ASC]) { nodes { ${CARD_FIELDS} } }`
 const BOARD_FIELDS = `__typename id externalId title epicRowsByBoardId(orderBy: [POSITION_ASC, ID_ASC]) { nodes { __typename id epicId position } } boardColumnsByBoardId(orderBy: [POSITION_ASC, ID_ASC]) { nodes { ${COLUMN_FIELDS} } }`
 const REPLY_FIELDS = `__typename id body createdAt userByAuthorId { ${USER_FIELDS} }`
-const COMMENT_FIELDS = `__typename id cardId body createdAt userByAuthorId { ${USER_FIELDS} }
+const BLOCKER_FIELDS = 'id cardId body isBlocker blockerResolved blockerExecutionId blockerReason'
+const OPEN_BLOCKERS = 'condition: { isBlocker: true, blockerResolved: false }'
+const BLOCKER_COMMENTS = `cardCommentsByCardId(${OPEN_BLOCKERS}, orderBy: [CREATED_AT_ASC, ID_ASC]) { nodes { ${BLOCKER_FIELDS} } }`
+const COMMENT_FIELDS = `__typename ${BLOCKER_FIELDS} createdAt userByAuthorId { ${USER_FIELDS} }
   commentRepliesByCommentId(orderBy: [CREATED_AT_ASC, ID_ASC]) { nodes { ${REPLY_FIELDS} } }`
 
 export const BOARDS_QUERY = `query Boards {
   allBoards(orderBy: [CREATED_AT_ASC, ID_ASC]) { nodes { ${BOARD_FIELDS} } }
+  openBlockers: allCardComments(${OPEN_BLOCKERS}) { nodes { cardId } }
+}`
+export const BLOCKERS_QUERY = `query CardBlockers($cardId: UUID!) {
+  cardById(id: $cardId) {
+    id ${BLOCKER_COMMENTS}
+    cardsByParentId(condition: { archivedAt: null }, orderBy: [POSITION_ASC, ID_ASC]) {
+      nodes { id referenceNumber title boardColumnByColumnId { boardId } ${BLOCKER_COMMENTS} }
+    }
+  }
 }`
 export const COMMENTS_QUERY = `query Comments($cardId: UUID!) {
   allCardComments(condition: { cardId: $cardId }, orderBy: [CREATED_AT_ASC, ID_ASC]) { nodes { ${COMMENT_FIELDS} } }
@@ -43,8 +55,16 @@ export const archiveCard = (cardId, boardId) => mutate('archiveCard', 'ArchiveCa
 export const restoreCard = (cardId, boardId) => mutate('restoreCard', 'RestoreCardInput', { cardId }, undefined, boardId)
 export const moveColumn = (columnId, beforeColumnId, boardId) => mutate('moveColumn', 'MoveColumnInput',
   { columnId, beforeColumnId }, undefined, boardId)
-export const addComment = (cardId, body, authorId) => mutate('createCardComment', 'CreateCardCommentInput',
-  { cardComment: { cardId, body, authorId } }, `cardComment { ${COMMENT_FIELDS} }`)
+export const addComment = (cardId, body, authorId, isBlocker = false) => mutate('createCardComment', 'CreateCardCommentInput',
+  { cardComment: { cardId, body, authorId, isBlocker } }, `cardComment { ${COMMENT_FIELDS} }`)
+const updateBlocker = async (id, cardCommentPatch) => {
+  const result = await mutate('updateCardCommentById', 'UpdateCardCommentByIdInput',
+    { id, cardCommentPatch }, 'cardComment { id isBlocker blockerResolved }')
+  if (!result.updateCardCommentById?.cardComment) throw new Error('The comment is no longer available.')
+  return result
+}
+export const markBlocker = (id, isBlocker) => updateBlocker(id, { isBlocker, blockerResolved: false })
+export const resolveBlocker = (id, blockerResolved) => updateBlocker(id, { blockerResolved })
 export const addReply = async (commentId, body, authorId) => client.mutate({
   mutation: `mutation AddReply($input: CreateCommentReplyInput!, $commentId: UUID!) {
     createCommentReply(input: $input) { __typename

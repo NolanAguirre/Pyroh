@@ -14,7 +14,7 @@ const toolNames = new Set([
   'notes_list', 'notes_read', 'notes_search',
   'kanban_get_workspace_kanban', 'kanban_list_boards', 'kanban_get_board',
   'kanban_list_columns', 'kanban_list_items', 'kanban_get_item', 'kanban_get_epic',
-  'kanban_list_item_comments', 'kanban_search_items', 'kanban_list_epics',
+  'kanban_list_item_comments', 'kanban_list_blockers', 'kanban_search_items', 'kanban_list_epics',
 ])
 
 module.exports = { ROLE, isReadOnly, assertMode, instructions, toolNames }

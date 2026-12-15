@@ -48,7 +48,7 @@ const prepare = async (sessionId, runId, ready) => {
       sourceSessionId: sessionId, sourceRunId: runId, ready, plan: prepared.plan, snapshot: prepared.snapshot,
       target: require('./Harness').resolveNewChatTarget(source, { mode: 'agent' }),
       state: 'staged', createdAt: Date.now(), acknowledgedPauses: [], boardReceipts: {},
-      jobs: prepared.jobs,
+      jobs: prepared.jobs, blockerCards: prepared.blockerCards,
     }
     save(execution)
     sessions.updateRun(sessionId, runId, { epicExecutionId: execution.id }, config.writeDir)

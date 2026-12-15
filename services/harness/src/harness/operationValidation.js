@@ -61,8 +61,12 @@ const schemas = {
   kanban_get_epic: schema({ epicId: id, includeTasks: boolean }, ['epicId']),
   kanban_list_item_comments: schema({ itemId: id, ...pagination }, ['itemId']),
   kanban_add_item_comment: schema({
-    itemId: id, body: { ...string, minLength: 1, maxLength: 20000, pattern: '\\S' }, authorName,
+    itemId: id, body: { ...string, minLength: 1, maxLength: 20000, pattern: '\\S' }, authorName, isBlocker: boolean,
   }, ['itemId', 'body']),
+  kanban_set_comment_blocker: schema({
+    itemId: id, commentId: id, action: { ...string, enum: ['mark', 'unmark', 'resolve', 'reopen'] },
+  }, ['itemId', 'commentId', 'action']),
+  kanban_list_blockers: schema({ itemId: id, ...pagination }, ['itemId']),
   kanban_search_items: schema({
     query: { ...string, minLength: 1, pattern: '\\S' }, boardId: id,
     fields: { type: 'array', items: { ...string, enum: ['title', 'description', 'comments'] }, minItems: 1, maxItems: 3, uniqueItems: true },
