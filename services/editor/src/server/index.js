@@ -2,9 +2,11 @@ const express = require('express')
 const config = require('../config')
 const fsRoutes = require('./fsRoutes')
 const uploadRoute = require('./routes/upload')
+const createMcp = require('./routes/mcp')
 
 const createApp = () => {
   const app = express()
+  app.all('/mcp', createMcp(config))
   app.use('/api/editor', uploadRoute)
   app.use('/api/editor', fsRoutes)
   app.use((err, _req, res, _next) => {
