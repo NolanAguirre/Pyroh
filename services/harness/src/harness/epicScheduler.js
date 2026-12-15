@@ -178,7 +178,7 @@ const reserve = (execution, ticket) => {
     save(execution)
     return
   }
-  const attempt = { number: job.attempts.length + 1, executionId: execution.id, intentAt: Date.now(),
+  const attempt = { number: job.attempts.length + 1, executionId: execution.id, intentAt: Date.now(), unlaunched: true,
     sessionId: worker.sessionIdFor(execution.id, ticket.id, job.attempts.length + 1) }
   try { attempt.prompt = worker.promptFor(execution, ticket, { ...job, attempts: [...job.attempts, attempt] }) }
   catch (error) {
@@ -194,6 +194,24 @@ const reserve = (execution, ticket) => {
 
 const reservations = all => all.flatMap(execution => included(execution).filter(ticket => active(execution.jobs[ticket.id]))
   .map(ticket => ({ execution, ticket })))
+
+const releaseUnlaunched = execution => {
+  for (const job of Object.values(execution.jobs)) {
+    const attempt = job.attempts.at(-1)
+    if (job.state !== 'launching' || !attempt?.unlaunched || attempt.executionId !== execution.id) continue
+    job.attempts.pop()
+    job.state = 'paused'
+    job.reason = 'Stopped before worker launch. No attempt used.'
+    job.stoppedBeforeLaunch = true
+  }
+}
+
+const pauseStale = (execution, error) => {
+  execution.state = 'paused'
+  execution.pause = { key: 'stale', reason: error.message }
+  releaseUnlaunched(execution)
+  save(execution)
+}
 
 const tick = async (execution, all) => {
   if (execution.state === 'staged') {
@@ -233,9 +251,7 @@ const tick = async (execution, all) => {
       for (const ticket of ready) worker.ownership(execution.cwd, ticket)
     }
     catch (error) {
-      execution.state = 'paused'
-      execution.pause = { key: 'stale', reason: error.message }
-      save(execution)
+      pauseStale(execution, error)
       return
     }
   }
@@ -269,12 +285,14 @@ const tick = async (execution, all) => {
       if (job.state === 'launching') await board().assertLaunch(execution, ticket)
     } catch (error) {
       if (!error.stale) throw error
-      execution.state = 'paused'
-      execution.pause = { key: 'stale', reason: error.message }
-      save(execution)
+      pauseStale(execution, error)
       return
     }
     if (job.state === 'launching') {
+      // Once launch can touch session storage its outcome must be reconciled,
+      // even on a crash. Never refund an uncertain launch.
+      delete job.attempts.at(-1).unlaunched
+      save(execution)
       try { worker.launch(execution, ticket, job, () => save(execution)) }
       catch (error) {
         job.reason = error.message
@@ -357,6 +375,7 @@ const control = (id, action) => executions.withLock(async () => {
     execution.state = 'cancelled'
     execution.boardSettled = false
     execution.reason = 'Stopped by the user. Running sessions are being cancelled.'
+    releaseUnlaunched(execution)
     save(execution)
     for (const job of Object.values(execution.jobs).filter(active)) {
       const attempt = job.attempts.at(-1)

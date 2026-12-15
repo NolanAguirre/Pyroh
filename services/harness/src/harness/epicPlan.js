@@ -41,6 +41,11 @@ const parse = (body, ready) => {
     text(ticket.description, 'ticket description', false)
     text(ticket.reason, 'inclusion reason', ticket.disposition !== 'included')
     text(ticket.handoff, 'prepared handoff', ticket.disposition === 'completed')
+    if (ticket.blockedReason !== undefined || ticket.retryResolution !== undefined) {
+      if (ticket.disposition !== 'included' || (ticket.blockedReason !== undefined && ticket.retryResolution !== undefined)) {
+        fail(`invalid ticket hold or retry: ${ticket.id}`)
+      }
+    }
     if (ticket.blockedReason !== undefined) text(ticket.blockedReason, 'blocked reason')
     if (ticket.retryResolution !== undefined) {
       const fix = ticket.retryResolution
@@ -78,7 +83,7 @@ const parse = (body, ready) => {
     for (const id of ticket.dependencies) {
       const dependency = byId.get(id)
       if (!dependency) fail(`dependency ${id} must be explicitly recorded`)
-      if (ticket.disposition === 'included' && dependency.disposition === 'excluded') fail(`unfinished excluded dependency ${id}`)
+      if (ticket.disposition === 'included' && dependency.disposition === 'excluded' && !ticket.blockedReason) fail(`unfinished excluded dependency ${id}`)
       visit(dependency)
     }
     visiting.delete(ticket.id)

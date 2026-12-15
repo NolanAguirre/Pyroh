@@ -48,6 +48,19 @@ const assertItem = (item, column, snapshot) => {
     stale(`Prepared card or column changed: ${item.id} (now in ${column.title}). Prepare again before launching work.`)
   }
 }
+const assertTicket = (execution, item, column) => {
+  const snapshot = execution.snapshot.tickets[item.id]
+  const job = execution.jobs[item.id]
+  const key = job.state === 'completed' ? 'completed' : `progress:${job.attempts.at(-1)?.number}`
+  const receipt = execution.boardReceipts[`move:${item.id}:${key}`]
+  if (receipt && !receipt.done && receipt.columnId === column.id && receipt.columnTitle === column.title) {
+    const moved = { ...snapshot, columnId: column.id, columnTitle: column.title }
+    assertItem(item, column, moved)
+    execution.snapshot.tickets[item.id] = moved
+    receipt.done = true
+    executions.save(execution)
+  } else assertItem(item, column, snapshot)
+}
 const latestPreparation = comments => comments.filter(item => /^EPIC PREPARATION (READY|BLOCKED)(\s|$)/.test(item.body)).at(-1)
 const commentSnapshot = comments => Object.fromEntries(comments.map(item => [item.id, digest(item.body)]))
 
@@ -79,16 +92,19 @@ const checkWorkers = (comments, itemId) => {
   let partial = ''
   let completed = null
   for (const [index, comment] of comments.entries()) {
-    if (!/^EPIC (WORKER|DONE)(\s|$)/.test(comment.body)) continue
+    if (!/^EPIC (WORKER|DONE|BLOCKED)(\s|$)/.test(comment.body)) continue
     let structured
     try { structured = JSON.parse(comment.body.slice(comment.body.indexOf('\n') + 1)) } catch {}
     if (comment.body.startsWith('EPIC DONE')) {
       const result = structured?.handoff
-      if (structured?.ticketId === itemId && structured.state === 'completed' && result?.outcome === 'completed' &&
-          result.ticketId === itemId && result.executionId === structured.executionId && typeof result.handoff === 'string' &&
-          result.handoff.trim()) completed = result
+      if (structured?.ticketId === itemId && structured.state === 'completed' && result?.status === 'epic_ticket_result' &&
+          result.outcome === 'completed' && result.ticketId === itemId && result.executionId === structured.executionId &&
+          plans.UUID.test(result.executionId) && result.attempt === structured.attempt && [1, 2].includes(result.attempt) &&
+          typeof result.handoff === 'string' && result.handoff.trim()) completed = result
       continue
     }
+    const blocked = comment.body.startsWith('EPIC BLOCKED')
+    if (blocked && (structured?.ticketId !== itemId || ![1, 2].includes(structured.attempt))) continue
     if (structured?.executionId) {
       const prior = executions.get(structured.executionId)
       if (prior) {
@@ -105,7 +121,7 @@ const checkWorkers = (comments, itemId) => {
     // Scheduler records expose their durable execution and are checked through
     // those records as well. Legacy coordinator/session references remain live
     // fences even when later comments claim that a worker finished.
-    const ids = [...new Set(comment.body.match(/s_[a-z0-9]+/g) || [])]
+    const ids = [...new Set((blocked ? String(structured.sessionId) : comment.body).match(/\bs_[a-z0-9]+\b/g) || [])]
     const terminal = comments.slice(index + 1).some(item => /^EPIC (DONE|BLOCKED|WORKER RESOLVED)(\s|$)/.test(item.body))
     if (!ids.length && !terminal) fail('An earlier worker has no resolved session identity')
     for (const id of ids) {
@@ -121,7 +137,7 @@ const checkWorkers = (comments, itemId) => {
     const numbers = [...comment.body.matchAll(/(?:"?(?:attempt|number)"?\s*[:=]?\s*)([12])\b/gi)].map(match => Number(match[1]))
     if (!numbers.length) fail('Earlier worker attempt budget cannot be established')
     attempts = Math.max(attempts, ...numbers)
-    partial = comment.body.slice(0, 6000)
+    partial = blocked ? JSON.stringify(structured.handoff || structured.reason || '').slice(0, 6000) : comment.body.slice(0, 6000)
   }
   return { attempts, partial, completed }
 }
@@ -175,7 +191,7 @@ const assertCurrent = async execution => {
   for (const itemId of [epic.id, ...execution.plan.tickets.map(ticket => ticket.id)]) {
     if (itemId !== epic.id) {
       const item = await kanban.getItem({ itemId })
-      assertItem(item, await columnFor(item, columns), execution.snapshot.tickets[itemId])
+      assertTicket(execution, item, await columnFor(item, columns))
     }
     const comments = await commentsFor(itemId)
     if (itemId === epic.id && latestPreparation(comments)?.id !== execution.ready.preparationCommentId) fail('Preparation was superseded')
@@ -188,7 +204,7 @@ const assertCurrent = async execution => {
 const assertLaunch = async (execution, ticket) => {
   const item = await kanban.getItem({ itemId: ticket.id })
   const column = await kanban.getColumn(item.columnId, item.boardId)
-  assertItem(item, column, execution.snapshot.tickets[item.id])
+  assertTicket(execution, item, column)
   if (continuation.done(column.title)) stale(`Card ${item.id} is already done`)
 }
 
@@ -218,14 +234,14 @@ const moveOnce = async (execution, itemId, column, key, columns) => {
   const item = await kanban.getItem({ itemId })
   const snapshot = itemId === execution.ready.epicId ? execution.snapshot.epic : execution.snapshot.tickets[itemId]
   const current = columns.find(candidate => candidate.id === item.columnId)
-  if (!current || receipt && receipt.columnId !== column.id) stale(`Column changed during progress update: ${itemId}`)
+  if (!current || (receipt && (receipt.columnId !== column.id || receipt.columnTitle !== column.title))) stale(`Column changed during progress update: ${itemId}`)
   const moved = { ...snapshot, columnId: column.id, columnTitle: column.title }
   // A timed-out move may already have landed. Only accept the exact target
   // of this execution's persisted intent, never an arbitrary column change.
   assertItem(item, current, receipt && current.id === column.id ? moved : snapshot)
   if (item.columnId !== column.id) {
     if (continuation.done(current.title)) stale(`Cannot move completed card ${itemId} back into work`)
-    execution.boardReceipts[receiptKey] = { done: false, columnId: column.id }
+    execution.boardReceipts[receiptKey] = { done: false, columnId: column.id, columnTitle: column.title }
     executions.save(execution)
     await kanban.moveItemColumn({ itemId, columnId: column.id })
   }

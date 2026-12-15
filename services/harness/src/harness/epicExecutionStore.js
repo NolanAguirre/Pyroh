@@ -8,7 +8,32 @@ const { UUID } = require('./epicPlan')
 const directory = () => path.join(config.writeDir, 'epic-executions')
 const preparationDirectory = () => path.join(directory(), 'preparations')
 const preparationFile = (sessionId, runId) => path.join(preparationDirectory(), `${sessionId}-${runId}.json`)
-const registerPreparation = (sessionId, runId) => writeJson(preparationFile(sessionId, runId), { sessionId, runId, state: 'pending' })
+const startPreparation = (sessionId, prompt, createRun) => {
+  const id = /^Epic card ([0-9a-f-]+):/i.exec(prompt)?.[1]
+  const epicId = id && UUID.test(id) ? id.toLowerCase() : null
+  let lock
+  try {
+    if (epicId) {
+      // Claim the card before starting the provider, so two clicks cannot
+      // both edit the plan or create the same prerequisite.
+      fs.mkdirSync(preparationDirectory(), { recursive: true })
+      lock = fileLock.acquire(path.join(preparationDirectory(), `${epicId}.lock`))
+      for (const receipt of preparations()) {
+        if (receipt.state !== 'pending' || receipt.epicId !== epicId) continue
+        const prior = require('../store/sessionStore').loadRun(receipt.sessionId, receipt.runId, config.writeDir)
+        if (!prior?.endedAt || (prior.status === 'completed' && !prior.error && typeof prior.result === 'string' && prior.result.includes('"epic_prepared"'))) {
+          throw Object.assign(new Error(`Epic preparation already pending in session ${receipt.sessionId}`), { status: 409 })
+        }
+      }
+      const { competing } = require('./epicContinuation')
+      const busy = list().find(item => item.ready.epicId === epicId && competing(item))
+      if (busy) throw Object.assign(new Error(`Epic already has execution ${busy.id} (${busy.state})`), { status: 409 })
+    }
+    const run = createRun()
+    writeJson(preparationFile(sessionId, run.id), { sessionId, runId: run.id, epicId, state: 'pending' })
+    return run
+  } finally { lock?.release() }
+}
 const preparations = () => {
   try { return fs.readdirSync(preparationDirectory()).filter(name => name.endsWith('.json')).map(name => readJson(path.join(preparationDirectory(), name))) }
   catch (error) {
@@ -49,4 +74,4 @@ const withLock = async callback => {
   finally { lock.release() }
 }
 
-module.exports = { get, save, list, withLock, registerPreparation, preparations, finishPreparation }
+module.exports = { get, save, list, withLock, startPreparation, preparations, finishPreparation }

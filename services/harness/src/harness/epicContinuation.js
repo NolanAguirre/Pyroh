@@ -14,7 +14,9 @@ const historyFor = (epicId, workspaceId, boardId) => executions.list()
 const priorWork = (history, id) => {
   const records = history.filter(item => item.jobs[id] && item.state !== 'staged' &&
     !(item.state === 'cancelled' && !Object.keys(item.boardReceipts).length && !item.jobs[id].attempts.length))
-  const completed = records.find(item => item.jobs[id].state === 'completed')
+  const outcomes = records.filter(item => item.jobs[id].state === 'completed')
+  const completed = outcomes.find(item => item.jobs[id].handoff?.outcome === 'completed') ||
+    outcomes.find(item => item.jobs[id].handoff) || outcomes[0]
   const longest = records.reduce((best, item) => !best || item.jobs[id].attempts.length > best.jobs[id].attempts.length ? item : best, null)
   const attempts = longest?.jobs[id].attempts || []
   const attempt = attempts.at(-1)
@@ -42,6 +44,7 @@ const contextFor = (workspaceId, epicId) => {
     const row = { id, state: work.completed ? 'completed' : work.previous.state, attempts: work.attempts.length,
       lastWorker: attempt?.sessionId, settled: attempt ? Boolean(attempt.settledAt) : undefined,
       reason: (attempt?.reason || work.previous.reason)?.slice(0, 600), retryable: attempt?.handoff?.retryable,
+      blocker: !work.completed && attempt ? (attempt.handoff?.handoff || attempt.handoff?.summary)?.slice(0, 1200) : undefined,
       question: attempt?.handoff?.question?.slice(0, 600) }
     remaining -= JSON.stringify(row).length
     if (remaining < 0) break
@@ -60,7 +63,8 @@ const retryBlocker = (ticket, work, attempts) => {
   if (['error', 'interrupted', 'disconnected'].includes(last.runStatus) && !result?.outcome) return
   const fix = ticket.retryResolution
   if (fix?.attempt === last.number) {
-    if (fix.kind === 'prerequisite' && ticket.dependencies.includes(fix.prerequisiteId)) return
+    if (fix.kind === 'prerequisite' && ticket.dependencies.includes(fix.prerequisiteId) &&
+        !work.priorTicket?.dependencies.includes(fix.prerequisiteId)) return
     if (fix.kind === 'resolved') return
     const prior = work.priorTicket
     if (fix.kind === 'revised' && prior && ['description', 'acceptanceCriteria', 'constraints', 'ownedPaths', 'excludedPaths', 'exclusive']
@@ -77,22 +81,28 @@ const reconcileTicket = (ticket, column, work, legacy) => {
   }
   const prepared = ticket.disposition === 'completed'
   if (prepared || work.completed || done(column.title) || legacy.completed) {
-    const prior = work.handoff || legacy.completed
-    const summary = prior?.handoff || prior?.summary || ticket.handoff.trim()
+    const saved = work.handoff || legacy.completed
+    const prior = typeof saved === 'string' ? { summary: saved } : saved
+    const summary = prior?.handoff || prior?.summary || (prepared ? ticket.handoff.trim() : '')
     const reason = work.completed ? `Completed in execution ${work.executionId}.`
       : legacy.completed ? 'Completed by a prior worker.' : prepared ? ticket.reason : `Already in ${column.title}.`
     ticket.disposition = 'completed'
+    delete ticket.blockedReason
+    delete ticket.retryResolution
     ticket.reason = reason
     ticket.handoff = summary
-    return { state: 'completed', attempts, reason, handoff: summary ? prior || { summary, prepared: true } : null }
+    const handoff = prior?.handoff || prior?.summary ? prior : summary ? { summary, prepared: true } : null
+    return { state: 'completed', attempts, reason, handoff }
   }
   if (ticket.disposition === 'included' && work.previous?.state === 'excluded') {
     ticket.disposition = 'excluded'
+    delete ticket.blockedReason
+    delete ticket.retryResolution
     ticket.reason = work.previous.reason || 'Excluded from the previous scope.'
   }
   if (ticket.disposition === 'excluded') return { state: 'excluded', attempts, reason: ticket.reason, handoff: null }
   const stale = inProgress(column.title)
-  const unresolved = stale && !attempts.at(-1)?.settledAt
+  const unresolved = stale && !attempts.at(-1)?.settledAt && !work.previous?.stoppedBeforeLaunch
   const reason = ticket.blockedReason || (unresolved && 'In progress without a confirmed terminal worker. Identify the owner and resolve partial work first.') ||
     (!stale && !/^to\s*do$/i.test(column.title.trim()) && `Card is in ${column.title}. Confirm it is ready for work in To do.`) ||
     retryBlocker(ticket, work, attempts)

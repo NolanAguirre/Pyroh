@@ -120,8 +120,8 @@ const spawnRun = (sessionId, action, { mode, prompt, images, promptProvenance, a
       sessionStore.listRuns(sessionId, config.writeDir).length === 0
     require('fs').rmSync(paths.controlFile(sessionId, config.writeDir), { force: true })
     if (allowQueued && runAfter.cancelled(sessionId)) throw stopped()
-    const run = sessionStore.createRun(sessionId, { mode, prompt, images, promptProvenance, handoff, plugin, delegationDelivery, queuedMessage, userSentAt }, config.writeDir)
-    if (mode === 'epic') require('./epicExecutionStore').registerPreparation(sessionId, run.id)
+    const createRun = () => sessionStore.createRun(sessionId, { mode, prompt, images, promptProvenance, handoff, plugin, delegationDelivery, queuedMessage, userSentAt }, config.writeDir)
+    const run = mode === 'epic' ? require('./epicExecutionStore').startPreparation(sessionId, plugin?.options?.prompt || prompt, createRun) : createRun()
     onPrepared?.(run)
     if (promptProvenance.promptAutomationId && !prompt.trim() && !images.length) {
       return sessionStore.updateRun(sessionId, run.id, { status: 'completed', endedAt: Date.now(), result: '' }, config.writeDir)
