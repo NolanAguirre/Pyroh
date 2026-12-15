@@ -1049,10 +1049,12 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
                       <div className="chat-list__group-items column">
                         {group.items.map(chat => {
                           const isActive = conversation?.id === chat.id
+                          const inWorkspace = (chat.workspace_id || null) === (workspaceId || null)
+                          const inUse = isActive && inWorkspace
                           const modelLabel = models.find(item => item.id === chat.model)?.name || chat.model
                           return (
-                            <DevScope id="rnpvzst" key={chat.id} state={{ chatId: chat.id, active: isActive, archived: Boolean(chat.archived), pinned: Boolean(chat.pinned) }}>
-                              <div className={`chat-list__entry${chat.archived ? ' chat-list__entry--archived' : ''}${isActive ? ' chat-list__entry--active' : ''}${chat.pinned ? ' chat-list__entry--pinned' : ''}`}>
+                            <DevScope id="rnpvzst" key={chat.id} state={{ chatId: chat.id, active: isActive, inUse, archived: Boolean(chat.archived), pinned: Boolean(chat.pinned) }}>
+                              <div className={`chat-list__entry${chat.archived ? ' chat-list__entry--archived' : ''}${isActive ? ' chat-list__entry--active' : ''}${inUse ? ' chat-list__entry--in-use' : ''}${chat.pinned ? ' chat-list__entry--pinned' : ''}`}>
                                 <button type="button" className={`chat-list__item column${isActive ? ' chat-list__item--active' : ''}${chat.pinned ? ' chat-list__item--pinned' : ''}`} aria-current={isActive ? 'page' : undefined} onClick={() => {
                                   if (onSelectChat()) openConversation(chat.id)
                                 }} disabled={acting}>
