@@ -257,6 +257,17 @@ const runDaemon = async ({ sessionId, runId, action, mode }) => {
     if (queuedMessage) sessionStore.updateRun(sessionId, runId, {
       queuedMessage: { ...queuedMessage, attemptStartedAt: Date.now() },
     }, writeDir)
+    const review = sourceRun?.mode === 'epic' && plugin?.id === 'epic'
+      ? await require('./epicBlockers').createReview({
+        session, run: sourceRun, writeDir, signal: abortController.signal,
+        askUser: harnessTools.includes('ask_user') ? askUser : null,
+      }) : null
+    const providerQuestion = (question, options) => {
+      if (review?.hasBlockers() && question.kind !== 'approval') {
+        throw new Error('Use the epic_blocker response for prior blockers. Only Council can refer them to the user.')
+      }
+      return askUser(question, options)
+    }
     const turn = await runOneTurn({
       session,
       runId,
@@ -267,14 +278,15 @@ const runDaemon = async ({ sessionId, runId, action, mode }) => {
       images: sourceRun?.images,
       promptProvenance: sourceRun?.promptProvenance,
       outputSchema: sourceRun?.outputSchema,
-      ...(session.epicJob ? { delegationEligible: false } : {}),
+      ...(session.epicJob || session.epicBlockerCouncil ? { delegationEligible: false } : {}),
       ...(['session-summarizer', 'harness-briefing'].includes(session.internalRole) ? {
         tools: [],
         delegationEligible: false,
       } : {}),
       onEvent,
-      askUser,
-      harnessTools,
+      askUser: session.epicBlockerCouncil ? undefined : providerQuestion,
+      harnessTools: session.epicBlockerCouncil ? [] : harnessTools,
+      epicReview: review,
       signal: abortController.signal,
       steering: ['session-summarizer', 'harness-briefing', 'harness-briefing-prune', 'kanban-assistant', 'speech-rewrite'].includes(session.internalRole) ? undefined : {
         watch: (onSteer) => steerStore.watch(sessionId, writeDir, onSteer),

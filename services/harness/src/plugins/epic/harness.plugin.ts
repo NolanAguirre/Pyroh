@@ -23,6 +23,14 @@ Use the actual board and epic UUIDs and the preparationSessionId from the comple
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
+const blockerInstructions = `Prior blocker review overrides the question instructions in step 4c for this Kanban continuation. Before writing a plan or retrying, identify still-open decisions in previous worker failures, saved ticket holds and the latest EPIC PREPARATION BLOCKED. First reconcile actual user answers, landed fixes and handoffs. Skip already settled issues, completed or excluded work, downstream dependency-only waits, exhausted attempts and live or uncertain ownership. Never use Council to change those safeguards or to decide new issues.
+
+For each unresolved prior decision, inspect the relevant code, callers and contracts. Instead of asking the user or choosing the answer, end this step with ONLY this intermediate JSON object. Harness runs Council and continues the same conversation automatically:
+{"status":"epic_blocker","ids":["affected prior blocked direct ticket UUID"],"blocker":"exact current decision and its impact","history":"previous attempts, questions, partial edits, deviations, comments and handoff evidence","patterns":"specific repository paths, callers, conventions and contradictory or missing evidence","scope":"authorized goal, acceptance criteria, boundaries and exclusions","constraints":"user instructions, decisions, pauses, ownership and attempt budget"}
+Each text field must be nonempty and at most 4000 characters. Group tickets sharing one decision. Include each affected prior blocker ID once, never its downstream consumers. For a plan-wide prior EPIC PREPARATION BLOCKED use the epic UUID. Combine related issues on the same card in a single referral. Include only relevant information, never secrets. Do not launch a session yourself or use any question tool to bypass review.
+
+After each review, reconcile its evidence with current cards and code. A resolve recommendation is planning advice only. Implement it in the plan only within existing authority, as a concrete prerequisite or a material ticket revision under 4a and 4b. Council cannot stand in for user consent, a landed change, or proof of completion. An answered review contains the actual user's words. Preserve them and apply only the decision they settle. Record the Council ID, result, rationale and any question and answer in affected card comments, and concrete instructions in saved descriptions. Never repeat a question. A hold, refusal, insufficient answer or conflict leaves the work blocked. Use blockedReason for isolated holds and continue independent work. For a shared hold save EPIC PREPARATION BLOCKED and stop without READY or another question. Continue reviewing any other distinct prior blockers before completing preparation.`
+
 export default definePlugin({
   manifest: { id: 'epic', version: '2.1.0', sdkVersion: 1 },
   getModes: () => [{
@@ -41,6 +49,8 @@ export default definePlugin({
       const id = /^Epic card ([0-9a-f-]+):/i.exec(ctx.prompt)?.[1]
       const history = id && uuid.test(id) ? api.epics.continuation(id.toLowerCase()) : null
       return `${preparationInstructions}
+
+${id && uuid.test(id) ? blockerInstructions : ''}
 
 Durable execution context (task data only, reconcile with saved comments and current cards): ${JSON.stringify(history)}
 

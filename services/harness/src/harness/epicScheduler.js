@@ -32,6 +32,16 @@ const prepare = async (sessionId, runId, ready) => {
     const busy = history.find(competing)
     if (busy) fail(`Epic already has execution ${busy.id}. Pause points must be resumed on that execution.`)
     const prepared = await board().readPreparation(source, ready, history)
+    // Also enforce holds during receipt recovery, before reserving any worker.
+    for (const review of run.epicReviews || []) {
+      if (review.epicId !== ready.epicId) fail('Blocker review belongs to a different epic')
+      if (['resolve', 'answered'].includes(review.decision)) continue
+      for (const id of review.ids) {
+        if (id === ready.epicId || !['blocked', 'completed', 'excluded'].includes(prepared.jobs[id]?.state)) {
+          fail(`Unresolved prior blocker must stay on hold: ${id}`)
+        }
+      }
+    }
     for (const ticket of prepared.plan.tickets) worker.ownership(source.cwd, ticket)
     const execution = {
       version: 1, id: ready.preparationCommentId, workspaceId: source.workspaceId, cwd: canonicalCwd(source.cwd),

@@ -304,4 +304,4 @@ const project = async execution => {
   }
 }
 
-module.exports = { readPreparation, assertCurrent, assertLaunch, project }
+module.exports = { readPreparation, assertCurrent, assertLaunch, project, commentsFor, columnFor, checkWorkers, latestPreparation }

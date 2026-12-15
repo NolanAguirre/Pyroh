@@ -85,6 +85,7 @@ const runOneTurn = async ({
   onInflight,
   onPromptRewrite,
   steering,
+  epicReview,
   fresh = false,
   terse,
   instructions,
@@ -197,6 +198,7 @@ const runOneTurn = async ({
   const requestedMcp = runId ? sessionStore.loadRun(session.id, runId, writeDir)?.queuedMessage?.mcpIncludes || [] : []
   if (!isolatedPrompt && !textOnly) mcpSelection.initialize(session, writeDir)
   const selectMcp = (text, context) => {
+    if (session.epicBlockerCouncil) return { servers: [], ids: [], evaluation: [], rejected: [] }
     if (readOnly) {
       if (requestedMcp.length) throw new Error('Digest sessions cannot include additional MCP services')
       return { servers: [], ids: ['harness:agents'], evaluation: [], rejected: [] }
@@ -255,7 +257,7 @@ const runOneTurn = async ({
       ...(kanbanAssistant ? { kanbanOnly: true } : {}),
       ...(session.internalRole === 'harness-briefing' ? { briefingOnly: true } : {}),
       ...(readOnly ? { internalReadOnly: true } : {}),
-      restrictedChild: readOnly || (child && mode !== 'agent') || Boolean(inheritedConfiguration?.tools.restrictedChild),
+      restrictedChild: readOnly || Boolean(session.epicBlockerCouncil) || (child && mode !== 'agent') || Boolean(inheritedConfiguration?.tools.restrictedChild),
     }
     const trackMcp = () => {
       configuredTools.mcpRegistry = true
@@ -458,6 +460,10 @@ const runOneTurn = async ({
       if (runId) assembled.userItemId = `user:${runId}`
       assembled = isolatedPrompt ? assembled : await prependNotesWithProvenance(fired, { ...session, ...promptContext() }, assembled,
         { context: { ...promptContext(), provider: session.provider, first, terse, textOnly } })
+      if (epicReview?.candidates.length) assembled = provenance.prepend([
+        provenance.section('context', 'Prior epic blockers',
+          `Reconcile these prior blocker candidates before planning. Use epic_blocker for each still-open decision: ${epicReview.candidates.join(', ')}`),
+      ], assembled)
       if (assembled.text !== prompt) onPromptRewrite?.(assembled.text, assembled)
       const refreshMcp = async (text, context) => {
         const selection = selectMcp(text, context)
@@ -565,6 +571,18 @@ const runOneTurn = async ({
 
         if (!steering || signal?.aborted) break
         pendingSteers.push(...steering.take())
+        let reviewReply
+        if (epicReview && !pendingSteers.length && segment.status === 'completed' && !segment.error) {
+          const interrupted = new AbortController()
+          const stopReviewWatch = steering.watch(() => interrupted.abort())
+          try {
+            reviewReply = await epicReview.followUp(segment.result, interrupted.signal)
+          } finally {
+            stopReviewWatch()
+          }
+          if (signal?.aborted) break
+          pendingSteers.push(...steering.take())
+        }
         const steers = []
         let imageCount = 0
         while (pendingSteers.length) {
@@ -573,7 +591,13 @@ const runOneTurn = async ({
           imageCount += count
           steers.push(pendingSteers.shift())
         }
-        if (!steers.length) break
+        if (!steers.length) {
+          if (!reviewReply) break
+          messageType = 'agent'
+          segmentImages = []
+          assembled = provenance.agentPrompt(reviewReply, 'Epic blocker review')
+          continue
+        }
         segmentImages = steers.flatMap(steer => require('../store/imageStore').resolveImages(session.id, steer.images, writeDir))
         const currentSession = sessionStore.loadSession(session.id, writeDir)
         if (child && currentSession?.delegationDetached) {
@@ -621,6 +645,7 @@ const runOneTurn = async ({
           metadata.rewrittenText = sources.map(source => source.rewrittenText ?? source.originalText ?? source.text).join('\n\n')
         }
         assembled = provenance.assemble(sections, metadata)
+        if (reviewReply) assembled = provenance.prepend([provenance.section('context', 'Epic blocker review', reviewReply)], assembled)
         onEvent?.({ type: 'user', steer: true, text: assembled.text, itemId: assembled.userItemId, messageType,
           interactionAt: Math.max(...steers.filter(steer => !steer.queuedMessageId && steer.promptProvenance?.messageType !== 'agent')
             .map(steer => steer.createdAt), 0),

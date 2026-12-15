@@ -109,4 +109,4 @@ const reconcileTicket = (ticket, column, work, legacy) => {
   return { state: reason ? 'blocked' : 'pending', attempts, reason: reason || ticket.reason, handoff: null }
 }
 
-module.exports = { active, competing, historyFor, priorWork, contextFor, reconcileTicket, inProgress, done }
+module.exports = { active, competing, historyFor, priorWork, contextFor, reconcileTicket, retryBlocker, inProgress, done }
