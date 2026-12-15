@@ -77,6 +77,7 @@ const Editor = ({ devId, user, editor, boards, hierarchy, busy, error, onSave, o
   return (
     <DevScope id={devId} state={{ mode: editor.kind, item: editor.item.id || undefined, busy: busy || undefined }}>
     <div role="dialog" aria-modal="true" aria-label={`${editor.item.id ? 'Edit' : 'New'} ${noun}`}>
+    {error && <DevScope id="ddju0kr"><p role="alert" className="kanban__error kanban__editor-error">{error}</p></DevScope>}
     <form onSubmit={(event) => {
       event.preventDefault()
       if (!busy && !descriptionBlocked && title.trim() && validColumn) onSave({ title: title.trim(), description, columnId, parentId: parentId || null, epic: epicLocked || epic })
@@ -142,7 +143,6 @@ const Editor = ({ devId, user, editor, boards, hierarchy, busy, error, onSave, o
         </>}
         {editor.kind === 'card' && (epicLocked || epic) && epicHint && <p className="kanban__advanced-hint">{epicHint}</p>}
         {editor.kind === 'card' && !epicLocked && !epic && (!description.trim() || !workspace) && <p className="kanban__advanced-hint">{!workspace ? 'Select a workspace to spawn an agent.' : 'Add a description to spawn an agent.'}</p>}
-        {error && <DevScope id="ddju0kr"><p role="alert" className="kanban__error">{error}</p></DevScope>}
         <EpicRunNotice devId="1vur1y5" run={epicRun?.cardId === editor.item.id ? epicRun : null} onOpenSession={onOpenSession} />
         <div className="kanban__editor-actions">
           {editor.item.id && <Button type="button" variant="danger" size="sm" onClick={onDelete} devId="ce03obf">Delete {noun}</Button>}

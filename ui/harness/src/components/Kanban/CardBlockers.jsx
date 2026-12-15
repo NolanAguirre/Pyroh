@@ -50,16 +50,18 @@ const BlockerList = ({ cardById, epic, busy, onChange, onOpenCard }) => {
   return <section className="kanban__blockers card-section column" aria-label="Open blockers">
     <h3>Feedback needed · {blockerLabel(count)}</h3>
     <p>Reply to the comment on its card. Resolving a blocker closes the request without restarting any runs.</p>
-    {groups.map(card => <div className="kanban__blocker-group" key={card.id}>
-      {card.id === cardById.id ? <strong>{epic ? 'This epic' : 'This card'}</strong>
-        : <ChildLink child={card} busy={busy} onOpenCard={onOpenCard} />}
-      <ul className="kanban__blocker-list">
-        {card.cardCommentsByCardId.nodes.map(comment => <li key={comment.id}>
-          <p className="kanban__comment-body">{blockerText(comment)}</p>
-          <ResolveBlocker comment={comment} busy={busy} onChange={onChange} />
-        </li>)}
-      </ul>
-    </div>)}
+    <div className="kanban__blocker-groups" role="region" aria-label="Blockers by card" tabIndex={0}>
+      {groups.map(card => <div className="kanban__blocker-group" key={card.id}>
+        {card.id === cardById.id ? <strong>{epic ? 'This epic' : 'This card'}</strong>
+          : <ChildLink child={card} busy={busy} onOpenCard={onOpenCard} />}
+        <ul className="kanban__blocker-list">
+          {card.cardCommentsByCardId.nodes.map(comment => <li key={comment.id}>
+            <p className="kanban__comment-body">{blockerText(comment)}</p>
+            <ResolveBlocker comment={comment} busy={busy} onChange={onChange} />
+          </li>)}
+        </ul>
+      </div>)}
+    </div>
   </section>
 }
 
