@@ -2,9 +2,7 @@ const express = require('express')
 const multer = require('multer')
 const fileSystem = require('../../store/fileSystem')
 const { route } = require('../sendError')
-
-const MAX_FILE_BYTES = 16 * 1024 * 1024
-const MAX_FILES = 50
+const { MAX_FILE_BYTES, MAX_FILES } = require('../uploadLimits')
 
 const router = express.Router()
 

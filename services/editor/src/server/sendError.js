@@ -10,14 +10,19 @@ const CODE_ERRORS = {
   EPERM: [403, 'Permission denied'],
 }
 
-const sendError = (res, err) => {
+const errorResponse = (err) => {
   if (err && err.httpStatus) {
-    return res.status(err.httpStatus).json({ error: err.message, ...err.extra })
+    return { status: err.httpStatus, body: { error: err.message, ...err.extra } }
   }
   const mapped = err && CODE_ERRORS[err.code]
-  if (mapped) return res.status(mapped[0]).json({ error: mapped[1] })
+  if (mapped) return { status: mapped[0], body: { error: mapped[1] } }
   console.error(err)
-  res.status(500).json({ error: err && err.message ? err.message : String(err) })
+  return { status: 500, body: { error: err && err.message ? err.message : String(err) } }
+}
+
+const sendError = (res, err) => {
+  const { status, body } = errorResponse(err)
+  return res.status(status).json(body)
 }
 
 const route = (fn) => async (req, res) => {
@@ -28,4 +33,4 @@ const route = (fn) => async (req, res) => {
   }
 }
 
-module.exports = { sendError, route }
+module.exports = { errorResponse, sendError, route }
