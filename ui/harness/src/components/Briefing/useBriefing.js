@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import api from '../../api'
+import { useWorkspaceApi } from '../../common/workspaceApi'
 
 const POLL_INTERVAL_MS = 3000
 
 const useBriefing = () => {
+  const api = useWorkspaceApi()
   const [isOpen, setIsOpen] = useState(false)
   const [state, setState] = useState(null)
   const [requesting, setRequesting] = useState(false)

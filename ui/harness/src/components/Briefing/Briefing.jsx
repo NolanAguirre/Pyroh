@@ -3,7 +3,8 @@ import { Button } from 'component-library'
 import MarkdownPreview from '../../common/MarkdownPreview'
 import useBriefingPlayback from './useBriefingPlayback'
 import SaveBriefNote from './SaveBriefNote'
-import { selectionFromUrl } from '../../appUrl'
+import { useWorkspaceApi } from '../../common/workspaceApi'
+import { selectionFromUrl, urlWithSelection } from '../../appUrl'
 import './Briefing.css'
 
 const SpeakIcon = () => {
@@ -23,7 +24,10 @@ const Timestamp = ({ value }) => {
 }
 
 const Coverage = ({ title, coverage }) => {
+  const api = useWorkspaceApi()
   const pending = coverage?.pending || []
+  const sessionUrl = session => urlWithSelection(new URL(window.location.href),
+    api.tag(session.workspaceId), api.tag(session.sessionId), null, null, null).href
   return (
     <section className="briefing__coverage card-section">
       <h3 className="briefing__subtitle">{title}</h3>
@@ -32,7 +36,7 @@ const Coverage = ({ title, coverage }) => {
         <ul className="briefing__sessions">
           {pending.map(session => (
             <li key={session.sessionId}>
-              <a href={session.url}>{session.title || session.sessionId}</a>
+              <a href={sessionUrl(session)}>{session.title || session.sessionId}</a>
               {session.workspaceName && <span className="briefing__workspace"> — {session.workspaceName}</span>}
             </li>
           ))}

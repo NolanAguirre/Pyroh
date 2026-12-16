@@ -1,8 +1,9 @@
 import { useRef, useState } from 'react'
 import { Button } from 'component-library'
-import api from '../../api'
+import { apiFor } from '../../api'
 
 const SaveBriefNote = ({ brief }) => {
+  const api = apiFor(brief.id)
   const file = useRef(null)
   const saving = useRef(false)
   const [status, setStatus] = useState('')

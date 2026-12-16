@@ -295,16 +295,18 @@ const createApi = scope => ({
         }) }))
       return { ...state, topics }
     }
-    const [local, remotes] = await Promise.all([
-      topicsFor(self), Promise.allSettled(machines.filter(machine => machine !== self).map(topicsFor)),
+    const primary = scope || self
+    const others = (self ? machines : [null, ...machines]).filter(machine => machine !== primary)
+    const [selected, remotes] = await Promise.all([
+      topicsFor(primary), Promise.allSettled(others.map(topicsFor)),
     ])
-    return { ...local, topics: [...local.topics, ...remotes.filter(result => result.status === 'fulfilled').flatMap(result => result.value.topics)],
+    return { ...selected, topics: [...selected.topics, ...remotes.filter(result => result.status === 'fulfilled').flatMap(result => result.value.topics)],
       remoteError: remotes.some(result => result.status === 'rejected') ? 'Some servers are unavailable. Their briefs will appear when they reconnect.' : null }
   },
-  requestBriefing: async () => post(at((await loadMachines()).self, '/api/briefing')),
+  requestBriefing: async () => post(at(scope || (await loadMachines()).self, '/api/briefing')),
   requestBriefingPrune: async previousJobId => {
-    await post(at((await loadMachines()).self, '/api/briefing/prune'), { previousJobId })
-    return api.getBriefing()
+    await post(at(scope || (await loadMachines()).self, '/api/briefing/prune'), { previousJobId })
+    return apiForMachine(scope).getBriefing()
   },
   acknowledgeBriefing: (briefIds, kind) => {
     const groups = new Map()
@@ -757,11 +759,12 @@ const createApi = scope => ({
 const clients = new Map()
 const settingsSaves = new Map()
 
-export const apiFor = id => {
-  const { machine } = splitId(id)
+const apiForMachine = machine => {
   if (!clients.has(machine)) clients.set(machine, createApi(machine))
   return clients.get(machine)
 }
+
+export const apiFor = id => apiForMachine(splitId(id).machine)
 
 const api = apiFor(null)
 export default api

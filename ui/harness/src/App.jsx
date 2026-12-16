@@ -88,8 +88,14 @@ const App = () => {
 const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, term }) => {
   const { view, file } = selectionFromUrl(url)
   const api = useWorkspaceApi()
+  const workspaceScope = useWorkspaceId()
   const harnessPlugin = useMemo(() => createHarnessPlugin({
-    client: { ...api, getModelSettings, patchModelSettings, stopSession: api.stop },
+    client: {
+      ...api,
+      getModelSettings: id => getModelSettings(id || (api.machine ? `@${api.machine}` : null)),
+      patchModelSettings: (id, values) => patchModelSettings(id || (api.machine ? `@${api.machine}` : null), values),
+      stopSession: api.stop,
+    },
     workspace: HARNESS_WORKSPACE,
     preferredWorkspaceId: activeWorkspaceId,
     uiName: 'Harness',
@@ -104,7 +110,7 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
   const mobile = useMediaQuery(MOBILE_QUERY)
   const [mobilePane, setMobilePane] = useState(() => (activeId ? MOBILE_CHAT : MOBILE_SESSIONS))
   const showChat = () => setMobilePane(MOBILE_CHAT)
-  const providers = useProviders(useWorkspaceId())
+  const providers = useProviders(workspaceScope)
   const [jobsCollapsed, setJobsCollapsed] = useState(false)
   const [sessionSearchQuery, setSessionSearchQuery] = useState('')
   const [kanbanOpen, setKanbanOpen] = useState(false)
