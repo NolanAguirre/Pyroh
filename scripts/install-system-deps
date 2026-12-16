@@ -3,7 +3,7 @@ set -eu
 
 usage() {
     cat <<'EOF'
-Usage: sh scripts/install-system-deps [--start-postgres]
+Usage: sh scripts/install-system-deps [--start-postgres | --setup-local]
 
 Install system dependencies on Ubuntu, Fedora, Amazon Linux 2023, or macOS
 using sudo (Linux) or Homebrew (macOS). Amazon Linux 2 is not supported.
@@ -23,11 +23,13 @@ s6 2.14.0.1 from source into ~/.local/opt/s6 instead of using Homebrew's s6.
   --start-postgres  Initialize the default RPM-based cluster if absent, then
                     enable and start PostgreSQL (requires systemd on Linux;
                     uses brew services on macOS).
+  --setup-local     Fresh Fedora setup as your normal user. Start PostgreSQL,
+                    provision local Kanban, Analytics and Chat databases using
+                    peer authentication, run migrations and make install.
   -h, --help        Show this help.
 
-Package managers may start services during installation. This script does
-not create application databases, change authentication, run migrations,
-install npm/Python app packages, or install GPU drivers or model weights.
+Without --setup-local this installs system dependencies only. It never
+changes PostgreSQL authentication or installs GPU drivers.
 EOF
 }
 
@@ -37,9 +39,11 @@ die() {
 }
 
 start_postgres=0
+setup_local=0
 for arg do
     case "$arg" in
         --start-postgres) start_postgres=1 ;;
+        --setup-local) start_postgres=1; setup_local=1 ;;
         -h|--help) usage; exit 0 ;;
         *) usage >&2; die "Unknown option: $arg" ;;
     esac
@@ -57,6 +61,12 @@ else
             ;;
         *) die "Unsupported distribution: ${ID:-unknown}. Expected Ubuntu, Fedora, Amazon Linux 2023, or macOS." ;;
     esac
+fi
+
+if [ "$setup_local" -eq 1 ]; then
+    [ "$ID" = fedora ] || die '--setup-local requires Fedora.'
+    [ "$(id -u)" -ne 0 ] || die 'Run --setup-local as your normal user with sudo access.'
+    cd "$(dirname "$0")/.."
 fi
 
 as_root() {
@@ -293,10 +303,7 @@ elif [ "$start_postgres" -eq 1 ]; then
     as_root systemctl enable --now postgresql.service
 fi
 
-printf '%s\n' \
-    'System packages installed.' \
-    'Configure PostgreSQL credentials and PGHOST/PGPORT in your env-dir before starting the app.' \
-    'Use make install as your normal user to install application packages.'
+printf '%s\n' 'System packages installed.'
 if [ "$ID" = macos ]; then
     # PostgreSQL formulae are keg-only, so their binaries are not linked onto PATH.
     printf 'Add %s/bin to PATH to use the PostgreSQL client and server tools.\n' \
@@ -310,4 +317,14 @@ fi
 # Older Ubuntu repositories ship Node versions without built-in node:sqlite.
 if ! node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 22 || (major === 22 && minor >= 13) ? 0 : 1)' ; then
     die 'Node >=22.13 is still required. Install a current Node LTS with npm, then rerun this script.'
+fi
+
+if [ "$setup_local" -eq 1 ]; then
+    sh scripts/setup-local-postgres
+    make install
+    printf '%s\n' 'Local setup complete. Run make start.'
+else
+    printf '%s\n' \
+        'Configure PostgreSQL credentials and PGHOST/PGPORT in your env-dir before starting the app.' \
+        'Use make install as your normal user to install application packages.'
 fi

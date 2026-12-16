@@ -12,7 +12,14 @@ umask 077
 config_tmp=$(mktemp ./sqitch.config.XXXXXX)
 trap 'rm -f "$config_tmp"' 0
 trap 'exit 1' HUP INT TERM
-envsubst '${PGHOST} ${PGPORT} ${PGUSER} ${PGDATABASE}' < sqitch.config.template > "$config_tmp"
+# A socket directory is not a URI hostname. Let libpq read the exported
+# PGHOST, PGPORT and PGUSER when connecting over a Unix socket.
+case "$PGHOST" in
+    /*) SQITCH_URI="db:pg:$PGDATABASE" ;;
+    *)  SQITCH_URI="db:pg://$PGUSER@$PGHOST:$PGPORT/$PGDATABASE" ;;
+esac
+export SQITCH_URI
+envsubst '${SQITCH_URI}' < sqitch.config.template > "$config_tmp"
 mv "$config_tmp" sqitch.config
 trap - 0 HUP INT TERM
 

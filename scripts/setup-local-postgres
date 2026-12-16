@@ -1,0 +1,59 @@
+#!/bin/sh
+# Fresh Fedora installs use peer authentication on the local socket. Keep
+# pg_hba.conf unchanged and run migrations as the login user, never postgres.
+set -eu
+cd "$(dirname "$0")/.."
+umask 077
+login=$(id -un)
+profile=${ENV_USER:-$login}
+case "$profile" in
+    ''|.|..|*/*|default) echo "Invalid local env-dir profile: $profile" >&2; exit 1 ;;
+esac
+socket=/var/run/postgresql
+
+# Reruns must not silently replace a developer's existing connection settings.
+setting() {
+    path=$1/env-dir/$profile/$2
+    if [ -e "$path" ] || [ -L "$path" ]; then
+        if [ -L "$path" ] || [ "$(cat "$path")" != "$3" ]; then
+            echo "Local setup would conflict with $path. Use --start-postgres for custom databases." >&2
+            exit 1
+        fi
+    else
+        mkdir -p "$(dirname "$path")"
+        printf '%s\n' "$3" > "$path"
+    fi
+}
+
+for project in kanban analytics; do
+    setting "db/$project" PGUSER "$login"
+    setting "db/$project" PGHOST "$socket"
+    setting "db/$project" PGPORT 5432
+    setting "db/$project" PGDATABASE "$project"
+done
+for service in kanban analytics chat; do
+    database=$service
+    if [ "$service" = chat ]; then database=chatgpt; fi
+    setting "services/$service" DATABASE_URL "postgres:///$database?host=$socket"
+done
+
+sudo -u postgres psql -X -w -h "$socket" -p 5432 -d postgres -v ON_ERROR_STOP=1 -v login="$login" <<'SQL'
+SELECT format('CREATE ROLE %I LOGIN', :'login')
+WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'login')
+\gexec
+SELECT format('CREATE DATABASE %I OWNER %I', db, :'login')
+FROM (VALUES ('kanban'), ('analytics'), ('chatgpt')) AS required(db)
+WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = db)
+\gexec
+SQL
+
+export PGHOST="$socket" PGPORT=5432 PGUSER="$login"
+for database in kanban analytics chatgpt; do
+    owner=$(psql -X -w -At -d "$database" -c 'SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = current_database()')
+    if [ "$owner" != "$login" ]; then
+        echo "Refusing to migrate $database owned by $owner. Use --start-postgres for custom databases." >&2
+        exit 1
+    fi
+done
+make db.kanban.deploy db.analytics.deploy
+(cd db/chat && sqitch deploy db:pg:chatgpt)

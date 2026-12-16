@@ -5,7 +5,7 @@
 [engine "pg"]
 	target = local
 [target "local"]
-	uri = db:pg://${PGUSER}@${PGHOST}:${PGPORT}/${PGDATABASE}
+	uri = ${SQITCH_URI}
 [deploy]
 	mode = change
 	verify = false
