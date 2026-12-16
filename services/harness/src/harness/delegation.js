@@ -13,6 +13,7 @@ const registry = require('../registry')
 const { getUiSettings } = require('../store/uiSettings')
 const { isDelegatedChild } = require('../store/delegationBoundary')
 const internalReadOnly = require('./internalReadOnly')
+const { workspaceIdPattern } = require('./operationValidation')
 
 const fileFor = (sessionId, runId) => path.join(paths.sessionDir(sessionId, config.writeDir), 'delegation', `${runId}.json`)
 const credentialFile = (hash) => path.join(config.writeDir, 'delegation-credentials', `${hash}.json`)
@@ -246,7 +247,7 @@ const providerRestriction = parent => {
 const eligibleWorkspace = workspace => {
   if (!workspace || workspace.deleted || workspace.builtin ||
     [workspaceStore.SYSTEM_WORKSPACE_ID, workspaceStore.KANBAN_WORKSPACE_ID].includes(workspace.id) ||
-    typeof workspace.id !== 'string' || !/^w_[a-zA-Z0-9_]+$/.test(workspace.id) ||
+    typeof workspace.id !== 'string' || !workspaceIdPattern.test(workspace.id) ||
     typeof workspace.cwd !== 'string' || !path.isAbsolute(workspace.cwd)) return false
   try {
     fs.accessSync(workspace.cwd, fs.constants.X_OK)
@@ -375,8 +376,15 @@ const spawn = (context, args) => withLock(context.sessionId, context.runId, (fil
     if (typeof agent.task !== 'string' || !agent.task.trim()) fail('task must be a nonempty string')
     if (typeof agent.retryKey !== 'string' || !agent.retryKey.trim() || agent.retryKey.length > 256) fail('retryKey is required (1–256 characters)')
     if (agent.dontReturn !== undefined && typeof agent.dontReturn !== 'boolean') fail('dontReturn must be a boolean')
+    // Omission must keep the original four-field hash, including for saved launches.
+    const identity = [agent.task, agent.provider || null, agent.model || null, agent.mode || null]
+    if (agent.workspaceId !== undefined) {
+      if (!topLevel) fail('workspaceId requires topLevel: true')
+      if (typeof agent.workspaceId !== 'string' || !workspaceIdPattern.test(agent.workspaceId)) fail('Invalid workspaceId')
+      identity.push(agent.workspaceId)
+    }
     return { args: agent, key: hashOf(agent.retryKey), dontReturn: agent.dontReturn === true,
-      requestHash: hashOf(JSON.stringify([agent.task, agent.provider || null, agent.model || null, agent.mode || null])) }
+      requestHash: hashOf(JSON.stringify(identity)) }
   })
   const keys = requests.map(request => request.key)
   if (new Set(keys).size !== keys.length) fail('Each agent must have a unique retryKey')
@@ -431,13 +439,23 @@ const spawn = (context, args) => withLock(context.sessionId, context.runId, (fil
   // Validate every member before reserving any keys or starting any workers.
   const prepared = requests.map(request => {
     if (internalReadOnly.isReadOnly(parent) && (returnMode !== 'results' || request.dontReturn)) fail('Digest exploration must return child results before publication')
-    return { ...request, target: targetFor(parent, state, request.args) }
+    const { workspaceId } = request.args
+    let workspace
+    if (workspaceId === undefined) {
+      workspace = registry.sessionWorkspace(parent)
+      if (!workspace) fail('Parent workspace not found')
+    } else {
+      if (state.toolScope || !canSelectWorkspace(parent)) fail('Workspace selection is unavailable for this turn')
+      workspace = workspaceStore.loadWorkspace(workspaceId, config.writeDir)
+      if (workspace?.id !== workspaceId || !eligibleWorkspace(workspace)) fail('Workspace not found or unavailable')
+    }
+    return { ...request, workspaceId: workspace.id, target: targetFor(parent, state, request.args, workspace) }
   })
   const createdAt = Date.now()
   batches[batchId] = { id: batchId, childKeys: keys, returnMode, createdAt }
   for (const request of prepared) {
     const reservation = { requestHash: request.requestHash, dontReturn: request.dontReturn, returnMode, spawnBatchId: batchId, createdAt }
-    records[request.key] = topLevel ? reservation : { ...reservation, childKind: 'delegation', task: request.args.task,
+    records[request.key] = topLevel ? { ...reservation, workspaceId: request.workspaceId } : { ...reservation, childKind: 'delegation', task: request.args.task,
       parentSessionId: parent.id, parentRunId: context.runId, resultId: `${context.runId}:${request.key}`,
       ...(returnMode === 'silent' || (returnMode === 'results' && request.dontReturn)
         ? { delivery: { status: 'suppressed', suppressedAt: createdAt } } : {}),
@@ -445,13 +463,12 @@ const spawn = (context, args) => withLock(context.sessionId, context.runId, (fil
   }
   // Commit immutable membership and every reservation together before launch.
   writeJson(file, state)
-  for (const { key, args: agent, target } of prepared) {
+  for (const { key, args: agent, target, workspaceId } of prepared) {
     const child = records[key]
     try {
-      const workspaceId = parent.workspaceId || require('../store/workspaceStore').findWorkspaceByCwd(parent.cwd, config.writeDir)?.id
       const session = store.createSession({ workspaceId, ...target }, config.writeDir)
       child.sessionId = session.id
-      if (topLevel) Object.assign(child, { workspaceId, transcriptLink: transcriptLink(session) })
+      if (topLevel) child.transcriptLink = transcriptLink(session)
       writeJson(file, state)
       const ownership = topLevel ? {} : { parentSessionId: parent.id, parentRunId: context.runId,
         ...(internalReadOnly.isReadOnly(parent) ? { internalReadOnly: true } : {}),
@@ -875,4 +892,4 @@ const guidance = (provider, child = false, { session, canDelegate: enabled, mode
 
 const withDeliveryLock = (sessionId, fn, options) => withLock(sessionId, 'delivery', fn, options)
 
-module.exports = { withDeliveryLock, childrenFor, childrenForAsync, hasPendingChildren, assertChildRun, canDelegate, canSpawn, open, authenticate, openWorkspace, authenticateWorkspace, revokeWorkspace, openVision, authenticateVision, revokeVision, spawn, status, wait, stop, stopChildren, closeRun, cancelChild, recover, parentActive, parentAllowed, workflowAllowed, guidance, describe }
+module.exports = { withDeliveryLock, childrenFor, childrenForAsync, hasPendingChildren, assertChildRun, canDelegate, canSpawn, canSelectWorkspace, open, authenticate, openWorkspace, authenticateWorkspace, revokeWorkspace, openVision, authenticateVision, revokeVision, workspaceList, spawn, status, wait, stop, stopChildren, closeRun, cancelChild, recover, parentActive, parentAllowed, workflowAllowed, guidance, describe }
