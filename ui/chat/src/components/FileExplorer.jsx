@@ -36,12 +36,27 @@ const Breadcrumbs = ({ path, onOpen }) => {
 
 const FileRow = ({ entry, onOpen, onOpenFile, selectedPath }) => {
   const isDir = entry.type === 'dir'
+  const [copied, setCopied] = useState(false)
+
+  useEffect(() => {
+    if (!copied) return undefined
+    const timeout = setTimeout(() => setCopied(false), 2000)
+    return () => clearTimeout(timeout)
+  }, [copied])
+
+  const copyPath = () => {
+    navigator.clipboard?.writeText(entry.path).then(() => {
+      setCopied(true)
+    }).catch(() => {})
+  }
+
   return (
     <DevScope id="1b9tac5" state={{ path: entry.path, type: entry.type }}>
       <li className={`row file-explorer__entry${isDir ? ' file-explorer__entry--dir' : ''}`}>
         {isDir
           ? <button type="button" className="file-explorer__name file-explorer__name--dir" onClick={() => onOpen(entry.path)}>{entry.name}/</button>
           : <button type="button" className="file-explorer__name file-explorer__name--file" aria-current={selectedPath === entry.path ? 'true' : undefined} onClick={() => onOpenFile?.(entry.path)}>{entry.name}</button>}
+        <Button type="button" variant="ghost" size="sm" addClassName="file-explorer__copy" aria-label={copied ? 'Copied path' : `Copy path ${entry.path}`} title={copied ? 'Copied' : 'Copy path'} onClick={copyPath}>{copied ? 'Copied' : 'Copy'}</Button>
         <span className="file-explorer__size">{isDir ? '' : formatSize(entry.size)}</span>
         <span className="file-explorer__time">{formatTime(entry.mtime)}</span>
       </li>

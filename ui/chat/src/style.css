@@ -343,6 +343,13 @@ select:focus,
   text-align: left;
 }
 
+.file-explorer__copy {
+  flex-shrink: 0;
+  min-width: 4.75rem;
+  padding: 0.2rem 0.5rem;
+  font-size: 0.75rem;
+}
+
 .file-explorer__size,
 .file-explorer__time {
   flex-shrink: 0;
