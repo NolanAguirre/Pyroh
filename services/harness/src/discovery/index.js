@@ -2,6 +2,7 @@ const { createHash, randomBytes } = require('node:crypto')
 const { isIPv4 } = require('node:net')
 const { authentic, identity, lanEnabled, protocol, validId } = require('./identity')
 const { createLan } = require('./lan')
+const { createLanSearch } = require('./lanSearch')
 const { listForwards } = require('./forwards')
 const remotes = require('../server/remotes')
 
@@ -24,9 +25,9 @@ const legacyForward = async (host, signal) => {
   return { id: `legacy-${digest}`, name: `forward-${digest.slice(0, 8)}`, host, source: 'forward' }
 }
 
-const identify = async ({ host, source, expected }, signal) => {
+const identify = async ({ host, source, expected }, signal, timeoutMs = 3000) => {
   const challenge = randomBytes(32).toString('hex')
-  const timeout = AbortSignal.timeout(3000)
+  const timeout = AbortSignal.timeout(timeoutMs)
   const deadline = signal ? AbortSignal.any([signal, timeout]) : timeout
   const response = await fetch(`http://${host}/api/discovery/identity`, {
     headers: { 'x-harness-discovery-challenge': challenge },
@@ -52,8 +53,10 @@ const identify = async ({ host, source, expected }, signal) => {
   return { id: peer.id, name, host, source }
 }
 
-// Only look up the address the user supplied. Unsigned replies are suggestions
-// for the manual form and never enter automatic discovery.
+// Both search and direct lookup suggest manual entries. Only signed LAN
+// announcements can create automatic routes.
+const searchLan = createLanSearch((host, signal) => identify({ host, source: 'manual' }, signal, 800))
+
 const lookupLan = async address => {
   const input = typeof address === 'string' ? address.trim() : ''
   const ip = /^(?:http:\/\/)?([\d.]+)(?::6060)?\/?$/i.exec(input)?.[1]
@@ -147,4 +150,4 @@ const startDiscovery = () => {
   }
 }
 
-module.exports = { startDiscovery, lookupLan }
+module.exports = { startDiscovery, lookupLan, searchLan }

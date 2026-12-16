@@ -242,6 +242,15 @@
   border: 0;
 }
 
+.ui-settings__lan-match {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
 .ui-settings__remote {
   display: flex;
   flex-direction: column;

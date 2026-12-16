@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Button, DevScope } from 'component-library'
 import api from '../api'
+import LanSearch from './LanSearch'
 
 const manualConfig = ({ self, resolver, machines }) => ({
   self: self || '',
@@ -69,21 +70,24 @@ const RemoteSettings = () => {
     machines: config.machines.filter((_, i) => i !== index),
   })
 
+  const addMatch = ({ name, host, verified }) => {
+    const existing = config.machines.find(machine => machine.host.trim() === host)
+    if (existing) {
+      setMessage(`${host} is already listed as ${existing.name || 'an unnamed remote'}.`)
+      return
+    }
+    change({ ...config, machines: [...config.machines, { name, host }] })
+    const trust = verified ? 'The discovery keys match.' : 'The identity is unverified. Only save a machine you trust.'
+    setMessage(`Found ${name} at ${host}. ${trust} Select Save remotes to keep it.`)
+  }
+
   const lookup = async () => {
     setLookingUp(true)
     setError('')
     setMessage('')
     try {
-      const { name, host, verified } = await api.lookupLan(address)
-      const existing = config.machines.find(machine => machine.host.trim() === host)
-      if (existing) {
-        setMessage(`${host} is already listed as ${existing.name || 'an unnamed remote'}.`)
-        return
-      }
-      change({ ...config, machines: [...config.machines, { name, host }] })
+      addMatch(await api.lookupLan(address))
       setAddress('')
-      const trust = verified ? 'The discovery keys match.' : 'The identity is unverified. Only save a machine you trust.'
-      setMessage(`Found ${name} at ${host}. ${trust} Select Save remotes to keep it.`)
     } catch (err) {
       setError(err.message)
     } finally {
@@ -116,17 +120,20 @@ const RemoteSettings = () => {
       <p className="hint">Connect this Pyroh to other running instances. Remote workspaces appear as workspace@name. Local workspaces stay available.</p>
       {!config && !error && <DevScope id="ek8gg23"><p className="hint" role="status">Loading remotes…</p></DevScope>}
       {config && <>
-        <fieldset className="ui-settings__remote" disabled={busy}>
-          <label className="field">
-            <strong>Find on LAN</strong>
-            <input className="text-input" value={address} placeholder="10.0.0.20:6060" autoCapitalize="none" spellCheck={false} onChange={event => setAddress(event.target.value)} />
-          </label>
-          <p className="hint">Enter the other machine’s private IPv4 address. Pyroh checks port 6060 directly without SSH, multicast or a shared key.</p>
-          <Button type="button" variant="secondary" size="sm" disabled={busy || !address.trim()} loading={lookingUp} onClick={lookup}>Find machine</Button>
-          {lookingUp && <p className="hint" role="status">Looking up the machine…</p>}
-        </fieldset>
+        <LanSearch machines={config.machines} discovered={discovered} onAdd={addMatch} busy={busy} />
         {message && <p className="hint" role="status">{message}</p>}
         {error && <p className="hint hint--error" role="alert">{error}</p>}
+        <details>
+          <summary>Find by IP address</summary>
+          <fieldset className="ui-settings__remote" disabled={busy}>
+            <label className="field">
+              <strong>Private IPv4 address</strong>
+              <input className="text-input" value={address} placeholder="10.0.0.20:6060" autoCapitalize="none" spellCheck={false} onChange={event => setAddress(event.target.value)} />
+            </label>
+            <Button type="button" variant="secondary" size="sm" disabled={busy || !address.trim()} loading={lookingUp} onClick={lookup}>Find machine</Button>
+            {lookingUp && <p className="hint" role="status">Looking up the machine…</p>}
+          </fieldset>
+        </details>
         <fieldset className="ui-settings__remote-fields" disabled={busy}>
           <strong>Manual remotes</strong>
           <DevScope id="qmvt9vt" state={{ count: config.machines.length }}>
@@ -173,7 +180,7 @@ const RemoteSettings = () => {
         <Button type="button" variant="primary" disabled={busy} loading={saving} onClick={save}>Save remotes</Button>
         <section className="ui-settings__remote">
           <strong>Automatic remotes</strong>
-          <p className="hint">Automatic LAN discovery is {lanEnabled ? 'enabled' : 'disabled'}. Machines announce their addresses over UDP multicast on port 46060. Both need the same HARNESS_DISCOVERY_KEY (32 or more characters).</p>
+          <p className="hint">Automatic pairing by multicast is {lanEnabled ? 'enabled' : 'disabled'}. It requires the same HARNESS_DISCOVERY_KEY (32 or more characters) on both machines. Find on LAN works without a key.</p>
           <p className="hint">SSH and SSM forwards to port 6060 also appear here.</p>
           {!discovered.length && <p className="hint">No remotes discovered.</p>}
           {discovered.map(({ name, host, source }) => (
