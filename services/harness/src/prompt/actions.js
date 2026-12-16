@@ -36,6 +36,9 @@ const instructionAction = id => {
 }
 
 const actions = {
+  kanbanIds: {
+    sections: (session, context, prompt, options) => require('./kanbanReferences').expandKanbanIds(session, context, prompt, options),
+  },
   kanbanReferences: {
     sections: (session, context, prompt, options) => require('./kanbanReferences').expandKanbanReferences(session, context, prompt, options),
   },

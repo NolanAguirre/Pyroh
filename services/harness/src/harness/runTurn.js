@@ -459,7 +459,7 @@ const runOneTurn = async ({
           workspaceId: session.workspaceId, textOnly, ...promptContext(), appliedPromptIds: initialPromptIds, rewriteSpeech: true, signal })
       if (runId) assembled.userItemId = `user:${runId}`
       assembled = isolatedPrompt ? assembled : await prependNotesWithProvenance(fired, { ...session, ...promptContext() }, assembled,
-        { context: { ...promptContext(), provider: session.provider, first, terse, textOnly } })
+        { context: { ...promptContext(), provider: session.provider, first, terse, textOnly, triggerText, signal } })
       if (epicReview?.candidates.length) assembled = provenance.prepend([
         provenance.section('context', 'Prior epic blockers',
           `Reconcile these prior blocker candidates before planning. Use epic_blocker for each still-open decision: ${epicReview.candidates.join(', ')}`),
@@ -625,7 +625,7 @@ const runOneTurn = async ({
           const actions = actionsForPrompt(source.text, { ...context, first: false, textOnly,
             provider: session.provider, workspaceId: session.workspaceId })
           const prepared = await prependNotesWithProvenance(actions, { ...session, ...context }, rewritten,
-            { context: { ...context, first: false, textOnly, provider: session.provider } })
+            { context: { ...context, first: false, textOnly, provider: session.provider, signal } })
           sources.push(prepared)
           for (const id of promptIds(prepared)) pendingPromptIds.add(id)
           for (const reference of kanbanReferenceNumbers(prepared)) pendingReferences.add(reference)

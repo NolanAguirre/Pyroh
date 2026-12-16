@@ -1,3 +1,6 @@
+const {
+  createKanbanRequest, itemFields, itemDetails, commentFields, pageFields, withReferences, getEpicTasks,
+} = require('../../../../packages/prompt-triggers/kanbanTickets.js')
 const config = require('../config')
 const sessions = require('../store/sessionStore')
 const workspaces = require('../store/workspaceStore')
@@ -5,37 +8,7 @@ const workspaces = require('../store/workspaceStore')
 const createKanban = () => {
   const boardFields = 'id title externalId'
   const columnFields = 'id boardId title position'
-  const itemFields = 'id referenceNumber title columnId parentId epic position archivedAt userByAuthorId { id name }'
-  const itemDetails = `${itemFields} description boardColumnByColumnId { boardId }`
-  const commentFields = 'id cardId body createdAt userByAuthorId { id name } isBlocker blockerResolved blockerExecutionId blockerReason'
-  const pageFields = 'pageInfo { hasNextPage }'
-
-  const withReferences = value => {
-    if (Array.isArray(value)) return value.map(withReferences)
-    if (!value || typeof value !== 'object') return value
-    const out = Object.fromEntries(Object.entries(value).map(([key, item]) => [key, withReferences(item)]))
-    if (Number.isInteger(out.referenceNumber) && out.referenceNumber > 0) out.reference = `Harness ${out.referenceNumber}`
-    return out
-  }
-
-  const request = async (query, variables = {}) => {
-    let response
-    try {
-      response = await fetch(`${config.publicUrl}/kanban-api/graphql`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query, variables }),
-        signal: AbortSignal.timeout(15000),
-      })
-    } catch (error) {
-      throw new Error(`Kanban API request failed: ${error.message}. A timed-out write may have completed. Read before retrying.`)
-    }
-    if (!response.ok) throw new Error(`Kanban API returned HTTP ${response.status}`)
-    const result = await response.json()
-    if (result.errors?.length) throw new Error(result.errors.map(error => error.message).join('\n'))
-    if (!result.data) throw new Error('Kanban API returned no data')
-    return withReferences(result.data)
-  }
+  const request = createKanbanRequest(config.publicUrl)
 
   const required = (value, label) => {
     if (!value) throw new Error(`${label} not found`)
@@ -81,25 +54,7 @@ const createKanban = () => {
     if (boardId && epic.boardId !== boardId.toLowerCase()) throw new Error('Epic does not belong to the specified board')
     if (!includeTasks) return epic
 
-    return { ...epic, tasks: await getEpicTasks(epic.id, boardId) }
-  }
-  const getEpicTasks = async (epicId, boardId) => {
-    const tasks = []
-    let next = { offset: 0 }
-    while (next) {
-      const result = await request(`query EpicTasks($id: UUID!, $offset: Int!) {
-        allCards(condition: { parentId: $id }, first: 100, offset: $offset, orderBy: [COLUMN_ID_ASC, POSITION_ASC, ID_ASC]) {
-          nodes { ${itemDetails} } ${pageFields}
-        }
-      }`, { id: epicId, offset: next.offset })
-      const resultPage = page(result.allCards, next.offset, 100)
-      for (const { boardColumnByColumnId, ...task } of resultPage.items) {
-        const taskBoardId = boardColumnByColumnId.boardId
-        if (!boardId || taskBoardId === boardId.toLowerCase()) tasks.push({ ...task, boardId: taskBoardId })
-      }
-      next = resultPage.next
-    }
-    return tasks
+    return { ...epic, tasks: await getEpicTasks(request, epic.id, boardId) }
   }
   const getReference = async ({ referenceNumber, boardId }) => {
     if (!Number.isInteger(referenceNumber) || referenceNumber < 1 || referenceNumber > 2147483647) throw new Error('Invalid Kanban reference number')
@@ -112,7 +67,7 @@ const createKanban = () => {
     if (!found || (boardId && found.boardColumnByColumnId.boardId !== boardId.toLowerCase())) return null
     const { boardColumnByColumnId, ...item } = found
     return { ...item, boardId: boardColumnByColumnId.boardId,
-      ...(item.epic && !item.parentId ? { tasks: await getEpicTasks(item.id, boardColumnByColumnId.boardId) } : {}) }
+      ...(item.epic && !item.parentId ? { tasks: await getEpicTasks(request, item.id, boardColumnByColumnId.boardId) } : {}) }
   }
   const listItemComments = async ({ itemId, limit = 50, offset = 0 }) => {
     await getItem({ itemId })

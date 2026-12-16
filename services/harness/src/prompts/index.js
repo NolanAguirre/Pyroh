@@ -141,7 +141,7 @@ const defaultMessageTypes = (id, provider, context = {}) => {
   if (model != null && mode != null) types = modelEdits(model)?.prompts?.[id]?.messageTypes ?? types
   return types
 }
-const supportsIncludeOnce = (id, provider, context = {}) => !['bootstrapServices', 'devIds', 'devIdPaths', 'sessionIdPaths', 'newWorkspace', 'kanbanReferences'].includes(id)
+const supportsIncludeOnce = (id, provider, context = {}) => !['bootstrapServices', 'devIds', 'devIdPaths', 'sessionIdPaths', 'newWorkspace', 'kanbanIds', 'kanbanReferences'].includes(id)
   && (get(id, context, provider).firstMessage === true || TRIGGERS.some(trigger => trigger.id === id)
     || overlays.resolve(context, provider).triggers.has(id))
 const defaultIncludeOnce = (id, provider, context = {}) => {
