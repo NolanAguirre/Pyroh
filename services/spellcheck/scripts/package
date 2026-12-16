@@ -1,6 +1,6 @@
 #!/bin/sh
 ##<help>
-## package - Package the spellcheck API and consumer without local state.
+## package - Package the generation API and GPU worker without local state.
 ## Usage: sh scripts/package [absolute-output-directory]
 ## Defaults to tmp/spellcheck-release beneath the repository root.
 ##</help>
@@ -28,13 +28,12 @@ trap 'exit 1' HUP INT TERM
 
 api_dir="$staging_dir/spellcheck"
 consumer_dir="$staging_dir/spellcheck-consumer"
-mkdir -p "$api_dir/services/spellcheck" "$api_dir/packages" "$consumer_dir/cli"
+mkdir -p "$api_dir/services/spellcheck" "$consumer_dir/cli"
 cp "$service_dir/package.json" "$service_dir/index.js" "$api_dir/services/spellcheck/"
 if [ -f "$service_dir/package-lock.json" ]; then
   cp "$service_dir/package-lock.json" "$api_dir/services/spellcheck/"
 fi
 cp -R "$service_dir/lib" "$service_dir/routes" "$api_dir/services/spellcheck/"
-cp -R "$project_dir/packages/prompt-triggers" "$api_dir/packages/"
 (
   cd "$api_dir/services/spellcheck"
   npm install --omit=dev

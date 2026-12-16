@@ -38,7 +38,9 @@ const setup = (root, services, ui) => {
     })
   }
   install(library)
-  stage(root, output, ['packages/prompt-triggers'])
+  // The backend loads spellcheck from the checkout. Stage its installed dependencies too.
+  install(path.join(root, 'packages/spellcheck'))
+  stage(root, output, ['packages/prompt-triggers', 'packages/spellcheck'])
   stage(path.join(root, 'ui/harness'), ui, [...manifests, 'vite.config.js', 'index.html', 'public', 'src'])
   install(ui)
   command(ui, 'npm.cmd', 'run', 'build')

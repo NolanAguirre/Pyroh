@@ -1,8 +1,8 @@
-.PHONY: help install start bounce cli models models.refresh tool-stats index.rebuild
+.PHONY: help install install.local start bounce cli models models.refresh tool-stats index.rebuild
 
 help: ## Show this help
 	@printf '%s\n' '  help             Show this help'
-	@printf '%s\n' '  install          Install dependencies'
+	@printf '%s\n' '  install          Install Harness and shared spellcheck dependencies'
 	@printf '%s\n' '  start            Start the Express API server and its maintenance worker'
 	@printf '%s\n' '  bounce           Restart supervised app processes; reread configured env'
 	@printf '%s\n' '  cli              Run the harness CLI (ARGS="...")'
@@ -21,6 +21,7 @@ help: ## Show this help
 	@printf '%s\n' '  Do not create empty default credential files: env-dir values override inherited variables.'
 	@printf '%s\n' '  HARNESS_DISCOVERY_KEY pairs laptops using the same random key (32+ characters, UDP 46060 and TCP 6060).'
 	@printf '%s\n' '  Local forwards to Harness on port 6060 are discovered without a LAN key.'
+	@printf '%s\n' '  Harness checks spelling locally. HARNESS_SPELLCHECK_URL defaults to http://127.0.0.1:6060/spellcheck for generation requests.'
 	@printf '%s\n' '  fal MCP is selectable per session or through mcp_include with service fal; it is not always included.'
 	@printf '%s\n' '  HARNESS_FAL_MCP_URL defaults to http://localhost:6022/mcp; set empty to disable or override for another host.'
 	@printf '%s\n' '  fal tools discover models and schemas, generate images with a model argument, and retrieve progress/results.'
@@ -41,7 +42,10 @@ help: ## Show this help
 bounce: ## Restart supervised app processes; reread configured env
 	@sh ../../infrastructure/local-stack/bounce harness
 
-install: ## Install dependencies
+install: install.local
+	$(MAKE) -C ../../packages/spellcheck install
+
+install.local:
 	npm install
 
 start: ## Start the Express API server and its maintenance worker

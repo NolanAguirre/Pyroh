@@ -35,7 +35,7 @@ endif
 .PHONY: services.mcpdevid.bounce
 .PHONY: services.memory.bounce
 .PHONY: services.notepad.bounce
-.PHONY: services.spellcheck.bounce
+.PHONY: services.spellcheck.bounce packages.spellcheck.install
 .PHONY: services.terminal.bounce
 .PHONY: services.voice.bounce
 
@@ -105,6 +105,7 @@ help: ## Show this help
 	@printf '%s\n' '  services.harness.models.refresh  Refresh provider model lists (src/agents/models.json)'
 	@printf '%s\n' '  services.harness.tool-stats      Harness tool-call analytics (ARGS="...")'
 	@printf '%s\n' '  services.harness.index.rebuild   Rebuild the harness SQLite session index'
+	@printf '%s\n' '  packages.spellcheck.install      Install shared spellcheck dependencies for Harness and Chat'
 	@printf '%s\n' '  services.spellcheck.install      Install Node dependencies and the self-hosted worker when enabled'
 	@printf '%s\n' '  services.spellcheck.install.js   Install spellcheck node dependencies'
 	@printf '%s\n' '  services.spellcheck.install.python Install Python dependencies in self-hosted mode only'
@@ -293,8 +294,11 @@ services.agent-spawn.start: ## Start the NATS agent spawn worker
 services.agent-spawn.help: ## Show agent spawn worker commands
 	$(MAKE) -C services/agent-spawn help
 
-services.harness.install: ## Install harness service deps
-	$(MAKE) -C services/harness install
+packages.spellcheck.install:
+	$(MAKE) -C packages/spellcheck install
+
+services.harness.install: packages.spellcheck.install
+	$(MAKE) -C services/harness install.local
 
 services.harness.start: ## Start the harness API server
 	$(MAKE) -C services/harness start
@@ -566,8 +570,7 @@ services.git.help: ## git: Show service help
 install.system: ## Install Ubuntu/Fedora/Amazon Linux/macOS system dependencies
 	sh scripts/install-system-deps $(ARGS)
 
-install: ## Install all services and UIs, including python venvs
-	$(MAKE) services.harness.install
+install: services.harness.install services.chat.install ## Install all services and UIs, including python venvs
 	$(MAKE) services.voice.install
 	$(MAKE) services.wavenet.install
 	$(MAKE) services.kokoro.install
@@ -582,7 +585,6 @@ install: ## Install all services and UIs, including python venvs
 	$(MAKE) services.mcp-memory.install
 	$(MAKE) services.memory.install
 	$(MAKE) services.notepad.install
-	$(MAKE) services.chat.install
 	$(MAKE) services.credentials.install
 	$(MAKE) services.fal.install
 	$(MAKE) services.scheduler.install
@@ -592,9 +594,8 @@ install: ## Install all services and UIs, including python venvs
 	$(MAKE) ui.analytics.install
 	$(MAKE) ui.chat.install
 
-install.js: ## Install only JS packages across all services and UIs
+install.js: services.harness.install services.chat.install ## Install only JS packages across all services and UIs
 	$(MAKE) services.kokoro.install.js
-	$(MAKE) services.harness.install
 	$(MAKE) services.voice.install
 	$(MAKE) services.wavenet.install
 	$(MAKE) services.agent-spawn.install
@@ -607,7 +608,6 @@ install.js: ## Install only JS packages across all services and UIs
 	$(MAKE) services.mcp-memory.install
 	$(MAKE) services.memory.install
 	$(MAKE) services.notepad.install
-	$(MAKE) services.chat.install
 	$(MAKE) services.credentials.install
 	$(MAKE) services.fal.install
 	$(MAKE) services.scheduler.install
@@ -796,8 +796,8 @@ db.chat.revert:
 services.chat.help:
 	$(MAKE) -C services/chat help
 
-services.chat.install:
-	$(MAKE) -C services/chat install
+services.chat.install: packages.spellcheck.install
+	$(MAKE) -C services/chat install.local
 
 services.chat.build:
 	$(MAKE) -C services/chat build

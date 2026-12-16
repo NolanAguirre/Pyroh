@@ -1,9 +1,9 @@
 .DEFAULT_GOAL := help
-.PHONY: install build start bounce help read-reference
+.PHONY: install install.local build start bounce help read-reference
 
 help:
 	@echo "Available Chat commands:"
-	@echo "  install   Install dependencies"
+	@echo "  install   Install Chat and shared spellcheck dependencies"
 	@echo "  build     Run the build script, if configured"
 	@echo "  start     Start the service in the foreground"
 	@echo "  bounce    Restart supervised Chat app processes; reread configured env"
@@ -11,7 +11,7 @@ help:
 	@echo "  help      Show this help message"
 	@echo "Requires Node.js 22+, installed dependencies, PostgreSQL 14, and deployed db/chatgpt Sqitch changes."
 	@echo "DATABASE_URL is required. HOST/PORT default to localhost:6014."
-	@echo "HARNESS_SPELLCHECK_URL defaults to http://localhost:6010 in env-dir/default; run the spellcheck service and consumer."
+	@echo "Chat checks spelling locally. HARNESS_SPELLCHECK_URL defaults to http://127.0.0.1:6060/spellcheck for generation requests."
 	@echo "HARNESS_SPELLCHECK_TIMEOUT_MS defaults to 20000; correction runs after receipt and falls back to the original text on failure."
 	@echo "CHATGPT_CALLBACK_PORT defaults to 6018, bound only to 127.0.0.1."
 	@echo "OAuth callback: http://127.0.0.1:6018/auth/callback (use the configured callback port)."
@@ -42,7 +42,10 @@ help:
 bounce: ## Restart supervised Chat app processes; reread configured env
 	@sh ../../infrastructure/local-stack/bounce chat
 
-install:
+install: install.local
+	$(MAKE) -C ../../packages/spellcheck install
+
+install.local:
 	npm install
 
 read-reference:

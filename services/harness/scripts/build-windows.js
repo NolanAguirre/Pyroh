@@ -28,6 +28,7 @@ const assets = [
   'services/wavenet/pronunciation.js',
   'services/nginx/render-machines.js',
   'packages/prompt-triggers',
+  'packages/spellcheck',
   'db/harness/sqitch.conf',
   'db/harness/sqitch.plan',
   'db/harness/deploy',
@@ -46,7 +47,9 @@ for (const asset of assets) {
 }
 
 const run = args => execFileSync(process.execPath, args, { cwd: service, stdio: 'inherit' })
-run([NPM_EXEC_PATH, 'ci', '--prefix', service, '--omit=dev', '--include=optional'])
+for (const directory of [service, path.join(output, 'packages/spellcheck')]) {
+  run([NPM_EXEC_PATH, 'ci', '--prefix', directory, '--omit=dev', '--include=optional'])
+}
 
 // npm can silently skip failed optional installs. These binaries belong in the distribution.
 for (const dependency of ['@cursor/sdk-win32-x64', '@anthropic-ai/claude-agent-sdk-win32-x64', '@esbuild/win32-x64']) {

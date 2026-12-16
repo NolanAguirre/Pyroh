@@ -1,5 +1,5 @@
 const config = require('./config')
-const { createSpellcheck } = require('../../spellcheck/lib/client')
+const { createSpellcheck } = require('../../../packages/spellcheck/index.js')
 const workspaceStore = require('./store/workspaceStore')
 const { getUiSettings } = require('./store/uiSettings')
 

@@ -1,22 +1,8 @@
 #!/usr/bin/env python3
-"""Self-hosted spellcheck picker consumer.
+"""Self-hosted text generation worker.
 
-Each job is one prompt's unknown words, each with five words of context on
-either side and up to five nspell suggestions. For every word the model
-answers with a number: 0 keeps the word, 1..n picks a suggestion. The picks
-are written back into the descriptor as result.picks; the Node service reads
-them from done/ and applies the fixes.
-
-The model stays loaded, holding the GPU flock, until MODEL_IDLE_SECONDS pass
-with no new job. 0 unloads after every batch like the other GPU services.
-
-Debug one-shot (also takes the GPU lock):
-
-    consumer.py --pick WORD "before words" "after words" SUGGESTION...
-
-Prefetch the weights (make install.model):
-
-    consumer.py --download
+The model holds the GPU lock until MODEL_IDLE_SECONDS pass without a job.
+Set it to 0 to unload after each batch.
 """
 
 import argparse
@@ -24,7 +10,6 @@ import gc
 import json
 import math
 import os
-import re
 import signal
 import sys
 import tempfile
@@ -40,36 +25,6 @@ IDLE_SECONDS = float(os.environ.get("MODEL_IDLE_SECONDS", "3600"))
 GENERATION_MAX_NEW_TOKENS = int(os.environ.get("GENERATION_MAX_NEW_TOKENS", "16384"))
 GENERATION_CONTEXT_TOKENS = int(os.environ.get("GENERATION_CONTEXT_TOKENS", "32768"))
 POLL_SECONDS = 0.05
-MAX_NEW_TOKENS = 3
-
-SYSTEM_PROMPT = (
-    "You fix typos in messages a developer types to a coding assistant. You "
-    "are shown one word that a dictionary did not recognize, the words around "
-    "it, and numbered options. Pick 0 when the word is intentional, such as a "
-    "name, a technical term or slang, or when no option fits. Otherwise pick "
-    "the option the developer meant to type. Reply with the number only."
-)
-
-
-def build_prompt(item):
-    lines = [
-        "Context: " + " ".join(part for part in (item.get("before"), "[" + item["word"] + "]", item.get("after")) if part),
-        "Word: " + item["word"],
-        "Options:",
-        "0 = No change",
-    ]
-    for index, suggestion in enumerate(item["suggestions"], start=1):
-        lines.append(str(index) + " = " + suggestion)
-    return "\n".join(lines)
-
-
-def parse_pick(raw, count):
-    # Only an exact number counts; anything else keeps the word.
-    text = raw.strip()
-    if not re.fullmatch(r"\d+", text):
-        return 0
-    pick = int(text)
-    return pick if 0 <= pick <= count else 0
 
 
 class Handler:
@@ -124,38 +79,6 @@ class Handler:
         except ImportError:
             pass
         gc.collect()
-
-    def pick(self, item):
-        messages = [
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": build_prompt(item)},
-        ]
-        import torch
-
-        inputs = self.tokenizer.apply_chat_template(
-            messages,
-            add_generation_prompt=True,
-            enable_thinking=False,
-            return_dict=True,
-            return_tensors="pt",
-        ).to(self.model.device)
-        pad_token_id = self.tokenizer.pad_token_id
-        if pad_token_id is None:
-            pad_token_id = self.tokenizer.eos_token_id
-
-        with torch.inference_mode():
-            output = self.model.generate(
-                **inputs,
-                max_new_tokens=MAX_NEW_TOKENS,
-                do_sample=False,
-                temperature=None,
-                top_p=None,
-                top_k=None,
-                pad_token_id=pad_token_id,
-            )
-        prompt_length = inputs["input_ids"].shape[1]
-        raw = self.tokenizer.decode(output[0][prompt_length:], skip_special_tokens=True)
-        return parse_pick(raw, len(item["suggestions"]))
 
     def _write_result(self, descriptor, result):
         # Rewrite the processing descriptor atomically so the Node poller never
@@ -268,24 +191,24 @@ class Handler:
         }
 
     def process(self, descriptor):
-        if descriptor.get("type") == "generate":
-            try:
-                result = self.generate(descriptor)
-            except Exception as error:
-                self._write_result(descriptor, {"error": str(error)})
-                raise
-            self._write_result(descriptor, result)
-            sys.stderr.write(str(descriptor.get("_name")) + ": generated\n")
-            sys.stderr.flush()
-            return
-        words = descriptor.get("words")
-        if not isinstance(words, list):
-            raise ValueError("descriptor has no words list")
-        picks = [self.pick(item) for item in words]
-        self._write_result(descriptor, {"picks": picks})
-        changed = [item["word"] + " -> " + item["suggestions"][p - 1] for item, p in zip(words, picks) if p]
-        sys.stderr.write(str(descriptor.get("_name")) + ": " + (", ".join(changed) or "no change") + "\n")
+        try:
+            result = self.generate(descriptor)
+        except Exception as error:
+            self._write_result(descriptor, {"error": str(error)})
+            raise
+        self._write_result(descriptor, result)
+        sys.stderr.write(str(descriptor.get("_name")) + ": generated\n")
         sys.stderr.flush()
+
+
+def claim_generation(queue_dir):
+    # Reject old queue entries before taking the GPU lock or loading a model.
+    while True:
+        descriptor = fsqueue.claim(queue_dir)
+        if descriptor is None or descriptor.get("type") == "generate":
+            return descriptor
+        sys.stderr.write("Unsupported job type in " + descriptor["_name"] + "\n")
+        fsqueue._finish(queue_dir, descriptor, ok=False)
 
 
 def run_consumer(queue_dir, lock_path, handler, idle_seconds):
@@ -306,7 +229,7 @@ def run_consumer(queue_dir, lock_path, handler, idle_seconds):
     sys.stderr.flush()
 
     while state["running"]:
-        descriptor = fsqueue.claim(queue_dir)
+        descriptor = claim_generation(queue_dir)
         if descriptor is None:
             time.sleep(POLL_SECONDS)
             continue
@@ -316,8 +239,7 @@ def run_consumer(queue_dir, lock_path, handler, idle_seconds):
                 handler.load()
             except Exception as error:
                 sys.stderr.write("model load failed: " + str(error) + "\n")
-                if descriptor.get("type") == "generate":
-                    handler._write_result(descriptor, {"error": "Model load failed: " + str(error)})
+                handler._write_result(descriptor, {"error": "Model load failed: " + str(error)})
                 fsqueue._finish(queue_dir, descriptor, ok=False)
                 handler.unload()
                 continue
@@ -326,7 +248,7 @@ def run_consumer(queue_dir, lock_path, handler, idle_seconds):
                 while descriptor is not None or (state["running"] and time.monotonic() - idle_since < idle_seconds):
                     if descriptor is None:
                         time.sleep(POLL_SECONDS)
-                        descriptor = fsqueue.claim(queue_dir)
+                        descriptor = claim_generation(queue_dir)
                         continue
                     try:
                         handler.process(descriptor)
@@ -335,7 +257,7 @@ def run_consumer(queue_dir, lock_path, handler, idle_seconds):
                         sys.stderr.write("job " + str(descriptor.get("_name")) + " failed: " + str(error) + "\n")
                         fsqueue._finish(queue_dir, descriptor, ok=False)
                     idle_since = time.monotonic()
-                    descriptor = fsqueue.claim(queue_dir)
+                    descriptor = claim_generation(queue_dir)
             finally:
                 try:
                     handler.unload()
@@ -343,24 +265,6 @@ def run_consumer(queue_dir, lock_path, handler, idle_seconds):
                     sys.stderr.write("model unload failed: " + str(error) + "\n")
         finally:
             fsqueue.release_lock(lock_handle)
-
-
-def run_once(word, before, after, suggestions):
-    lock_path = os.environ.get("GPU_LOCK_PATH")
-    if not lock_path:
-        sys.exit("GPU_LOCK_PATH is not set")
-    handler = Handler()
-    item = {"word": word, "before": before, "after": after, "suggestions": suggestions[:5]}
-    lock_handle = fsqueue.acquire_lock(lock_path)
-    try:
-        handler.load()
-        try:
-            pick = handler.pick(item)
-            print(pick, "=", item["suggestions"][pick - 1] if pick else "No change")
-        finally:
-            handler.unload()
-    finally:
-        fsqueue.release_lock(lock_handle)
 
 
 def download():
@@ -373,22 +277,13 @@ def download():
 
 def main():
     if os.environ.get("LLM_REMOTE_ENABLED", "").strip().lower() in ("1", "true", "yes", "on"):
-        sys.exit("Remote spellcheck runs in the Node API.")
-    parser = argparse.ArgumentParser(description="Spellcheck picker consumer")
-    parser.add_argument("--pick", nargs="+", metavar="ARG",
-                        help="WORD BEFORE AFTER SUGGESTION...: pick for one word and print it")
+        sys.exit("Remote generation runs in the Node API.")
+    parser = argparse.ArgumentParser(description="Local text generation worker")
     parser.add_argument("--download", action="store_true", help="Download LLM_MODEL weights and exit")
     args = parser.parse_args()
 
     if args.download:
         download()
-        return
-
-    if args.pick:
-        if len(args.pick) < 4:
-            parser.error("--pick needs WORD BEFORE AFTER and at least one SUGGESTION")
-        word, before, after, *suggestions = args.pick
-        run_once(word, before, after, suggestions)
         return
 
     queue_dir = os.environ.get("QUEUE_DIR")

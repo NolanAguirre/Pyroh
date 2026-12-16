@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 mode=$(printf '%s' "${LLM_REMOTE_ENABLED:-false}" | tr '[:upper:]' '[:lower:]' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
 case "$mode" in
   1|true|yes|on)
-    printf '%s\n' 'Remote spellcheck runs in the Node API. Skipping the Python worker.' >&2
+    printf '%s\n' 'Remote generation runs in the Node API. Skipping the Python worker.' >&2
     case "${1:-}" in
       --supervised)
         # Keep the supervisor idle and let it signal this process directly.

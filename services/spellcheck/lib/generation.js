@@ -7,7 +7,8 @@ const QUEUE_DIR = process.env.QUEUE_DIR
 const GENERATION_TIMEOUT_SECONDS = Number(process.env.GENERATION_TIMEOUT_SECONDS || 900)
 const GENERATION_MAX_NEW_TOKENS = Number(process.env.GENERATION_MAX_NEW_TOKENS || 16384)
 const RETENTION_MS = 24 * 60 * 60 * 1000
-const JOB_ID = /^generate__[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+const TRANSIENT_RETENTION_MS = 60 * 1000
+const JOB_ID = /^generate__(?:transient__)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const MAX_REMOTE_ACTIVE = 8
 const MAX_REMOTE_JOBS = 4096
 const MAX_REMOTE_JOB_BYTES = 8 * 1024 * 1024
@@ -30,8 +31,13 @@ const requireQueueDir = () => {
 
 const isGenerationId = (id) => typeof id === 'string' && JOB_ID.test(id)
 
+// Keep the retention policy in the filename so cleanup survives restarts
+// without reading every prompt and result on each sweep.
+const retentionMs = (id) => id.startsWith('generate__transient__') ? TRANSIENT_RETENTION_MS : RETENTION_MS
+
 const validateGeneration = (body) => {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return 'body must be an object'
+  if (body.transient !== undefined && typeof body.transient !== 'boolean') return 'transient must be a boolean'
   const { messages, max_new_tokens: maxNewTokens, timeout_seconds: timeoutSeconds } = body
   if (!Array.isArray(messages) || !messages.length || messages.length > 128) {
     return 'messages must contain 1 to 128 messages'
@@ -57,9 +63,8 @@ const validateGeneration = (body) => {
 
 const sweepRemoteResults = () => {
   const now = Date.now()
-  // Results are inserted in completion order and all have the same lifetime.
   for (const [id, entry] of remoteResults) {
-    if (entry.expiresAt > now) break
+    if (entry.expiresAt > now) continue
     remoteResultBytes -= entry.data.length
     remoteResults.delete(id)
   }
@@ -80,7 +85,7 @@ const runRemoteGeneration = async (id, messages, maxNewTokens, timeoutMs, deadli
     data = Buffer.from(JSON.stringify({ id, state: 'failed', error: String(message).slice(0, 4096) }))
   }
   remoteDeadlines.delete(id)
-  remoteResults.set(id, { data, expiresAt: Date.now() + RETENTION_MS })
+  remoteResults.set(id, { data, expiresAt: Date.now() + retentionMs(id) })
   remoteResultBytes += data.length
 }
 
@@ -100,8 +105,8 @@ const startRemoteGeneration = (id, messages, maxNewTokens, timeoutMs) => {
   return { id, state: 'pending' }
 }
 
-const enqueueGeneration = async ({ messages, max_new_tokens: maxNewTokens, timeout_seconds: timeoutSeconds }) => {
-  const id = `generate__${randomUUID()}`
+const enqueueGeneration = async ({ messages, max_new_tokens: maxNewTokens, timeout_seconds: timeoutSeconds, transient }) => {
+  const id = `generate__${transient ? 'transient__' : ''}${randomUUID()}`
   const prompt = messages.map(({ role, content }) => ({ role, content }))
   const timeoutMs = (timeoutSeconds ?? GENERATION_TIMEOUT_SECONDS) * 1000
   if (remote.enabled) return startRemoteGeneration(id, prompt, maxNewTokens ?? GENERATION_MAX_NEW_TOKENS, timeoutMs)
@@ -168,7 +173,7 @@ const readGeneration = async (id) => {
 const sweepGenerations = async () => {
   if (remote.enabled) return sweepRemoteResults()
   const queueDir = requireQueueDir()
-  const cutoff = Date.now() - RETENTION_MS
+  const now = Date.now()
   for (const state of ['done', 'failed']) {
     const dir = path.join(queueDir, state)
     const names = await fs.promises.readdir(dir).catch((error) => {
@@ -179,7 +184,7 @@ const sweepGenerations = async () => {
       if (!name.endsWith('.json') || !isGenerationId(name.slice(0, -5))) continue
       const file = path.join(dir, name)
       try {
-        if ((await fs.promises.stat(file)).mtimeMs < cutoff) await fs.promises.unlink(file)
+        if ((await fs.promises.stat(file)).mtimeMs < now - retentionMs(name)) await fs.promises.unlink(file)
       } catch (error) {
         if (error.code !== 'ENOENT') throw error
       }

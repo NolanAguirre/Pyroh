@@ -150,7 +150,7 @@ const config: HarnessConfiguration = {
   categorizerUrl: (HARNESS_CATEGORIZER_URL || '').trim().replace(/\/+$/, '') || null,
   // Unset disables analytics (tool-stats and run notifications).
   analyticsUrl: (HARNESS_ANALYTICS_URL || '').trim().replace(/\/+$/, '') || null,
-  // Spellcheck base URL. Unset disables spellchecking.
+  // Base URL for generation requests after local dictionary checks. Unset disables spellchecking.
   spellcheckUrl: (HARNESS_SPELLCHECK_URL || '').trim().replace(/\/+$/, '') || null,
   spellcheckTimeoutMs: positiveInteger(HARNESS_SPELLCHECK_TIMEOUT_MS, 20000, 'HARNESS_SPELLCHECK_TIMEOUT_MS'),
   // mcp-memory base URL. Unset disables the create_memory tool.

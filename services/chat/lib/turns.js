@@ -7,7 +7,7 @@ import { createChatReader } from './chats.js'
 import { expandKanbanIds } from './kanban.js'
 import { createTurnQueue } from './turnQueue.js'
 import { isClaudeModel } from './modelCatalog.js'
-import spellcheck from '../../spellcheck/lib/client.js'
+import spellcheck from '../../../packages/spellcheck/index.js'
 import { config } from './config.js'
 
 export const createTurns = (pool, conversations, oauth, provider, files, sessions, stateDir, attachments, claude) => {
