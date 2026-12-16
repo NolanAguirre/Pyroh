@@ -542,12 +542,15 @@ const createApi = scope => ({
     }
     return post(url, body).then(({ submission }) => ({ submission: tagSubmission(submission, machine) }))
   },
-  run: (id, { prompt, images, mode, provider, model, runAfterSessionId }) => sessionPost(id, '/run', {
+  run: (id, { prompt, images, mode, provider, model, codex, grok, claude, runAfterSessionId }) => sessionPost(id, '/run', {
     prompt,
     images,
     mode,
     provider,
     model,
+    ...(codex ? { codex } : {}),
+    ...(grok ? { grok } : {}),
+    ...(claude ? { claude } : {}),
     ...(runAfterSessionId ? { runAfterSessionId: splitId(runAfterSessionId).id } : {}),
   }),
   decompose: (id, prompt) => sessionPost(id, '/decompose', { prompt }),

@@ -9,6 +9,7 @@ import {
 } from 'component-library'
 import { useWorkspaceApi } from '../../common/workspaceApi'
 import MemoryForm from './MemoryForm'
+import MemoryProcess from './MemoryProcess'
 import './Memories.css'
 
 const formatDate = (ms) => (ms ? new Date(ms).toLocaleString() : '—')
@@ -79,7 +80,7 @@ const SessionLink = ({ sessionId, onOpenSession, onError }) => {
   )
 }
 
-const MemoryDetail = ({ memory, onSaved, onDeleted, onOpenSession, onSavingChange }) => {
+const MemoryDetail = ({ memory, onSaved, onDeleted, onOpenSession, onSavingChange, onProcessSource }) => {
   const api = useWorkspaceApi()
   const [editing, setEditing] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -129,6 +130,11 @@ const MemoryDetail = ({ memory, onSaved, onDeleted, onOpenSession, onSavingChang
           <div className="memories__detail-head">
             <span className="memories__detail-title">{memory.title}</span>
             <div className="memories__actions">
+              {memory.sourceSessionId && memory.sourceSessionId !== 'manual' && (
+                <Button devId="m5b1q8d" variant="secondary" size="sm" onClick={() => onProcessSource(memory.sourceSessionId)} disabled={busy}>
+                  Process source
+                </Button>
+              )}
               <Button devId="m6h2s9b" variant="secondary" size="sm" onClick={() => {
                 setError(null)
                 setEditing(true)
@@ -177,6 +183,9 @@ const MemoriesView = ({ devId, onBack, onOpenSession }) => {
   const api = useWorkspaceApi()
   const { memories, error, loading, refresh, add, replace, remove } = useMemories()
   const [creating, setCreating] = useState(false)
+  const [processing, setProcessing] = useState(false)
+  const [processSeed, setProcessSeed] = useState('')
+  const [processBusy, setProcessBusy] = useState(false)
   const [saving, setSaving] = useState(false)
   const [query, setQuery] = useState('')
   const [selectedId, setSelectedId] = useState(null)
@@ -191,9 +200,18 @@ const MemoriesView = ({ devId, onBack, onOpenSession }) => {
   }
 
   const select = (id) => {
-    if (saving) return
+    if (saving || processBusy) return
     setCreating(false)
+    setProcessing(false)
     setSelectedId(id)
+  }
+
+  const openProcess = (sessionId = '') => {
+    if (saving || processBusy) return
+    setCreating(false)
+    setSelectedId(null)
+    setProcessSeed(sessionId && sessionId !== 'manual' ? sessionId : '')
+    setProcessing(true)
   }
 
   const visible = memories.filter((memory) => matches(memory, query))
@@ -212,8 +230,15 @@ const MemoriesView = ({ devId, onBack, onOpenSession }) => {
               field={{ value: query, onChange: (e) => setQuery(e.target.value) }}
               placeholder="Search memories…"
             />
-            <Button devId="m7a2n4c" variant="primary" size="sm" onClick={() => setCreating(true)} disabled={loading || creating || saving}>
+            <Button devId="m7a2n4c" variant="primary" size="sm" onClick={() => {
+              if (processBusy) return
+              setProcessing(false)
+              setCreating(true)
+            }} disabled={loading || creating || saving || processBusy}>
               Add memory
+            </Button>
+            <Button devId="m4k8p2s" variant="secondary" size="sm" onClick={() => openProcess('')} disabled={loading || processing || saving || processBusy}>
+              Process transcripts
             </Button>
             <Button devId="m9f6b2w" variant="secondary" size="sm" onClick={refresh} disabled={loading || creating || saving}>
               {loading ? 'Loading…' : 'Refresh'}
@@ -233,8 +258,8 @@ const MemoriesView = ({ devId, onBack, onOpenSession }) => {
                 <li key={memory.id}>
                   <div
                     role="button"
-                    tabIndex={saving ? -1 : 0}
-                    aria-disabled={saving}
+                    tabIndex={saving || processBusy ? -1 : 0}
+                    aria-disabled={saving || processBusy}
                     className={`memories__item${!creating && memory.id === selectedId ? ' memories__item--selected' : ''}`}
                     aria-pressed={!creating && memory.id === selectedId}
                     onClick={() => select(memory.id)}
@@ -247,7 +272,7 @@ const MemoriesView = ({ devId, onBack, onOpenSession }) => {
                     <span className="memories__item-title">{memory.title}</span>
                     <span className="memories__item-meta">
                       <span>{formatDate(memory.createdAt)}</span>
-                      <SessionLink sessionId={memory.sourceSessionId} onOpenSession={saving ? null : onOpenSession} onError={setLinkError} />
+                      <SessionLink sessionId={memory.sourceSessionId} onOpenSession={saving || processBusy ? null : onOpenSession} onError={setLinkError} />
                     </span>
                   </div>
                 </li>
@@ -255,7 +280,14 @@ const MemoriesView = ({ devId, onBack, onOpenSession }) => {
             </ul>
           </DevScope>
           <section className="memories__detail">
-            {creating ? (
+            {processing ? (
+              <MemoryProcess
+                key={processSeed || 'new'}
+                seed={processSeed}
+                onOpenSession={onOpenSession}
+                onBusyChange={setProcessBusy}
+              />
+            ) : creating ? (
               <MemoryForm onSave={create} onCancel={() => setCreating(false)} onSavingChange={setSaving} />
             ) : selected
               ? (
@@ -269,9 +301,10 @@ const MemoriesView = ({ devId, onBack, onOpenSession }) => {
                     setSelectedId(null)
                   }}
                   onOpenSession={onOpenSession}
+                  onProcessSource={openProcess}
                 />
               )
-              : <p className="hint">Select a memory to view it.</p>}
+              : <p className="hint">Select a memory, or use Process transcripts.</p>}
           </section>
         </main>
       </div>
