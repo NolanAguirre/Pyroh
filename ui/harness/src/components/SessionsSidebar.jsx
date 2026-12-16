@@ -134,8 +134,8 @@ const SessionsSidebar = ({
       const { collapseId, kind, id, children, count } = node
       const title = node.title || (kind === 'epic' && epics.get(id)?.title) || id.slice(0, 8)
       const collapsed = collapsedIds.has(collapseId)
-      return (
-        <div key={collapseId} className={`sidebar__session-group sidebar__session-group--${kind}${parentId ? ' sidebar__child-session' : ''}`}>
+      const row = (
+        <div className={`sidebar__session-group sidebar__session-group--${kind}${parentId ? ' sidebar__child-session' : ''}`}>
           <FoldDisplay isOpen={!collapsed} toggle={() => toggleCollapsed(collapseId)}>
             <FoldTrigger>
               <span className="sidebar__group-heading" title={`${groupLabels[kind]} ${title} (${id})`}>
@@ -154,6 +154,10 @@ const SessionsSidebar = ({
           </FoldDisplay>
         </div>
       )
+      if (kind === 'vision') return <DevScope key={collapseId} id="nbocrw8" state={{ group: id, collapsed, count }}>{row}</DevScope>
+      if (kind === 'council') return <DevScope key={collapseId} id="78ulmpd" state={{ group: id, collapsed, count }}>{row}</DevScope>
+      if (kind === 'epic') return <DevScope key={collapseId} id="s0li891" state={{ group: id, collapsed, count }}>{row}</DevScope>
+      return <DevScope key={collapseId} id="8bh1xc3" state={{ group: id, kind, collapsed, count }}>{row}</DevScope>
     })
   }
 
