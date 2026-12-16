@@ -1,3 +1,4 @@
+PYTHON ?= python3
 .DEFAULT_GOAL := help
 .PHONY: help reload piper-install piper-download piper-start piper-up piper-down piper-restart
 
@@ -31,7 +32,7 @@ reload:
 	$(MAKE) -C ../../services/nginx reload
 
 piper-install:
-	python3 -m venv .venv
+	"$(PYTHON)" -m venv .venv
 	.venv/bin/python -m pip install -r requirements.txt
 	$(MAKE) piper-download
 

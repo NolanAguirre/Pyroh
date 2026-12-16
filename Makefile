@@ -1,3 +1,8 @@
+# Fedora's default Python is newer than the supported ML wheels.
+ifneq ($(wildcard /etc/fedora-release),)
+export PYTHON ?= python3.12
+endif
+
 .PHONY: services.terminal.install services.terminal.build services.terminal.start services.terminal.stop-host services.terminal.host services.terminal.help services.editor.install services.editor.build services.editor.start services.editor.help services.git.install services.git.build services.git.start services.git.help
 .PHONY: services.nats.start services.nats.help services.agent-spawn.install services.agent-spawn.build services.agent-spawn.start services.agent-spawn.help
 .PHONY: infrastructure.nginx.https infrastructure.nginx.https.disable infrastructure.nginx.help
@@ -548,7 +553,6 @@ install: ## Install all services and UIs, including python venvs
 	$(MAKE) services.harness.install
 	$(MAKE) services.voice.install
 	$(MAKE) services.wavenet.install
-	$(MAKE) services.kokoro.install.js
 	$(MAKE) services.kokoro.install
 	$(MAKE) services.agent-spawn.install
 	$(MAKE) services.terminal.install
@@ -571,6 +575,7 @@ install: ## Install all services and UIs, including python venvs
 	$(MAKE) ui.chat.install
 
 install.js: ## Install only JS packages across all services and UIs
+	$(MAKE) services.kokoro.install.js
 	$(MAKE) services.harness.install
 	$(MAKE) services.voice.install
 	$(MAKE) services.wavenet.install

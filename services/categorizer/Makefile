@@ -1,3 +1,4 @@
+PYTHON ?= python3
 .PHONY: install install.js install.python install.model build start consumer help
 
 .PHONY: bounce
@@ -27,7 +28,7 @@ install.js:
 	npm install
 
 install.python:
-	python3 -m venv cli/.venv
+	"$(PYTHON)" -m venv cli/.venv
 	cli/.venv/bin/pip install --upgrade pip
 	cli/.venv/bin/pip install -r cli/requirements.txt
 
