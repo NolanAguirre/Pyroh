@@ -207,7 +207,7 @@ case "$ID" in
                 as_root dnf --enablerepo=amazonlinux-spal install -y ripgrep
             fi
         else
-            set -- "$@" curl ripgrep postgresql-server postgresql postgresql-contrib \
+            set -- "$@" curl ripgrep lsof bubblewrap postgresql-server postgresql postgresql-contrib \
                 gettext-envsubst nodejs-devel python3.12 perl-App-cpanminus \
                 perl-Module-Build perl-ExtUtils-MakeMaker perl-LWP-Protocol-https \
                 perl-DateTime perl-Moo perl-Type-Tiny perl-Config-GitLike \

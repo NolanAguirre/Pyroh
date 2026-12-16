@@ -84,7 +84,14 @@ done
 curl -fsS --max-time 10 http://127.0.0.1:6000/health
 curl -fsS --max-time 10 -H 'Content-Type: application/json' \
     -d '{"query":"{__typename}"}' "$proxy/kanban-api/graphql" | grep -q '"data"'
+echo
+# Discovery starts in the background, so a successful /health alone can miss it.
+command -v bwrap
+node -e 'require("./services/harness/src/discovery/forwards").listForwards().catch(err => { console.error(err); process.exitCode = 1 })'
 sleep 15
+if grep -E 'Could not enumerate TCP listeners|could not find bubblewrap' services/harness/start.log; then
+    exit 1
+fi
 for service in infrastructure/local-stack/scan/*; do
     [ ! -f "$service/down" ] || continue
     echo "$service $(s6-svstat "$service")"
