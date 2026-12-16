@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import {
   Badge,
   DevScope,
@@ -43,7 +44,18 @@ export const MobileLayout = ({ pane, onPane, sidebar, main, jobs, runningCount, 
   )
 }
 
+const useViewportWidth = () => {
+  const [width, setWidth] = useState(() => window.innerWidth)
+  useEffect(() => {
+    const onResize = () => setWidth(window.innerWidth)
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
+  return width
+}
+
 export const DesktopLayout = ({ sidebar, main, jobs, jobsCollapsed }) => {
+  const jobsMaxSize = Math.max(200, Math.round(useViewportWidth() * 0.5))
   return (
   <div className="app">
     <SplitPane
@@ -62,7 +74,7 @@ export const DesktopLayout = ({ sidebar, main, jobs, jobsCollapsed }) => {
           primary="second"
           defaultSize={280}
           minSize={200}
-          maxSize={520}
+          maxSize={jobsMaxSize}
           fixedSize={jobsCollapsed ? 38 : null}
           storageKey="harness.jobs.width"
           devId="hr8j5p1"
