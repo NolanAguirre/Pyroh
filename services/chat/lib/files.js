@@ -41,7 +41,7 @@ export const fileTools = [
   {
     type: 'function',
     name: 'search_files',
-    description: 'Search saved UTF-8 files recursively for literal text, ignoring case by default. path is a folder scope, or an empty string for the workspace root. Follows supported symlinks within this workspace and skips directory cycles. Returns bounded snippets with relative paths and 1-based line numbers. Check truncated and skipped before claiming coverage. Search does not count as reading a file before replacement.',
+    description: 'Search saved UTF-8 files for literal text, ignoring case by default. Set path to a single file, a folder to search recursively, or an empty string to search the entire workspace. Follows supported symlinks within this workspace and skips directory cycles. Returns bounded snippets with relative paths and 1-based line numbers. Check truncated and skipped before claiming coverage. Search does not count as reading a file before replacement.',
     strict: true,
     parameters: {
       type: 'object',
@@ -185,6 +185,20 @@ export const createFiles = root => {
             }
             const walk = async (target, currentParts, access, ancestors = new Set()) => {
               searchSignal.throwIfAborted()
+              if (!target.stat.isDirectory()) {
+                if (!target.stat.isFile() || target.stat.nlink !== 1) return skip('unsafe_type_or_hardlink')
+                report.scanned.files += 1
+                // Reserve the maximum read size before reading a file that may grow.
+                if (report.scanned.read_budget_bytes + FILE_LIMIT > searchLimits.input_bytes) {
+                  report.limit_reached.push('input_bytes')
+                  return
+                }
+                // Charge attempted reads too, so invalid files cannot bypass the work budget.
+                report.scanned.read_budget_bytes += FILE_LIMIT
+                const value = await read(target, searchSignal)
+                report.scanned.read_budget_bytes -= FILE_LIMIT - value.bytes.length
+                return submit(currentParts.join('/'), value.bytes)
+              }
               const identity = `${target.stat.dev}:${target.stat.ino}`
               if (ancestors.has(identity)) {
                 skip('directory_cycle')
@@ -215,25 +229,7 @@ export const createFiles = root => {
                   continue
                 }
                 try {
-                  await access(nextParts, { intent: 'inspect', signal: searchSignal }, async next => {
-                    const stat = next.stat
-                    searchSignal.throwIfAborted()
-                    if (stat.isDirectory()) {
-                      await walk(next, nextParts, access, visited)
-                    } else if (stat.isFile() && stat.nlink === 1) {
-                      report.scanned.files += 1
-                      // Reserve the maximum read size before reading a file that may grow.
-                      if (report.scanned.read_budget_bytes + FILE_LIMIT > searchLimits.input_bytes) {
-                        report.limit_reached.push('input_bytes')
-                        return
-                      }
-                      // Charge attempted reads too, so invalid files cannot bypass the work budget.
-                      report.scanned.read_budget_bytes += FILE_LIMIT
-                      const value = await read(next, searchSignal)
-                      report.scanned.read_budget_bytes -= FILE_LIMIT - value.bytes.length
-                      await submit(relative, value.bytes)
-                    } else skip('unsafe_type_or_hardlink')
-                  })
+                  await access(nextParts, { intent: 'inspect', signal: searchSignal }, next => walk(next, nextParts, access, visited))
                 } catch (error) {
                   searchSignal.throwIfAborted()
                   if (report.limit_reached.length) break
@@ -242,7 +238,7 @@ export const createFiles = root => {
                 }
               }
             }
-            await within(accountId, workspaceId, parts, false, searchSignal, (target, access) => walk(target, parts, access), false)
+            await within(accountId, workspaceId, parts, false, searchSignal, (target, access) => walk(target, parts, access), false, 'inspect')
           })
         }
         if (name === 'list_files') {
