@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
-import { Badge, Button, CheckboxDisplay, DevScope, Fold, FoldTrigger, FoldContent } from 'component-library'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { Badge, Button, CheckboxDisplay, DevScope, Fold, FoldTrigger, FoldContent, IconButton } from 'component-library'
+import { Icon, ICONS } from './Session/icons'
 
 const draftKey = (questionId) => `harness.question.${questionId}.text`
 
@@ -34,13 +35,27 @@ const optionView = (option, index) => {
   return { key: String(index), label: '' }
 }
 
-const QuestionCard = ({ devId, question, onAnswer }) => {
+const QuestionCard = ({ devId, question, onAnswer, readAloud }) => {
   const draft = keepsDraft(question)
   const [selected, setSelected] = useState(() => new Set())
   const [other, setOther] = useState(() => draft ? readDraft(question.id) : '')
   const [busy, setBusy] = useState(false)
   const submitted = useRef(false)
   const [error, setError] = useState('')
+  const options = question.options.map(optionView)
+  const reading = readAloud.isReadingQuestion(question.id)
+  const readLabel = reading ? 'Stop reading' : options.length ? 'Read question and options aloud' : 'Read question aloud'
+
+  const readQuestion = () => {
+    const choices = options.map((option, index) => `Option ${index + 1}. ${option.label}`)
+    return readAloud.readQuestion(question.id, [question.question, ...choices].join('\n\n'))
+  }
+
+  const stopOnRemoval = useEffectEvent(() => {
+    if (reading) readAloud.stop()
+  })
+
+  useEffect(() => () => stopOnRemoval(), [])
 
   useEffect(() => {
     if (!draft) return
@@ -50,6 +65,7 @@ const QuestionCard = ({ devId, question, onAnswer }) => {
   const submit = async (value) => {
     if (submitted.current) return
     submitted.current = true
+    if (reading) readAloud.stop()
     setBusy(true)
     setError('')
     try {
@@ -86,6 +102,19 @@ const QuestionCard = ({ devId, question, onAnswer }) => {
         <div className="question-card__header">
           <Badge variant="warning" size="small">Input Required</Badge>
           <span className="question-card__badge-sub">{question.allowMultiple ? 'Multiple choice' : 'Select an option'}</span>
+          <IconButton
+            className="question-card__read"
+            icon={<Icon d={reading ? ICONS.stop : ICONS.mic} />}
+            variant={reading ? 'danger' : 'ghost'}
+            size="sm"
+            title={readLabel}
+            aria-label={readLabel}
+            disabled={busy || (readAloud.active && !reading)}
+            onClick={reading ? readAloud.stop : readQuestion}
+            devId="hr4q7m2"
+          >
+            {readLabel}
+          </IconButton>
         </div>
         <p className="question-card__q">{question.question}</p>
         {question.details && (
@@ -103,8 +132,7 @@ const QuestionCard = ({ devId, question, onAnswer }) => {
         {question.allowMultiple ? (
           <div className="question-card__multi">
             <div className="question-card__options">
-              {question.options.map((option, index) => {
-                const view = optionView(option, index)
+              {options.map((view) => {
                 return (
                   <DevScope key={view.key} id="hr8k3w6" state={{ option: view.label }}>
                     <label className="question-card__option-row">
@@ -138,8 +166,7 @@ const QuestionCard = ({ devId, question, onAnswer }) => {
         ) : (
           <div className="question-card__single">
             <div className="question-card__buttons">
-              {question.options.map((option, index) => {
-                const view = optionView(option, index)
+              {options.map((view, index) => {
                 return (
                   <Button
                     key={view.key}

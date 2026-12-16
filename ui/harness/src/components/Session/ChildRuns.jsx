@@ -31,7 +31,7 @@ const childLabel = (child) => {
   return child.workflow?.phase ? `Phase ${child.workflow.phase}: ${label}` : label
 }
 
-const ChildRuns = ({ devId, session, runs, children }) => {
+const ChildRuns = ({ devId, session, runs, children, readAloud }) => {
   const [open, setOpen] = useState(true)
   if (!children.length) return null
   const direct = runs.reduce((sum, run) => {
@@ -96,7 +96,7 @@ const ChildRuns = ({ devId, session, runs, children }) => {
             <div key={child.runId || child.sessionId || `pending-${index}`}>
               {child.error && <p className="hint hint--error">{child.error}</p>}
               {(child.pendingQuestions || []).map(question => (
-                <QuestionCard key={question.id} devId="d90b43g" question={{ ...question, question: `${childLabel(child)}: ${question.question}` }}
+                <QuestionCard key={question.id} devId="d90b43g" readAloud={readAloud} question={{ ...question, question: `${childLabel(child)}: ${question.question}` }}
                   onAnswer={(qid, value) => api.answerQuestion(child.sessionId, qid, value)} />
               ))}
             </div>

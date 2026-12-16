@@ -49,7 +49,22 @@ const useReadAloud = ({ sessionId, events, runs, questions, speechRef }) => {
     ] : [] })
   }
 
-  return { ...speech, toggle, toggleFull, mode, hasText: Boolean(text.trim()), hasFullText: Boolean(prompt.trim() && text.trim()) }
+  const readQuestion = (id, questionText) => {
+    if (speech.active) return
+    setMode(`question:${id}`)
+    return speech.toggle(questionText)
+  }
+
+  return {
+    ...speech,
+    toggle,
+    toggleFull,
+    mode,
+    readQuestion,
+    isReadingQuestion: id => speech.active && mode === `question:${id}`,
+    hasText: Boolean(text.trim()),
+    hasFullText: Boolean(prompt.trim() && text.trim()),
+  }
 }
 
 export default useReadAloud

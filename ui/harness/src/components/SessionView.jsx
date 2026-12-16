@@ -485,7 +485,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
           <div className="session-view__main">
             {children.length > 0 && (
               <div className="session-view__pinned">
-                <ChildRuns devId="dyrp8jw" session={session} runs={runs} children={children} />
+                <ChildRuns devId="dyrp8jw" session={session} runs={runs} children={children} readAloud={readAloud} />
               </div>
             )}
             <div className="session-view__scroll" ref={scrollRef}>
@@ -545,7 +545,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
             />
 
             {pendingQuestions.map((q) => (
-              <QuestionCard key={q.id} devId="hr1p9t4" question={q} onAnswer={answer} />
+              <QuestionCard key={q.id} devId="hr1p9t4" question={q} onAnswer={answer} readAloud={readAloud} />
             ))}
             </div>
           </div>

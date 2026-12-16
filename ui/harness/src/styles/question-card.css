@@ -16,6 +16,11 @@
   gap: 8px;
 }
 
+.question-card__header .question-card__read {
+  margin-inline-start: auto;
+  flex-shrink: 0;
+}
+
 .question-card__badge-sub {
   font-size: 11px;
   color: var(--text-dim);
