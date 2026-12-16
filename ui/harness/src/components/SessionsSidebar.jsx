@@ -42,6 +42,29 @@ const writeCollapsed = (ids) => {
 
 const groupLabels = { vision: 'Vision', council: 'Council', epic: 'Implementing Epic' }
 
+const GroupActions = ({ kind, id, title, archiveIds, archiveBusy, onArchiveSessions }) => {
+  const count = archiveIds.length
+  const label = count
+    ? `Archive all sessions in ${groupLabels[kind]} ${title} (${count})`
+    : `All sessions in ${groupLabels[kind]} ${title} are archived`
+
+  return (
+    <div className="sidebar__group-actions">
+      <CopyButton text={id} label={`Copy ${kind} id`} className="sidebar__group-action" />
+      <button
+        type="button"
+        className="sidebar__group-action"
+        title={label}
+        aria-label={label}
+        disabled={archiveBusy || !count || !onArchiveSessions}
+        onClick={() => onArchiveSessions(archiveIds)}
+      >
+        <Icon d={ICONS.archive} />
+      </button>
+    </div>
+  )
+}
+
 const SessionsSidebar = ({
   devId,
   workspaces = [],
@@ -64,7 +87,7 @@ const SessionsSidebar = ({
   showArchived,
   onShowArchived,
   onArchive,
-  onArchiveOlder,
+  onArchiveSessions,
   archiveBusy,
   archiveError,
   onPin,
@@ -145,7 +168,14 @@ const SessionsSidebar = ({
                 <Badge size="small" variant="neutral">{count}</Badge>
               </span>
             </FoldTrigger>
-            <CopyButton text={id} label={`Copy ${kind} id`} className="sidebar__group-copy" />
+            <GroupActions
+              kind={kind}
+              id={id}
+              title={title}
+              archiveIds={node.archiveIds}
+              archiveBusy={archiveBusy}
+              onArchiveSessions={onArchiveSessions}
+            />
             <FoldContent>
               {!collapsed && (
                 <div className="sidebar__group-members">
@@ -194,8 +224,8 @@ const SessionsSidebar = ({
   }
 
   const archiveOlder = () => {
-    if (archiveBusy || !sessionsToArchive.length || !onArchiveOlder) return
-    onArchiveOlder(sessionsToArchive.map(session => session.id))
+    if (archiveBusy || !sessionsToArchive.length || !onArchiveSessions) return
+    onArchiveSessions(sessionsToArchive.map(session => session.id))
   }
 
   const archiveOlderTitle = sessionsToArchive.length

@@ -154,8 +154,6 @@ const useWorkspaceSessions = (activeWorkspaceId, activeId, leaveSession, searchi
     finally { setArchiveBusy(false) }
   }
 
-  const archiveOlderSessions = (ids) => archiveSessions(ids)
-
   const pinSession = async (id, pinned) => {
     if (pinBusy) return
     setPinBusy(true)
@@ -181,7 +179,7 @@ const useWorkspaceSessions = (activeWorkspaceId, activeId, leaveSession, searchi
     addSession,
     renameSession,
     archiveSession,
-    archiveOlderSessions,
+    archiveSessions,
     pinSession,
   }
 }

@@ -189,7 +189,7 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
     addSession,
     renameSession,
     archiveSession,
-    archiveOlderSessions,
+    archiveSessions,
     pinSession,
   } = useWorkspaceSessions(activeWorkspaceId, activeId, leaveSession, searchingSessionId)
   const registry = useRegistry(activeWorkspaceId)
@@ -353,7 +353,7 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
         if (!value && activeSession?.archived) go(activeWorkspaceId, null, { replace: true })
       }}
       onArchive={archiveSession}
-      onArchiveOlder={archiveOlderSessions}
+      onArchiveSessions={archiveSessions}
       archiveBusy={archiveBusy}
       archiveError={archiveError}
       onPin={pinSession}

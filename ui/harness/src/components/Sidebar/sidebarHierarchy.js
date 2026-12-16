@@ -72,7 +72,10 @@ export const sidebarHierarchy = (sessions, epics) => {
     const rows = new Map(shown.map(session => [session.id, { session, children: [] }]))
     const roots = []
     const groups = new Map()
-    for (const session of shown) {
+    // Build visible groups first, then include search-hidden members in their archive actions.
+    const hidden = sessions.filter(session => !session.archived && !rows.has(session.id))
+    for (const session of [...shown, ...hidden]) {
+      const sessionRow = rows.get(session.id)
       let children = roots
       let scope = ''
       for (const entry of paths.get(session.id).ancestors) {
@@ -88,17 +91,19 @@ export const sidebarHierarchy = (sessions, epics) => {
         if (!groups.has(children)) groups.set(children, new Map())
         const siblings = groups.get(children)
         if (!siblings.has(key)) {
-          const group = { ...entry, collapseId: scope + key, children: [], count: 0 }
+          if (!sessionRow) break
+          const group = { ...entry, collapseId: scope + key, children: [], count: 0, archiveIds: [] }
           siblings.set(key, group)
           children.push(group)
         }
         const group = siblings.get(key)
         group.title ||= entry.title
-        group.count += 1
+        if (sessionRow) group.count += 1
+        if (!session.archived) group.archiveIds.push(session.id)
         children = group.children
         scope = `${group.collapseId}/`
       }
-      children.push(rows.get(session.id))
+      if (sessionRow) children.push(sessionRow)
     }
     return roots
   }
