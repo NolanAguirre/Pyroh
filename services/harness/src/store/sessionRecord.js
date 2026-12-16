@@ -123,7 +123,7 @@ const createSession = ({ workspaceId, provider, model, codex, grok, claude, summ
     : continuationSource
     ? `s_${crypto.createHash('sha256').update(JSON.stringify(['continuation', continuationSource.sessionId, continuationSource.retryKey])).digest('hex').slice(0, 32)}`
     : summarySource
-    ? `s_${crypto.createHash('sha256').update(`summary:${summarySource.sessionId}`).digest('hex').slice(0, 32)}`
+    ? `s_${crypto.createHash('sha256').update(`summary:${summarySource.sessionId}${summarySource.seedJobId ? `:${summarySource.seedJobId}` : ''}`).digest('hex').slice(0, 32)}`
     : briefing ? `s_${crypto.createHash('sha256').update(briefingSource ? `briefing:${briefingSource.jobId}` : 'harness-briefing').digest('hex').slice(0, 32)}` : genId('s')
   // Completion retries reuse this identity even if the caller died before
   // saving the newly created session in its handoff receipt.

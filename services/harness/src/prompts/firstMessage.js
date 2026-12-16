@@ -4,7 +4,7 @@ const FIRST_MESSAGE_TEMPLATES = [
   {
     id: 'kanbanTools',
     name: 'Kanban tools',
-    template: 'For Kanban work, call the relevant card or column tool directly. Omit boardId for the current board. Use kanban_list_boards and an explicit boardId when another board is requested. Use kanban_get_workspace_kanban with create: true only when the requested work needs a missing workspace board. Kanban items are UI cards, including epics and child tasks. Follow list pagination until next is null.',
+    template: 'Use any supplied Kanban snapshot first. Call the relevant card or column tool directly for missing data, changes or writes. Omit boardId for the current board. Use kanban_list_boards and an explicit boardId when another board is requested. Use kanban_get_workspace_kanban with create: true only when the requested work needs a missing workspace board. Kanban items are UI cards, including epics and child tasks. Follow list pagination until next is null.',
   },
   {
     id: 'workingDirectory',

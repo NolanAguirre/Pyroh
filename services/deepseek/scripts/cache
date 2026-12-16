@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+
+export HF_HOME="${HF_HOME:-/workspace/huggingface}"
+export DEEPSEEK_MODEL="${DEEPSEEK_MODEL:-deepseek-ai/DeepSeek-V4.1-Flash-1214}"
+mkdir -p "$HF_HOME"
+
+# Keep cache population independent of the GPU runtime and worker credentials.
+exec python3 -u - <<'PY'
+import os
+
+from huggingface_hub import snapshot_download
+
+MODEL = os.environ["DEEPSEEK_MODEL"]
+print(snapshot_download(repo_id=MODEL))
+PY

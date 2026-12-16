@@ -1,0 +1,33 @@
+#!/bin/sh
+set -eu
+
+cd "$(dirname "$0")/.."
+image=vllm/vllm-openai:v0.35.0
+cache_dir=${HF_HOME:-"$HOME/.cache/huggingface"}
+mkdir -p "$cache_dir"
+cache_dir=$(cd "$cache_dir" && pwd)
+
+case "${1:-start}" in
+    cache)
+        set -- --user "$(id -u):$(id -g)" --env HOME=/tmp
+        command=cache
+        ;;
+    start)
+        : "${DEEPSEEK_TOKEN:?Export DEEPSEEK_TOKEN before launching the worker}"
+        set -- --gpus all --ipc=host --ulimit memlock=-1:-1 --ulimit stack=67108864:67108864 \
+            --publish 127.0.0.1:8080:8080 --env DEEPSEEK_TOKEN --env DEEPSEEK_TP \
+            --env DEEPSEEK_VRAM_FRACTION --env DEEPSEEK_CONCURRENCY \
+            --env DEEPSEEK_CONTEXT --env DEEPSEEK_OUTPUT_TOKENS
+        command=start
+        ;;
+    *)
+        echo "Usage: sh scripts/docker [start|cache]" >&2
+        exit 2
+        ;;
+esac
+
+exec docker run --rm --init "$@" \
+    --mount "type=bind,src=$PWD,dst=/opt/deepseek,readonly" \
+    --mount "type=bind,src=$cache_dir,dst=/workspace/huggingface" \
+    --workdir /opt/deepseek --env HF_HOME=/workspace/huggingface \
+    --env HF_TOKEN --env DEEPSEEK_MODEL --entrypoint sh "$image" "scripts/$command"

@@ -189,7 +189,7 @@ const finishState = execution => {
   save(execution)
 }
 
-const reserve = (execution, ticket) => {
+const reserve = (execution, ticket, comments) => {
   const job = execution.jobs[ticket.id]
   if (job.attempts.length >= 2) {
     job.state = 'failed'
@@ -199,7 +199,7 @@ const reserve = (execution, ticket) => {
   }
   const attempt = { number: job.attempts.length + 1, executionId: execution.id, intentAt: Date.now(), unlaunched: true,
     sessionId: worker.sessionIdFor(execution.id, ticket.id, job.attempts.length + 1) }
-  try { attempt.prompt = worker.promptFor(execution, ticket, { ...job, attempts: [...job.attempts, attempt] }) }
+  try { attempt.prompt = worker.promptFor(execution, ticket, { ...job, attempts: [...job.attempts, attempt] }, comments) }
   catch (error) {
     job.state = 'blocked'
     job.reason = error.message
@@ -263,9 +263,10 @@ const tick = async (execution, all) => {
     save(execution)
     return
   }
+  let commentsByTicket
   if (ready.length || !Object.values(execution.jobs).some(active)) {
     try {
-      await board().assertCurrent(execution)
+      commentsByTicket = await board().assertCurrent(execution, ready)
       for (const ticket of ready) worker.ownership(execution.cwd, ticket)
     }
     catch (error) {
@@ -304,7 +305,7 @@ const tick = async (execution, all) => {
       // Earlier launches in this batch may have taken time. Check each card
       // both before reserving it and after publishing its worker intent.
       await board().assertLaunch(execution, ticket)
-      if (job.state === 'pending') reserve(execution, ticket)
+      if (job.state === 'pending') reserve(execution, ticket, commentsByTicket.get(ticket.id))
       await board().project(execution)
       if (job.state === 'launching') await board().assertLaunch(execution, ticket)
     } catch (error) {

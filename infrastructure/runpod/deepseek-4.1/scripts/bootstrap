@@ -1,0 +1,21 @@
+import base64
+import io
+import os
+from pathlib import Path
+import sys
+import tarfile
+
+root = Path('/opt/deepseek')
+root.mkdir(parents=True, exist_ok=True)
+os.chdir(root)
+archive = io.BytesIO(base64.b64decode(sys.argv[1], validate=True))
+with tarfile.open(fileobj=archive, mode='r:gz') as bundle:
+    for member in bundle:
+        path = Path(member.name)
+        if not member.isfile() or not path.resolve().is_relative_to(root):
+            raise ValueError('Invalid worker archive member')
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(bundle.extractfile(member).read())
+        path.chmod(member.mode & 0o755)
+
+os.execvp('sh', ['sh', 'scripts/' + sys.argv[2]])

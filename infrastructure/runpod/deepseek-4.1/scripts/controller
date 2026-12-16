@@ -1,0 +1,389 @@
+import base64
+from datetime import datetime, timezone
+import fcntl
+import http.client
+import io
+import json
+import math
+import os
+from pathlib import Path
+import re
+import secrets
+import signal
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+from urllib.parse import quote, urlencode
+from uuid import uuid4
+
+API_KEY = os.environ.get('RUNPOD_API_KEY')
+VOLUME_ID = os.environ.get('RUNPOD_VOLUME_ID')
+QUEUE = Path(os.environ.get('DEEPSEEK_QUEUE_DIR') or Path.home() / '.harness/deepseek')
+MODEL = os.environ.get('DEEPSEEK_MODEL') or 'deepseek-ai/DeepSeek-V4.1-Flash-1214'
+CONCURRENCY = os.environ.get('DEEPSEEK_CONCURRENCY', '32')
+ROOT = Path(__file__).resolve().parents[1]
+WORKER = ROOT.parents[2] / 'services/deepseek'
+RECORD = QUEUE / 'runpod-controller.json'
+BRIDGE = QUEUE / 'runpod.json'
+GPU = 'NVIDIA B200'
+GPU_COUNT = 4
+DISK_GB = 50
+CACHE_SECONDS = 7200
+GPU_SECONDS = 1200
+QUIET_MS = 8000
+STALE_MS = 10000
+SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT)
+
+
+def interrupt(number, frame):
+    raise SystemExit(128 + number)
+
+
+def now_ms():
+    return time.time_ns() // 1_000_000
+
+
+def save(path, data):
+    with tempfile.NamedTemporaryFile(dir=QUEUE, delete=False) as temp:
+        try:
+            temp.write(json.dumps(data).encode())
+            temp.flush()
+            os.fsync(temp.fileno())
+            os.replace(temp.name, path)
+        finally:
+            Path(temp.name).unlink(missing_ok=True)
+
+
+def status():
+    data = json.loads((QUEUE / 'status.json').read_bytes())
+    if data.get('provider') != 'runpod' or data.get('enabled') is not True:
+        raise RuntimeError('Harness must have RunPod summaries and briefing enabled')
+    stamp = data.get('updatedAt')
+    if type(stamp) is not int or not 0 <= now_ms() - stamp <= STALE_MS:
+        raise RuntimeError('Harness queue status is stale')
+    for field in ('pending', 'active', 'completed'):
+        if type(data.get(field)) is not int or data[field] < 0:
+            raise RuntimeError('Invalid Harness queue counts')
+    if data['active'] > data['pending']:
+        raise RuntimeError('Invalid active count')
+    return data
+
+
+def has_work():
+    data = status()
+    if data['runId'] is not None or data['active']:
+        raise RuntimeError('Harness already has an active run')
+    if not data['pending']:
+        print('No pending inference jobs')
+        return False
+    return True
+
+
+def request(host, path, token, method='GET', body=None, timeout=10):
+    connection = http.client.HTTPSConnection(host, timeout=timeout)
+    try:
+        headers = {'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json'}
+        connection.request(method, path, json.dumps(body) if body else None, headers)
+        response = connection.getresponse()
+        if method == 'DELETE' and response.status in (204, 404):
+            return
+        if method == 'POST' and response.status in (400, 401, 402, 403, 404, 409, 422, 429):
+            raise PermissionError(f'Pod creation refused (HTTP {response.status})')
+        if response.status != (201 if method == 'POST' else 200):
+            raise RuntimeError(f'{method} {path} returned HTTP {response.status}')
+        return json.load(response)
+    finally:
+        connection.close()
+
+
+def api(path, method='GET', body=None):
+    return request('api.runpod.io', '/v2/' + path, API_KEY, method, body,
+                   timeout=30 if method == 'POST' else 8)
+
+
+def volume():
+    volume_id = VOLUME_ID or subprocess.check_output(
+        ['terraform', 'output', '-raw', 'volume_id'], cwd=ROOT, text=True
+    ).strip()
+    if not volume_id:
+        raise RuntimeError('Set RUNPOD_VOLUME_ID or provision a volume first')
+    return api('network-volumes/' + quote(volume_id, safe=''))
+
+
+def check_rate(rate, cache):
+    limit = 1 if cache else 16 * 3600 / GPU_SECONDS
+    if type(rate) not in (int, float) or not math.isfinite(rate) or not 0 < rate <= limit:
+        raise RuntimeError(f'Missing or unsafe hourly compute rate (limit USD {limit:g})')
+
+
+def available(item, center):
+    return any(entry['id'] == center and entry['availability'] in ('LOW', 'MEDIUM', 'HIGH')
+               for entry in item.get('dataCenters', []))
+
+
+def compute(center, cache):
+    filters = 'include=AVAILABILITY&product=POD'
+    if cache:
+        cpus = api('catalog/cpus?' + filters + '&vcpuCount=4')['cpus']
+        choices = [(cpu['price']['securePerVcpu'] * 4, cpu['id']) for cpu in cpus
+                   if available(cpu, center) and cpu['maxContainerDiskGbPerVcpu'] * 4 >= DISK_GB]
+        if not choices:
+            raise RuntimeError(f'No compatible cache CPU available in {center}')
+        rate, cpu_id = min(choices)
+        config = {'cpu': {'id': cpu_id, 'vcpuCount': 4}}
+    else:
+        filters += f'&count={GPU_COUNT}&cloud=SECURE&minCudaVersion=13.2&minRamPerGpu=64'
+        gpu = api('catalog/gpus/' + quote(GPU) + '?' + filters)
+        if gpu['id'] != GPU or not available(gpu, center):
+            raise RuntimeError(f'No compatible four-B200 host available in {center}')
+        rate = gpu['price']['secure'] * GPU_COUNT
+        config = {'gpu': {'id': GPU, 'count': GPU_COUNT, 'minCudaVersion': '13.2', 'minRamPerGpu': 64}}
+    check_rate(rate, cache)
+    print(f'{center} catalog compute rate USD {rate:.2f}/hour')
+    return config
+
+
+def bundle():
+    files = set()
+    for path in WORKER.rglob('*'):
+        name = path.relative_to(WORKER)
+        if any(part.startswith('.') or part in ('node_modules', 'venv', '__pycache__', 'tests')
+               for part in name.parts):
+            continue
+        if not path.is_file() or path.is_symlink():
+            continue
+        if (path.suffix == '.py' or name.as_posix() in ('scripts/cache', 'scripts/start',
+                                                       'requirements.txt', 'pyproject.toml')):
+            files.add(name)
+    if not {Path('scripts/start'), Path('scripts/cache'), Path('worker.py')} <= files:
+        raise RuntimeError('Missing DeepSeek worker files')
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode='w:gz') as archive:
+        for name in sorted(files):
+            archive.add(WORKER / name, arcname=str(name), recursive=False)
+    encoded = base64.b64encode(buffer.getvalue()).decode()
+    if len(encoded) >= 131072:
+        raise RuntimeError('Worker archive exceeds the container argument limit')
+    return encoded
+
+
+def pod_config(name, token, cache):
+    if not re.fullmatch(r'[0-9]+', CONCURRENCY) or not 32 <= int(CONCURRENCY) <= 64:
+        raise RuntimeError('DEEPSEEK_CONCURRENCY must be an integer from 32 to 64')
+    payload = bundle()
+    storage = volume()
+    center = storage['dataCenter']
+    return {
+        'name': name,
+        'image': 'vllm/vllm-openai:v0.35.0',
+        'cloud': 'SECURE',
+        'dataCenterIds': [center],
+        'disk': DISK_GB,
+        'mounts': {'network': [{'volumeId': storage['id'], 'path': '/workspace'}]},
+        'ports': [] if cache else ['8080/http'],
+        'entrypoint': ['python3', '-c'],
+        'cmd': [(ROOT / 'scripts/bootstrap').read_text(), payload, 'cache' if cache else 'start'],
+        'env': {
+            'HF_HOME': '/workspace/huggingface',
+            'DEEPSEEK_TOKEN': token,
+            'DEEPSEEK_MODEL': MODEL,
+            'DEEPSEEK_CONCURRENCY': CONCURRENCY,
+            'DEEPSEEK_TP': str(GPU_COUNT),
+            'DEEPSEEK_VRAM_FRACTION': '0.90',
+            'DEEPSEEK_CONTEXT': '131072',
+            'DEEPSEEK_OUTPUT_TOKENS': '8192',
+            'PORT': '8080',
+            'HOST': '0.0.0.0',
+        },
+        # Retain stopped CPU pods just long enough to read the authenticated exit code.
+        'restarts': {'policy': 'NEVER', 'terminateOnExit': not cache},
+        **compute(center, cache),
+    }
+
+
+def healthy(host, token):
+    try:
+        result = request(host, '/healthz', token, timeout=3)
+    except (OSError, http.client.HTTPException, RuntimeError, ValueError):
+        return False
+    if result.get('ready') is not True:
+        return False
+    if result.get('model') != MODEL:
+        raise RuntimeError('Unexpected worker model')
+    return True
+
+
+def monitor(pod, run_id, token, cache, expires, deadline):
+    pod_id = pod['id']
+    host = f'{pod_id}-8080.proxy.runpod.net'
+    next_poll = 0
+    published = None
+    joined = False
+    idle_since = None
+    while time.monotonic() < deadline and time.time() < expires:
+        if time.monotonic() >= next_poll:
+            pod = api('pods/' + pod_id)
+            next_poll = time.monotonic() + (5 if cache else 12)
+            if pod['status'] == 'EXITED' and cache:
+                code = pod['restarts']['lastExitCode']
+                if type(code) is int and code == 0:
+                    print('Model cache populated')
+                    return
+                raise RuntimeError(f'Cache process exited without success (code {code})')
+            if pod['status'] not in ('PROVISIONING', 'STARTING', 'RUNNING'):
+                raise RuntimeError(f"Pod status {pod['status']}")
+            check_rate(pod['cost'], cache)
+
+        if not cache:
+            data = status()
+            if published is None:
+                if data['runId'] is not None or not data['pending']:
+                    raise RuntimeError('Queue changed during startup')
+                if pod['status'] == 'RUNNING' and healthy(host, token):
+                    if time.monotonic() >= deadline or now_ms() >= expires * 1000:
+                        break
+                    if not has_work():
+                        return
+                    published = now_ms()
+                    save(BRIDGE, {'runId': run_id, 'url': 'https://' + host,
+                                  'token': token, 'expiresAt': expires * 1000})
+                    print('Worker ready, waiting for Harness')
+            elif data['runId'] == run_id and data['updatedAt'] >= published:
+                joined = True
+                if data['pending'] or data['active'] or data['completed']:
+                    idle_since = None
+                elif idle_since is None:
+                    idle_since = data['updatedAt']
+                elif data['updatedAt'] - idle_since >= QUIET_MS:
+                    print('Queue drained')
+                    return
+            elif joined or data['runId'] is not None or now_ms() - published > STALE_MS:
+                raise RuntimeError('Harness did not keep the current run active')
+        time.sleep(1 if published else 3)
+    raise RuntimeError('Pod time limit reached')
+
+
+def find_pod(name):
+    # A lost create response must never cause another POST.
+    path = 'pods'
+    while True:
+        page = api(path)
+        for pod in page['pods']:
+            if pod['name'] == name and pod['status'] != 'TERMINATED':
+                return pod['id']
+        cursor = page['pagination']['nextCursor']
+        if cursor is None:
+            return None
+        path = 'pods?' + urlencode({'cursor': cursor})
+
+
+def cleanup(record, recovering=False):
+    for sig in SIGNALS:
+        signal.signal(sig, signal.SIG_IGN)
+    run_id = record['runId']
+    try:
+        if BRIDGE.exists() and json.loads(BRIDGE.read_bytes()).get('runId') == run_id:
+            BRIDGE.unlink()
+    finally:
+        if record.get('refused'):
+            RECORD.unlink(missing_ok=True)
+        else:
+            terminate('deepseek-' + run_id, record.get('podId'), recovering)
+
+
+def terminate(name, pod_id, recovering):
+    for attempt in range(4):
+        try:
+            if not pod_id:
+                pod_id = find_pod(name)
+                if not pod_id and not recovering:
+                    raise RuntimeError(f'Could not confirm creation of {name}')
+            if pod_id:
+                if not re.fullmatch(r'[A-Za-z0-9_-]+', pod_id):
+                    raise RuntimeError('Invalid pod ID')
+                api('pods/' + pod_id, 'DELETE')
+                print(f'Removed pod {pod_id}')
+            RECORD.unlink(missing_ok=True)
+            return
+        except (OSError, RuntimeError, ValueError, http.client.HTTPException):
+            if attempt == 3:
+                raise RuntimeError(f'Check {name} in RunPod and run make recover')
+            time.sleep(2 ** attempt)
+
+
+def run(cache):
+    if RECORD.exists():
+        raise RuntimeError('Unresolved pod record. Run make recover first')
+    if BRIDGE.exists() and json.loads(BRIDGE.read_bytes())['expiresAt'] > now_ms():
+        raise RuntimeError('A RunPod bridge is still active')
+    if not cache and not has_work():
+        return
+
+    run_id = uuid4().hex
+    token = secrets.token_urlsafe(32)
+    config = pod_config('deepseek-' + run_id, token, cache)
+    if not cache and not has_work():
+        return
+    seconds = CACHE_SECONDS if cache else GPU_SECONDS
+    deadline = time.monotonic() + seconds
+    expires = int(time.time()) + seconds
+    config['stopAt'] = datetime.fromtimestamp(expires, timezone.utc).isoformat()
+    record = {'runId': run_id}
+    save(RECORD, record)
+    try:
+        # Defer cancellation until the pod ID is known and durable.
+        previous = signal.pthread_sigmask(signal.SIG_BLOCK, SIGNALS)
+        try:
+            try:
+                pod = api('pods', 'POST', config)
+            except PermissionError:
+                record['refused'] = True
+                raise
+            record['podId'] = pod['id']
+            save(RECORD, record)
+        finally:
+            signal.pthread_sigmask(signal.SIG_SETMASK, previous)
+        print(f"Pod {pod['id']} scheduled to stop at {config['stopAt']}")
+        check_rate(pod['cost'], cache)
+        stop = datetime.fromisoformat(pod['stopAt'].replace('Z', '+00:00'))
+        if stop.timestamp() > expires or pod['restarts']['policy'] != 'NEVER':
+            raise RuntimeError('Unsafe pod lifetime')
+        if not cache and (pod['gpu']['id'] != GPU or pod['gpu']['count'] != GPU_COUNT):
+            raise RuntimeError('Unexpected GPU allocation')
+        monitor(pod, run_id, token, cache, expires, deadline)
+    finally:
+        cleanup(record)
+
+
+def main(action):
+    if not API_KEY:
+        raise RuntimeError('Export RUNPOD_API_KEY')
+    if not QUEUE.is_absolute():
+        raise RuntimeError('DEEPSEEK_QUEUE_DIR must be absolute')
+    QUEUE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with (QUEUE / 'runpod.lock').open('a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RuntimeError('Another RunPod controller is running')
+        if action == 'recover':
+            if RECORD.exists():
+                cleanup(json.loads(RECORD.read_bytes()), recovering=True)
+            else:
+                print('No recorded pod')
+        elif action in ('cache', 'deploy'):
+            run(action == 'cache')
+        else:
+            raise RuntimeError('Expected cache, deploy or recover')
+
+
+if __name__ == '__main__':
+    for sig in SIGNALS:
+        signal.signal(sig, interrupt)
+    try:
+        main(sys.argv[1])
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError, http.client.HTTPException,
+            subprocess.CalledProcessError) as error:
+        sys.exit(f'RunPod controller failed: {error}')

@@ -181,7 +181,8 @@ const readPreparation = async (source, ready, history) => {
   return { plan, snapshot, jobs, blockerCards }
 }
 
-const assertCurrent = async execution => {
+const assertCurrent = async (execution, tickets = []) => {
+  const commentsByTicket = new Map(tickets.map(ticket => [ticket.id, []]))
   const selected = await kanban.getBoard({ boardId: execution.ready.boardId })
   if ((selected.externalId || null) !== execution.snapshot.boardExternalId) fail('Board workspace changed')
   const epic = await kanban.getItem({ itemId: execution.ready.epicId })
@@ -202,7 +203,9 @@ const assertCurrent = async execution => {
     const expected = execution.snapshot.comments[itemId]
     if (comments.some(comment => expected[comment.id] !== digest(comment.body) && generated.get(comment.id) !== digest(comment.body)) ||
         Object.keys(expected).some(id => !comments.some(comment => comment.id === id))) fail(`New or changed comments require preparation: ${itemId}`)
+    if (commentsByTicket.has(itemId)) commentsByTicket.set(itemId, comments)
   }
+  return commentsByTicket
 }
 
 const assertLaunch = async (execution, ticket) => {

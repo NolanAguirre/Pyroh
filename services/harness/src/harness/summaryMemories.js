@@ -70,18 +70,20 @@ const instruction = sourceId => {
 // Always strip the block, even when writes are off: a thread that was told to
 // emit operations keeps doing so, and they must not reach published summaries.
 // Only a marker on its own line counts, so a summary may mention the marker.
-const split = result => {
+const split = (result, { requireMemory = false } = {}) => {
   let at = -1
   let end = -1
   for (const match of result.matchAll(MARKER_LINE)) {
+    if (requireMemory && at >= 0) return { text: '', ops: null, error: 'multiple memory blocks' }
     at = match.index
     end = match.index + match[0].length
   }
   if (at < 0) return { text: result.trim(), ops: null, error: null }
   const text = result.slice(0, at).trim()
-  const raw = result.slice(end).trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')
+  const block = result.slice(end).trim()
+  const raw = requireMemory ? block : block.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '') || '[]'
   try {
-    const ops = JSON.parse(raw || '[]')
+    const ops = JSON.parse(raw)
     if (!Array.isArray(ops)) throw new Error('memory operations must be a JSON array')
     return { text, ops, error: null }
   } catch (err) {
@@ -113,8 +115,8 @@ const normalize = (op, keys) => {
 // Queue one settled summary run's operations. Call before the summary state
 // advances: a crash in between repeats this call, and the run id makes the
 // repeat a no-op. Synchronous so it can run inside the source lock.
-const record = (sourceId, memorySessionId, run, batchId, output) => {
-  if (!enabled()) return
+const record = (sourceId, memorySessionId, run, batchId, output, { requireMemory = false } = {}) => {
+  if (!enabled() && !requireMemory) return
   const state = load(sourceId)
   if (state.runs.includes(run.id)) return
   const base = { ts: Date.now(), runId: run.id, batchId }
@@ -124,6 +126,8 @@ const record = (sourceId, memorySessionId, run, batchId, output) => {
   for (const [index, input] of (output.ops || []).entries()) {
     const op = index < MAX_OPS ? normalize(input, state.keys) : { error: `more than ${MAX_OPS} operations in one batch` }
     if (op.error) {
+      // Reject the entire remote batch before saving any of its operations.
+      if (requireMemory) return false
       rejected += 1
       entries.push({ ...base, event: 'rejected', key: op.key, detail: op.error, input: JSON.stringify(input).slice(0, 2000) })
       continue
@@ -137,6 +141,7 @@ const record = (sourceId, memorySessionId, run, batchId, output) => {
       : { id, title: op.title, status: 'active', updatedAt: base.ts, appliedAt: null }
     entries.push({ ...base, event: 'queued', ...op, id })
   }
+  if (!enabled()) return
   entries.unshift({ ...base, event: 'batch', queued, rejected,
     ...(output.error ? { problem: 'unparsable memory block', detail: output.error, raw: output.raw }
       : output.ops ? {} : { problem: 'no memory block in reply' }) })

@@ -12,6 +12,7 @@ const {
 } = process.env
 const HARNESS_DB_PATH = process.env.HARNESS_DB_PATH
 const HARNESS_MEMORY_URL = process.env.HARNESS_MEMORY_URL
+const HARNESS_SUMMARY_PROVIDER = process.env.HARNESS_SUMMARY_PROVIDER
 const HARNESS_MEMORY_TIMEOUT_MS = process.env.HARNESS_MEMORY_TIMEOUT_MS
 const HARNESS_MCP_URL = process.env.HARNESS_MCP_URL
 const HARNESS_FAL_MCP_URL = process.env.HARNESS_FAL_MCP_URL
@@ -81,6 +82,10 @@ const positiveInteger = (raw: string | undefined, fallback: number, name: string
 }
 const port = positiveInteger(PORT, 6000, 'PORT')
 if (port > 65535) throw new Error('PORT must be at most 65535')
+const summaryProvider = HARNESS_SUMMARY_PROVIDER?.trim() || 'agent'
+if (summaryProvider !== 'agent' && summaryProvider !== 'runpod' && summaryProvider !== 'self-hosted') {
+  throw new Error('HARNESS_SUMMARY_PROVIDER must be agent, runpod or self-hosted')
+}
 
 interface HarnessConfiguration {
   writeDir: string
@@ -103,6 +108,7 @@ interface HarnessConfiguration {
   spellcheckTimeoutMs: number
   memoryMcpUrl: string | null
   memoryUrl: string | null
+  summaryProvider: 'agent' | 'runpod' | 'self-hosted'
   memorySearch: boolean
   memoryTimeoutMs: number
   devIdMcpUrl: string | null
@@ -152,6 +158,7 @@ const config: HarnessConfiguration = {
   // Memory service base URL. Unset disables both memory writes and retrieval.
   // Writes come from the session summarizer and follow the Briefing agents setting.
   memoryUrl: (HARNESS_MEMORY_URL || '').trim().replace(/\/+$/, '') || null,
+  summaryProvider,
   // Memory search for queued messages. Off until written memories are validated.
   memorySearch: HARNESS_MEMORY_SEARCH === '1',
   memoryTimeoutMs: positiveInteger(HARNESS_MEMORY_TIMEOUT_MS, 75000, 'HARNESS_MEMORY_TIMEOUT_MS'),

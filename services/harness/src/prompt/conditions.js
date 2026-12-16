@@ -97,6 +97,8 @@ const buildConditions = (entries = TEMPLATES, triggers = TRIGGERS) => [
     return condition({
       ...trigger, target, defaultOn: false,
       eligible: context => inScope(trigger, context)
+        // Expand delegated assignments, but never scan returning workers' reports for cards.
+        && !(context.messageType === 'agent' && context.first === false && ['kanbanIds', 'kanbanReferences'].includes(trigger.id))
         && (target !== 'action' || !context.textOnly)
         && (trigger.id !== 'newWorkspace' || require('../harness/workspaceAccess').availableFor(context))
         && (trigger.id !== 'devIds' || Boolean(config.harnessMcpUrl && config.devIdMcpUrl && context.workspaceId)),

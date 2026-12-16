@@ -1,5 +1,5 @@
 const {
-  createKanbanRequest, itemFields, itemDetails, commentFields, pageFields, withReferences, getEpicTasks,
+  createKanbanRequest, itemFields, itemDetails, commentFields, pageFields, withReferences, getEpicTasks, getKanbanSnapshot,
 } = require('../../../../packages/prompt-triggers/kanbanTickets.js')
 const config = require('../config')
 const sessions = require('../store/sessionStore')
@@ -56,18 +56,11 @@ const createKanban = () => {
 
     return { ...epic, tasks: await getEpicTasks(request, epic.id, boardId) }
   }
-  const getReference = async ({ referenceNumber, boardId }) => {
+  const getReference = async ({ referenceNumber, boardId, scoped = true, signal }) => {
     if (!Number.isInteger(referenceNumber) || referenceNumber < 1 || referenceNumber > 2147483647) throw new Error('Invalid Kanban reference number')
-    const data = await request(`query Reference($referenceNumber: Int!) {
-      allCards(condition: { referenceNumber: $referenceNumber }, first: 1) {
-        nodes { ${itemDetails} }
-      }
-    }`, { referenceNumber })
-    const found = data.allCards.nodes[0]
-    if (!found || (boardId && found.boardColumnByColumnId.boardId !== boardId.toLowerCase())) return null
-    const { boardColumnByColumnId, ...item } = found
-    return { ...item, boardId: boardColumnByColumnId.boardId,
-      ...(item.epic && !item.parentId ? { tasks: await getEpicTasks(request, item.id, boardColumnByColumnId.boardId) } : {}) }
+    return getKanbanSnapshot({
+      publicUrl: config.publicUrl, referenceNumber, referenceBoardId: boardId, boardId: scoped ? boardId : undefined, signal,
+    })
   }
   const listItemComments = async ({ itemId, limit = 50, offset = 0 }) => {
     await getItem({ itemId })

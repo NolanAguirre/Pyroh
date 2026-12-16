@@ -37,17 +37,17 @@ export const createKanbanRequest = (publicUrl, signal) => async (query, variable
   return withReferences(result.data)
 }
 
-// Fetch comments with their cards during preparation. Only very long threads
-// need further requests. Keep this data separate from the card tool's JSON.
-const preparationFields = `${itemFields} description boardColumnByColumnId { boardId title }
+// Fetch comments with their cards for prompt snapshots. Only very long threads
+// need further requests. The card tools still use itemDetails.
+const snapshotFields = `${itemFields} description boardColumnByColumnId { boardId title }
   comments: cardCommentsByCardId(first: 100, orderBy: [CREATED_AT_ASC, ID_ASC]) {
     nodes { ${commentFields} } ${pageFields}
   }`
 
-const readCard = async (request, node, context) => {
+const readCard = async (request, node) => {
   const { boardColumnByColumnId, comments, ...card } = node
-  if (context) {
-    context.columnTitles[card.columnId] = boardColumnByColumnId.title
+  if (comments) {
+    card.columnTitle = boardColumnByColumnId.title
     const entries = [...comments.nodes]
     let more = comments.pageInfo.hasNextPage
     while (more) {
@@ -60,23 +60,23 @@ const readCard = async (request, node, context) => {
       entries.push(...allCardComments.nodes)
       more = allCardComments.pageInfo.hasNextPage
     }
-    context.commentsByCardId[card.id] = entries
+    card.comments = entries
   }
   return { ...card, boardId: boardColumnByColumnId.boardId }
 }
 
-export const getEpicTasks = async (request, epicId, boardId, context) => {
+export const getEpicTasks = async (request, epicId, boardId, includeComments = false) => {
   const tasks = []
   let offset = 0
   while (true) {
     const { allCards } = await request(`query EpicTasks($id: UUID!, $offset: Int!) {
       allCards(condition: { parentId: $id }, first: 100, offset: $offset, orderBy: [COLUMN_ID_ASC, POSITION_ASC, ID_ASC]) {
-        nodes { ${context ? preparationFields : itemDetails} } ${pageFields}
+        nodes { ${includeComments ? snapshotFields : itemDetails} } ${pageFields}
       }
     }`, { id: epicId, offset })
     for (const node of allCards.nodes) {
       if (!boardId || node.boardColumnByColumnId.boardId === boardId.toLowerCase()) {
-        tasks.push(await readCard(request, node, context))
+        tasks.push(await readCard(request, node))
       }
     }
     if (!allCards.pageInfo.hasNextPage) return tasks
@@ -85,16 +85,23 @@ export const getEpicTasks = async (request, epicId, boardId, context) => {
   }
 }
 
-export const getKanbanSnapshot = async ({ publicUrl, itemId, boardId, signal, preparation = false }) => {
+export const getKanbanSnapshot = async ({ publicUrl, itemId, referenceNumber, boardId, referenceBoardId, signal, includeComments = true }) => {
   const request = createKanbanRequest(publicUrl, signal)
-  const { cardById } = await request(`query Item($id: UUID!) {
-    cardById(id: $id) { ${preparation ? preparationFields : itemDetails} }
-  }`, { id: itemId })
-  if (!cardById || (boardId && cardById.boardColumnByColumnId.boardId !== boardId.toLowerCase())) return null
-  const context = preparation ? { columnTitles: {}, commentsByCardId: {} } : null
-  const ticket = await readCard(request, cardById, context)
-  if (ticket.epic && !ticket.parentId) ticket.tasks = await getEpicTasks(request, ticket.id, boardId, context)
-  return { ticket, context }
+  const fields = includeComments ? snapshotFields : itemDetails
+  const node = referenceNumber === undefined
+    ? (await request(`query Item($id: UUID!) {
+      cardById(id: $id) { ${fields} }
+    }`, { id: itemId })).cardById
+    : (await request(`query Reference($referenceNumber: Int!) {
+      allCards(condition: { referenceNumber: $referenceNumber }, first: 1) { nodes { ${fields} } }
+    }`, { referenceNumber })).allCards.nodes[0]
+  if (!node) return null
+  const owner = node.boardColumnByColumnId.boardId
+  if (boardId && owner !== boardId.toLowerCase()) return null
+  if (referenceBoardId && owner !== referenceBoardId.toLowerCase()) return null
+  const ticket = await readCard(request, node)
+  if (ticket.epic && !ticket.parentId) ticket.tasks = await getEpicTasks(request, ticket.id, boardId, includeComments)
+  return ticket
 }
 
-export const getKanbanTicket = async options => (await getKanbanSnapshot(options))?.ticket ?? null
+export const getKanbanTicket = options => getKanbanSnapshot({ ...options, includeComments: false })

@@ -108,7 +108,13 @@ const runMaintenance = () => {
     finally { retryAt(outbox.status().retryAt) }
   })
   const runAfter = jobs.register('run-after', retryAt => require('../harness/runAfter').pump(retryAt))
-  const summaries = jobs.register('summaries', retryAt => require('../harness/sessionSummaries').pump(retryAt))
+  const sessionSummaries = require('../harness/sessionSummaries')
+  const summaries = jobs.register('summaries', retryAt => sessionSummaries.pump(retryAt, summaryQueue))
+  const summaryQueue = config.summaryProvider === 'agent' ? null : require('../../../deepseek').createQueue({
+    provider: config.summaryProvider,
+    enabled: sessionSummaries.briefingAgentsEnabled,
+    wake: summaries,
+  })
   const push = jobs.register('push', retryAt => require('../store/pushNotifications').pump(writeDir, retryAt))
   const completions = jobs.register('completions', async retryAt => {
     await require('../harness/completionNotifications').pump(retryAt)
@@ -159,6 +165,7 @@ const runMaintenance = () => {
     jobs.wake(name)
   }
   const listeners = [agentEvents.onWork(onWork), agentEvents.onIdle(resume), agentEvents.onFinish(resume)]
+  summaryQueue?.start()
   spawn.start()
   questions.start()
   lifecycle.start()
@@ -169,6 +176,7 @@ const runMaintenance = () => {
     for (const timer of intervals) clearInterval(timer)
     for (const unsubscribe of listeners) unsubscribe()
     jobs.stop()
+    summaryQueue?.stop()
     cancellations.clear()
     stopEpics()
     agentEvents.stop()

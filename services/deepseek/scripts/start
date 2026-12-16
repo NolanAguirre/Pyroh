@@ -1,0 +1,60 @@
+#!/bin/sh
+set -eu
+
+cd "$(dirname "$0")/.."
+: "${DEEPSEEK_TOKEN:?DEEPSEEK_TOKEN is required}"
+export HF_HOME="${HF_HOME:-/workspace/huggingface}"
+export DEEPSEEK_MODEL="${DEEPSEEK_MODEL:-deepseek-ai/DeepSeek-V4.1-Flash-1214}"
+export DEEPSEEK_TP="${DEEPSEEK_TP:-4}"
+export DEEPSEEK_VRAM_FRACTION="${DEEPSEEK_VRAM_FRACTION:-0.90}"
+export DEEPSEEK_CONCURRENCY="${DEEPSEEK_CONCURRENCY:-32}"
+export DEEPSEEK_CONTEXT="${DEEPSEEK_CONTEXT:-131072}"
+export DEEPSEEK_OUTPUT_TOKENS="${DEEPSEEK_OUTPUT_TOKENS:-8192}"
+export VLLM_ENGINE_READY_TIMEOUT_S=3600
+export VLLM_USE_RUST_FRONTEND=0
+export VLLM_NO_USAGE_STATS=1
+mkdir -p "$HF_HOME"
+
+# Exit this process before vLLM starts so CUDA releases the probe contexts.
+python3 - <<'PY'
+import os
+from pathlib import Path
+
+import torch
+
+TP = int(os.environ["DEEPSEEK_TP"])
+FRACTION = float(os.environ["DEEPSEEK_VRAM_FRACTION"])
+GIB = 1024 ** 3
+
+if TP not in (2, 4, 8) or not 0 < FRACTION <= 1:
+    raise SystemExit("Expected DEEPSEEK_TP of 2, 4 or 8 and VRAM fraction in (0, 1]")
+if not torch.cuda.is_available() or torch.cuda.device_count() < TP:
+    raise SystemExit(f"Need {TP} visible CUDA devices and a CUDA 13.2 compatible driver")
+
+# Engram needs about 183 GiB of pinned memory plus host runtime headroom.
+available = next(int(line.split()[1]) * 1024 for line in
+                 Path("/proc/meminfo").read_text().splitlines() if line.startswith("MemAvailable:"))
+for root, limit, used in [
+    (Path("/sys/fs/cgroup"), "memory.max", "memory.current"),
+    (Path("/sys/fs/cgroup/memory"), "memory.limit_in_bytes", "memory.usage_in_bytes"),
+]:
+    if (root / limit).exists():
+        ceiling = (root / limit).read_text().strip()
+        if ceiling.isdecimal():
+            # Clean file cache from an earlier snapshot download is reclaimable.
+            stats = dict(line.split() for line in (root / "memory.stat").read_text().splitlines())
+            cache = int(stats.get("inactive_file", 0))
+            available = min(available, int(ceiling) - int((root / used).read_text()) + cache)
+if available < 224 * GIB:
+    raise SystemExit("Need at least 224 GiB available host RAM for Engram and vLLM")
+
+for index in range(TP):
+    if torch.cuda.get_device_capability(index)[0] != 10:
+        raise SystemExit(f"GPU {index} must be a Blackwell data center GPU")
+    free, total = torch.cuda.mem_get_info(index)
+    budget = total * FRACTION
+    if free < budget or budget * TP < 300 * GIB:
+        raise SystemExit(f"GPU {index} has insufficient VRAM for TP{TP} at fraction {FRACTION}")
+PY
+
+exec python3 -u worker.py
