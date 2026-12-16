@@ -89,7 +89,8 @@ echo
 command -v bwrap
 node -e 'require("./services/harness/src/discovery/forwards").listForwards().catch(err => { console.error(err); process.exitCode = 1 })'
 sleep 15
-if grep -E 'Could not enumerate TCP listeners|could not find bubblewrap' services/harness/start.log; then
+if grep -E 'Could not enumerate TCP listeners|could not find bubblewrap|could not open error log file' \
+    services/harness/start.log services/nginx/start.log; then
     exit 1
 fi
 for service in infrastructure/local-stack/scan/*; do
