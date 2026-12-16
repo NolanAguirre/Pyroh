@@ -1,3 +1,5 @@
+const os = require('node:os')
+const path = require('node:path')
 const express = require('express')
 const getNote = require('./routes/getNote')
 const putNote = require('./routes/putNote')
@@ -9,7 +11,7 @@ const { serializeNoteMutation } = require('./files')
 
 const HOST = process.env.HOST
 const PORT = process.env.PORT
-const WRITE_DIR = process.env.WRITE_DIR
+const WRITE_DIR = process.env.WRITE_DIR || path.join(os.homedir(), '.notepad')
 
 const app = express()
 app.use(express.json({ limit: '1mb' }))
