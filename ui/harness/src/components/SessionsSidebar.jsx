@@ -11,6 +11,7 @@ import {
   FormToggle,
   Tooltip,
 } from 'component-library'
+import CopyButton from '../common/CopyButton'
 import NewSessionForm from './NewSessionForm'
 import { sidebarHierarchy } from './Sidebar/sidebarHierarchy'
 import useSidebarEpics from './Sidebar/useSidebarEpics'
@@ -144,6 +145,7 @@ const SessionsSidebar = ({
                 <Badge size="small" variant="neutral">{count}</Badge>
               </span>
             </FoldTrigger>
+            <CopyButton text={id} label={`Copy ${kind} id`} className="sidebar__group-copy" />
             <FoldContent>
               {!collapsed && (
                 <div className="sidebar__group-members">
