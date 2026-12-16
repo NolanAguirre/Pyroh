@@ -167,6 +167,10 @@ const settleRemote = (state, file, idle, queue) => {
   const result = queue.result(id)
   if (!result) return
   if (result.jobId !== id) throw new Error('Summary queue returned a different job ID')
+  // Keep the durable reply if memory was disabled while the job was queued.
+  if (remote.requireMemory && !summaryMemories.enabled()) {
+    throw new Error('Memory service is disabled. Retaining the completed summary until memory writes resume.')
+  }
   const output = typeof result.text === 'string' && summaryMemories.split(result.text, remote)
   const sessionId = `s_${crypto.createHash('sha256').update(`deepseek-summary:${state.sourceSessionId}`).digest('hex').slice(0, 32)}`
   const run = { id: `r_${id.replaceAll('-', '')}`, endedAt: result.completedAt }

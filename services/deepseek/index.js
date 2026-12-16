@@ -253,7 +253,7 @@ const createQueue = ({ provider, enabled, wake }) => {
       if (job.completed) completed += 1
     }
     try {
-      storage.status({ provider, enabled: allowed, runId, pending: jobs.size - completed,
+      storage.status({ provider, model: client.model, concurrency, enabled: allowed, runId, pending: jobs.size - completed,
         active: active.size, completed, updatedAt })
       lastStatus = updatedAt
       dirty = false

@@ -124,4 +124,4 @@ const summarize = async (target, signal, request) => {
   return { ...value, completedAt: Date.now() }
 }
 
-module.exports = { validJobId, payload, validResult, endpoint, sameEndpoint, health, summarize }
+module.exports = { model: DEEPSEEK_MODEL, validJobId, payload, validResult, endpoint, sameEndpoint, health, summarize }

@@ -159,7 +159,7 @@ async def infer(client, job):
         if count + OUTPUT_TOKENS > min(CONTEXT, limit):
             return {"jobId": job.jobId, "error": "context_limit"}
         response = await client.post("/v1/chat/completions", json={
-            **chat, "max_tokens": OUTPUT_TOKENS, "temperature": 0,
+            **chat, "max_tokens": OUTPUT_TOKENS, "temperature": 0.3,
             "top_p": 1.0, "n": 1, "stream": False,
         })
         response.raise_for_status()

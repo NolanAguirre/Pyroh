@@ -14,6 +14,7 @@ help:
 	  'DEEPSEEK_QUEUE_DIR must be absolute (default ~/.harness/deepseek).' \
 	  'DEEPSEEK_MODEL defaults to deepseek-ai/DeepSeek-V4.1-Flash-1214. DEEPSEEK_CONCURRENCY is 32 to 64 (default 32).' \
 	  'GPU time includes startup and ends after 8 quiet seconds or at 20 minutes. Compute target USD 16.' \
+	  'Saved replies get up to 60 seconds to trigger more work. Later parts remain queued for the next run.' \
 	  'Live rates above USD 48/hour total are refused. Billing delays, storage and transfers can cost extra.' \
 	  'Keep the controller running. Ctrl-C terminates the pod. Unfinished jobs stay queued.' \
 	  'After interruption use make recover with the same queue and account to remove the recorded pod.' \

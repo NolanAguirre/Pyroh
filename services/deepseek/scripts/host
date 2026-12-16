@@ -1,0 +1,42 @@
+#!/bin/sh
+set -eu
+
+# Dedicated Debian/Ubuntu hosts only. RunPod supplies the host driver and
+# container runtime. Both paths install CUDA user libraries via the vLLM image.
+if [ "$(id -u)" != 0 ] || [ ! -x /usr/bin/apt-get ] || [ ! -d /run/systemd/system ]; then
+    echo 'Host setup requires root on a dedicated Debian or Ubuntu system with systemd.' >&2
+    exit 1
+fi
+if ! command -v nvidia-smi >/dev/null || ! nvidia-smi --list-gpus; then
+    echo 'Install the host NVIDIA driver with CUDA 13.2 support first.' >&2
+    exit 1
+fi
+if command -v docker >/dev/null && docker info >/dev/null 2>&1; then
+    if [ -n "$(docker ps -q)" ]; then
+        echo 'Host setup restarts Docker. Refusing to interrupt running containers.' >&2
+        exit 1
+    fi
+fi
+
+apt-get update
+apt-get install -y --no-install-recommends ca-certificates curl gnupg
+if ! command -v docker >/dev/null; then
+    apt-get install -y docker.io
+fi
+if ! command -v nvidia-ctk >/dev/null; then
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' 0
+    base=https://nvidia.github.io/libnvidia-container
+    key=/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg
+    curl -fsSL "$base/gpgkey" -o "$tmp/key"
+    gpg --batch --dearmor -o "$tmp/key.gpg" "$tmp/key"
+    install -m 0644 "$tmp/key.gpg" "$key"
+    curl -fsSL "$base/stable/deb/nvidia-container-toolkit.list" -o "$tmp/sources"
+    sed "s|^deb https://|deb [signed-by=$key] https://|" "$tmp/sources" > "$tmp/signed"
+    install -m 0644 "$tmp/signed" /etc/apt/sources.list.d/nvidia-container-toolkit.list
+    apt-get update
+    apt-get install -y nvidia-container-toolkit
+fi
+nvidia-ctk runtime configure --runtime=docker
+systemctl restart docker
+docker pull vllm/vllm-openai:v0.35.0

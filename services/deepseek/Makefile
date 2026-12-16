@@ -1,4 +1,4 @@
-.PHONY: help start cache docker docker-cache
+.PHONY: help host start cache docker docker-cache
 
 help:
 	@printf '%s\n' \
@@ -11,6 +11,9 @@ help:
 		'  Plan for 4 B200 GPUs, 224 GiB free RAM and at least 511 GB for weights plus cache overhead.' \
 		'' \
 		'Self-hosted Docker with an NVIDIA driver and NVIDIA Container Toolkit' \
+		'  make host          Optional root setup on a dedicated Debian or Ubuntu GPU machine' \
+		'                     Requires a CUDA 13.2 compatible driver. Installs the container runtime,' \
+		'                     restarts Docker and pulls vLLM with CUDA. Skip this on RunPod.' \
 		'  make docker-cache  Download on CPU to host HF_HOME (~/.cache/huggingface)' \
 		'  make docker        Use all visible GPUs and publish on 127.0.0.1:8080' \
 		'  Use a streaming HTTPS reverse proxy without response buffering for remote clients.' \
@@ -26,6 +29,9 @@ help:
 		'  DEEPSEEK_QUEUE_DIR defaults to ~/.harness/deepseek and must be absolute.' \
 		'  For self-hosted, set DEEPSEEK_URL and matching DEEPSEEK_TOKEN.' \
 		'  Keep DEEPSEEK_MODEL and DEEPSEEK_CONCURRENCY in sync with the worker.'
+
+host:
+	sh scripts/host
 
 start:
 	sh scripts/start

@@ -33,6 +33,7 @@ DISK_GB = 50
 CACHE_SECONDS = 7200
 GPU_SECONDS = 1200
 QUIET_MS = 8000
+SETTLE_MS = 60000
 STALE_MS = 10000
 SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT)
 
@@ -60,6 +61,8 @@ def status():
     data = json.loads((QUEUE / 'status.json').read_bytes())
     if data.get('provider') != 'runpod' or data.get('enabled') is not True:
         raise RuntimeError('Harness must have RunPod summaries and briefing enabled')
+    if data.get('model') != MODEL or data.get('concurrency') != int(CONCURRENCY):
+        raise RuntimeError('Match DEEPSEEK_MODEL and DEEPSEEK_CONCURRENCY to Harness before deployment')
     stamp = data.get('updatedAt')
     if type(stamp) is not int or not 0 <= now_ms() - stamp <= STALE_MS:
         raise RuntimeError('Harness queue status is stale')
@@ -126,13 +129,13 @@ def available(item, center):
 def compute(center, cache):
     filters = 'include=AVAILABILITY&product=POD'
     if cache:
-        cpus = api('catalog/cpus?' + filters + '&vcpuCount=4')['cpus']
-        choices = [(cpu['price']['securePerVcpu'] * 4, cpu['id']) for cpu in cpus
-                   if available(cpu, center) and cpu['maxContainerDiskGbPerVcpu'] * 4 >= DISK_GB]
+        cpus = api('catalog/cpus?' + filters + '&vcpuCount=8')['cpus']
+        choices = [(cpu['price']['securePerVcpu'] * 8, cpu['id']) for cpu in cpus
+                   if available(cpu, center) and cpu['maxContainerDiskGbPerVcpu'] * 8 >= DISK_GB]
         if not choices:
             raise RuntimeError(f'No compatible cache CPU available in {center}')
         rate, cpu_id = min(choices)
-        config = {'cpu': {'id': cpu_id, 'vcpuCount': 4}}
+        config = {'cpu': {'id': cpu_id, 'vcpuCount': 8}}
     else:
         filters += f'&count={GPU_COUNT}&cloud=SECURE&minCudaVersion=13.2&minRamPerGpu=64'
         gpu = api('catalog/gpus/' + quote(GPU) + '?' + filters)
@@ -174,6 +177,8 @@ def pod_config(name, token, cache):
         raise RuntimeError('DEEPSEEK_CONCURRENCY must be an integer from 32 to 64')
     payload = bundle()
     storage = volume()
+    if MODEL == 'deepseek-ai/DeepSeek-V4.1-Flash-1214' and storage['size'] < 512:
+        raise RuntimeError('Network volume too small for DeepSeek V4.1 Flash')
     center = storage['dataCenter']
     return {
         'name': name,
@@ -252,10 +257,16 @@ def monitor(pod, run_id, token, cache, expires, deadline):
                     print('Worker ready, waiting for Harness')
             elif data['runId'] == run_id and data['updatedAt'] >= published:
                 joined = True
-                if data['pending'] or data['active'] or data['completed']:
+                if data['pending'] or data['active']:
                     idle_since = None
                 elif idle_since is None:
                     idle_since = data['updatedAt']
+                elif data['completed']:
+                    # A busy source may not settle until it goes idle again.
+                    # Its reply is durable on the local host and needs no GPU.
+                    if data['updatedAt'] - idle_since >= SETTLE_MS:
+                        print('Inference drained. Remaining replies are saved locally for Harness.')
+                        return
                 elif data['updatedAt'] - idle_since >= QUIET_MS:
                     print('Queue drained')
                     return
