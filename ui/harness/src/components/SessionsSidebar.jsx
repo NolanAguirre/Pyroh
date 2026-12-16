@@ -19,7 +19,7 @@ import SessionRow from './Sidebar/SessionRow'
 import SidebarHeader from './Sidebar/SidebarHeader'
 import WorkspaceSection from './Sidebar/WorkspaceSection'
 import useSidebarSessions, { LATEST_KEPT } from './Sidebar/useSidebarSessions'
-import { ICONS, Icon } from './Sidebar/icons'
+import { ICONS, Icon, TrashIcon } from './Sidebar/icons'
 
 const COLLAPSED_KEY = 'harness.sidebar.collapsed'
 
@@ -53,13 +53,13 @@ const GroupActions = ({ kind, id, title, archiveIds, archiveBusy, onArchiveSessi
       <CopyButton text={id} label={`Copy ${kind} id`} className="sidebar__group-action" />
       <button
         type="button"
-        className="sidebar__group-action"
+        className="sidebar__group-action sidebar__group-action--delete"
         title={label}
         aria-label={label}
         disabled={archiveBusy || !count || !onArchiveSessions}
         onClick={() => onArchiveSessions(archiveIds)}
       >
-        <Icon d={ICONS.archive} />
+        <TrashIcon />
       </button>
     </div>
   )

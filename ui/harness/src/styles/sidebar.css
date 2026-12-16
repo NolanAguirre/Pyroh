@@ -474,6 +474,12 @@
   cursor: default;
 }
 
+.sidebar__group-action--delete svg {
+  width: 1rem;
+  height: 1rem;
+  display: block;
+}
+
 .sidebar__group-action:disabled svg {
   opacity: 0.4;
 }
