@@ -13,7 +13,7 @@ if [ "$#" -ne 1 ]; then
     exit 2
 fi
 case "$1" in
-    agent-spawn|analytics|categorizer|chat|editor|fal|git|harness|harness-mcp|kanban|kokoro|mcp-memory|mcpdevid|memory|notepad|scheduler|spellcheck|terminal|voice|wavenet)
+    agent-spawn|analytics|categorizer|chat|credentials|editor|fal|git|harness|harness-mcp|kanban|kokoro|mcp-memory|mcpdevid|memory|notepad|scheduler|spellcheck|terminal|voice|wavenet)
         app=$1
         ;;
     *)

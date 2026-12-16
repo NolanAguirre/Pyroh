@@ -18,6 +18,8 @@
 .PHONY: services.analytics.bounce
 .PHONY: services.categorizer.bounce
 .PHONY: services.chat.bounce
+.PHONY: services.credentials.help services.credentials.install services.credentials.start services.credentials.bounce
+.PHONY: db.credentials.help db.credentials.deploy infrastructure.credentials.help
 .PHONY: services.editor.bounce
 .PHONY: services.fal.help services.fal.install services.fal.start services.fal.bounce
 .PHONY: services.scheduler.help services.scheduler.install services.scheduler.start services.scheduler.consumer services.scheduler.bounce
@@ -33,6 +35,13 @@
 .PHONY: services.voice.bounce
 
 help: ## Show this help
+	@printf '%s\n' '  services.credentials.help       Show credential service configuration'
+	@printf '%s\n' '  services.credentials.install    Install credential service dependencies'
+	@printf '%s\n' '  services.credentials.start      Run the credential service in the foreground'
+	@printf '%s\n' '  services.credentials.bounce     Restart only the supervised credential service'
+	@printf '%s\n' '  db.credentials.help             Show credential database commands'
+	@printf '%s\n' '  db.credentials.deploy           Create the local credentials database if absent and deploy Sqitch'
+	@printf '%s\n' '  infrastructure.credentials.help Show key rotation and backup procedures'
 	@printf '%s\n' '  services.fal.{help,install,start,bounce}  Generic FAL proxy on localhost:6022'
 	@printf '%s\n' '  services.scheduler.{help,install,start,consumer,bounce}  Scheduled programs and jobs API on port 6023'
 	@printf '%s\n' '  services.qwen4.{help,install,install.python,install.quant,install.model,start,consumer,package,deploy}  Background text API on port 6021; local auto-start disabled'
@@ -195,6 +204,27 @@ services.chat.bounce: ## Restart supervised chat app processes; reread configure
 
 services.editor.bounce: ## Restart supervised editor app processes; reread configured env
 	$(MAKE) -C services/editor bounce
+
+services.credentials.help:
+	$(MAKE) -C services/credentials help
+
+services.credentials.install:
+	$(MAKE) -C services/credentials install
+
+services.credentials.start:
+	$(MAKE) -C services/credentials start
+
+services.credentials.bounce:
+	$(MAKE) -C services/credentials bounce
+
+db.credentials.help:
+	$(MAKE) -C db/credentials help
+
+db.credentials.deploy:
+	$(MAKE) -C db/credentials deploy
+
+infrastructure.credentials.help:
+	$(MAKE) -C infrastructure/credentials help
 
 services.fal.help services.fal.install services.fal.start services.fal.bounce:
 	$(MAKE) -C services/fal $(patsubst services.fal.%,%,$@)
@@ -531,6 +561,7 @@ install: ## Install all services and UIs, including python venvs
 	$(MAKE) services.memory.install
 	$(MAKE) services.notepad.install
 	$(MAKE) services.chat.install
+	$(MAKE) services.credentials.install
 	$(MAKE) services.fal.install
 	$(MAKE) services.scheduler.install
 	$(MAKE) services.mcpdevid.install
@@ -554,6 +585,7 @@ install.js: ## Install only JS packages across all services and UIs
 	$(MAKE) services.memory.install
 	$(MAKE) services.notepad.install
 	$(MAKE) services.chat.install
+	$(MAKE) services.credentials.install
 	$(MAKE) services.fal.install
 	$(MAKE) services.scheduler.install
 	$(MAKE) services.mcpdevid.install
