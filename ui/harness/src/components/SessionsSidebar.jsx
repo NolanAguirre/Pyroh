@@ -138,6 +138,21 @@ const SessionsSidebar = ({
     onPin: (...args) => handlers.current.onPin(...args),
   }), [])
 
+  const topAgentIds = useMemo(() => {
+    const ids = []
+    const walk = (nodes) => {
+      for (const node of nodes) {
+        if (node.session) {
+          if (node.children.length) ids.push(node.session.id)
+          continue
+        }
+        walk(node.children)
+      }
+    }
+    walk(hierarchy.tree(shownSessions))
+    return ids
+  }, [hierarchy, shownSessions])
+
   const [collapsedIds, setCollapsedIds] = useState(readCollapsed)
   const toggleCollapsed = useCallback((id) => {
     setCollapsedIds((prev) => {
@@ -223,6 +238,21 @@ const SessionsSidebar = ({
     )
   }
 
+  const canCollapseTops = topAgentIds.some((id) => !collapsedIds.has(id))
+
+  const collapseTopAgents = () => {
+    setCollapsedIds((prev) => {
+      const next = new Set(prev)
+      let changed = false
+      for (const id of topAgentIds) {
+        if (next.has(id)) continue
+        next.add(id)
+        changed = true
+      }
+      return changed ? next : prev
+    })
+  }
+
   const archiveOlder = () => {
     if (archiveBusy || !sessionsToArchive.length || !onArchiveSessions) return
     onArchiveSessions(sessionsToArchive.map(session => session.id))
@@ -294,6 +324,18 @@ const SessionsSidebar = ({
                 <span className="sidebar__toggle-text">Show archived</span>
               </label>
               <div className="sidebar__filter-actions">
+                <DevScope id="p3c8k1m" state={{ open: topAgentIds.filter((id) => !collapsedIds.has(id)).length }}>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    title="Collapse all top agents"
+                    aria-label="Collapse all top agents"
+                    disabled={!canCollapseTops}
+                    onClick={collapseTopAgents}
+                  >
+                    <Icon d={ICONS.collapse} />
+                  </Button>
+                </DevScope>
                 <DevScope id="q8n4k2w" state={{ older: sessionsToArchive.length, busy: Boolean(archiveBusy) }}>
                   <Button
                     variant="secondary"

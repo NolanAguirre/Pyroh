@@ -460,7 +460,7 @@ const runOneTurn = async ({
       if (runId) assembled.userItemId = `user:${runId}`
       assembled = isolatedPrompt ? assembled : await prependNotesWithProvenance(fired, { ...session, ...promptContext() }, assembled,
         { context: { ...promptContext(), provider: session.provider, first, terse, textOnly, triggerText, signal } })
-      if (epicReview?.candidates.length) assembled = provenance.prepend([
+      if (epicReview?.candidates.length) assembled = provenance.prependAfterPrefix([
         provenance.section('context', 'Prior epic blockers',
           `Reconcile these prior blocker candidates before planning. Use epic_blocker for each still-open decision: ${epicReview.candidates.join(', ')}`),
       ], assembled)
@@ -505,7 +505,7 @@ const runOneTurn = async ({
             ? require('./transfer').historyPrompt(session, writeDir, { model: settings.model, mode: logicalMode })
             : require('./fork').historyPrompt(session.id, writeDir)
           if (typeof history !== 'string' || !history.trim()) throw new Error(`Fork history unavailable: ${session.id}`)
-          sendPrompt = provenance.prepend([provenance.section('context', transferred ? 'Moved chat transcript' : 'Fork conversation history', history)], assembled)
+          sendPrompt = provenance.prependAfterPrefix([provenance.section('context', transferred ? 'Moved chat transcript' : 'Fork conversation history', history)], assembled)
           historySent = false
           historyObserved = false
         }

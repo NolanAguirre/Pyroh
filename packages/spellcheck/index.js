@@ -3,7 +3,6 @@ const { MessageChannel, Worker } = require('node:worker_threads')
 const { pickWords } = require('./picker.js')
 
 const BASE_IGNORE = ['npm', 'jsx', 'tsx', 'sqitch', 'nginx', 'vite', 'devscope', 'qwen', 'gguf', 'repo', 'env', 'cli']
-const MAX_INPUT_LENGTH = 16384
 
 // Keep one dictionary per process. Each check owns its reply port so closing
 // it cancels only that check, even when other callers are selecting words.
@@ -14,7 +13,10 @@ const getWorker = () => {
   const reset = () => {
     if (worker === current) worker = null
   }
-  current.once('error', reset)
+  current.once('error', error => {
+    console.error('spellcheck worker failed:', error.message)
+    reset()
+  })
   current.once('exit', reset)
   current.unref()
   worker = current
@@ -40,7 +42,7 @@ const checkText = async (text, { first, ignore, url, deadline, signal }) => {
 
 const createSpellcheck = ({ url, timeoutMs = 20000, ignoreWords = async () => [] }) => {
   const correctText = async (text, { first = true, signal, maxLength = Infinity, ...context } = {}) => {
-    if (!url || typeof text !== 'string' || text.length > MAX_INPUT_LENGTH || !text.trim() || signal?.aborted) return text
+    if (!url || typeof text !== 'string' || !text.trim() || signal?.aborted) return text
     const deadline = Date.now() + timeoutMs
     const controller = new AbortController()
     const abort = () => controller.abort()
@@ -54,8 +56,8 @@ const createSpellcheck = ({ url, timeoutMs = 20000, ignoreWords = async () => []
         let extraIgnore = []
         try {
           extraIgnore = await ignoreWords({ ...context, signal: controller.signal })
-        } catch {
-          // The workspace list is optional.
+        } catch (error) {
+          console.error('spellcheck: workspace names unavailable:', error.message)
         }
         if (controller.signal.aborted || Date.now() >= deadline) return text
         const ignore = [...new Set([...BASE_IGNORE, ...extraIgnore])]

@@ -24,8 +24,9 @@ const pickWords = async (words, options) => {
       picks.push(await pick(word, options))
     }
     return picks
-  } catch {
+  } catch (error) {
     // Discard an incomplete batch. Mechanical edits are still safe to apply.
+    if (!options.signal.aborted) console.error('spellcheck selection failed:', error.message)
     return []
   }
 }

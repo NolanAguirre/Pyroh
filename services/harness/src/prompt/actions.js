@@ -86,7 +86,7 @@ const prependNotesWithProvenance = async (fired, session, prompt, { preview = fa
     const note = await (preview ? action.preview?.(session, context) : action.prepend?.(session, context))
     return note ? { ...provenance.section('system', 'Harness trigger instructions', note), promptId: action.id } : null
   }))
-  return provenance.prepend(notes.flat().filter(Boolean), prompt)
+  return provenance.prependAfterPrefix(notes.flat().filter(Boolean), prompt)
 }
 
 const prependNotes = async (fired, session, text) =>

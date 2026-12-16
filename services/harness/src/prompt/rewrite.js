@@ -1,21 +1,40 @@
 const { execFile } = require('child_process')
 const path = require('path')
-const { TRIGGERS } = require('./triggers')
+const { TRIGGERS, NEGATIVE_TRIGGERS } = require('./triggers')
 const { evaluateConditions, highlightsFor } = require('./conditions')
 const prompts = require('../prompts')
 const paths = require('../store/paths')
 const provenance = require('./provenance')
 const overlays = require('../prompts/overlays')
 const { errorMessage } = require('../store/formatError')
+
+// A first-message template can still depend on the incoming message.
+const isFixedInstruction = ({ id, target }, context) => {
+  if (target !== 'first' || !context.first || id === 'terse') return false
+  const trigger = overlays.resolve(context).triggers.get(id)
+  if (trigger?.patterns?.length || trigger?.excludePatterns?.length) return false
+  if (trigger?.excludePatterns === undefined && NEGATIVE_TRIGGERS.some(entry => entry.id === id)) return false
+  const { onlyWhen, excludeWhen } = prompts.triggerConditions(id, context.provider, context)
+  const types = prompts.messageTypes(id, context.provider, context)
+  return !onlyWhen.length && !excludeWhen.length && types.includes('user') && types.includes('agent')
+}
+
 const prependFirstMessage = (prompt, context, triggered) => {
-  const parts = triggered
-    .filter(entry => (entry.target === 'prepend' || entry.target === 'first') && entry.effect === 'applied')
-    .map(entry => ({ ...provenance.section('system', entry.label, prompts.text(entry.id, context.provider, context)), promptId: entry.id }))
-    .filter(part => part.text)
-  if (context.first === true && context.firstMessageInstructions) {
-    parts.push(provenance.section('system', 'Delegation instructions', context.firstMessageInstructions))
+  const fixed = []
+  const conditional = []
+  for (const entry of triggered) {
+    if (entry.effect !== 'applied' || !['prepend', 'first'].includes(entry.target)) continue
+    const text = prompts.text(entry.id, context.provider, context)
+    if (!text) continue
+    const parts = isFixedInstruction(entry, context) ? fixed : conditional
+    parts.push({ ...provenance.section('system', entry.label, text), promptId: entry.id })
   }
-  return provenance.prepend(parts, prompt)
+  if (context.first === true && context.firstMessageInstructions) {
+    fixed.push(provenance.section('system', 'Delegation instructions', context.firstMessageInstructions))
+  }
+  const assembled = provenance.prepend([...fixed, ...conditional], prompt)
+  if (fixed.length) assembled.fixedPrefixLength = fixed.length
+  return assembled
 }
 
 // --null puts a NUL after the path so paths containing ':' still parse.

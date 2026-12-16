@@ -39,10 +39,14 @@ const agentPrompt = (text, label = 'Agent message') => assemble([
   section('context', label, text),
 ], { messageType: 'agent' })
 
-const prepend = (parts, prompt) => assemble([
+const prepend = (parts, prompt, index = 0) => assemble([
+  ...prompt.sections.slice(0, index),
   ...parts.map(part => ({ ...part, text: `${part.text}\n\n` })),
-  ...prompt.sections,
+  ...prompt.sections.slice(index),
 ], prompt)
+
+// Keep the shared first-message sections together for prefix caching.
+const prependAfterPrefix = (parts, prompt) => prepend(parts, prompt, prompt.fixedPrefixLength)
 
 const slice = (prompt, start, end) => {
   let offset = 0
@@ -73,4 +77,4 @@ const capture = (prompt, fields = {}) => {
   return freeze(event)
 }
 
-module.exports = { section, assemble, supplied, userPrompt, agentPrompt, prepend, slice, capture }
+module.exports = { section, assemble, supplied, userPrompt, agentPrompt, prepend, prependAfterPrefix, slice, capture }

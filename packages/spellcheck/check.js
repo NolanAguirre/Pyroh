@@ -4,9 +4,6 @@ const { findTriggers } = require('../prompt-triggers/index.js')
 const { findCandidates, findMechanicalFixes, matchCase } = require('./words.js')
 
 const MAX_SUGGESTIONS = 5
-const MAX_WORD_LENGTH = 32
-const MAX_UNKNOWN_WORDS = 32
-const MAX_MECHANICAL_FIXES = 128
 const PROJECT_WORDS = new Set(['mcp', 'subagent'])
 
 let spellPromise = null
@@ -56,14 +53,16 @@ const findUnknown = async (candidates, fixes, cancelled) => {
   const unknown = []
   const suggestions = new Map()
   const spell = await loadSpell()
+  // Both lists are in source order, so each mechanical edit is visited once.
+  let fixIndex = 0
   for (const candidate of candidates) {
-    if (cancelled() || unknown.length >= MAX_UNKNOWN_WORDS) break
+    if (cancelled()) break
     const { check, start, end } = candidate
-    if (check.length > MAX_WORD_LENGTH || PROJECT_WORDS.has(check.toLowerCase())) continue
-    if (fixes.some(fix => start < fix.end && end > fix.start)) continue
+    if (PROJECT_WORDS.has(check.toLowerCase())) continue
+    while (fixIndex < fixes.length && fixes[fixIndex].end <= start) fixIndex++
+    if (fixIndex < fixes.length && fixes[fixIndex].start < end) continue
     if (!suggestions.has(check)) {
       if (spell.correct(check)) continue
-      if (suggestions.size >= MAX_UNKNOWN_WORDS) break
       // Give closed ports and other requests a turn between expensive lookups.
       await yieldToWorker()
       if (cancelled()) break
@@ -82,7 +81,7 @@ const checkText = async ({ text, first, ignore, deadline, port }) => {
   if (cancelled()) return text
   const options = { triggers: findTriggers(text, { first }), ignore }
   const fixes = findMechanicalFixes(text, options)
-  if (fixes.length > MAX_MECHANICAL_FIXES || cancelled()) return text
+  if (cancelled()) return text
   const candidates = findCandidates(text, options)
   const unknown = candidates.length ? await findUnknown(candidates, fixes, cancelled) : []
   if (cancelled()) return text
@@ -107,7 +106,8 @@ parentPort.on('message', async request => {
   try {
     const text = await checkText(request)
     request.port.postMessage({ text })
-  } catch {
+  } catch (error) {
+    console.error('spellcheck failed:', error.message)
     request.port.postMessage({ text: request.text })
   } finally {
     request.port.close()

@@ -344,4 +344,4 @@ const modelScopes = (catalog = {}) => {
 }
 const savedModes = () => [...new Set(Object.values(loadOverrides().$models).flatMap((entry) => Object.keys(entry.modes)))]
 
-module.exports = { get, selectVersion, text, render, renderWithProvenance, focusWithProvenance, focusBlock, directoryLines, list, setOverride, registerProvider, modelScopes, savedModes, appliesTo, includeOnce, supportsIncludeOncePerReference, includeOncePerReference, defaultIncludeOncePerReference, triggerConditions, triggerOptions }
+module.exports = { get, selectVersion, text, render, renderWithProvenance, focusWithProvenance, focusBlock, directoryLines, list, setOverride, registerProvider, modelScopes, savedModes, appliesTo, messageTypes, includeOnce, supportsIncludeOncePerReference, includeOncePerReference, defaultIncludeOncePerReference, triggerConditions, triggerOptions }
