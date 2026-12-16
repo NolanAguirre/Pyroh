@@ -63,17 +63,48 @@
 }
 
 .sidebar__more-menu {
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   gap: 1.25rem;
   width: 100%;
   max-width: 44rem;
-  margin: auto;
+  min-height: 0;
+  max-height: 100%;
+  margin: 0 auto;
   padding: 1.75rem;
   background: var(--bg-elev-2);
   border: 0.0625rem solid var(--border);
   border-radius: 0.875rem;
   box-shadow: 0 0.75rem 2rem rgba(0, 0, 0, 0.3);
+}
+
+.sidebar__more-menu > .tabs {
+  min-height: 0;
+}
+
+.sidebar__more-menu .tabs__bar {
+  flex-shrink: 0;
+}
+
+.sidebar__more-menu .tabs__panel {
+  min-height: 6rem;
+  overflow-y: auto;
+}
+
+@media (max-width: 48rem), (max-height: 36rem) {
+  .popup__panel.sidebar__more-panel {
+    padding: 3rem 0.5rem 0.5rem;
+  }
+
+  .sidebar__more-menu {
+    padding: 0.75rem;
+    gap: 0.5rem;
+  }
+
+  .sidebar__more-menu-header .hint {
+    display: none;
+  }
 }
 
 .sidebar__more-menu-header {

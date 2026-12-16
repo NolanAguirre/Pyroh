@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useWorkspaceId } from '../../common/workspaceApi'
 import { splitId } from '../../common/serviceRoutes'
-import { Popup, Button, DevScope, FormSearch, Tabs, TabList, Tab, TabPanel } from 'component-library'
+import { Popup, Button, DevScope, FormSearch, TabsDisplay, TabList, Tab, TabPanel } from 'component-library'
 import NewSessionForm from '../NewSessionForm'
 import NewWorkspaceForm from '../NewWorkspaceForm'
 import SetupSettings from '../SetupSettings'
@@ -119,11 +119,13 @@ const MoreMenu = ({
   hotkeySettings,
 }) => {
   const [query, setQuery] = useState('')
+  const [tab, setTab] = useState(0)
   const needle = query.trim().toLowerCase()
   const shown = (label, description = '') => !needle || `${label} ${description}`.toLowerCase().includes(needle)
   const visible = new Set([
     ['New workspace', 'Point a workspace at a project root directory'],
     ['General settings', 'Appearance, audio, and defaults'],
+    ['Dictionary', 'Add or remove spellcheck words and phrases'],
     ['Hotkeys', 'Key bindings for chat, panels, and navigation'],
     ['Remotes', 'Other Pyroh instances this one can reach'],
     ['Modes and nodes', 'Model targets for modes and nodes'],
@@ -141,10 +143,10 @@ const MoreMenu = ({
         <h2 className="sidebar__more-menu-title">Workspace & Tools</h2>
         <p className="hint">Manage workspaces, global preferences, and auxiliary views.</p>
       </div>
-      <Tabs defaultIndex={0}>
+      <TabsDisplay index={tab} select={setTab}>
         <TabList>
-          <Tab>Query</Tab>
-          <Tab>Dictionary</Tab>
+          <Tab devId="q7x4k8p">Query</Tab>
+          <Tab devId="d6p8v2n">Dictionary</Tab>
         </TabList>
         <TabPanel panelIndex={0}>
           <div className="sidebar__more-menu-search">
@@ -156,6 +158,15 @@ const MoreMenu = ({
             />
           </div>
           {visible.size || menuPanels.length ? <div className="sidebar__more-menu-grid">
+            {visible.has('Dictionary') ? (
+              <Button variant="secondary" size="sm" devId="d7w5k9m" onClick={() => setTab(1)}>
+                <Icon d="M8 4C6 2 3 2 1 3v10c2-1 5-1 7 1 2-2 5-2 7-1V3c-2-1-5-1-7 1v10" />
+                <span className="sidebar__more-menu-copy">
+                  <span className="sidebar__more-menu-label">Dictionary</span>
+                  <span className="sidebar__more-menu-desc">Add or remove spellcheck words and phrases</span>
+                </span>
+              </Button>
+            ) : null}
             {visible.has('New workspace') ? <Popup devId="hr8v4j2" panelClassName="new-session-panel new-workspace-panel sidebar__toolbar-popup" showBack backDevId="p2w6n8c" onCloseButton={popup?.close}>
               <NewWorkspaceForm devId="hr0k6t2" onCreated={onWorkspaceCreated} />
               <Button variant="secondary" size="sm" devId="hr2p9x5" title="Create a new workspace" aria-label="New workspace">
@@ -240,7 +251,7 @@ const MoreMenu = ({
         <TabPanel panelIndex={1}>
           <SpellcheckDictionary key={workspace?.id} />
         </TabPanel>
-      </Tabs>
+      </TabsDisplay>
     </div>
   )
 }
