@@ -186,8 +186,7 @@ const App = () => {
   }, [loadSessions, loadRunningJobs])
 
   const onWorkspaceCreated = (workspace) => {
-    putWorkspace(workspace)
-    go(workspace.id, null)
+    if (putWorkspace(workspace)) go(workspace.id, null)
   }
 
   const onCreated = (session, { stay = false } = {}) => {

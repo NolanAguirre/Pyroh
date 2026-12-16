@@ -4,6 +4,7 @@ import { conversationState, publicConversation, publicMessage, REASONING_EFFORTS
 import { createResponses } from './responses.js'
 import { createSubagents } from './subagents.js'
 import { createChatReader } from './chats.js'
+import { expandKanbanIds } from './kanban.js'
 import { createTurnQueue } from './turnQueue.js'
 import { isClaudeModel } from './modelCatalog.js'
 import spellcheck from '../../spellcheck/lib/client.js'
@@ -141,6 +142,8 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
         user.content = corrected
       }
       const replay = history.slice(0, history.indexOf(user) + 1).filter(message => message.status === 'completed' && ['user', 'assistant', 'developer'].includes(message.role))
+      const content = await expandKanbanIds(user.content, { publicUrl: config.publicUrl, signal: controller.signal })
+      replay[replay.length - 1] = { ...user, content }
       const input = await attachments.input(account.id, id, replay, job.settings.model)
       controller.signal.throwIfAborted()
       await connection.query("UPDATE chatgpt.messages SET status = 'streaming', updated_at = NOW() WHERE id = $1 AND status = 'pending'", [assistant.id])

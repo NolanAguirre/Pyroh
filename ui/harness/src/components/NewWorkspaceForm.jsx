@@ -5,36 +5,38 @@ import WorkDirPicker from './WorkDirPicker'
 
 const NewWorkspaceForm = ({ devId, popup, onCreated }) => {
   const [name, setName] = useState('')
-  const [cwd, setCwd] = useState('')
-  const [machines, setMachines] = useState([])
-  const [self, setSelf] = useState(null)
-  const [machinesRevision, setMachinesRevision] = useState(0)
-  const [machine, setMachine] = useState(null)
+  const [routes, setRoutes] = useState(null)
+  const { machines = [], self } = routes || {}
+  const [{ machine, cwd }, setTarget] = useState({ machine: null, cwd: '' })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
 
   useEffect(() => {
-    let cancelled = false
-    const load = () => api.loadMachines().then(({ self: local, machines: list }) => {
-      if (cancelled) return
-      setMachines(list)
-      setSelf(local)
-      setMachine((current) => list.includes(current) ? current : list.includes(local) ? local : null)
-      setCwd('')
-      setMachinesRevision((value) => value + 1)
-    })
+    let revision = 0
+    const load = async () => {
+      const current = ++revision
+      const next = await api.loadMachines()
+      if (current !== revision) return
+      setRoutes(next)
+      const local = next.machines.includes(next.self) ? next.self : null
+      setTarget((target) => {
+        if (target.machine === local || next.machines.includes(target.machine)) return target
+        return { machine: local, cwd: '' }
+      })
+    }
     load()
     window.addEventListener('pyroh:remotes-changed', load)
     return () => {
-      cancelled = true
+      revision += 1
       window.removeEventListener('pyroh:remotes-changed', load)
     }
   }, [])
 
   const changeMachine = (next) => {
-    setCwd('')
-    setMachine(next || null)
+    setTarget({ machine: next || null, cwd: '' })
   }
+
+  const setCwd = (path) => setTarget((target) => target.machine === machine ? { machine, cwd: path } : target)
 
   const submit = async () => {
     setBusy(true)
@@ -69,7 +71,7 @@ const NewWorkspaceForm = ({ devId, popup, onCreated }) => {
               <SelectDisplay
                 selected={machine || ''}
                 options={[
-                  ...(!self ? [{ value: '', displayValue: 'Local' }] : []),
+                  ...(!machines.includes(self) ? [{ value: '', displayValue: 'Local' }] : []),
                   ...machines.map((item) => ({ value: item })),
                 ]}
                 select={changeMachine}
@@ -93,7 +95,7 @@ const NewWorkspaceForm = ({ devId, popup, onCreated }) => {
         <DevScope id="hr2w8q4">
           <div className="field">
             <span className="field__label">Working Directory</span>
-            {machinesRevision > 0 && <WorkDirPicker key={`${machinesRevision}:${machine || ''}`} devId="hr8n4j6" machine={machine} onChange={setCwd} />}
+            {routes && <WorkDirPicker key={machine || ''} devId="hr8n4j6" machine={machine} onChange={setCwd} />}
           </div>
         </DevScope>
 

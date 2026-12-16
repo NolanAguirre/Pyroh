@@ -74,13 +74,10 @@ router.get('/vision-mode/runs/:id', require('../routes/getVisionModeRun'))
 router.post('/vision-mode/runs/:id/stop', require('../routes/stopVisionModeRun'))
 router.post('/vision-mode/runs/:id/answer', require('../routes/answerVisionModeRun'))
 
-router.get('/remotes', (_req, res) => {
-  res.set('Cache-Control', 'no-store').json({ config: remotes.read() })
-})
+router.get('/discovery/identity', require('../routes/getDiscoveryIdentity'))
+router.get('/remotes', require('../routes/getRemotes'))
 
-router.put('/remotes', async (req, res) => {
-  res.json(await remotes.save(req.body))
-})
+router.put('/remotes', require('../routes/saveRemotes'))
 
 router.post('/sessions/:id/prompt-evaluation', require('../routes/evaluatePrompt'))
 

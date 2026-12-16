@@ -32,7 +32,7 @@ const listListeners = async () => {
     if (field[0] !== 'n' || !(command === 'ssh' || command.startsWith('session-manager'))) continue
 
     const match = value.match(/^(?:\[([^\]]+)\]|([^:]+)):(\d+)$/)
-    if (!match || !/^\d+$/.test(pid)) continue
+    if (!match || !/^\d+$/.test(pid) || !['IPv4', 'IPv6'].includes(family)) continue
     const address = match[1] || match[2]
     const host = address === '*' ? (family === 'IPv6' ? '::' : '0.0.0.0') : address
     if (!isIP(host) || host.includes('%')) continue
@@ -80,9 +80,9 @@ const sshForwards = args => {
 const ssmForwards = args => {
   // The plugin receives the StartSession request before the service URL.
   const request = process.platform === 'linux'
-    ? args[4]
+    ? args[2] === 'StartSession' && args[4]
     : args.join(' ').match(/\sStartSession\s+(?:\S+\s+)?(\{.*\})\s+\S+$/)?.[1]
-  if (args[2] !== 'StartSession' || !request) return []
+  if (!request) return []
   try {
     const { DocumentName, Parameters } = JSON.parse(request)
     if (!/^AWS-StartPortForwardingSession(?:ToRemoteHost)?$/.test(DocumentName)) return []

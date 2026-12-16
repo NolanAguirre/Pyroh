@@ -1,3 +1,5 @@
+export { kanbanId, findKanbanIds, decodeKanbanId } from '../../../packages/prompt-triggers/index.js'
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const REFERENCE = /^chatgpt_([cm])_([0-9a-f]{32})$/
 

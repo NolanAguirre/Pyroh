@@ -7,6 +7,7 @@ const analyticsRoutes = require('./analyticsRoutes')
 const { startMaintenance } = require('./maintenance')
 const { UPLOAD_JSON_LIMIT } = require('../store/imageStore')
 const { refreshModels } = require('../agents/modelCatalog')
+const { startDiscovery } = require('../discovery')
 
 const createApp = () => {
   const app = express()
@@ -38,11 +39,13 @@ const start = async () => {
   const stopCouncil = require('../council').startLifecycle()
   const stopPluginRuntimes = require('../harness/pluginRuntime').startLifecycle()
   let stopMaintenance = () => {}
+  let stopDiscovery = () => {}
   const server = app.listen(config.port, config.host, (err) => {
     if (err) throw err
     process.stdout.write(`harness API listening on http://${config.host}:${config.port}\n`)
     process.stdout.write(`write-dir: ${config.writeDir}\n`)
     stopMaintenance = startMaintenance({ onReconciled: reconciled })
+    stopDiscovery = startDiscovery()
     // Serve cached models immediately; provider discovery must not keep the
     // proxy's upstream port closed while external CLIs or APIs respond.
     refreshModels().catch(err => {
@@ -50,6 +53,7 @@ const start = async () => {
     })
   })
   const stop = () => {
+    stopDiscovery()
     stopPluginRuntimes().catch(err => process.stderr.write(`Plugin runtime shutdown: ${err.message}\n`))
     stopCouncil()
     stopLifecycle().catch(err => process.stderr.write(`SSE lifecycle shutdown: ${err.message}\n`))
@@ -61,6 +65,7 @@ const start = async () => {
   process.once('SIGTERM', stop)
   process.once('exit', () => stopMaintenance())
   server.once('close', () => {
+    stopDiscovery()
     stopPluginRuntimes().catch(err => process.stderr.write(`Plugin runtime shutdown: ${err.message}\n`))
     stopCouncil()
     stopLifecycle().catch(err => process.stderr.write(`SSE lifecycle shutdown: ${err.message}\n`))

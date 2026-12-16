@@ -38,15 +38,26 @@ let uiSettingsSave = Promise.resolve()
 // Multi-machine: ids from a remote machine carry an `@<machine>` suffix and
 // their requests go through nginx at /m/<machine>/. No machines = local only.
 let machinesRequest = null
+let lastRoutes = null
 const loadMachines = () => {
   if (!machinesRequest) {
     const request = fetch(at(null, '/machines.json'), { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : {}))
-      .catch(() => ({}))
-      .then((data) => ({
-        self: data.self || null,
-        machines: Array.isArray(data.machines) ? data.machines : [],
-      }))
+      .then(json)
+      .then((data) => {
+        if (machinesRequest !== request) return loadMachines()
+        const routes = {
+          self: data.self || null,
+          machines: Array.isArray(data.machines) ? data.machines : [],
+        }
+        const changed = lastRoutes && JSON.stringify(lastRoutes) !== JSON.stringify(routes)
+        lastRoutes = routes
+        if (changed) window.dispatchEvent(new Event('pyroh:remotes-changed'))
+        return routes
+      })
+      .catch(() => {
+        if (!lastRoutes) lastRoutes = { self: null, machines: [] }
+        return lastRoutes
+      })
       .finally(() => {
         if (machinesRequest === request) machinesRequest = null
       })
@@ -132,8 +143,8 @@ const tagVisionMode = (run, machine) => (machine && run ? {
 } : run)
 
 // Runs `fn(machine)` on every machine; unreachable machines are skipped.
-const eachMachine = async (fn) => {
-  const { self, machines } = await loadMachines()
+const eachMachine = async (fn, routes) => {
+  const { self, machines } = routes || await loadMachines()
   const targets = self && machines.includes(self) ? machines : [null, ...machines]
   const results = await Promise.allSettled(targets.map(fn))
   const ok = results.filter((result) => result.status === 'fulfilled').map((result) => result.value)
@@ -305,6 +316,7 @@ const api = {
   setRemotes: async (config) => {
     const result = await send('PUT', at(null, '/api/remotes'), config).then(json)
     machinesRequest = null
+    lastRoutes = null
     window.dispatchEvent(new Event('pyroh:remotes-changed'))
     return result
   },
@@ -405,11 +417,15 @@ const api = {
   },
   listWorkDir: (path, machine = null) =>
     fetch(at(machine, `/api/workdir${path ? `?path=${encodeURIComponent(path)}` : ''}`)).then(json),
-  listWorkspaces: async () => {
+  listWorkspaces: async (snapshot) => {
+    const routes = snapshot || await loadMachines()
     const lists = await eachMachine(async (machine) => {
-      const { workspaces } = await fetch(at(machine, '/api/workspaces')).then(json)
+      const { workspaces } = await fetch(at(machine, '/api/workspaces'), {
+        cache: 'no-store',
+        signal: machine && machine !== routes.self ? AbortSignal.timeout(2000) : undefined,
+      }).then(json)
       return workspaces.map((workspace) => tagWorkspace(workspace, machine))
-    })
+    }, routes)
     return { workspaces: lists.flat() }
   },
   createWorkspace: ({ machine = null, ...payload }) =>

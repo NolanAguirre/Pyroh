@@ -1,4 +1,5 @@
 import { Children, useEffect, useMemo, useRef, useState } from 'react'
+import { kanbanId } from 'prompt-triggers'
 import { readRoute, routeUrl } from './navigation'
 import { BOARDS_QUERY, archiveCard, mutate, moveCard, moveColumn, moveTask, moveEpicRow, restoreCard, saveCard } from './api'
 import TaskComments from './TaskComments'
@@ -449,7 +450,8 @@ const BoardWorkspace = ({ devId, user, onSwitchUser, allBoards, openBlockers, sc
         : (await api.createSession({ workspaceId: owner.id })).session
       epicAttempt.current = { key, session }
       if (!(currentData.current.hierarchy.getChildren(card.id).length > 0)) return setError('This epic has no child tasks to prepare.')
-      const result = await api.run(session.id, { mode: mode.id, prompt: `Epic card ${card.id}: ${card.title}` })
+      const prompt = [`Epic card ${card.id}: ${card.title}`, kanbanId(card.id)].filter(Boolean).join('\n')
+      const result = await api.run(session.id, { mode: mode.id, prompt })
       epicAttempt.current = null
       const started = result?.session || session
       if (workspace && started.workspaceId === workspace.id) onCreated?.(started, { stay: true })

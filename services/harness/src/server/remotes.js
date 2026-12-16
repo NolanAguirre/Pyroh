@@ -1,16 +1,62 @@
 const fs = require('fs/promises')
+const { existsSync } = require('fs')
 const path = require('path')
 const { execFile } = require('child_process')
-const { promisify } = require('util')
+const { isDeepStrictEqual, promisify } = require('util')
 const { readSource, validate, renderConf, renderPublic } = require('../../../nginx/render-machines')
 const { readSection, updateSection } = require('../store/metadata')
 const fileLock = require('../store/fileLock')
+const { lanEnabled, validId } = require('../discovery/identity')
 
 const nginxDir = path.resolve(__dirname, '../../../nginx')
 const execute = promisify(execFile)
 let saving = false
 
-const read = () => readSection('remotes', { legacy: readSource })
+// Keep provenance in the private JSON. A hand-edited row stops belonging to
+// discovery as soon as either its name or its address changes.
+const snapshot = () => {
+  const raw = existsSync(path.join(nginxDir, 'machines.json'))
+    ? readSource()
+    : readSection('remotes', { legacy: readSource })
+  const config = validate(raw)
+  const managed = new Map()
+  for (const row of raw.discovered || []) {
+    const legacy = row?.source === 'forward' && /^legacy-[a-f0-9]{64}$/.test(row.id)
+    if (legacy || (validId(row?.id) && ['lan', 'forward'].includes(row.source))) managed.set(row.name, row)
+  }
+  const discovered = []
+  config.machines = config.machines.filter(({ name, host }) => {
+    const row = managed.get(name)
+    if (name === config.self || row?.host !== host) return true
+    discovered.push(row)
+    return false
+  })
+  return { config, discovered }
+}
+
+const read = () => snapshot().config
+const discovered = () => snapshot().discovered
+const settings = ({ config, discovered } = snapshot()) => ({
+  config, lanEnabled, discovered: discovered.map(({ name, host, source }) => ({ name, host, source })),
+})
+
+const merge = (manual, peers) => {
+  const names = new Set(manual.machines.map(row => row.name))
+  const hosts = new Set(manual.machines.map(row => row.host.toLowerCase()))
+  const machines = [...manual.machines]
+  const discovered = []
+  for (const peer of peers) {
+    const { name, host } = peer
+    if (names.has(name) || hosts.has(host.toLowerCase())) continue
+    names.add(name)
+    hosts.add(host.toLowerCase())
+    machines.push({ name, host })
+    discovered.push(peer)
+  }
+  const config = validate({ ...manual, machines })
+  if (discovered.length) config.discovered = discovered
+  return config
+}
 
 const replace = async (name, content) => {
   const destination = path.join(nginxDir, name)
@@ -41,15 +87,8 @@ const nginxRunning = async () => {
   }
 }
 
-const save = async (body) => {
+const apply = async (manual, peers) => {
   if (saving) throw Object.assign(new Error('A remote config save is already in progress'), { status: 409 })
-  let config
-  try {
-    config = validate(body)
-  } catch (err) {
-    err.status = 400
-    throw err
-  }
   saving = true
   const previous = new Map()
   let lock
@@ -62,8 +101,12 @@ const save = async (body) => {
       if (err.code === 'LOCK_BUSY') err.status = 409
       throw err
     }
-    // Migrate before changing derived files and reject unreadable metadata up front.
-    read()
+    const current = snapshot()
+    const editable = manual || current.config
+    const config = merge(editable, peers || current.discovered)
+    const next = config.discovered || []
+    if (!manual && isDeepStrictEqual(next, current.discovered)) return
+    readSection('remotes', { legacy: readSource })
     const files = {
       'machines.json': `${JSON.stringify(config, null, 2)}\n`,
       'machines.conf': renderConf(config),
@@ -87,7 +130,7 @@ const save = async (body) => {
       }
       // Keep the metadata lock short: nginx work must not block other settings.
       updateSection('remotes', () => config, { legacy: readSource })
-      return { config, applied: running }
+      return { ...settings({ config: editable, discovered: next }), applied: running }
     } catch (err) {
       const failures = []
       for (const [name, content] of previous) {
@@ -114,6 +157,23 @@ const save = async (body) => {
   }
 }
 
+const save = async body => {
+  let config
+  try {
+    config = validate(body)
+  } catch (err) {
+    err.status = 400
+    throw err
+  }
+  return apply(config)
+}
+
+const syncDiscovered = async peers => {
+  const current = snapshot()
+  const next = merge(current.config, peers)
+  if (!isDeepStrictEqual(next.discovered || [], current.discovered)) await apply(null, peers)
+}
+
 // Separate opt-in administrative hooks: legacy nginx remotes never establish
 // peer trust, copy credentials into machines.public.json, or export a cwd.
 const peerIdentity = options => require('../distributed/identity').createIdentityService(options)
@@ -137,6 +197,6 @@ const revokeOwnershipSigningKey = (request, options) => peerIdentity(options).re
 const configureOwnershipHandoff = (request, options) => peerIdentity(options).setOwnershipHandoffGrant(request)
 const revokeOwnershipHandoffGrant = (grantId, options) => peerIdentity(options).revokeOwnershipHandoffGrant(grantId)
 
-module.exports = { read, save, readPeers, enrollPeer, rotatePeerCredential, revokePeer, setPeerCredential,
+module.exports = { read, save, settings, discovered, syncDiscovered, readPeers, enrollPeer, rotatePeerCredential, revokePeer, setPeerCredential,
   exportWorkspace, configureTarget, resolvePeerTarget, enrollOwnershipSigningKey, rotateOwnershipSigningKey,
   revokeOwnershipSigningKey, configureOwnershipHandoff, revokeOwnershipHandoffGrant }

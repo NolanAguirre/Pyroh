@@ -8,6 +8,7 @@ import { bootstrapServices } from './triggers/bootstrapServices.js'
 import { javascriptConventions } from './triggers/javascriptConventions.js'
 import { newWorkspace } from './triggers/newWorkspace.js'
 import { kanbanReferences } from './triggers/kanbanReferences.js'
+import { kanbanIds } from './triggers/kanbanIds.js'
 
 // Keep command matching and help text together as the command list grows.
 export const INPUT_COMMANDS = [
@@ -65,7 +66,7 @@ export const parseInputCommand = (text) => {
 // scope: 'message' applies to every user message (prompts, follow-ups,
 // queued messages, steers, answers); 'first' only to the first prompt sent
 // to a new agent or subagent.
-export const TRIGGERS = [devIds, devIdPaths, sessionIdPaths, kanbanReferences, makefileRules, makefileConventions, toolkitTerminology, bootstrapServices, newWorkspace]
+export const TRIGGERS = [devIds, devIdPaths, sessionIdPaths, kanbanIds, kanbanReferences, makefileRules, makefileConventions, toolkitTerminology, bootstrapServices, newWorkspace]
 
 export const inScope = (trigger, { first = true } = {}) => first || trigger.scope !== 'first'
 
@@ -109,3 +110,4 @@ export const hasTrigger = (text, id, options) => findTriggers(text, options).som
 
 export { matchMcpKeywords } from './mcp.js'
 export { findKanbanReferences, kanbanReferenceNumber } from './triggers/kanbanReferences.js'
+export { kanbanId, decodeKanbanId, findKanbanIds, epicHeader } from './triggers/kanbanIds.js'

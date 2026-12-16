@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path'
 const HOST = process.env.HOST || 'localhost'
 const PORT = Number(process.env.PORT || 6014)
 const DATABASE_URL = process.env.DATABASE_URL
+const HARNESS_PUBLIC_URL = (process.env.HARNESS_PUBLIC_URL || '').trim().replace(/\/+$/, '') || 'http://localhost:6060'
 const HARNESS_WRITE_DIR = process.env.HARNESS_WRITE_DIR || '~/.harness'
 const CHATGPT_CALLBACK_PORT = Number(process.env.CHATGPT_CALLBACK_PORT || 6018)
 const CHATGPT_STATE_DIR = process.env.CHATGPT_STATE_DIR || join(homedir(), '.local', 'state', 'harness', 'chatgpt')
@@ -32,6 +33,7 @@ export const config = {
   host: HOST,
   port: PORT,
   databaseUrl: DATABASE_URL,
+  publicUrl: HARNESS_PUBLIC_URL,
   writeDir: resolve(process.cwd(), expandHome(HARNESS_WRITE_DIR)),
   callbackPort: CHATGPT_CALLBACK_PORT,
   redirectUri: `http://127.0.0.1:${CHATGPT_CALLBACK_PORT}/auth/callback`,
