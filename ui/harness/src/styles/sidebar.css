@@ -93,6 +93,7 @@
 
 .sidebar__more-menu-search {
   width: 100%;
+  margin-bottom: 1.25rem;
 }
 
 .sidebar__more-menu-search .form-search {
@@ -106,7 +107,7 @@
   align-items: stretch;
 }
 
-.sidebar__more-menu .button {
+.sidebar__more-menu-grid .button {
   width: 100%;
   height: auto;
   min-height: 4.5rem;
@@ -118,19 +119,19 @@
   border-radius: 0.625rem;
 }
 
-.sidebar__more-menu .button:hover:not(:disabled) {
+.sidebar__more-menu-grid .button:hover:not(:disabled) {
   background: var(--bg);
   border-color: var(--accent);
 }
 
-.sidebar__more-menu .button__label {
+.sidebar__more-menu-grid .button__label {
   display: flex;
   align-items: flex-start;
   gap: 0.75rem;
   width: 100%;
 }
 
-.sidebar__more-menu .button__label > svg {
+.sidebar__more-menu-grid .button__label > svg {
   width: 1.125rem;
   height: 1.125rem;
   flex-shrink: 0;
@@ -158,6 +159,49 @@
   line-height: 1.35;
   color: var(--text-dim);
   white-space: normal;
+}
+
+.spellcheck-dictionary {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.spellcheck-dictionary__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.spellcheck-dictionary__row .form__input {
+  min-width: 0;
+}
+
+.spellcheck-dictionary__row .button {
+  flex-shrink: 0;
+}
+
+.spellcheck-dictionary__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: min(24rem, 40dvh);
+  overflow-y: auto;
+  background: var(--bg-elev);
+  border: 0.0625rem solid var(--border);
+  border-radius: 0.625rem;
+}
+
+.spellcheck-dictionary__list .spellcheck-dictionary__row {
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+  color: var(--text);
+}
+
+.spellcheck-dictionary__list .spellcheck-dictionary__row + .spellcheck-dictionary__row {
+  border-top: 0.0625rem solid var(--border);
 }
 
 .sidebar__workspace {
