@@ -47,6 +47,7 @@
 
 .jobs-nav__filter-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   border-bottom: 1px solid var(--border);
   padding: 4px 8px;

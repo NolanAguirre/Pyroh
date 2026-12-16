@@ -1,4 +1,8 @@
 /* App Shell Layout */
+html:has(.app) {
+  overflow: hidden;
+}
+
 .app__alerts,
 .completion-delivery {
   flex: none;
@@ -232,7 +236,7 @@
   color: var(--accent);
 }
 
-@container (min-height: 52rem) and (min-width: 32rem) {
+@container (min-height: 56rem) and (min-width: 32rem) {
   .app__placeholder-content {
     padding-block: 1.5rem;
     gap: 1rem;
