@@ -21,11 +21,7 @@
 
 .session-row--summarizer {
   --session-role-color: #14b8a6;
-}
-
-.session-row--council-member,
-.session-row--summarizer {
-  border-left: 0.1875rem solid var(--session-role-color);
+  border-left: 0.1875rem solid var(--session-role-color)
 }
 
 .session-row--council-member .session-row__name,

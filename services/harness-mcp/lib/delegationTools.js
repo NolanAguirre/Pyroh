@@ -10,12 +10,27 @@ const tools = [
       retryKey: { type: 'string', minLength: 1, maxLength: 256, description: 'Stable key for this preparation. Reuse only for the same request.' },
     }, required: ['command', 'retryKey'], additionalProperties: false,
   } },
-  { name: 'spawn', description: 'Start a batch of agents, each with a bounded task, context, scope, expected output, and stopping point. Supply an agents array even for one agent. When the user asks to create a new top-level agent, set topLevel to true and omit returnMode. This starts independent chats in the current workspace with no parent or automatic delivery. For ordinary children, choose returnMode for the whole batch. Results (default) returns child results, completion resumes with one short notice without child responses, and silent never resumes. Delivery waits until every member is terminal, including failed, cancelled, and dontReturn members. Other batches do not delay it. Assign separate files for parallel edits. Provider is chosen from the model unless given. Mode defaults to the caller. At most four active agents per caller. The harness enforces depth limits. Retry with the complete batch and all arguments unchanged. Returns batchId, returnMode, and agents in request order. Continue independent work or end your turn. Results and completion modes resume you automatically.', inputSchema: {
+  { name: 'workspace_list', description: 'List existing local Harness workspaces for top-level spawn. Returns items with id, name and cwd. Pass the numeric next value as offset until next is null. The default limit is 50 and the maximum is 100.', inputSchema: {
     type: 'object', properties: {
-      topLevel: { type: 'boolean', description: 'Set true only when the user asks to create a new top-level agent. Starts each agent as an independent chat in this workspace. Omit returnMode or use silent. Returns launch links only, with no parent reporting, status, wait or stop.' },
+      limit: { type: 'integer', minimum: 1, maximum: 100, default: 50 },
+      offset: { type: 'integer', minimum: 0, default: 0 },
+    }, additionalProperties: false,
+  }, outputSchema: {
+    type: 'object', properties: {
+      items: { type: 'array', items: {
+        type: 'object', properties: { id: { type: 'string' }, name: { type: 'string' }, cwd: { type: 'string' } },
+        required: ['id', 'name', 'cwd'], additionalProperties: false,
+      } },
+      next: { type: ['integer', 'null'], minimum: 0 },
+    }, required: ['items', 'next'], additionalProperties: false,
+  } },
+  { name: 'spawn', description: 'Start a batch of agents, each with a bounded task, context, scope, expected output, and stopping point. Supply an agents array even for one agent. When the user asks to create a new top-level agent, set topLevel to true and omit returnMode. Each independent chat can use a different workspaceId from workspace_list. Omit workspaceId to stay in the current workspace. For ordinary children, omit workspaceId and choose returnMode for the whole batch. Results (default) returns child results, completion resumes with one short notice without child responses, and silent never resumes. Delivery waits until every member is terminal, including failed, cancelled, and dontReturn members. Other batches do not delay it. Assign separate files for parallel edits. Provider is chosen from the model unless given. Mode defaults to the caller. At most four active agents per caller. The harness enforces depth limits. Retry with the complete batch and all arguments unchanged. Returns batchId, returnMode, and agents in request order. Continue independent work or end your turn. Results and completion modes resume you automatically.', inputSchema: {
+    type: 'object', properties: {
+      topLevel: { type: 'boolean', description: 'Set true only when the user asks to create a new top-level agent. Starts each agent as an independent chat in its selected workspace. Omit returnMode or use silent. Returns launch links only, with no parent reporting, status, wait or stop.' },
       returnMode: { type: 'string', enum: ['results', 'completion', 'silent'], description: 'Child batch delivery mode, default results. completion sends one concise notice after all members finish, including minimal failure/cancel status, without child responses. silent suppresses automatic delivery. Completion and silent modes override per-agent dontReturn. Ordinary children remain linked in all modes.' },
       agents: { type: 'array', minItems: 1, maxItems: 4, items: {
     type: 'object', properties: { task: { type: 'string', minLength: 1 }, retryKey: { type: 'string', minLength: 1, maxLength: 256, description: 'Stable task key, unique within this batch. Reuse only when retrying the same complete batch.' },
+      workspaceId: { type: 'string', minLength: 1, description: 'Only allowed when topLevel is true. Use an existing workspace id from workspace_list or omit for the current workspace.' },
       dontReturn: { type: 'boolean', description: 'Legacy per-agent suppression, default false. In results mode, true omits this child output; all members still count toward batch completion. Ignored in completion and silent modes. Prefer batch returnMode for delivery choice; status/wait remain available.' },
       model: { type: 'string', description: 'Default inherit preserves parent provider, model, and settings. Use grok-4.7 only for fact-finding; inherit for all judgment and implementation, including read-only review. Omit when provider is given to use that provider default.' },
       provider: { type: 'string', enum: ['claude', 'codex', 'cursor', 'grok'], description: 'Optional. Without model, uses the provider default model. claude or codex defaults are also suitable for judgment and implementation, for example when inherit fails.' }, mode: { type: 'string', enum: ['agent', 'plan', 'ask'] } },

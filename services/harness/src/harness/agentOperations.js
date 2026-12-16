@@ -13,6 +13,7 @@ const { invalid } = require('../registry/mcpValidation')
 
 const delegationHandlers = {
   terminal_prepare: (context, args) => terminalPreparation.prepare(context, args),
+  workspace_list: (context, args) => delegation.workspaceList(context, args),
   spawn: (context, args) => delegation.spawn(context, args),
   status: (context, args) => delegation.status(context, args),
   wait: (context, args) => delegation.wait(context, args),
@@ -80,7 +81,8 @@ const availableOperations = context => {
   const kanbanNames = Object.keys(kanbanHandlers)
   const session = sessionStore.loadSession(context.sessionId, config.writeDir)
   const delegationNames = context.delegationAllowed === false ? [] : Object.keys(delegationHandlers)
-    .filter(name => name !== 'spawn' || delegation.canSpawn(session))
+    .filter(name => name === 'workspace_list' ? delegation.canSelectWorkspace(session)
+      : name !== 'spawn' || delegation.canSpawn(session))
   const operations = context.toolScope === 'kanban' ? kanbanNames.filter(name => agentScope.available(name))
     : [...delegationNames, ...Object.keys(notesHandlers), ...kanbanNames,
     ...(registryOperations.available(context) ? Object.keys(registryHandlers) : [])]

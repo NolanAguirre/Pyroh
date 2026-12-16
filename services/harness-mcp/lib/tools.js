@@ -7,7 +7,7 @@ const vision = require('./visionTools')
 const { validateArguments } = require('./arguments')
 
 const agentTools = [...delegation.tools, ...notes.tools, ...kanban.tools, ...registry.tools]
-const structuredTools = new Set(['terminal_prepare', 'mcp_list', 'mcp_include', 'workspace_create'])
+const structuredTools = new Set(['terminal_prepare', 'mcp_list', 'mcp_include', 'workspace_create', 'workspace_list'])
 
 const availableTools = (scope, context) => {
   if (scope === 'vision') return vision.availableTools(context)
@@ -26,6 +26,9 @@ const callTool = async (backend, token, scope, context, name, args) => {
   const tool = availableTools(scope, context).find(item => item.name === name)
   if (!tool) throw new Error('Unknown or unavailable tool')
   validateArguments(tool.inputSchema, args)
+  if (name === 'spawn' && args.topLevel !== true && args.agents.some(agent => Object.hasOwn(agent, 'workspaceId'))) {
+    throw new Error('agents[].workspaceId requires topLevel to be true')
+  }
   const request = input => backend.request(token, scope, name, input)
   const result = name === 'kanban_create_item' ? await kanban.createItems(args, request) : await request(args)
   return { ...(scope === 'vision' || structuredTools.has(name) ? { structuredContent: result } : {}),

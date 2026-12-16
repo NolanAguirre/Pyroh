@@ -47,7 +47,7 @@ const createDriver = ({ tools = {}, grok = {}, bin = config.grokBin } = {}) => {
     if (!harnessMcp.length) return false
     const name = call.rawInput?.name
     if (harnessMcp.some(server => server.name === 'harness_agents') &&
-      ['spawn', 'status', 'wait', 'stop', 'terminal_prepare'].some(tool => name === `mcp__harness_agents__${tool}` || name === `harness_agents/${tool}`)) return true
+      ['workspace_list', 'spawn', 'status', 'wait', 'stop', 'terminal_prepare'].some(tool => name === `mcp__harness_agents__${tool}` || name === `harness_agents/${tool}`)) return true
     const text = JSON.stringify([call.title, call.kind, name, call._meta])
     return [...harnessMcp.map((server) => server.name), ...HARNESS_MCP_TOOLS].some((name) => text.includes(name))
   }
