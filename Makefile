@@ -438,8 +438,12 @@ services.voice.help: ## Show voice service commands
 infrastructure.voice.reload: ## Reload nginx with voice routing
 	$(MAKE) -C infrastructure/voice reload
 
-infrastructure.voice.open-http: override export URL := $(value URL)
-infrastructure.voice.open-http: override export CHROME_BIN := $(value CHROME_BIN)
+ifneq ($(filter infrastructure.voice.open-http,$(MAKECMDGOALS)),)
+override URL := $(value URL)
+override CHROME_BIN := $(value CHROME_BIN)
+export URL CHROME_BIN
+endif
+
 infrastructure.voice.open-http: ## Open HTTP voice in a dedicated client browser profile
 	$(MAKE) -C infrastructure/voice open-http
 

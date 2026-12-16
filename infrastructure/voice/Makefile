@@ -34,8 +34,12 @@ help:
 reload:
 	$(MAKE) -C ../../services/nginx reload
 
-open-http: override export URL := $(value URL)
-open-http: override export CHROME_BIN := $(value CHROME_BIN)
+ifneq ($(filter open-http,$(MAKECMDGOALS)),)
+override URL := $(value URL)
+override CHROME_BIN := $(value CHROME_BIN)
+export URL CHROME_BIN
+endif
+
 open-http:
 	@./scripts/open-http "$$URL"
 
