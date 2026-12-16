@@ -48,11 +48,38 @@ test('standalone microphone connects to its opener with fake audio', async ({ pa
   await popup.close()
 })
 
+const openSidebarButton = async (page, openScreen, name) => {
+  await openScreen()
+  await page.getByRole('button', { name, exact: true }).click()
+}
+
+test('Notepad opens the selected note in the editor', async ({ page, openScreen }) => {
+  await openSidebarButton(page, openScreen, 'Notepad')
+  const files = page.getByRole('tablist', { name: 'Note files' })
+  await expect(files.getByRole('tab', { name: 'notes.md', selected: true })).toBeVisible()
+  const editor = page.getByRole('tabpanel', { name: 'notes.md' }).getByRole('textbox')
+  await expect(editor).toBeVisible()
+  await expect(editor).toBeEditable()
+})
+
+test('Briefing opens with no unread task updates', async ({ page, openScreen }) => {
+  await openSidebarButton(page, openScreen, 'Briefing')
+  const briefing = page.getByRole('dialog', { name: 'Briefing', exact: true })
+  await expect(briefing.getByText('Requested task updates · 0 unread briefs')).toBeVisible()
+  await expect(briefing.getByText('No unread briefs.')).toBeVisible()
+})
+
+test('New session opens the form with workspace defaults', async ({ page, openScreen }) => {
+  await openSidebarButton(page, openScreen, 'New session')
+  await expect(page.getByRole('heading', { name: 'New Session', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Smoke Model', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Create Session', exact: true })).toBeEnabled()
+})
+
 test('Dictate opens the note editor and empty notes from the sidebar', async ({ page, openScreen }) => {
   await mockGet(page, 'dictation', { revision: 0, notes: [], summary: null })
   await mockGet(page, 'voice/config', { localRecorder: false })
-  await openScreen()
-  await page.getByRole('button', { name: 'Dictate', exact: true }).click()
+  await openSidebarButton(page, openScreen, 'Dictate')
   const modes = page.getByRole('navigation', { name: 'Speech window mode' })
   await expect(modes.getByRole('button', { name: 'Dictate' })).toHaveAttribute('aria-pressed', 'true')
   const notes = page.getByRole('region', { name: 'Dictate', exact: true })
@@ -61,8 +88,7 @@ test('Dictate opens the note editor and empty notes from the sidebar', async ({ 
 })
 
 const openMenuItem = async (page, openScreen, name, role = 'button') => {
-  await openScreen()
-  await page.getByRole('button', { name: 'More', exact: true }).click()
+  await openSidebarButton(page, openScreen, 'More')
   await page.getByRole(role, { name, exact: true }).click()
 }
 

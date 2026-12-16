@@ -34,7 +34,7 @@ const board = {
   boardColumnsByBoardId: { nodes: [column] },
 }
 
-const openKanban = async (page, openScreen, params = {}) => {
+const mockKanban = async page => {
   await page.route('**/kanban-api/graphql', route => {
     const request = route.request()
     if (request.method() !== 'POST') return route.fallback()
@@ -43,6 +43,9 @@ const openKanban = async (page, openScreen, params = {}) => {
     if (/\bsignIn\s*\(/.test(query) && variables?.input?.userName === user.name) {
       return route.fulfill({ json: { data: { signIn: { user } } } })
     }
+    if (/\bgetOrCreateBoard\s*\(/.test(query) && variables?.input?.externalKey === board.externalId) {
+      return route.fulfill({ json: { data: { getOrCreateBoard: { board } } } })
+    }
     if (/\bquery\s+Boards\b/.test(query)) {
       return route.fulfill({
         json: { data: { allBoards: { nodes: [board] }, openBlockers: { nodes: [] } } },
@@ -50,12 +53,31 @@ const openKanban = async (page, openScreen, params = {}) => {
     }
     return route.fallback()
   })
+}
 
-  await openScreen('kanban', params)
-  const kanban = page.getByRole('region', { name: 'Kanban', exact: true })
+const signIn = async kanban => {
   await kanban.getByRole('textbox', { name: 'Your name' }).fill(user.name)
   await kanban.getByRole('button', { name: 'Continue', exact: true }).click()
 }
+
+const openKanban = async (page, openScreen, params = {}) => {
+  await mockKanban(page)
+  await openScreen('kanban', params)
+  await signIn(page.getByRole('region', { name: 'Kanban', exact: true }))
+}
+
+test('sidebar Kanban opens the workspace board in a dialog', async ({ page, openScreen }) => {
+  await mockKanban(page)
+  await openScreen()
+  await page.getByRole('button', { name: 'Kanban', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Workspace Kanban', exact: true })
+  await signIn(dialog)
+
+  await expect(dialog.getByRole('heading', { name: 'Smoke Workspace', exact: true })).toBeVisible()
+  await expect(dialog.getByRole('link', { name: `Open ${board.title} full page` })).toBeVisible()
+  const table = dialog.getByRole('table', { name: `${board.title}: epics and tasks by status` })
+  await expect(table.getByText(card.title, { exact: true })).toBeVisible()
+})
 
 test('full-page Kanban shows the selected board and its task', async ({ page, openScreen }) => {
   await openKanban(page, openScreen)
