@@ -1,20 +1,23 @@
-export const splitId = (value) => {
-  if (typeof value !== 'string') return { id: value, machine: null }
-  const at = value.lastIndexOf('@')
-  if (at < 0) return { id: value, machine: null }
-  const machine = value.slice(at + 1)
+// Keep the machine name in UI IDs. Only nginx needs its current host and port.
+export const splitId = value => {
+  const separator = typeof value === 'string' ? value.lastIndexOf('@') : -1
+  if (separator < 0) return { id: value, machine: null }
+  const machine = value.slice(separator + 1)
   if (!/^[a-z0-9_-]+$/.test(machine)) throw new Error('Invalid machine route')
-  return { id: value.slice(0, at), machine }
+  return { id: value.slice(0, separator), machine }
 }
 
 export const tagId = (id, machine) => {
-  if (!machine || !id || typeof id !== 'string') return id
-  if (splitId(id).machine) return id
+  if (!machine || !id || typeof id !== 'string' || splitId(id).machine) return id
   return `${id}@${machine}`
 }
 
-// Vite's base, so the app also works behind a path prefix such as /harness/.
-// The shared speech window also runs under Chat's Vite base.
-export const base = import.meta.env.BASE_URL === '/chat/' ? '/harness' : import.meta.env.BASE_URL.replace(/\/$/, '')
+// Chat and Analytics share Harness's nginx routes even under their own Vite bases.
+const appBase = import.meta.env.BASE_URL.replace(/\/$/, '')
+export const base = ['/chat', '/analytics'].includes(appBase) ? '/harness' : appBase
 
-export const at = (machine, path) => `${base}${machine ? `/m/${encodeURIComponent(machine)}` : ''}${path}`
+export const at = (machine, path) => {
+  if (!machine) return `${base}${path}`
+  if (!/^[a-z0-9_-]+$/.test(machine)) throw new Error('Invalid machine route')
+  return `${base}/m/${encodeURIComponent(machine)}${path}`
+}

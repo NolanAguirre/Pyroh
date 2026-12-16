@@ -7,6 +7,7 @@ const byFavoriteThenName = (a, b) => Number(Boolean(b.favorite)) - Number(Boolea
 const useWorkspaces = () => {
   const [workspaces, setWorkspaces] = useState([])
   const [workspacesLoaded, setWorkspacesLoaded] = useState(false)
+  const [available, setAvailable] = useState([])
   const [routesReady, setRoutesReady] = useState(false)
   const [self, setSelf] = useState(null)
   const revision = useRef(0)
@@ -21,8 +22,9 @@ const useWorkspaces = () => {
       machines.current = routes.machines
       setSelf(routes.self)
       setRoutesReady(true)
-      const { workspaces: list } = await api.listWorkspaces(routes)
+      const { workspaces: list, available } = await api.listWorkspaces(routes)
       if (current !== revision.current) return
+      setAvailable(available)
       setWorkspaces(list.filter((item) => !item.deleted).sort(byFavoriteThenName))
     } catch {
       // Keep the last list until the next refresh.
@@ -59,7 +61,7 @@ const useWorkspaces = () => {
     setWorkspaces((prev) => prev.filter((item) => item.id !== id))
   }
 
-  return { workspaces, workspacesLoaded, self, routesReady, putWorkspace, deleteWorkspace }
+  return { workspaces, workspacesLoaded, available, self, routesReady, putWorkspace, deleteWorkspace }
 }
 
 export default useWorkspaces

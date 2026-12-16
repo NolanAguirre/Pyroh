@@ -164,7 +164,7 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
     go(id, null, nextTerm === undefined ? {} : { replace: true, term: nextTerm })
   }, [go])
 
-  const { workspaces, workspacesLoaded, putWorkspace, deleteWorkspace } = catalog
+  const { workspaces, workspacesLoaded, available, putWorkspace, deleteWorkspace } = catalog
 
   const { toolSettings, transcriptFontSize, changeTranscriptFontSize, maxSubagentDepth, changeMaxSubagentDepth, ttsSpeed, changeTtsSpeed, ttsMode, changeTtsMode, ttsVoice, ttsSpeakerId, changeTtsSelection, ttsSelectionSaving, audioAutoSubmit, changeAudioAutoSubmit, audioAutoSubmitSaving, settingsError } = useTranscriptFontSize()
   const hotkeySettings = useHotkeys()
@@ -198,11 +198,14 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
     if (!workspacesLoaded) return
     if (activeWorkspaceId && workspaces.some((item) => item.id === activeWorkspaceId)) return
     // An absent remote may just be offline. Never silently move its work to another machine.
-    if (activeWorkspaceId && api.machine) return
-    const next = workspaces[0]?.id || null
+    if (activeWorkspaceId && api.machine && !available.includes(api.machine)) return
+    const next = activeWorkspaceId && api.machine
+      ? workspaces.find(item => item.machine === api.machine)?.id
+      : workspaces[0]?.id || null
+    if (next === undefined) return
     if (next === activeWorkspaceId) return
     go(next, null, { replace: true })
-  }, [workspacesLoaded, workspaces, activeWorkspaceId, go, api])
+  }, [workspacesLoaded, workspaces, available, activeWorkspaceId, go, api])
 
   useEffect(() => {
     if (!activeId || sessionsReadyFor !== activeWorkspaceId) return

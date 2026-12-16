@@ -108,7 +108,7 @@ const SessionCommandPage = ({ embedded = false, workspaceId, machine, onNavigate
           event.preventDefault()
           onNavigate(command.sessionUrl)
         } : undefined}>Open Harness to review</a>}
-        {!embedded && <a href="/chat/chat">Open Chat</a>}
+        {!embedded && <a href={machine ? `/chat/chat?${new URLSearchParams({ workspace: workspaceId })}` : '/chat/chat'}>Open Chat</a>}
       </form>
     </Container>
   )

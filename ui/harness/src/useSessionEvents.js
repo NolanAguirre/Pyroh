@@ -1,9 +1,11 @@
+import { useRouteRevision } from './common/workspaceApi'
 import { useEffect, useRef, useState } from 'react'
 import api from './api'
 
 // Subscribe to a session's SSE stream. Returns the accumulated transcript
 // events, the live session record, its runs, and pending questions.
 const useSessionEvents = (sessionId) => {
+  const revision = useRouteRevision(sessionId)
   const [events, setEvents] = useState([])
   const [session, setSession] = useState(null)
   const [runs, setRuns] = useState([])
@@ -98,7 +100,7 @@ const useSessionEvents = (sessionId) => {
       source.close()
       sourceRef.current = null
     }
-  }, [sessionId])
+  }, [sessionId, revision])
 
   const pendingQuestions = questions.filter((q) => q.status === 'pending')
 

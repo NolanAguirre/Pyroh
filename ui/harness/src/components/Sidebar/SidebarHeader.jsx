@@ -1,3 +1,5 @@
+import { useWorkspaceId } from '../../common/workspaceApi'
+import { splitId } from '../../common/serviceRoutes'
 import { Popup, Button, DevScope } from 'component-library'
 import NewSessionForm from '../NewSessionForm'
 import NewWorkspaceForm from '../NewWorkspaceForm'
@@ -239,6 +241,8 @@ const SidebarHeader = ({
   onOpenBriefing,
   onOpenRecording,
 }) => {
+  const workspaceId = useWorkspaceId()
+  const chatUrl = splitId(workspaceId).machine ? `/chat/chat?${new URLSearchParams({ workspace: workspaceId })}` : '/chat/chat'
   return (
   <DevScope id="t8w3n6p">
     <div className="sidebar__header">
@@ -250,7 +254,7 @@ const SidebarHeader = ({
           <Icon d="M2 2h12v12H2zM4.5 4.5h7M4.5 7h7M4.5 9.5h3M4.5 12h5" />
         </Button>
         <DevScope id="c9h2p4m">
-          <a className="button button--secondary button--sm" href="/chat/chat" target="_blank" rel="noopener noreferrer" title="Chat" aria-label="Chat">
+          <a className="button button--secondary button--sm" href={chatUrl} target="_blank" rel="noopener noreferrer" title="Chat" aria-label="Chat">
             <span className="button__label"><Icon d={ICONS.chat} /></span>
           </a>
         </DevScope>

@@ -1,3 +1,4 @@
+import { useRouteRevision } from '../../common/workspaceApi'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import api from '../../api'
 import { createCommandOutput } from './commandOutput'
@@ -10,6 +11,7 @@ const MAX_DELAY = 10000
 const backoff = (attempt) => Math.min(MIN_DELAY * 2 ** attempt, MAX_DELAY)
 
 const useTerminalSocket = (id, termRef, onName, onCommandOutput) => {
+  const revision = useRouteRevision(id)
   const [status, setStatus] = useState({ connected: false, exited: false, exitCode: null })
   const socketRef = useRef(null)
   const outputRef = useRef(null)
@@ -90,7 +92,7 @@ const useTerminalSocket = (id, termRef, onName, onCommandOutput) => {
       socketRef.current = null
       socket?.close()
     }
-  }, [id, termRef, onCommandOutput])
+  }, [id, termRef, onCommandOutput, revision])
 
   const input = useCallback((data) => {
     outputRef.current?.input(data)

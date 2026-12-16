@@ -1,3 +1,4 @@
+import { useCallback } from 'react'
 import { useAudioDictation } from 'component-library'
 import createChatApi from './chatApi.js'
 import { matchSpeechCommand } from './speechCommands.js'
@@ -5,12 +6,13 @@ import { matchSpeechCommand } from './speechCommands.js'
 const api = createChatApi()
 
 const useDictation = ({ sessionId, mode, onProgress, onFinal, deferRewrite = false, client = api }) => {
+  const rewriteTranscript = useCallback((text, options) => matchSpeechCommand(text)
+    ? Promise.resolve({ text }) : client.rewriteTranscript(text, options), [client])
   return useAudioDictation({
     scopeKey: sessionId,
     contextKey: mode,
     transcribeAudio: client.transcribeAudio,
-    rewriteTranscript: deferRewrite ? undefined : (text, options) => matchSpeechCommand(text)
-      ? Promise.resolve({ text }) : client.rewriteTranscript(text, options),
+    rewriteTranscript: deferRewrite ? undefined : rewriteTranscript,
     onProgress,
     onFinal,
   })

@@ -41,10 +41,12 @@ let lastRoutes = null
 const loadMachines = () => {
   if (!machinesRequest) {
     const request = fetch(at(null, '/machines.json'), { cache: 'no-store' })
-      .then(json)
-      .then((data) => {
+      .then(async response => {
+        const data = await json(response)
         if (machinesRequest !== request) return loadMachines()
         const routes = {
+          // The public list omits hosts. A replacement can change only the address.
+          revision: response.headers.get('etag') || response.headers.get('last-modified'),
           self: data.self || null,
           machines: Array.isArray(data.machines) ? data.machines : [],
         }
@@ -221,6 +223,11 @@ const getUiSettings = async (scope, { signal } = {}) => {
 
 const createApi = scope => ({
   machine: scope,
+  subscribeRoute: (id, listener) => {
+    if (!splitId(id).machine) return () => {}
+    window.addEventListener('pyroh:remotes-changed', listener)
+    return () => window.removeEventListener('pyroh:remotes-changed', listener)
+  },
   tag: id => tagId(id, scope),
   serviceUrl: path => at(scope, path),
   forWorkspace: id => apiFor(id),
@@ -421,9 +428,9 @@ const createApi = scope => ({
         cache: 'no-store',
         signal: machine && machine !== routes.self ? AbortSignal.timeout(2000) : undefined,
       }).then(json)
-      return workspaces.map((workspace) => tagWorkspace(workspace, machine))
+      return { machine, workspaces: workspaces.map(workspace => tagWorkspace(workspace, machine)) }
     }, routes)
-    return { workspaces: lists.flat() }
+    return { workspaces: lists.flatMap(list => list.workspaces), available: lists.map(list => list.machine) }
   },
   createWorkspace: ({ machine = null, ...payload }) =>
     post(at(machine, '/api/workspaces'), payload)

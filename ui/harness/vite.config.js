@@ -5,6 +5,7 @@ import { defineConfig, searchForWorkspaceRoot } from 'vite'
 
 const HOST = process.env.HOST || '0.0.0.0'
 const PORT = Number(process.env.PORT || 6001)
+const HARNESS_PUBLIC_URL = process.env.HARNESS_PUBLIC_URL || 'http://127.0.0.1:6060'
 const KANBAN_API_URL = process.env.KANBAN_API_URL || 'http://127.0.0.1:6011'
 
 const libRoot = realpathSync(fileURLToPath(new URL('../../component-library', import.meta.url)))
@@ -14,6 +15,11 @@ const kanbanProxy = {
   changeOrigin: true,
   xfwd: true,
   rewrite: (path) => path.replace(/^\/harness\/kanban-api(?=\/|$)/, ''),
+}
+
+const proxy = {
+  '/harness/kanban-api/': kanbanProxy,
+  '^/harness/(?:m/|api/|machines\\.json$)': { target: HARNESS_PUBLIC_URL, ws: true, changeOrigin: true },
 }
 
 export default defineConfig({
@@ -32,9 +38,9 @@ export default defineConfig({
     port: PORT,
     strictPort: true,
     allowedHosts: true,
-    proxy: { '/harness/kanban-api/': kanbanProxy },
+    proxy,
     fs: {
-      allow: [searchForWorkspaceRoot(process.cwd()), libRoot, triggersRoot],
+      allow: [searchForWorkspaceRoot(process.cwd()), libRoot, triggersRoot, fileURLToPath(new URL('../chat/src', import.meta.url))],
     },
     watch: {
       usePolling: true,
@@ -46,6 +52,6 @@ export default defineConfig({
     port: PORT,
     strictPort: true,
     allowedHosts: true,
-    proxy: { '/harness/kanban-api/': kanbanProxy },
+    proxy,
   },
 })

@@ -19,6 +19,8 @@ const componentLibrary = () => ({
     server: { fs: { allow: [
       fileURLToPath(new URL('.', import.meta.url)),
       fileURLToPath(new URL('../harness/src/common', import.meta.url)),
+      fileURLToPath(new URL('../harness/src/components/Dictate', import.meta.url)),
+      fileURLToPath(new URL('../harness/src/components/Sidebar/icons.jsx', import.meta.url)),
       fileURLToPath(new URL('../harness/src/components/WavenetSettings.jsx', import.meta.url)),
       fileURLToPath(new URL('../harness/src/components/WavenetSettings.css', import.meta.url)),
       source,

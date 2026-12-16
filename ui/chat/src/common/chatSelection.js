@@ -1,4 +1,6 @@
-const selectionKey = accountId => `chatgpt-selection:${accountId}`
+import { chatMachine } from './chatRoutes'
+
+const selectionKey = accountId => `chatgpt-selection:${accountId}${chatMachine ? `@${chatMachine}` : ''}`
 const isId = value => value === null || typeof value === 'string'
 const normalizeId = value => typeof value === 'string' ? value.trim() || null : null
 
