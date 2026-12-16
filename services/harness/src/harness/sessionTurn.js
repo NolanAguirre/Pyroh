@@ -31,34 +31,49 @@ const observe = ({ sessionId, deadline, check, signal, stopFile }, inspect) => w
   return inspect(pid, retry)
 })
 
-// Council and summarizer turns are bound to one exact run.
+// Only automatic child results can extend a summarizer's original turn.
+// A user follow-up breaks ownership even if it later delegates work too.
+const delegatedTurn = (runs, runId) => {
+  const start = runs.findIndex(run => run.id === runId)
+  if (start < 0) return null
+  const original = runs[start]
+  const continuations = runs.slice(start + 1)
+  if (continuations.some(run => !run.delegationDelivery || run.mode !== original.mode)) return null
+  return runs.at(-1)
+}
+
+// Council turns stay bound to one exact run.
 const awaitTurn = options => {
-  const { sessionId, runId, label, startedAt, deadline, fail, maxAnswer } = options
+  const { sessionId, runId, label, startedAt, deadline, fail, maxAnswer, followDelegation = false } = options
   return observe(options, (pid, retry) => {
     const current = sessions.loadSession(sessionId, config.writeDir)
-    const record = sessions.loadRun(sessionId, runId, config.writeDir)
-    if (!current || !record) throw fail(`${label}: session or turn disappeared`)
-    if (sessions.listRuns(sessionId, config.writeDir).at(-1)?.id !== runId) {
+    const runs = sessions.listRuns(sessionId, config.writeDir)
+    if (!current || !runs.some(run => run.id === runId)) throw fail(`${label}: session or turn disappeared`)
+    const record = followDelegation ? delegatedTurn(runs, runId) : runs.at(-1)
+    if (!record || (!followDelegation && record.id !== runId)) {
       throw fail(`${label}: session was changed by another turn`)
     }
     if (current.status === 'awaiting_input') throw fail(`${label}: awaiting human input`)
     if (record.status !== 'running' && record.status !== 'completed') {
       throw fail(`${label}: ${record.status}: ${record.error || 'member turn failed'}`)
     }
+    if (Date.now() >= deadline) throw fail(`${label}: turn timed out`)
+    if (followDelegation && current.status === 'subagent') return
     if (['stopped', 'paused', 'error', 'disconnected', 'subagent', 'queued'].includes(current.status)) {
       throw fail(`${label}: unexpected session state ${current.status}`)
     }
-    if (Date.now() >= deadline) throw fail(`${label}: turn timed out`)
     if (pid) return
     if (record.status === 'completed') {
+      if (followDelegation && require('./delegation').hasPendingChildren(sessionId)) return
       if (!available(sessionId, retry)) return
       if (typeof record.result !== 'string' || !record.result.trim() || record.result.length > maxAnswer) {
         throw fail(`${label}: empty or oversized answer (maximum ${maxAnswer} characters)`)
       }
       return record.result
     }
-    if (Date.now() >= startedAt + 10000) throw fail(`${label}: member process exited without a result`)
-    retry(startedAt + 10000)
+    const launchDeadline = (record.id === runId ? startedAt : record.startedAt) + 10000
+    if (Date.now() >= launchDeadline) throw fail(`${label}: member process exited without a result`)
+    retry(launchDeadline)
   })
 }
 
@@ -95,4 +110,4 @@ const awaitSettled = options => {
   })
 }
 
-module.exports = { awaitTurn, awaitSettled }
+module.exports = { awaitTurn, awaitSettled, delegatedTurn }

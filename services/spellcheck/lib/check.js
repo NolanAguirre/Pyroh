@@ -4,6 +4,7 @@ const { runJob } = require('./queue')
 const remote = require('./remote')
 
 const MAX_SUGGESTIONS = 5
+const PROJECT_WORDS = new Set(['mcp', 'subagent'])
 const PICK_INSTRUCTION = [
   'You fix typos in messages a developer types to a coding assistant.',
   'Pick 0 if the word is intentional (such as a name, technical term or slang) or no option fits.',
@@ -17,7 +18,10 @@ const loadSpell = () => {
   spellPromise ??= (async () => {
     const nspell = require('nspell')
     const { default: dictionary } = await import('dictionary-en')
-    return nspell(dictionary)
+    const spell = nspell(dictionary)
+    spell.add('MCP')
+    for (const word of PROJECT_WORDS) spell.add(word)
+    return spell
   })()
   return spellPromise
 }
@@ -74,7 +78,7 @@ const checkText = async (text, { triggers, ignore, first = true, timeoutMs, sign
   const spell = await loadSpell()
   const unknown = findCandidates(text, { triggers, ignore })
     .filter((c) => !fixes.some((fix) => c.start < fix.end && c.end > fix.start))
-    .filter((c) => !spell.correct(c.check))
+    .filter((c) => !PROJECT_WORDS.has(c.check.toLowerCase()) && !spell.correct(c.check))
     .map((c) => ({ ...c, suggestions: spell.suggest(c.check).slice(0, MAX_SUGGESTIONS) }))
     .filter((c) => c.suggestions.length)
   if (!unknown.length) return applyFixes(text, fixes, first)

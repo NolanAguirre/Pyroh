@@ -35,7 +35,7 @@ const createVisionRuntime = (host, definition) => {
   const visionAccess = require('../../harness/visionAccess')
   const { resolveSessionDefaults } = require('../../store/sessionDefaults')
   const { waitForChange, watchRuns } = require('../../harness/lifecycleWait')
-  const { awaitTurn, awaitSettled } = require('../../harness/sessionTurn')
+  const { awaitTurn, awaitSettled, delegatedTurn } = require('../../harness/sessionTurn')
   const store = require('./store')(host.writeDir)
   const settings = require('./settings')(config.dbPath)
   const { savedMode } = require('./savedMode')
@@ -64,7 +64,7 @@ const createVisionRuntime = (host, definition) => {
     try {
       const session = sessions.loadSession(sessionId, host.writeDir)
       if (!session || !['running', 'awaiting_input', 'subagent', 'queued'].includes(session.status)) return
-      if (runId && sessions.listRuns(sessionId, host.writeDir).at(-1)?.id !== runId) return
+      if (runId && !delegatedTurn(sessions.listRuns(sessionId, host.writeDir), runId)) return
       Harness.stop(sessionId)
     } catch (error) { process.stderr.write(`Vision mode stop ${sessionId}: ${errorText(error)}\n`) }
   }
@@ -198,6 +198,7 @@ const createVisionRuntime = (host, definition) => {
       })
       const brief = await awaitTurn({
         sessionId: session.id, runId: started.id, label, startedAt: summary.startedAt,
+        followDelegation: true,
         deadline: summary.startedAt + SUMMARY_TIMEOUT_MS, ...waitOptions(run), fail: turnError, maxAnswer: MAX_BRIEF,
       })
       try { verifyBrief(run, cycle, brief) }

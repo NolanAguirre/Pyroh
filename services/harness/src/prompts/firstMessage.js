@@ -7,6 +7,12 @@ const FIRST_MESSAGE_TEMPLATES = [
     template: 'Use any supplied Kanban snapshot first. Call the relevant card or column tool directly for missing data, changes or writes. Omit boardId for the current board. Use kanban_list_boards and an explicit boardId when another board is requested. Use kanban_get_workspace_kanban with create: true only when the requested work needs a missing workspace board. Kanban items are UI cards, including epics and child tasks. Follow list pagination until next is null.',
   },
   {
+    id: 'visionTools',
+    name: 'Workspace vision',
+    includeOnce: true,
+    template: 'Use the Vision MCP as the only source of truth for the workspace vision and current-status. Never write vision.md or another local vision file. Call discover first. For requested updates, read all pages through next=null and edit with the current revision, even for an empty document. Use create only for a missing document. If access is unavailable, report the blocker without writing a file.',
+  },
+  {
     id: 'workingDirectory',
     name: 'Existing working directory',
     template: 'Always work in the existing local project directory. Do not create Git worktrees unless the user explicitly requests one.',

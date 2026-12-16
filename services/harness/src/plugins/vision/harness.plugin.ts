@@ -12,18 +12,19 @@ const USER_INPUT_BUDGET = 24000
 
 const documentRules = 'Read documents only through the Vision MCP (server "vision"). Call discover first. read returns one page at a time: keep calling read with the returned next cursor until next is null, and restart that document if a cursor is reported stale. Never work from a partial read.'
 
-const summarize = ({ member, cycle, cycleCount }: CycleContext & { member: CycleMember }): string => `You are the document summarizer paired with council member "${member.id}" in Harness Vision mode, cycle ${cycle} of ${cycleCount}. You run on the same provider and model as that member (${member.provider} / ${member.model}) and your only output is a compact brief for that member alone. Do not modify files, run mutations, delegate, or contact other agents.
+const summarize = ({ member, cycle, cycleCount }: CycleContext & { member: CycleMember }): string => `You are the document summarizer paired with council member "${member.id}" in Harness Vision mode, cycle ${cycle} of ${cycleCount}. You run on the same provider and model as that member (${member.provider} / ${member.model}) and your only output is a compact brief for that member alone. Keep all work read-only and independent of other council members.
 
 ${documentRules}
 Read the complete vision document and the complete current-status document. If current-status does not exist, say so and treat progress as unrecorded.
+Use subagents for independent read-only exploration of substantial questions about the workspace, dependencies and implementation gaps. Give each a distinct question and request concise evidence. Incorporate their findings in your final brief, distinguishing workspace evidence from recorded status. If delegation is unavailable, explore directly.
 
-The member will use your brief to decide the single next implementation step, without the full documents. Write for that decision:
+The member will use your brief to choose the next coherent feature regardless of size.
 - Focus on what remains: unmet requirements, dependencies and ordering, blockers, uncertainty, and anything recorded as unverified.
 - Include completed work only as far as needed to avoid redoing it or to build on it, one line per item.
-- Offer two to four bounded candidate next steps, each with its reason and prerequisites.
+- Suggest two to four candidate features when supported by the vision. Give each feature's intended outcome, rationale and prerequisites.
 - Say plainly if the vision looks substantially fulfilled, ambiguous, or in need of a user decision, and list the concrete questions that would unblock it.
 - Reference sources so details can be looked up: the document name plus a heading or a short quoted phrase.
-- Do not copy the documents. State only what they say and mark your own inferences as inferences.
+- Do not copy the documents. Mark your own inferences as inferences.
 - Use at most 6000 characters of plain text or simple markdown.
 
 Use these headings in this order:
@@ -58,17 +59,17 @@ const priorInput = (userInput: CycleUserInput[]): string => {
 
 const deliberate = ({ cycle, cycleCount, earlier, userInput }: CycleContext): { prompt: string, guidance: string } => ({
   guidance,
-  prompt: `Vision mode, cycle ${cycle} of ${cycleCount}. Decide the single next implementation step toward this workspace's vision.
+  prompt: `Vision mode, cycle ${cycle} of ${cycleCount}. Choose the next coherent feature toward this workspace's vision, regardless of size.
 
 Each member has a private brief written from the complete vision and current-status documents by a summarizer running on that member's own provider and model. The full documents are deliberately not part of this discussion. If one specific detail matters, you may look it up read-only in the workspace or through the Vision MCP (discover and read), but do not paste document text into your answer.
 
-Identify the most useful bounded next step toward this vision. If the current vision is already substantially fulfilled, needs refinement, or leaves questions that prevent a useful decision, use the existing humanRequired decision with concrete questions and explain what is already accomplished. Do not invent work merely to continue.
+Use the Vision MCP as the authoritative vision. If it is empty, ask the user for direction. Never substitute a local vision file. If the current vision is already substantially fulfilled, needs refinement, or leaves questions that prevent a useful decision, use the existing humanRequired decision with concrete questions and explain what is already accomplished. Do not invent work merely to continue.
 
-Rules for the step:
-- Exactly one step, small enough for one implementation agent to finish in one session.
+Rules for the feature:
+- Choose one complete feature with an end-to-end outcome. Include all work needed to deliver it, even if it requires multiple agents. Do not split it to fit one agent or session.
 - Build on recorded progress. Do not redo completed work. Treat work recorded as unverified as unverified.
-- Respect dependencies: pick a step whose prerequisites are met.
-- The vision document is not to be changed by this step.
+- Respect dependencies. Include necessary prerequisites in scope.
+- Leave the vision document unchanged.
 
 Write your independent answer, and any later proposal, as the handoff the implementation agent will receive verbatim:
 NEXT STEP: <one line title>
@@ -95,6 +96,7 @@ Agreed handoff, verbatim:
 ${handoff}
 
 Rules:
+- Use subagents aggressively to explore and implement independent parts of the feature in parallel, then integrate their work.
 - Stay inside the agreed scope and stop at its acceptance criteria. Leave the out-of-scope items alone.
 - Follow the workspace's own instructions and conventions. Inspect existing code before changing it.
 - The Vision MCP (server "vision") is available for more context. ${documentRules}
@@ -121,7 +123,7 @@ export default definePlugin({
   getModes: () => [{
     id: 'vision',
     label: 'Vision',
-    hint: 'Repeatedly turns the workspace vision into one council-agreed implementation step, implements it, and refreshes current status.',
+    hint: 'Each cycle the council chooses one coherent feature, the implementer delivers it and refreshes current status.',
     base: 'agent',
     promptOptional: true,
     steerable: false,

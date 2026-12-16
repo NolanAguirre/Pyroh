@@ -4,7 +4,7 @@ const revision = { type: 'string', minLength: 1, maxLength: 200, description: 'R
 const tools = [
   {
     name: 'discover',
-    description: 'Discover the vision and current-status documents in this Harness session workspace, including existence and current revisions. The workspace comes only from your authenticated session.',
+    description: 'Start here for the workspace vision and current-status. Use this MCP for all vision reads and writes. Never write vision.md or a local substitute. Discover returns existence and current revisions for the authenticated session workspace. Edit existing documents even when empty. Create only missing documents.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {

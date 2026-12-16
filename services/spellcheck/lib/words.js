@@ -13,6 +13,7 @@ const SKIP_PATTERNS = [
 ]
 
 const PLAIN_WORD = /^[A-Za-z]+(?:'[A-Za-z]+)*$/
+const SPACED_MCP = /(?<!\S)["'“‘(]*(m[ \t]+c[ \t]+p)(?=["'”’),.;:!?]*(?:\s|$))/gi
 const CAMEL = /[a-z][A-Z]/
 const EDGE_PUNCTUATION = /^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g
 
@@ -70,6 +71,7 @@ const findCandidates = (text, { triggers, ignore }) => {
 
 // Carry the original's capitalization over to the replacement.
 const matchCase = (original, replacement) => {
+  if (/^m[ \t]*c[ \t]*p$/i.test(replacement)) return 'MCP'
   if (original.length > 1 && original === original.toUpperCase()) return replacement.toUpperCase()
   if (original[0] === original[0].toUpperCase()) return replacement[0].toUpperCase() + replacement.slice(1)
   return replacement
@@ -105,6 +107,15 @@ const findMechanicalFixes = (text, { triggers, ignore } = {}) => {
   const ranges = skipRanges(text, triggers)
   const ignored = new Set((ignore || []).map((word) => String(word).toLowerCase().replace(/’/g, "'")))
   const edits = []
+
+  for (const match of text.matchAll(SPACED_MCP)) {
+    const from = match[1]
+    const end = match.index + match[0].length
+    const start = end - from.length
+    if (overlaps(ranges, start, end) || ignored.has(from.toLowerCase())) continue
+    if (['m', 'c', 'p'].some((letter) => ignored.has(letter))) continue
+    edits.push({ start, end, from, to: 'MCP' })
+  }
 
   for (const token of tokenize(text)) {
     if (overlaps(ranges, token.start, token.start + token.text.length)) continue
