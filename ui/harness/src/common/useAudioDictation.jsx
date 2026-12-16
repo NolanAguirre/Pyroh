@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
-import { useAudioDictation as useLiveDictation } from 'component-library'
+import { Button, useAudioDictation as useLiveDictation } from 'component-library'
 import openLocalRecorder from './openLocalRecorder'
 import { base } from './serviceRoutes'
 
@@ -9,9 +9,11 @@ const formats = {
   ogg: 'audio/ogg', oga: 'audio/ogg', wav: 'audio/wav', mp3: 'audio/mpeg',
 }
 
-const insecureHttp = typeof window !== 'undefined' && !window.isSecureContext && window.location.protocol === 'http:'
-const recorderConfig = insecureHttp && fetch(`${base}/api/voice/config`, {
-  cache: 'no-store', signal: AbortSignal.timeout(5000),
+const http = typeof window !== 'undefined' && window.location.protocol === 'http:'
+const loopback = http && /^(?:localhost|.+\.localhost|127(?:\.\d+){3}|\[::1\])$/.test(window.location.hostname)
+const insecureHttp = http && !window.isSecureContext
+const recorderConfig = (insecureHttp || loopback) && fetch(`${base}/api/voice/config`, {
+  cache: 'no-store', signal: AbortSignal.timeout?.(5000),
 }).then(response => response.json()).then(config => config.localRecorder === true).catch(() => false)
 
 const useHttpDictation = ({ scopeKey, contextKey, enabled = true, transcribeAudio, rewriteTranscript, onFinal }) => {
@@ -139,7 +141,7 @@ const useHttpDictation = ({ scopeKey, contextKey, enabled = true, transcribeAudi
   }
 
   return {
-    ...state, supported: local !== null, requiresGesture: true, toggle, discard, interrupt: discard,
+    ...state, supported: local !== null, localRecorder: local, requiresGesture: true, toggle, discard, interrupt: discard,
     finishForSubmit: stop,
     retry: () => { if (state.recoverable && active.current) void transcribe(active.current) },
     capture: <input key={`${scopeKey}:${contextKey}`} ref={input} type="file" accept="audio/*" capture="user"
@@ -154,6 +156,46 @@ const useHttpDictation = ({ scopeKey, contextKey, enabled = true, transcribeAudi
   }
 }
 
-const useAudioDictation = insecureHttp ? useHttpDictation : useLiveDictation
+const useLoopbackDictation = options => {
+  const [separate, setSeparate] = useState(false)
+  const [slowStart, setSlowStart] = useState(false)
+  const live = useLiveDictation({ ...options, enabled: !separate && options.enabled !== false })
+  const popup = useHttpDictation(options)
+  const wasRecording = useRef(false)
+
+  useLayoutEffect(() => {
+    setSeparate(false)
+  }, [options.scopeKey, options.contextKey, options.enabled, options.transcribeAudio])
+
+  useLayoutEffect(() => {
+    setSlowStart(false)
+    if (!live.pending) {
+      wasRecording.current = live.recording
+      return
+    }
+    // Only offer to cancel a pending microphone request, never an upload.
+    if (wasRecording.current || live.fileCapture) return
+    const timer = setTimeout(() => setSlowStart(true), 10000)
+    return () => clearTimeout(timer)
+  }, [live.pending, live.recording, live.fileCapture])
+
+  if (separate || live.fileCapture) return popup
+  const canSwitch = live.pending ? slowStart : live.error && !live.recording && !live.recoverable
+  if (!popup.localRecorder || !canSwitch) return live
+
+  const recordSeparately = () => {
+    live.discard()
+    setSeparate(true)
+    popup.toggle()
+  }
+  return {
+    ...live,
+    capture: <Button type="button" variant="secondary" size="sm" onClick={recordSeparately}>
+      Record in a separate window
+    </Button>,
+  }
+}
+
+const useAudioDictation = insecureHttp ? useHttpDictation : loopback ? useLoopbackDictation : useLiveDictation
 
 export default useAudioDictation
