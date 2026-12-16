@@ -8,7 +8,7 @@ Usage: sh scripts/install-system-deps [--start-postgres]
 Install system dependencies on Ubuntu, Fedora, Amazon Linux 2023, or macOS
 using sudo (Linux) or Homebrew (macOS). Amazon Linux 2 is not supported.
 Includes PostgreSQL, SQLite, Sqitch and its drivers, nginx, NATS Server, Python,
-native build tools, Git, ripgrep, s6-envdir, s6-setsid, and s6-setlock.
+native build tools, Git, ripgrep, and s6 supervision and environment tools.
 Installs distro Node/npm only when they are missing; requires Node >=22.13.
 Fedora/Amazon Linux install Sqitch from CPAN and build missing s6 helpers
 from source. Amazon Linux preserves an installed PostgreSQL major (defaults
@@ -237,11 +237,14 @@ case "$ID" in
             fi
         fi
 
-        # These RPM distributions do not provide the helpers in their core repos.
-        # Build in isolation and install only the binaries the app uses.
-        if ! command -v s6-setsid >/dev/null 2>&1 ||
-            ! command -v s6-setlock >/dev/null 2>&1 ||
-            ! command -v s6-envdir >/dev/null 2>&1; then
+        # s6-svc uses svlisten/svwait and the ftrigrd helper for blocking waits.
+        s6_tools="s6-setsid s6-setlock s6-envdir s6-svscan s6-supervise s6-svc
+            s6-svok s6-svscanctl s6-svstat s6-svwait s6-svlisten s6-ftrigrd"
+        missing=
+        for tool in $s6_tools; do
+            command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"
+        done
+        if [ -n "$missing" ]; then
             skalibs_version=2.16.0.0
             s6_version=2.15.1.1
             (
@@ -250,30 +253,28 @@ case "$ID" in
                     "https://skarnet.org/software/skalibs/skalibs-$skalibs_version.tar.gz"
                 curl -fL --retry 3 -o s6.tar.gz \
                     "https://skarnet.org/software/s6/s6-$s6_version.tar.gz"
+                printf '%s  %s\n' \
+                    90a3deda94a40d7d6a4495fe6feaf91c0185e0428d59cbd150a1a468741269aa skalibs.tar.gz \
+                    62080839eb5b04d51efd4ef6e7b43e29b5d0576efce9eb319ace32ea90c05931 s6.tar.gz |
+                    sha256sum -c -
                 tar -xzf skalibs.tar.gz
                 tar -xzf s6.tar.gz
                 cd "skalibs-$skalibs_version"
                 ./configure --prefix="$build_dir/local" --disable-shared
-                make
+                make -j4
                 make install
                 cd "../s6-$s6_version"
-                ./configure --prefix="$build_dir/local" --disable-execline \
+                ./configure --prefix=/usr/local --libexecdir=/usr/local/bin --disable-execline \
                     --with-include="$build_dir/local/include" \
                     --with-lib="$build_dir/local/lib" \
                     --with-sysdeps="$build_dir/local/lib/skalibs/sysdeps"
-                make
-                make install
+                make -j4
+                make DESTDIR="$build_dir/stage" install-bin install-libexec
             )
             as_root install -d /usr/local/bin
-            if ! command -v s6-setsid >/dev/null 2>&1; then
-                as_root install -m 755 "$build_dir/local/bin/s6-setsid" /usr/local/bin/s6-setsid
-            fi
-            if ! command -v s6-setlock >/dev/null 2>&1; then
-                as_root install -m 755 "$build_dir/local/bin/s6-setlock" /usr/local/bin/s6-setlock
-            fi
-            if ! command -v s6-envdir >/dev/null 2>&1; then
-                as_root install -m 755 "$build_dir/local/bin/s6-envdir" /usr/local/bin/s6-envdir
-            fi
+            for tool in $missing; do
+                as_root install -m 755 "$build_dir/stage/usr/local/bin/$tool" "/usr/local/bin/$tool"
+            done
         fi
         ;;
 esac
