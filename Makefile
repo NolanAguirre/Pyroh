@@ -554,6 +554,7 @@ install: ## Install all services and UIs, including python venvs
 	$(MAKE) services.voice.install
 	$(MAKE) services.wavenet.install
 	$(MAKE) services.kokoro.install
+	$(MAKE) -C infrastructure/voice piper-install
 	$(MAKE) services.agent-spawn.install
 	$(MAKE) services.terminal.install
 	$(MAKE) services.editor.install
