@@ -27,3 +27,5 @@ else
     "$venv_dir/bin/python3" -m pip install "torch==2.14.1+$torch_backend" --index-url "https://download.pytorch.org/whl/$torch_backend"
 fi
 "$venv_dir/bin/python3" -m pip install -r cli/requirements.txt
+# Catch missing runtime imports before s6 starts the model consumer.
+"$venv_dir/bin/python3" -c 'from kokoro import KModel, KPipeline'
