@@ -1,11 +1,14 @@
 PYTHON ?= python3
 .DEFAULT_GOAL := help
-.PHONY: help reload piper-install piper-download piper-start piper-up piper-down piper-restart
+.PHONY: help reload open-http piper-install piper-download piper-start piper-up piper-down piper-restart
 
 help:
 	@echo 'Speech synthesis prefers ready Kokoro with automatic local Piper fallback.'
 	@echo 'Root make start starts both engines. Kokoro setup: make -C ../../services/kokoro help'
 	@echo 'reload  Reload nginx with voice API routing'
+	@echo 'open-http URL=http://host:6060/harness/ [CHROME_BIN=/path/to/chrome]  Run on the Linux or macOS client.'
+	@echo '  Chrome or Chromium trusts only this HTTP origin in a separate persistent profile. Allow the mic when prompted.'
+	@echo '  Use a trusted host and network. HTTP traffic, including audio, is unencrypted.'
 	@echo 'API     /api/voice/transcriptions and /api/voice/speech (also under /harness)'
 	@echo 'piper-install   Install Piper 1.8.0 with HTTP support and the five-voice bundle (Python 3.9+)'
 	@echo 'piper-download  Add missing bundled voices, configured PIPER_VOICE and upstream model cards to .models'
@@ -30,6 +33,11 @@ help:
 
 reload:
 	$(MAKE) -C ../../services/nginx reload
+
+open-http: override export URL := $(value URL)
+open-http: override export CHROME_BIN := $(value CHROME_BIN)
+open-http:
+	@./scripts/open-http "$$URL"
 
 piper-install:
 	"$(PYTHON)" -m venv .venv

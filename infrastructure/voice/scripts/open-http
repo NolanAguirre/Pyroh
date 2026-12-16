@@ -1,0 +1,66 @@
+#!/usr/bin/env node
+
+const { spawn } = require('node:child_process')
+const { createHash } = require('node:crypto')
+const { isIPv4 } = require('node:net')
+const { homedir } = require('node:os')
+const { join } = require('node:path')
+
+const CHROME_BIN = process.env.CHROME_BIN
+const usage = 'On the client, run make infrastructure.voice.open-http URL=http://host:6060/harness/ [CHROME_BIN=/path/to/chrome]'
+
+const parseUrl = input => {
+  const match = /^http:\/\/(\[[\da-f:.]+\]|[a-z\d.-]+)(?::\d+)?(?:[/?#]|$)/i.exec(input)
+  if (!match || /[\x00-\x20\x7f\\]/.test(input)) return
+
+  const url = new URL(input)
+  const host = url.hostname
+  if (url.protocol !== 'http:' || url.username || url.password) return
+  if (host === '0.0.0.0' || host === '[::]') return
+  if (isIPv4(host) && host !== match[1]) return
+  if (!host.startsWith('[')) {
+    const label = /^[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?$/
+    if (host.length > 253 || !host.split('.').every(part => label.test(part))) return
+  }
+  return url
+}
+
+const browsers = CHROME_BIN ? [CHROME_BIN] : process.platform === 'darwin'
+  ? ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Chromium.app/Contents/MacOS/Chromium']
+  : ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser']
+
+const launch = ([browser, ...rest], args) => {
+  const child = spawn(browser, args, { detached: true, stdio: 'ignore' })
+  child.once('spawn', () => child.unref())
+  child.once('error', error => {
+    if (error.code === 'ENOENT' && rest.length) return launch(rest, args)
+    console.error(`Cannot launch ${browser} (${error.code}). Set CHROME_BIN to a Chrome or Chromium executable.`)
+    process.exitCode = 1
+  })
+}
+
+const main = input => {
+  if (input === '--help' || input === '-h') {
+    console.log(usage)
+    console.log('Trust only a known HTTP origin on a trusted network. Traffic is unencrypted. Allow the mic when prompted.')
+    return
+  }
+
+  const url = parseUrl(input)
+  if (!url) throw new Error('Invalid URL')
+  const key = createHash('sha256').update(url.origin).digest('hex')
+  const profile = join(homedir(), '.harness', 'voice-http', key)
+  launch(browsers, [
+    `--unsafely-treat-insecure-origin-as-secure=${url.origin}`,
+    `--user-data-dir=${profile}`,
+    url.href
+  ])
+}
+
+try {
+  main(process.argv[2])
+} catch (error) {
+  console.error(error.message)
+  console.error(usage)
+  process.exitCode = 1
+}

@@ -14,7 +14,7 @@ endif
 	services.mcp-memory.install services.mcp-memory.build services.mcp-memory.start services.mcp-memory.help \
 	services.memory.install services.memory.build services.memory.start services.memory.help \
 	services.notepad.install services.notepad.build services.notepad.start services.notepad.help \
-	services.voice.install services.voice.build services.voice.start services.voice.help infrastructure.voice.reload \
+	services.voice.install services.voice.build services.voice.start services.voice.help infrastructure.voice.reload infrastructure.voice.open-http \
 	services.mcpdevid.install services.mcpdevid.build services.mcpdevid.start services.mcpdevid.import services.mcpdevid.reclaim services.mcpdevid.help \
 	ui.harness.setup ui.harness.install ui.harness.dev ui.harness.build ui.harness.lint ui.harness.preview \
 	services.nginx.start services.nginx.stop services.nginx.reload services.nginx.status services.nginx.test services.nginx.render
@@ -144,6 +144,8 @@ help: ## Show this help
 	@printf '%s\n' '  services.voice.start             Start the voice transcription API'
 	@printf '%s\n' '  services.voice.help              Show voice service commands'
 	@printf '%s\n' '  infrastructure.voice.reload      Reload nginx with voice routing'
+	@printf '%s\n' '  infrastructure.voice.open-http   On the client, run make infrastructure.voice.open-http URL=http://host:6060/harness/ [CHROME_BIN=/path/to/chrome]'
+	@printf '%s\n' '                                   Only trust a known origin on a trusted network. HTTP traffic is unencrypted.'
 	@printf '%s\n' '  services.mcpdevid.install        mcpdevid: Install dependencies'
 	@printf '%s\n' '  services.mcpdevid.build          mcpdevid: Run the configured build'
 	@printf '%s\n' '  services.mcpdevid.start          mcpdevid: Start the dev id MCP server'
@@ -431,6 +433,11 @@ services.voice.help: ## Show voice service commands
 
 infrastructure.voice.reload: ## Reload nginx with voice routing
 	$(MAKE) -C infrastructure/voice reload
+
+infrastructure.voice.open-http: override export URL := $(value URL)
+infrastructure.voice.open-http: override export CHROME_BIN := $(value CHROME_BIN)
+infrastructure.voice.open-http: ## Open HTTP voice in a dedicated client browser profile
+	$(MAKE) -C infrastructure/voice open-http
 
 services.mcpdevid.install: ## mcpdevid: Install dependencies
 	$(MAKE) -C services/mcpdevid install

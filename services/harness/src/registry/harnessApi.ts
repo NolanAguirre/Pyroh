@@ -1,6 +1,8 @@
 import type { HarnessApi, Session, SessionOptions, Workspace } from '../sdk'
 import { record, validateJson, validateSavedDescriptor } from '../sdk'
 const config = require('../config')
+const paths = require('../store/paths')
+const { waitForChange } = require('../harness/lifecycleWait')
 const workspaceStore = require('../store/workspaceStore')
 const { tersePrompt, askPrompt } = require('../agents/modes')
 const { transcriptDirectories } = require('../modes/tokenWaste')
@@ -61,16 +63,22 @@ export const makeHarnessApi = (workspace: Workspace, source?: Session): HarnessA
   const awaitRun: HarnessApi['runs']['await'] = async (sessionId, runId, { signal, timeoutMs } = {}) => {
     if (timeoutMs != null && (!Number.isFinite(timeoutMs) || timeoutMs < 0)) throw new Error('timeoutMs must be a nonnegative number')
     const started = Date.now()
-    while (true) {
+    loadSession(sessionId)
+    return waitForChange({
+      files: [paths.sessionFile(sessionId), paths.daemonPid(sessionId)],
+      directories: [paths.runsDir(sessionId)],
+      signal,
+    }, async (retry: (at: number) => void) => {
       if (signal?.aborted) throw signal.reason || new Error('run wait cancelled')
       await harnessModule().status(loadSession(sessionId).id)
+      if (signal?.aborted) throw signal.reason || new Error('run wait cancelled')
       const run = inspectRun(sessionId, runId)
       if (run.endedAt) return run
       if (timeoutMs != null && Date.now() - started >= timeoutMs) {
         throw Object.assign(new Error('run wait timed out'), { code: 'timeout' })
       }
-      await new Promise(resolve => setTimeout(resolve, 250))
-    }
+      if (timeoutMs != null) retry(started + timeoutMs)
+    })
   }
 
   const patchRecord = (patch: unknown, immutable: string[]): Record<string, unknown> => {

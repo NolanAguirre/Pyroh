@@ -71,6 +71,8 @@ const createInbox = (transport, durable) => {
     quarantined: Object.keys(state.quarantine).length + Object.values(state.items).filter(item => item.state === 'quarantined').length,
   }))
   const pending = () => transaction(state => Object.values(state.items).filter(item => item.state === 'pending' && item.nextAt <= Date.now()))
+  const nextRetry = () => transaction(state => Object.values(state.items)
+    .reduce((next, item) => item.state === 'pending' ? Math.min(next, item.nextAt) : next, Infinity))
   const applied = id => transaction(state => {
     const item = state.items[id]
     Object.assign(item, { state: 'applied', appliedAt: Date.now(), error: null })
@@ -96,7 +98,7 @@ const createInbox = (transport, durable) => {
     const entries = [...Object.values(state.items), ...Object.values(state.quarantine)]
     return { items: entries.slice(after, after + limit), next: after + limit < entries.length ? after + limit : null }
   })
-  return { admit, existing, summary, quarantine, pending, applied, failed, retryQuarantined, inspect,
+  return { admit, existing, summary, quarantine, pending, nextRetry, applied, failed, retryQuarantined, inspect,
     lease: () => fileLock.acquire(path.join(directory, `${durable}.consumer.lock`), { nonblock: true }) }
 }
 
@@ -172,6 +174,17 @@ const createLifecycleConsumer = ({ transport, subject, name, valid, onEvent, kin
       error: { code: error.code || 'broker_unavailable', message: error.message || String(error) } }
     if (!stopped) process.stderr.write(`${name}: ${state.error.code}: ${state.error.message}\n`)
   }
+  let retry
+  // Break the receive loop only when an admitted effect is due for retry.
+  // The consumer lease still serializes retries with broker delivery.
+  const scheduleRetry = () => {
+    clearTimeout(retry)
+    if (!messages || stopped) return
+    const at = inbox.nextRetry()
+    if (!Number.isFinite(at)) return
+    const current = messages
+    retry = setTimeout(() => current.stop(), Math.max(1, at - Date.now()))
+  }
   const apply = async item => {
     if (stopped || item.state !== 'pending' || item.nextAt > Date.now()) return
     try {
@@ -181,6 +194,7 @@ const createLifecycleConsumer = ({ transport, subject, name, valid, onEvent, kin
       inbox.applied(item.id)
     } catch (error) {
       const outcome = inbox.failed(item.id, error)
+      scheduleRetry()
       report(error)
       if (outcome === 'quarantined') process.stderr.write(`${name}: quarantined ${item.id}; payload retained\n`)
     }
@@ -290,21 +304,17 @@ const createLifecycleConsumer = ({ transport, subject, name, valid, onEvent, kin
       if (error) report(error)
       current.stop()
     }).catch(report)
-    // Retry durable inbox work independently of incoming broker traffic.
-    const retry = setInterval(() => {
-      if (stopped) return
-      // The broker loop and retry loop must not call an effect concurrently.
-      current.stop()
-    }, DEFAULTS.retryMaxMs)
+    scheduleRetry()
     try {
       for await (const message of current) {
         if (stopped) break
         const heartbeat = setInterval(() => message.working(), DEFAULTS.jetStreamAckWaitMs / 3)
-        try { await receive(message)
-          failures = 0 }
-        finally { clearInterval(heartbeat) }
+        try {
+          await receive(message)
+          failures = 0
+        } finally { clearInterval(heartbeat) }
       }
-    } finally { clearInterval(retry) }
+    } finally { clearTimeout(retry) }
   }
   const tick = () => {
     if (stopped || work) return
@@ -327,6 +337,7 @@ const createLifecycleConsumer = ({ transport, subject, name, valid, onEvent, kin
   const stop = async () => {
     stopped = true
     clearTimeout(timer)
+    clearTimeout(retry)
     statuses?.stop()
     messages?.stop()
     await connection?.close()
@@ -334,7 +345,11 @@ const createLifecycleConsumer = ({ transport, subject, name, valid, onEvent, kin
     lease?.release()
     lease = null
   }
-  return { start, stop, status: () => ({ ...state, durable, ...inbox.summary() }), inspect: inbox.inspect, retryQuarantined: inbox.retryQuarantined }
+  const retryQuarantined = input => {
+    inbox.retryQuarantined(input)
+    scheduleRetry()
+  }
+  return { start, stop, status: () => ({ ...state, durable, ...inbox.summary() }), inspect: inbox.inspect, retryQuarantined }
 }
 
 // Authorized remote ingress is explicitly supplied by later peer/runtime

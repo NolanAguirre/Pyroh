@@ -1,3 +1,5 @@
+const paths = require('../store/paths')
+const { waitForChange } = require('./lifecycleWait')
 const config = require('../config')
 const store = require('../store/sessionStore')
 const registry = require('../registry')
@@ -43,52 +45,35 @@ const runWorkflowTurn = async ({ parent, parentRunId, mode, modelSetting, target
   eventLog.append(parent.id, { type: 'workflow_child', runId: parentRunId,
     childSessionId: session.id, childRunId: launched.id, mode, name, workflow }, writeDir)
 
-  return new Promise((resolve, reject) => {
-    let checking = false
-    let finished = false
-    let stoppedAt = null
-    const finish = (err, result) => {
-      if (finished) return
-      finished = true
-      clearInterval(timer)
-      signal?.removeEventListener('abort', cancel)
-      if (err) reject(err)
-      else resolve(result)
+  let stoppedAt
+  return waitForChange({
+    files: [paths.sessionFile(session.id, writeDir), paths.daemonPid(session.id, writeDir)],
+    directories: [paths.runsDir(session.id, writeDir)],
+    signal,
+  }, async retry => {
+    if (signal?.aborted && !stoppedAt) {
+      stoppedAt = Date.now()
+      Harness.stop(session.id)
     }
-    const cancel = () => {
-      try {
-        stoppedAt ||= Date.now()
-        Harness.stop(session.id)
-      } catch (err) { finish(err) }
+    const state = await Harness.status(session.id)
+    if (!state) throw new Error(`workflow session disappeared: ${session.id}`)
+    if (signal?.aborted && !stoppedAt) return
+    if (stoppedAt && state.daemonPid) {
+      if (Date.now() >= stoppedAt + 10000) {
+        require('./process').signal(-state.daemonPid, 'SIGKILL')
+        retry(Date.now() + 500)
+      } else retry(stoppedAt + 10000)
     }
-    const check = async () => {
-      if (checking || finished) return
-      checking = true
-      try {
-        const state = await Harness.status(session.id)
-        if (!state) throw new Error(`workflow session disappeared: ${session.id}`)
-        // A stopped worker must not hold the controller open indefinitely.
-        if (stoppedAt && Date.now() - stoppedAt > 10000 && state.daemonPid) {
-          require('./process').signal(-state.daemonPid, 'SIGKILL')
-        }
-        const last = state.runs.at(-1)
-        if (state.daemonAlive || !last?.endedAt) return
-        if (!signal?.aborted && delegation.hasPendingChildren(session.id)) return
-        finish(null, {
-          ...last,
-          status: signal?.aborted ? 'cancelled' : last.status,
-          childSessionId: session.id,
-          childRunId: last.id,
-          // Usage stays on the child runs; the controller holds references only.
-          usage: null,
-        })
-      } catch (err) { finish(err) }
-      finally { checking = false }
+    const last = state.runs.at(-1)
+    if (state.daemonAlive || !last?.endedAt) return
+    if (!signal?.aborted && delegation.hasPendingChildren(session.id)) return
+    return {
+      ...last,
+      status: signal?.aborted ? 'cancelled' : last.status,
+      childSessionId: session.id,
+      childRunId: last.id,
+      usage: null,
     }
-    const timer = setInterval(check, 500)
-    signal?.addEventListener('abort', cancel, { once: true })
-    if (signal?.aborted) cancel()
-    check()
   })
 }
 

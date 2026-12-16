@@ -59,42 +59,19 @@ const takePending = (sessionId, writeDir) => {
   return steers
 }
 
-// Fires onSteer whenever pending steers exist; returns stop(). fs.watch with a
-// polling fallback.
 const watch = (sessionId, writeDir, onSteer) => {
   const dir = paths.steerDir(sessionId, writeDir)
   ensureDir(dir)
-
-  let stopped = false
-  let watcher = null
-
   const check = () => {
-    if (stopped) return
-    if (steerFiles(dir).length > 0) onSteer()
+    if (steerFiles(dir).length) onSteer()
   }
-
-  try {
-    watcher = fs.watch(dir, () => check())
-  } catch {
-    // fs.watch unsupported on this platform; polling covers it.
+  const stop = require('../harness/lifecycleWait').watchMailbox(dir,
+    name => name.endsWith('.json') && !name.startsWith('.'), check)
+  try { check() }
+  catch (error) {
+    stop()
+    throw error
   }
-  const timer = setInterval(check, 500)
-  check()
-
-  const stop = () => {
-    if (stopped) return
-    stopped = true
-    clearInterval(timer)
-    if (watcher) {
-      try {
-        watcher.close()
-      } catch {
-        // ignore
-      }
-      watcher = null
-    }
-  }
-
   return stop
 }
 

@@ -46,7 +46,6 @@ const waitForChange = async ({ files = [], directories = [], signal }, inspect) 
       const result = await inspect(at => { next = Math.min(next, at) })
       if (result !== undefined) return result
       if (pending) continue
-      signal?.throwIfAborted()
       await new Promise(resolve => {
         resume = resolve
         timer = setTimeout(wake, Math.max(1, next - Date.now()))
@@ -127,4 +126,44 @@ const watchRuns = ({ store, active, recover, label }) => {
   }
 }
 
-module.exports = { waitForChange, watchRuns }
+// Long-lived mailboxes have a synchronous reader and an explicit stop.
+// A failed watch is retried until the platform can deliver changes again.
+const watchMailbox = (dir, accepts, check) => {
+  let watcher
+  let timer
+  let scheduled
+  let stopped = false
+  const wake = () => {
+    if (stopped || scheduled) return
+    scheduled = setImmediate(() => {
+      scheduled = null
+      if (!stopped) check()
+    })
+  }
+  const listen = () => {
+    if (stopped) return
+    try {
+      watcher = fs.watch(dir, (_, name) => {
+        if (!name || accepts(name)) wake()
+      })
+      watcher.on('error', () => {
+        watcher.close()
+        watcher = null
+        if (!stopped) timer = setTimeout(listen, 500)
+        wake()
+      })
+    } catch {
+      timer = setTimeout(listen, 500)
+    }
+    wake()
+  }
+  listen()
+  return () => {
+    stopped = true
+    clearImmediate(scheduled)
+    clearTimeout(timer)
+    watcher?.close()
+  }
+}
+
+module.exports = { waitForChange, watchRuns, watchMailbox }

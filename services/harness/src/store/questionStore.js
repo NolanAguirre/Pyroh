@@ -157,10 +157,12 @@ const awaitAnswer = (sessionId, qid, writeDir = config.writeDir, { signal, signa
     const abortSignals = [...new Set([signal, ...signals].filter(Boolean))]
     let settled = false
     let consumer = null
-    let timer = null
+    let stopWatch
+    let retry
 
     const cleanup = () => {
-      clearInterval(timer)
+      stopWatch?.()
+      clearTimeout(retry)
       for (const current of abortSignals) current.removeEventListener('abort', onAbort)
       consumer?.stop().catch(error => process.stderr.write(`question waiter shutdown: ${error.message}\n`))
     }
@@ -179,7 +181,11 @@ const awaitAnswer = (sessionId, qid, writeDir = config.writeDir, { signal, signa
         try {
           question = withQuestion(sessionId, qid, writeDir, current => current, { nonblock: true })
         } catch (error) {
-          if (error.code === 'LOCK_BUSY') return
+          if (error.code === 'LOCK_BUSY') {
+            clearTimeout(retry)
+            retry = setTimeout(refresh, 100)
+            return
+          }
           throw error
         }
       }
@@ -193,6 +199,10 @@ const awaitAnswer = (sessionId, qid, writeDir = config.writeDir, { signal, signa
           code: `QUESTION_${question.status.toUpperCase()}`,
         }))
       }
+    }
+    const refresh = () => {
+      try { check() }
+      catch (error) { finish(error) }
     }
     const onAbort = () => {
       if (settled) return
@@ -210,10 +220,8 @@ const awaitAnswer = (sessionId, qid, writeDir = config.writeDir, { signal, signa
       check()
       if (settled) return
       // Disk is authoritative even when lifecycle delivery stalls or is lost.
-      timer = setInterval(() => {
-        try { check() }
-        catch (error) { finish(error) }
-      }, 1000)
+      stopWatch = require('../harness/lifecycleWait').watchMailbox(paths.questionsDir(sessionId, writeDir),
+        name => name === `${qid}.json` || name === `${qid}.answer.json`, refresh)
       consumer = createQuestionLifecycleConsumer({
         transport: natsConfig({ writeDir, dbPath: config.dbPath }),
         name: `harness-question-waiter-${qid}`,
