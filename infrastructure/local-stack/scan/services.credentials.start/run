@@ -1,0 +1,8 @@
+#!/bin/sh
+set -e
+cd "$(dirname "$0")"
+# Preserve the process group for finish on older s6 releases.
+printf '%s\n' "$$" > .run-pid
+cd "../../../../services/credentials"
+exec >>start.log 2>&1
+exec "${STACK_MAKE:-make}" --no-print-directory start

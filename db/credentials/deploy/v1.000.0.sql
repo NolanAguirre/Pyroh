@@ -76,7 +76,7 @@ CREATE TABLE IF NOT EXISTS credentials.credential_versions (
     operation public.citext NOT NULL REFERENCES credentials.operations (name)
         CHECK (operation IN ('add', 'replace', 'rotate')),
     revision INTEGER NOT NULL CHECK (revision > 0),
-    key_id UUID NOT NULL,
+    key_id BYTEA NOT NULL CHECK (OCTET_LENGTH(key_id) = 32),
     nonce BYTEA NOT NULL CHECK (OCTET_LENGTH(nonce) = 12),
     ciphertext BYTEA NOT NULL CHECK (OCTET_LENGTH(ciphertext) BETWEEN 1 AND 65536),
     auth_tag BYTEA NOT NULL CHECK (OCTET_LENGTH(auth_tag) = 16),
@@ -99,7 +99,9 @@ END
 $migration$;
 
 GRANT USAGE ON SCHEMA credentials TO harness_credentials_store;
-GRANT SELECT ON credentials.providers, credentials.accounts, credentials.grants TO harness_credentials_store;
+-- PostgreSQL requires an updatable column for FOR SHARE. Keep policy fields read-only.
+GRANT SELECT, UPDATE (updated_at) ON credentials.providers, credentials.accounts, credentials.grants
+    TO harness_credentials_store;
 GRANT SELECT, INSERT, DELETE, UPDATE (revision, revoked_at, updated_at)
     ON credentials.credentials TO harness_credentials_store;
 GRANT SELECT, INSERT, DELETE, UPDATE (key_id, nonce, ciphertext, auth_tag, updated_at)
