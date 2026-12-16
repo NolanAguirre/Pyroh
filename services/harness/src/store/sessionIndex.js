@@ -169,6 +169,14 @@ const query = ({ workspaceId, includeArchived = false, active, statuses, provide
   return fields === 'list' ? sessions.map(listRow) : sessions
 }
 
+// Legacy council links may reference archived sessions outside the current page.
+const sidebarSources = (workspaceId, blocker) => {
+  const columns = blocker
+    ? "session_id AS id FROM main.session WHERE workspace_id = ? AND json_extract(data, '$.mode') = 'epic'"
+    : "DISTINCT json_extract(data, '$.visionModeRunId') AS id FROM main.session WHERE workspace_id = ? AND json_extract(data, '$.visionModeRunId') IS NOT NULL"
+  return open().prepare(`SELECT ${columns}`).all(workspaceId).map(row => row.id)
+}
+
 // UNION (not UNION ALL) stops on parent cycles.
 const descendants = (sessionId) => {
   open()
@@ -303,6 +311,7 @@ const waitForInitialSeed = (ready) => {
 module.exports = {
   upsert,
   query,
+  sidebarSources,
   descendants,
   reconcile,
   whenReady,

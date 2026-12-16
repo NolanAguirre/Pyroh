@@ -126,7 +126,7 @@ const createReview = async ({ session, run, writeDir, askUser, signal }) => {
       ...sources.map(({ id, title, source, attempt, reason, handoff, ...ticket }) =>
         excerpt(JSON.stringify({ id, title, source, attempt, reason, handoff, ...ticket }), perTicket)),
     ].join('\n')
-    const result = await require('../council').deliberateBlocker({ workspaceId, prompt, signal: reviewSignal })
+    const result = await require('../council').deliberateBlocker({ workspaceId, sourceSessionId: session.id, prompt, signal: reviewSignal })
     review.councilId = result.councilId
     if (result.decision !== 'escalate') return result
     if (!askUser) throw new Error('Harness questions are unavailable for this preparation')

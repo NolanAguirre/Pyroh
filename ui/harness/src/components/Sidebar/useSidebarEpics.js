@@ -9,6 +9,11 @@ const useSidebarEpics = (workspaceId, sessions) => {
   const epics = cache?.workspaceId === workspaceId ? cache?.epics || empty : empty
   const missing = new Set()
   for (const session of sessions) {
+    if (Array.isArray(session.sidebarPath)) {
+      for (const entry of session.sidebarPath) {
+        if (entry?.kind === 'epic' && entry.id && !entry.title && !epics.has(entry.id)) missing.add(entry.id)
+      }
+    }
     const id = session.epicJob?.executionId
     if (id && !epics.has(id)) missing.add(id)
   }

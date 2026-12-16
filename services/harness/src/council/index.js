@@ -118,7 +118,7 @@ const createCouncil = () => {
         const session = Harness.createSession({ ...member, workspaceId: run.workspaceId })
         member.sessionId = session.id
         save(run)
-        sessions.updateSession(session.id, { name: `Council ${run.id.slice(0, 8)} / ${settings.memberName(member)}`, mode: 'ask', councilRunId: run.id,
+        sessions.updateSession(session.id, { name: `Council ${run.id.slice(0, 8)} / ${settings.memberName(member)}`, mode: 'ask', councilRunId: run.id, sidebarOrigin: run.sidebarOrigin,
           ...(run.epicBlocker ? { epicBlockerCouncil: true } : {}) }, config.writeDir)
       }
       const first = await Promise.allSettled(run.members.map(async member => {
@@ -194,9 +194,9 @@ const createCouncil = () => {
   const list = (workspaceId) => store.listIds().map(get).filter(run => run && (!workspaceId || run.workspaceId === workspaceId))
     .sort((a, b) => b.createdAt - a.createdAt).slice(0, 50)
     .map(({ id, workspaceId, status, phase, reason, createdAt, endedAt, prompt }) => ({ id, workspaceId, status, phase, reason, createdAt, endedAt, prompt: prompt.slice(0, 200) }))
-  const startRun = (body, epicBlocker = false) => {
+  const startRun = (body, epicBlocker = false, sidebarOrigin = {}) => {
     if (closing) throw settings.fail('Council service is shutting down', 503)
-    settings.keys(body, ['id', 'workspaceId', 'prompt', 'members', 'maxRounds', 'timeoutMs', 'turnTimeoutMs', 'briefs', 'guidance'], 'council request')
+    settings.keys(body, ['id', 'workspaceId', 'sourceSessionId', 'prompt', 'members', 'maxRounds', 'timeoutMs', 'turnTimeoutMs', 'briefs', 'guidance'], 'council request')
     const id = store.validId(body.id === undefined ? crypto.randomUUID() : body.id)
     const { id: suppliedId, ...request } = body
     const requestKey = store.canonical(request)
@@ -220,9 +220,11 @@ const createCouncil = () => {
       const guidance = body.guidance === undefined ? null : settings.text(body.guidance, 'guidance', 10000)
       // Briefs are all or nothing: each member gets exactly its own.
       const briefs = body.briefs === undefined ? null : settings.briefs(body.briefs, configuration.members)
+      const sourceSessionId = require('../harness/sidebarSource')(body.sourceSessionId, workspace.id, config.writeDir)
       const run = {
         ...(epicBlocker ? { epicBlocker: true } : {}),
         id, request: requestKey, owner, workspaceId: workspace.id, prompt, guidance, configuration,
+        sidebarOrigin: sourceSessionId ? { sessionId: sourceSessionId } : sidebarOrigin,
         status: 'running', phase: 'answers', message: null, reason: null,
         createdAt: Date.now(), deadlineAt: Date.now() + configuration.timeoutMs,
         members: configuration.members.map(member => ({ ...member, brief: briefs ? briefs[member.id] : null, sessionId: null, answer: null, turns: [] })), rounds: [],
@@ -240,9 +242,9 @@ const createCouncil = () => {
   }
   // Only the preparation daemon can select blocker voting. Keep it on the
   // original run's cancellation path and never infer escalation from status.
-  const deliberateBlocker = async ({ workspaceId, prompt, signal }) => {
+  const deliberateBlocker = async ({ workspaceId, prompt, signal, sourceSessionId }) => {
     signal.throwIfAborted()
-    const run = startRun({ workspaceId, prompt, guidance: blocker.guidance }, true)
+    const run = startRun({ workspaceId, prompt, guidance: blocker.guidance }, true, { sessionId: sourceSessionId })
     const cancel = () => finish(run, 'cannot_agree', 'Epic preparation interrupted')
     signal.addEventListener('abort', cancel, { once: true })
     try {
@@ -280,7 +282,7 @@ const createCouncil = () => {
       }
     }
   }
-  return { start: body => startRun(body), deliberateBlocker, get, list, stop, startLifecycle }
+  return { start: (body, origin) => startRun(body, false, origin), deliberateBlocker, get, list, stop, startLifecycle }
 }
 
 module.exports = createCouncil()

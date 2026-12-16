@@ -24,31 +24,48 @@ const entryKey = entry => `${entry.kind}:${entry.id}`
 // Resolve sources before filtering so a hidden source can still supply its groups.
 export const sidebarHierarchy = (sessions, epics) => {
   const byId = new Map(sessions.map(session => [session.id, session]))
-  const paths = new Map()
-  const resolving = new Set()
-  const resolve = session => {
-    if (paths.has(session.id)) return paths.get(session.id)
-    resolving.add(session.id)
-    const ancestors = []
-    for (const entry of pathFor(session, epics, byId)) {
-      if (entry.kind === 'session') {
-        const source = byId.get(entry.id)
-        if (!source || resolving.has(entry.id)) continue
-        for (const ancestor of resolve(source)) {
-          if (!ancestors.some(item => entryKey(item) === entryKey(ancestor))) ancestors.push(ancestor)
-        }
-      } else if (!ancestors.some(item => entryKey(item) === entryKey(entry))) {
-        ancestors.push(entry)
+  const links = new Map()
+  const prefixes = new Map()
+  for (const session of sessions) {
+    const path = pathFor(session, epics, byId)
+    const groups = []
+    let parentId = null
+    for (const entry of path) {
+      if (entry.kind !== 'session') {
+        groups.push(entry)
+      } else if (byId.has(entry.id)) {
+        // An outer group before a source can fill in missing source metadata.
+        if (groups.length && !prefixes.has(entry.id)) prefixes.set(entry.id, [...groups])
+        groups.length = 0
+        parentId = entry.id
       }
     }
-    resolving.delete(session.id)
-    ancestors.push({ kind: 'session', id: session.id })
-    paths.set(session.id, ancestors)
-    return ancestors
+    links.set(session.id, { parentId, groups })
   }
-  for (const session of sessions) resolve(session)
 
-  const rootId = session => paths.get(session.id).find(entry => entry.kind === 'session').id
+  const paths = new Map()
+  const resolving = new Set()
+  const resolve = id => {
+    if (paths.has(id)) return paths.get(id)
+    resolving.add(id)
+    const { parentId, groups } = links.get(id)
+    const parent = parentId && !resolving.has(parentId) ? resolve(parentId) : null
+    const ancestors = parent ? [...parent.ancestors, { kind: 'session', id: parentId }] : []
+    const seen = new Set(ancestors.map(entryKey))
+    for (const entry of groups.length ? groups : prefixes.get(id) || []) {
+      const key = entryKey(entry)
+      if (seen.has(key)) continue
+      seen.add(key)
+      ancestors.push(entry)
+    }
+    const path = { ancestors, root: parent?.root || id }
+    resolving.delete(id)
+    paths.set(id, path)
+    return path
+  }
+  for (const session of sessions) resolve(session.id)
+
+  const rootId = session => paths.get(session.id).root
   const isRoot = session => rootId(session) === session.id
 
   const tree = shown => {
@@ -57,19 +74,21 @@ export const sidebarHierarchy = (sessions, epics) => {
     const groups = new Map()
     for (const session of shown) {
       let children = roots
-      for (const entry of paths.get(session.id)) {
+      let scope = ''
+      for (const entry of paths.get(session.id).ancestors) {
         if (entry.kind === 'session') {
           const row = rows.get(entry.id)
-          if (!row) continue
-          if (entry.id === session.id) children.push(row)
-          children = row.children
+          if (row) {
+            children = row.children
+            scope = `session:${entry.id}/`
+          }
           continue
         }
         const key = entryKey(entry)
         if (!groups.has(children)) groups.set(children, new Map())
         const siblings = groups.get(children)
         if (!siblings.has(key)) {
-          const group = { ...entry, collapseId: key, children: [], count: 0 }
+          const group = { ...entry, collapseId: scope + key, children: [], count: 0 }
           siblings.set(key, group)
           children.push(group)
         }
@@ -77,7 +96,9 @@ export const sidebarHierarchy = (sessions, epics) => {
         group.title ||= entry.title
         group.count += 1
         children = group.children
+        scope = `${group.collapseId}/`
       }
+      children.push(rows.get(session.id))
     }
     return roots
   }

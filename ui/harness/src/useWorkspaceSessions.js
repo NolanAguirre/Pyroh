@@ -5,6 +5,14 @@ const sameSessionRow = (a, b) => a.updatedAt === b.updatedAt
   && a.lastInteractionAt === b.lastInteractionAt
   && a.status === b.status
   && a.name === b.name
+  && a.mode === b.mode
+  && a.childKind === b.childKind
+  && a.parentSessionId === b.parentSessionId
+  && a.sourceSessionId === b.sourceSessionId
+  && a.visionModeRunId === b.visionModeRunId
+  && a.councilRunId === b.councilRunId
+  && a.epicJob?.executionId === b.epicJob?.executionId
+  && JSON.stringify(a.sidebarPath) === JSON.stringify(b.sidebarPath)
   && Boolean(a.pinned) === Boolean(b.pinned)
   && Boolean(a.archived) === Boolean(b.archived)
 

@@ -12,6 +12,7 @@ import {
   Tooltip,
 } from 'component-library'
 import NewSessionForm from './NewSessionForm'
+import { sidebarHierarchy } from './Sidebar/sidebarHierarchy'
 import useSidebarEpics from './Sidebar/useSidebarEpics'
 import SessionRow from './Sidebar/SessionRow'
 import SidebarHeader from './Sidebar/SidebarHeader'
@@ -38,26 +39,7 @@ const writeCollapsed = (ids) => {
   }
 }
 
-const groupSessions = (nodes, enclosingCouncilRunId) => {
-  const groups = new Map()
-  const rows = []
-  for (const node of nodes) {
-    const executionId = node.session.epicJob?.executionId
-    const councilRunId = node.session.councilRunId
-    if (!executionId && (!councilRunId || councilRunId === enclosingCouncilRunId)) {
-      rows.push(node)
-      continue
-    }
-    const collapseId = executionId ? `epic:${executionId}` : `council:${councilRunId}`
-    if (!groups.has(collapseId)) {
-      const group = { collapseId, executionId, councilRunId, members: [] }
-      groups.set(collapseId, group)
-      rows.push(group)
-    }
-    groups.get(collapseId).members.push(node)
-  }
-  return rows
-}
+const groupLabels = { vision: 'Vision', council: 'Council', epic: 'Implementing Epic' }
 
 const SessionsSidebar = ({
   devId,
@@ -111,16 +93,16 @@ const SessionsSidebar = ({
   onOpenBriefing,
   onOpenRecording,
 }) => {
+  const epics = useSidebarEpics(workspace?.id, sessions)
+  const hierarchy = useMemo(() => sidebarHierarchy(sessions, epics), [sessions, epics])
   const { filteredSessions, shownSessions, hiddenArchived, sessionsToArchive, showMoreArchived } = useSidebarSessions({
     sessions,
+    hierarchy,
     searchQuery,
     showArchived,
     workspaceId: workspace?.id,
   })
-  const topLevelCount = useMemo(() => sessions.filter(session => (
-    (!session.parentSessionId || session.childKind === 'fork') &&
-    !(session.mode === 'token-waste' && session.sourceSessionId)
-  )).length, [sessions])
+  const topLevelCount = sessions.filter(hierarchy.isRoot).length
 
   // Rows are memoized, so they get stable handlers that call the latest props.
   const handlers = useRef(null)
@@ -146,68 +128,26 @@ const SessionsSidebar = ({
     writeCollapsed(collapsedIds)
   }, [collapsedIds])
 
-  const epics = useSidebarEpics(workspace?.id, shownSessions)
-  const groupedSessions = useMemo(() => {
-    const ids = new Set(shownSessions.map(session => session.id))
-    const wasteParentId = (session) => (
-      session.mode === 'token-waste' && session.sourceSessionId && session.sourceSessionId !== session.id
-        ? session.sourceSessionId
-        : null
-    )
-    const parentId = (session) => {
-      const executionId = session.epicJob?.executionId
-      if (executionId) {
-        const source = epics.get(executionId)?.sourceSessionId
-        return source !== session.id && ids.has(source) ? source : null
-      }
-      const wasteParent = wasteParentId(session)
-      if (wasteParent && ids.has(wasteParent)) return wasteParent
-      if (session.childKind === 'fork' || !session.parentSessionId || !ids.has(session.parentSessionId)) return null
-      return session.parentSessionId
-    }
-    const children = new Map()
-    for (const session of shownSessions) {
-      const id = parentId(session)
-      if (!id) continue
-      if (!children.has(id)) children.set(id, [])
-      children.get(id).push(session)
-    }
-    const visited = new Set()
-    const branch = (session) => {
-      if (visited.has(session.id)) return null
-      visited.add(session.id)
-      return { session, children: (children.get(session.id) || []).map(branch).filter(Boolean) }
-    }
-    const roots = shownSessions.filter(session => !parentId(session))
-      .map(branch)
-    // Keep rows visible even if a malformed parent chain contains a cycle.
-    return [...roots, ...shownSessions.filter(session => !visited.has(session.id)).map(branch).filter(Boolean)]
-  }, [shownSessions, epics])
-
-  const renderSessions = (nodes, nested = false, enclosingCouncilRunId = null) => {
-    return groupSessions(nodes, enclosingCouncilRunId).map(node => {
-      if (!node.members) return renderSession(node, nested, enclosingCouncilRunId)
-      const { collapseId, executionId, councilRunId, members } = node
-      const title = executionId ? epics.get(executionId)?.title || executionId.slice(0, 8) : null
+  const renderSessions = (nodes, nested = false) => {
+    return nodes.map(node => {
+      if (node.session) return renderSession(node, nested)
+      const { collapseId, kind, id, children, count } = node
+      const title = node.title || (kind === 'epic' && epics.get(id)?.title) || id.slice(0, 8)
       const collapsed = collapsedIds.has(collapseId)
       return (
-        <div key={collapseId} className={`sidebar__session-group${executionId ? ' sidebar__session-group--epic' : ''}`}>
+        <div key={collapseId} className={`sidebar__session-group sidebar__session-group--${kind}${nested ? ' sidebar__child-session' : ''}`}>
           <FoldDisplay isOpen={!collapsed} toggle={() => toggleCollapsed(collapseId)}>
             <FoldTrigger>
-              <span className="sidebar__group-heading" title={title || `Council ${councilRunId}`}>
-                {executionId ? (
-                  <>
-                    <span>Implementing Epic</span>
-                    <span className="sidebar__epic-title">{title}</span>
-                  </>
-                ) : <span>Council {councilRunId.slice(0, 8)}</span>}
-                <Badge size="small" variant="neutral">{members.length}</Badge>
+              <span className="sidebar__group-heading" title={`${groupLabels[kind]} ${title} (${id})`}>
+                <span>{groupLabels[kind]}</span>
+                <span className="sidebar__group-title">{title}</span>
+                <Badge size="small" variant="neutral">{count}</Badge>
               </span>
             </FoldTrigger>
             <FoldContent>
               {!collapsed && (
                 <div className="sidebar__group-members">
-                  {members.map(member => renderSession(member, nested && !executionId, councilRunId || enclosingCouncilRunId))}
+                  {renderSessions(children)}
                 </div>
               )}
             </FoldContent>
@@ -217,9 +157,9 @@ const SessionsSidebar = ({
     })
   }
 
-  const renderSession = ({ session, children }, nested = false, enclosingCouncilRunId = null) => {
+  const renderSession = ({ session, children }, nested) => {
     const waste = session.mode === 'token-waste' && session.sourceSessionId
-    const collapsible = !nested && children.length > 0
+    const collapsible = children.length > 0
     const collapsed = collapsible && collapsedIds.has(session.id)
     return (
       <div
@@ -241,7 +181,7 @@ const SessionsSidebar = ({
           collapsed={collapsed}
           onToggleCollapsed={toggleCollapsed}
         />
-        {!collapsed && renderSessions(children, true, session.councilRunId || enclosingCouncilRunId)}
+        {!collapsed && renderSessions(children, true)}
       </div>
     )
   }
@@ -382,7 +322,7 @@ const SessionsSidebar = ({
                 <p className="hint sidebar__empty-hint">No sessions match &ldquo;{searchQuery}&rdquo;</p>
               </DevScope>
             )}
-            {renderSessions(groupedSessions)}
+            {renderSessions(hierarchy.tree(shownSessions))}
             {hiddenArchived > 0 && (
               <DevScope id="m4r8s2v" state={{ hidden: hiddenArchived }}>
                 <div className="sidebar__show-more">

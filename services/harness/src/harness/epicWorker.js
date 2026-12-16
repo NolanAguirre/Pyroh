@@ -116,7 +116,10 @@ const launch = (execution, ticket, job, save) => {
     return
   }
   if (attempt.runId) throw new Error('Epic worker run disappeared, refusing replacement work')
-  store.updateSession(created.id, { mode: 'agent', name: `Epic ticket: ${ticket.title}` }, config.writeDir)
+  store.updateSession(created.id, {
+    mode: 'agent', name: `Epic ticket: ${ticket.title}`,
+    sidebarOrigin: { sessionId: execution.sourceSessionId, epicTitle: execution.snapshot?.epic?.title },
+  }, config.writeDir)
   const run = Harness.spawnRun(created.id, 'run', { mode: 'agent', prompt: attempt.prompt, epicLaunchToken: launchToken,
     onPrepared: run => {
       attempt.runId = run.id

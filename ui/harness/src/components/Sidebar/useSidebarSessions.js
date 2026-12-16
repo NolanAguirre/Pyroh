@@ -5,7 +5,7 @@ const ARCHIVED_PAGE = 50
 
 const byLatest = (a, b) => (b.createdAt || 0) - (a.createdAt || 0) || String(a.id).localeCompare(String(b.id))
 
-const useSidebarSessions = ({ sessions, searchQuery, showArchived, workspaceId }) => {
+const useSidebarSessions = ({ sessions, hierarchy, searchQuery, showArchived, workspaceId }) => {
   const [archivedLimit, setArchivedLimit] = useState(ARCHIVED_PAGE)
 
   useEffect(() => {
@@ -39,32 +39,15 @@ const useSidebarSessions = ({ sessions, searchQuery, showArchived, workspaceId }
     const unpinned = sessions
       .filter(session => !session.pinned && !session.archived)
       .sort(byLatest)
-    const byId = new Map(sessions.map(session => [session.id, session]))
-    const parentIdOf = (session) => {
-      if (session.mode === 'token-waste' && session.sourceSessionId) return session.sourceSessionId
-      if (session.childKind !== 'fork' && session.parentSessionId) return session.parentSessionId
-      return null
-    }
-    const rootOf = (session) => {
-      const seen = new Set()
-      let current = session
-      while (!seen.has(current.id)) {
-        const parentId = parentIdOf(current)
-        if (!parentId || parentId === current.id || !byId.has(parentId)) break
-        seen.add(current.id)
-        current = byId.get(parentId)
-      }
-      return current.id
-    }
     const keptRoots = new Set(unpinned
-      .filter(session => !parentIdOf(session))
+      .filter(session => hierarchy.isRoot(session))
       .slice(0, LATEST_KEPT)
       .map(session => session.id))
     for (const session of sessions) {
-      if (session.pinned && !parentIdOf(session)) keptRoots.add(session.id)
+      if (session.pinned && hierarchy.isRoot(session)) keptRoots.add(session.id)
     }
-    return unpinned.filter(session => !keptRoots.has(rootOf(session)))
-  }, [sessions])
+    return unpinned.filter(session => !keptRoots.has(hierarchy.rootId(session)))
+  }, [sessions, hierarchy])
 
   const showMoreArchived = () => setArchivedLimit(limit => limit + ARCHIVED_PAGE)
 

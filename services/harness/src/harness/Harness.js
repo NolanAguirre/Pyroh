@@ -581,12 +581,17 @@ const list = async (workspaceId, { includeArchived = false, orderBy = 'createdAt
   await sessionIndex.whenReady()
   const workspaces = new Map((await workspaceStore.listWorkspacesAsync(config.writeDir))
     .map(workspace => [workspace.id, workspace]))
-  return Promise.all(sessionIndex.query({ workspaceId, includeArchived, active, orderBy, order, limit, fields })
-    .map(async session => {
-      const workspace = session.workspaceId ? workspaces.get(session.workspaceId) : null
-      const lastInteractionAt = await chatInteractionStore.latest(session.id, config.writeDir)
-      return sessionStore.withCwd({ ...session, lastInteractionAt }, workspace?.cwd || session.cwd || config.workBase, config.writeDir)
-    }))
+  const sessions = sessionIndex.query({ workspaceId, includeArchived, active, orderBy, order, limit, fields })
+  const sidebarPath = require('./sidebarPath')
+  return Promise.all(sessions.map(async session => {
+    const workspace = workspaces.get(session.workspaceId)
+    const [lastInteractionAt, path] = await Promise.all([
+      chatInteractionStore.latest(session.id, config.writeDir),
+      sidebarPath(session),
+    ])
+    const { sidebarOrigin, ...row } = session
+    return sessionStore.withCwd({ ...row, lastInteractionAt, sidebarPath: path }, workspace?.cwd || session.cwd || config.workBase, config.writeDir)
+  }))
 }
 
 module.exports = {

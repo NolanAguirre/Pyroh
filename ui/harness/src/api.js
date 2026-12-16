@@ -98,6 +98,11 @@ const tagSession = (session, machine) => (machine && session ? {
   sourceSessionId: tagId(session.sourceSessionId, machine),
   parentSessionId: tagId(session.parentSessionId, machine),
   rootSessionId: tagId(session.rootSessionId, machine),
+  ...(Array.isArray(session.sidebarPath) ? {
+    sidebarPath: session.sidebarPath.map(entry => entry?.kind === 'session'
+      ? { ...entry, id: tagId(entry.id, machine) }
+      : entry),
+  } : {}),
   ...(session.runAfter ? {
     runAfter: {
       ...session.runAfter,

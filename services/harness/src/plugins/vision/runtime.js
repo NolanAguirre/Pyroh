@@ -181,7 +181,7 @@ const createVisionRuntime = (host, definition) => {
       save(run)
       api.storage.updateSession(session.id, {
         name: `Vision ${run.id.slice(0, 8)} cycle ${cycle.number} / ${label}`, mode: 'ask',
-        visionModeRunId: run.id, visionModeRole: 'summarizer',
+        sidebarOrigin: { sessionId: run.sourceSessionId || null }, visionModeRunId: run.id, visionModeRole: 'summarizer',
       })
       const started = Harness.spawnRun(session.id, 'run', {
         mode: 'ask',
@@ -246,7 +246,7 @@ const createVisionRuntime = (host, definition) => {
         id: decision.runId, workspaceId: run.workspaceId, members: cycle.members, prompt: request.prompt,
         ...(typeof request.guidance === 'string' && request.guidance.trim() ? { guidance: request.guidance } : {}),
         briefs: Object.fromEntries(cycle.summaries.map(summary => [summary.memberId, summary.brief])),
-      })
+      }, { visionId: run.id, sessionId: run.sourceSessionId || null })
       while (true) {
         check(run)
         result = council.get(decision.runId)
@@ -340,7 +340,7 @@ const createVisionRuntime = (host, definition) => {
         const session = api.sessions.create({ ...target, mode: 'agent' })
         api.storage.updateSession(session.id, {
           name: `Vision ${run.id.slice(0, 8)} cycle ${cycle.number} / implementer`, mode: 'agent',
-          visionModeRunId: run.id, visionModeRole: 'implementer',
+          sidebarOrigin: { sessionId: run.sourceSessionId || null }, visionModeRunId: run.id, visionModeRole: 'implementer',
         })
         cycle.revisions.beforeImplementation = revisions(run.workspaceId)
         implementation = {
@@ -557,9 +557,9 @@ const createVisionRuntime = (host, definition) => {
     .map(({ id, workspaceId: workspace, mode, status, phase, cycle, cycleCount, stopReason, createdAt, endedAt }) => ({
       id, workspaceId: workspace, mode, status, phase, cycle, cycleCount, stopReason, createdAt, endedAt,
     }))
-  const start = (body, workspaceId) => {
+  const start = (body, workspaceId, sourceSessionId) => {
     if (closing) throw store.fail('Vision mode is shutting down', 503)
-    plain(body, ['id', 'workspaceId', 'mode', 'direction', 'implementer', 'cycleCount'], 'vision mode request')
+    plain(body, ['id', 'workspaceId', 'sourceSessionId', 'mode', 'direction', 'implementer', 'cycleCount'], 'vision mode request')
     if (body.workspaceId !== workspaceId) throw store.fail('workspaceId does not match the runtime workspace')
     const id = store.validId(body.id === undefined ? crypto.randomUUID() : body.id)
     const { id: suppliedId, ...request } = body
@@ -591,6 +591,7 @@ const createVisionRuntime = (host, definition) => {
       assertIdle(workspace.id, id)
       const run = {
         id, request: requestKey, owner, workspaceId: workspace.id, mode,
+        sourceSessionId: sourceSessionId || require('../../harness/sidebarSource')(body.sourceSessionId, workspace.id, host.writeDir),
         plugin: descriptor.manifest ? { id: descriptor.manifest.id, version: descriptor.manifest.version } : null,
         status: 'running', phase: null, cycle: 1, cycleCount, implementer, stopReason: null, questions: [],
         userInput: direction ? [{ cycle: 1, code: 'direction', questions: [], answer: direction, at: Date.now() }] : [],
@@ -665,7 +666,7 @@ const createVisionRuntime = (host, definition) => {
       const started = start({
         workspaceId: ctx.workspace.id, mode: host.mode,
         ...(ctx.prompt?.trim() ? { direction: ctx.prompt } : {}),
-      }, ctx.workspace.id)
+      }, ctx.workspace.id, ctx.sourceSession.id)
       return { sessionId: ctx.session.id, mode: host.mode, cycleRunId: started.id, status: started.status }
     },
     operations: {

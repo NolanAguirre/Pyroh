@@ -158,7 +158,7 @@ const SessionRow = memo(({
         role="button"
         tabIndex={0}
         onKeyDown={(e) => {
-          if (e.key === 'Enter') onSelect(session.id)
+          if (e.target === e.currentTarget && e.key === 'Enter') onSelect(session.id)
         }}
       >
         <div className="session-row__top">
@@ -189,13 +189,13 @@ const SessionRow = memo(({
             </DevScope>
           ) : (
             <div className="session-row__title-wrap">
-              {hasChildren && !isSubagent && (
+              {hasChildren && (
                 <DevScope id="k8c3n5v" state={{ collapsed }}>
                   <button
                     type="button"
                     className={`session-row__edit-btn session-row__collapse-btn${collapsed ? ' session-row__collapse-btn--collapsed' : ''}`}
-                    title={collapsed ? 'Show subagents' : 'Hide subagents'}
-                    aria-label={collapsed ? 'Show subagents' : 'Hide subagents'}
+                    title={collapsed ? 'Show children' : 'Hide children'}
+                    aria-label={collapsed ? 'Show children' : 'Hide children'}
                     aria-expanded={!collapsed}
                     onClick={handleCollapseClick}
                   >
