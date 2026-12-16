@@ -10,6 +10,15 @@ export const toolArguments = args => ({
   })) } : {})
 })
 
+export const interruptionMessage = ({ name, mode }) => {
+  if (name === 'fetch') return 'The web fetch was interrupted.'
+  if (name === 'spawn_subagent') return mode === 'read'
+    ? 'The read-only sub-agent was interrupted.'
+    : 'The sub-agent was interrupted. Check saved changes before retrying.'
+  if (name === 'write_file' || name === 'delete_file') return 'The operation was interrupted. Read the file before retrying a write or deletion.'
+  return 'The operation was interrupted.'
+}
+
 export const toolResultMetadata = result => {
   const { content, report, results, ...metadata } = result
   return { ...metadata, ...(Array.isArray(results) ? { results: results.map(toolResultMetadata) } : {}) }

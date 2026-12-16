@@ -7,7 +7,7 @@ import { createClaudeModels } from './claude-models.js'
 import { createClaudeBridge } from './claude-bridge.js'
 import { claudeError, runClaudeProcess } from './claude-process.js'
 import { prepareClaudeInput, claudeReplayInstructions, claudeAssistantOutput, claudeToolName } from './claude-history.js'
-import { toolArguments, toolResultMetadata } from './tool-activity.js'
+import { interruptionMessage, toolArguments, toolResultMetadata } from './tool-activity.js'
 import { createClaudeContextUsage, normalizeClaudeUsage } from './claude-usage.js'
 
 const canonicalArguments = value => {
@@ -190,7 +190,7 @@ export const createClaude = ({ config, files }) => {
         return result
       } catch (error) {
         const interrupted = callSignal.aborted
-        const result = { ok: false, error: interrupted ? 'The operation was interrupted. Read the file before retrying a write.' : 'The scoped tool could not complete this operation.' }
+        const result = { ok: false, error: interrupted ? interruptionMessage(record.item) : 'The scoped tool could not complete this operation.' }
         await saveResult(record, result, interrupted)
         if (interrupted) throw claudeError('Claude request cancelled', 'aborted', 499)
         return result
@@ -324,7 +324,7 @@ export const createClaude = ({ config, files }) => {
       contextUsage.finish(state)
       for (const record of records) {
         if (record.result) continue
-        await saveResult(record, { ok: false, error: record.item.name === 'fetch' ? 'The web fetch was interrupted.' : 'The operation was interrupted. Read the file before retrying a write.' }, true).catch(() => {})
+        await saveResult(record, { ok: false, error: interruptionMessage(record.item) }, true).catch(() => {})
       }
       if (!rounds.length) rounds.push({ id: runId, status: state, usage, completed_at: new Date().toISOString() })
       await update().catch(() => {})

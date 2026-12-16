@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { failure, requireUuid } from './errors.js'
 import { conversationReference, messageReference, decodeReference } from './references.js'
+import { interruptionMessage } from './tool-activity.js'
 
 export const conversationState = (row, history = []) => {
   // ChatGPT requires stateless requests, including for chats previously saved in native mode.
@@ -48,7 +49,7 @@ export const publicConversation = row => {
 }
 const publicActivity = (activity, active) => (activity || []).map(item => {
   if (active || item.status !== 'running') return item
-  const error = item.name === 'fetch' ? 'The web fetch was interrupted.' : 'The operation was interrupted. Read the file before retrying a write.'
+  const error = interruptionMessage(item)
   return { ...item, status: 'interrupted', result: { ok: false, error } }
 })
 
@@ -69,7 +70,7 @@ const childTranscripts = row => (row.provider_response?.subagents || []).map(chi
     usage: child.usage,
     started_at: child.started_at,
     completed_at: interrupted ? row.updated_at : child.completed_at,
-    error: interrupted ? 'The file task was interrupted. Check saved changes before retrying.' : child.error,
+    error: interrupted ? interruptionMessage({ name: 'spawn_subagent', mode: child.mode }) : child.error,
     truncated: child.truncated
   }
 })

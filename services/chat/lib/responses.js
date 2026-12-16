@@ -1,6 +1,6 @@
 import { failure, providerFailure } from './errors.js'
 import { createTurnTools } from './turn-tools.js'
-import { toolArguments, toolResultMetadata } from './tool-activity.js'
+import { interruptionMessage, toolArguments, toolResultMetadata } from './tool-activity.js'
 
 const INPUT_LIMIT = 36 * 1024 * 1024
 
@@ -150,7 +150,7 @@ export const createResponses = (provider, files) => {
       for (const item of activity) {
         if (item.status !== 'running') continue
         item.status = 'interrupted'
-        item.result = { ok: false, error: item.name === 'fetch' ? 'The web fetch was interrupted.' : 'The operation was interrupted. Read the file before retrying a write.' }
+        item.result = { ok: false, error: interruptionMessage(item) }
         await onTool(item).catch(() => {})
       }
       await update()

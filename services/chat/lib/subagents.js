@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { logUnexpectedError, publicError } from './errors.js'
+import { interruptionMessage } from './tool-activity.js'
 
 const TASK_BYTES = 4096
 const REPORT_BYTES = 8192
@@ -125,7 +126,7 @@ export const createSubagents = ({ run, options, provider, userRequest, persist }
     } catch (error) {
       if (!childSignal.aborted) logUnexpectedError(error, { boundary: 'subagent', action: 'run file task' })
       child.status = childSignal.aborted ? 'interrupted' : 'failed'
-      child.error = deadline.aborted ? 'The file task timed out.' : childSignal.aborted ? 'The file task was interrupted.' : publicError(error)
+      child.error = deadline.aborted ? 'The file task timed out.' : childSignal.aborted ? interruptionMessage({ name: subagentTool.name, mode: child.mode }) : publicError(error)
     }
     child.completed_at = new Date().toISOString()
     await persist(true)
