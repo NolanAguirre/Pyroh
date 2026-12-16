@@ -1,0 +1,87 @@
+const fs = require('node:fs')
+const path = require('node:path')
+const { EventEmitter } = require('node:events')
+const config = require('../config')
+
+const directory = writeDir => path.join(writeDir, 'agent-events')
+const report = error => process.stderr.write(`agent events: ${error.message}\n`)
+const signal = /^(idle|finish)\.([a-zA-Z0-9_-]+)(?:\.([a-zA-Z0-9_-]+))?$/
+
+// Daemons and maintenance have separate event loops. Leave a wake-up in
+// shared storage, coalescing repeats until maintenance takes it. Run and
+// session records remain authoritative even after a missed notification.
+const notify = (type, sessionId, runId, writeDir = config.writeDir) => {
+  try {
+    const name = runId ? `${type}.${sessionId}.${runId}` : `${type}.${sessionId}`
+    if (!signal.test(name)) return false
+    fs.closeSync(fs.openSync(path.join(directory(writeDir), name), 'w', 0o600))
+    return true
+  } catch (error) {
+    if (error.code !== 'ENOENT') report(error)
+    return false
+  }
+}
+const notifyIdle = (sessionId, writeDir) => notify('idle', sessionId, null, writeDir)
+const notifyFinish = (sessionId, runId, writeDir) => notify('finish', sessionId, runId, writeDir)
+
+const createAgentEvents = writeDir => {
+  const events = new EventEmitter({ captureRejections: true })
+  events.on('error', report)
+  const subscribe = (type, callback, sessionId) => {
+    const listener = async event => {
+      if (!sessionId || event.sessionId === sessionId) return callback(event)
+    }
+    events.on(type, listener)
+    return () => events.off(type, listener)
+  }
+  const dir = directory(writeDir)
+  let watcher
+  let scheduled
+  const drain = () => {
+    scheduled = null
+    try {
+      for (const name of fs.readdirSync(dir)) {
+        const match = signal.exec(name)
+        if (!match) continue
+        const [, type, sessionId, runId] = match
+        try { fs.unlinkSync(path.join(dir, name)) }
+        catch (error) {
+          if (error.code !== 'ENOENT') report(error)
+          continue
+        }
+        events.emit(type, { sessionId, runId })
+      }
+    } catch (error) { report(error) }
+  }
+  const start = () => {
+    if (watcher) return drain()
+    try {
+      fs.mkdirSync(dir, { recursive: true })
+      watcher = fs.watch(dir, () => {
+        scheduled ||= setImmediate(drain)
+      })
+      watcher.on('error', error => {
+        report(error)
+        watcher.close()
+        watcher = null
+      })
+    } catch (error) { report(error) }
+    drain()
+  }
+  const stop = () => {
+    watcher?.close()
+    watcher = null
+    clearImmediate(scheduled)
+    scheduled = null
+    events.removeAllListeners('idle')
+    events.removeAllListeners('finish')
+  }
+  return {
+    start, stop,
+    onIdle: (callback, sessionId) => subscribe('idle', callback, sessionId),
+    onFinish: (callback, sessionId) => subscribe('finish', callback, sessionId),
+    finish: event => events.emit('finish', event),
+  }
+}
+
+module.exports = { createAgentEvents, notifyIdle, notifyFinish }

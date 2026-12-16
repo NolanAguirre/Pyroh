@@ -13,6 +13,12 @@ const save = execution => executions.save(execution)
 const canonicalCwd = cwd => fs.realpathSync(cwd)
 const sharedCwd = (left, right) => left === right || left.startsWith(`${right}/`) || right.startsWith(`${left}/`)
 const board = () => require('./epicBoard')
+const busyStatuses = ['running', 'awaiting_input', 'subagent']
+const waitingForCheckout = 'Waiting for other active sessions in this shared working directory.'
+let pumping = null
+let pending = false
+let retry = null
+let backoff = 100
 
 // The plugin stages the plan before daemon finalization. No job starts until
 // that exact preparation run has a durable successful completion record.
@@ -132,9 +138,12 @@ const reconcile = execution => {
       const observation = worker.reconcileRun(job.attempts.at(-1))
       if (observation.run) settle(execution, ticket, job, observation.run, observation.cancelled)
       else {
-        job.reason = observation.uncertain ? 'Launch outcome is uncertain. Ownership remains reserved. Inspect the linked session and launch receipt.'
+        const reason = observation.uncertain ? 'Launch outcome is uncertain. Ownership remains reserved. Inspect the linked session and launch receipt.'
           : observation.waiting ? 'Waiting for a user answer in the ticket session.' : null
-        save(execution)
+        if (job.reason !== reason) {
+          job.reason = reason
+          save(execution)
+        }
       }
     } catch (error) {
       // Preserve reservations on storage or launch ambiguity. Recovery can
@@ -238,7 +247,6 @@ const tick = async (execution, all) => {
     execution.state = 'running'
     save(execution)
   }
-  reconcile(execution)
   if (execution.state !== 'running') return
   const after = execution.plan.pauseAfter.find(id => execution.jobs[id].state === 'completed' && !execution.acknowledgedPauses.includes(`after:${id}`))
   if (after) {
@@ -270,17 +278,23 @@ const tick = async (execution, all) => {
     // Three ticket jobs globally is the conservative default. Other agent runs
     // in this checkout have unknown ownership and fence all new ticket work.
     if (occupied.length >= 3 || occupied.filter(item => item.execution.id === execution.id).length >= execution.plan.maxConcurrency) break
-    const foreign = sessionIndex.query({ statuses: ['running', 'awaiting_input', 'subagent'], includeArchived: true })
-      .some(item => {
+    const foreign = sessionIndex.query({ statuses: busyStatuses, includeArchived: true })
+      .find(item => {
         if (item.id === execution.sourceSessionId) return false
         const session = sessions.loadSession(item.id, config.writeDir)
-        if (session?.epicJob && occupied.some(entry => entry.execution.jobs[entry.ticket.id].attempts.at(-1).sessionId === session.id)) return false
-        return session && sharedCwd(canonicalCwd(session.cwd), execution.cwd)
+        if (!session || !busyStatuses.includes(session.status)) return false
+        if (session.epicJob && occupied.some(entry => entry.execution.jobs[entry.ticket.id].attempts.at(-1).sessionId === session.id)) return false
+        return sharedCwd(canonicalCwd(session.cwd), execution.cwd)
       })
     if (foreign) {
-      execution.reason = 'Waiting for other active sessions in this shared working directory.'
+      execution.reason = waitingForCheckout
+      execution.waitingForSessionId = foreign.id
+      save(execution)
+      // The other process may have gone idle just before we saved its ID.
+      if (!busyStatuses.includes(sessions.loadSession(foreign.id, config.writeDir)?.status)) pending = true
       break
     }
+    delete execution.waitingForSessionId
     if (occupied.some(item => sharedCwd(item.execution.cwd, execution.cwd) && (item.execution.cwd !== execution.cwd ||
         worker.conflicts(worker.ownership(execution.cwd, ticket), worker.ownership(item.execution.cwd, item.ticket)) ||
         item.execution.plan.pauseAfter.includes(item.ticket.id) || execution.plan.pauseAfter.includes(ticket.id)))) continue
@@ -309,13 +323,15 @@ const tick = async (execution, all) => {
         save(execution)
       }
     }
+    // A fast worker can finish during launch, after the ready list was built.
+    const before = Object.values(execution.jobs).filter(active)
     reconcile(execution)
+    if (before.some(job => !active(job))) pending = true
     if (execution.state !== 'running' || execution.plan.pauseAfter.includes(ticket.id)) break
   }
   finishState(execution)
 }
 
-let pumping = null
 const recoverPreparations = async () => {
   for (const receipt of executions.preparations()) {
     if (receipt.state !== 'pending') continue
@@ -340,19 +356,24 @@ const recoverPreparations = async () => {
       await prepare(receipt.sessionId, receipt.runId, ready)
       executions.finishPreparation(receipt)
     } catch (error) {
-      if (error.message === 'Epic scheduler is busy') continue
+      if (error.code === 'EPIC_SCHEDULER_BUSY') throw error
       executions.finishPreparation(receipt, error.message)
       sessions.updateRun(receipt.sessionId, receipt.runId, { epicPreparationError: error.message }, config.writeDir)
     }
   }
 }
-const pump = () => {
-  if (pumping) return pumping
-  pumping = Promise.resolve().then(recoverPreparations).then(() => executions.withLock(async () => {
+const runPass = async () => {
+  await recoverPreparations()
+  await executions.withLock(async () => {
     const all = executions.list()
+    // Free capacity before any execution tries to reserve it, regardless of
+    // which execution happened to be first in the directory.
+    for (const execution of all) {
+      if (Object.values(execution.jobs).some(active)) reconcile(execution)
+    }
     for (const execution of all) {
       try {
-        if (['staged', 'running', 'paused'].includes(execution.state) || Object.values(execution.jobs).some(active)) await tick(execution, all)
+        if (['staged', 'running'].includes(execution.state)) await tick(execution, all)
         await board().project(execution)
         if (execution.boardError) {
           execution.boardError = null
@@ -363,10 +384,74 @@ const pump = () => {
         save(execution)
       }
     }
-  })).catch(error => {
-    if (error.status !== 409) throw error
-  }).finally(() => { pumping = null })
+  })
+}
+
+const pump = () => {
+  pending = true
+  if (pumping) return pumping
+  clearTimeout(retry)
+  pumping = Promise.resolve().then(async () => {
+    try {
+      while (pending) {
+        pending = false
+        await runPass()
+        backoff = 100
+      }
+    } catch (error) {
+      if (error.code !== 'EPIC_SCHEDULER_BUSY') throw error
+      // Only retry a contended lease. A clean pass leaves no timer running.
+      retry = setTimeout(() => pump().catch(report), backoff)
+      retry.unref()
+      backoff = Math.min(2000, backoff * 2)
+    } finally {
+      pumping = null
+    }
+  })
   return pumping
+}
+
+const report = error => process.stderr.write(`epic scheduling: ${error.message}\n`)
+
+const needsRecovery = execution => {
+  if (execution.boardError) return true
+  if (execution.state === 'staged') return sessions.loadRun(execution.sourceSessionId, execution.sourceRunId, config.writeDir)?.endedAt
+  const reserved = Object.values(execution.jobs).filter(active)
+  if (reserved.some(job => {
+    const id = job.attempts.at(-1)?.sessionId
+    return !id || !worker.hasLiveOwner(id)
+  })) return true
+  if (execution.state === 'paused') return false
+  if (execution.state !== 'running') return !execution.boardSettled && !reserved.length
+  if (execution.waitingForSessionId) {
+    return !busyStatuses.includes(sessions.loadSession(execution.waitingForSessionId, config.writeDir)?.status)
+  }
+  return !reserved.length
+}
+
+const recover = async () => {
+  if (pumping) return
+  if (executions.preparations().some(item => item.state === 'pending' && sessions.loadRun(item.sessionId, item.runId, config.writeDir)?.endedAt) ||
+      executions.list().some(needsRecovery)) await pump()
+}
+
+const wake = async ({ sessionId }) => {
+  if (pumping || executions.preparations().some(item => item.state === 'pending' && item.sessionId === sessionId) ||
+      executions.list().some(execution => {
+        if (execution.state === 'staged') return execution.sourceSessionId === sessionId
+        if (execution.state === 'running' && execution.waitingForSessionId === sessionId) return true
+        return Object.values(execution.jobs).some(job => active(job) && job.attempts.at(-1)?.sessionId === sessionId)
+      })) await pump()
+}
+
+const listen = events => {
+  const offIdle = events.onIdle(wake)
+  const offFinish = events.onFinish(wake)
+  return () => {
+    offIdle()
+    offFinish()
+    clearTimeout(retry)
+  }
 }
 
 const control = (id, action) => executions.withLock(async () => {
@@ -407,5 +492,5 @@ const view = execution => execution && { ...execution,
       sessionId: attempt.sessionCreatedAt ? attempt.sessionId : null,
       transcriptLink: attempt.sessionCreatedAt ? `/?workspace=${execution.workspaceId}&session=${attempt.sessionId}` : null })) }])) }
 
-module.exports = { prepare, pump, control, get: id => view(executions.get(id)),
+module.exports = { prepare, pump, wake, recover, listen, control, get: id => view(executions.get(id)),
   list: workspaceId => executions.list().filter(item => !workspaceId || item.workspaceId === workspaceId).map(view) }

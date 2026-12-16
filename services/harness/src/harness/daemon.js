@@ -178,7 +178,7 @@ const runDaemon = async ({ sessionId, runId, action, mode }) => {
         sessionIds: [sessionId, session.parentSessionId].filter(Boolean),
       }))
       .catch(err => logLine(`child recovery failed: ${formatError(err)}`))
-      .then(() => require('./epicScheduler').pump())
+      .then(() => require('./epicScheduler').wake({ sessionId, runId }))
       .catch(err => logLine(`epic recovery failed: ${formatError(err)}`))
       .then(() => Promise.all([runLifecycle.flush(writeDir), require('../store/questionLifecycle').flush(writeDir)]
         .map(pending => pending.catch(err => {

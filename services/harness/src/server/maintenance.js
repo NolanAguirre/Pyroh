@@ -2,6 +2,8 @@ const path = require('path')
 const { fork } = require('child_process')
 const config = require('../config')
 const { createRunLifecycleConsumer } = require('../harness/runLifecycleConsumer')
+const { createAgentEvents } = require('../harness/agentEvents')
+const epicScheduler = require('../harness/epicScheduler')
 const transport = require('../harness/spawnConfig')
 
 // Internal worker, not another service: it shares configuration and dies when
@@ -46,7 +48,10 @@ const startMaintenance = ({ onReconciled = () => {} } = {}) => {
 
 const runMaintenance = () => {
   let markReconciled
+  let seeded = false
   const initiallyReconciled = new Promise(resolve => { markReconciled = resolve })
+  const agentEvents = createAgentEvents(config.writeDir)
+  const stopEpics = epicScheduler.listen(agentEvents)
   // Each job owns a process-local guard; durable claims remain scoped to the
   // particular session or delivery being changed.
   const schedule = (name, interval, task) => {
@@ -72,15 +77,15 @@ const runMaintenance = () => {
       require('../store/promptAutomations').enqueueEvent(event, 'run', config.writeDir)
       if (event.type === 'started' || event.scope === 'step') return
       await initiallyReconciled
+      agentEvents.finish(event)
       await require('../harness/delegation').recover({
         sessionIds: [...new Set([event.sessionId, event.parentSessionId].filter(Boolean))],
       })
-      await require('../harness/epicScheduler').pump()
     },
     onReconnect: async () => {
       await initiallyReconciled
       await require('../harness/delegation').recover()
-      await require('../harness/epicScheduler').pump()
+      await epicScheduler.pump()
     },
   })
   const questions = require('../harness/questionLifecycleConsumer').createQuestionLifecycleConsumer({
@@ -94,7 +99,11 @@ const runMaintenance = () => {
   spawn.start()
   questions.start()
   lifecycle.start()
-  process.once('disconnect', () => { Promise.all([lifecycle.stop(), questions.stop(), spawn.stop(), outbox.stop()]).finally(() => process.exit(0)) })
+  process.once('disconnect', () => {
+    stopEpics()
+    agentEvents.stop()
+    Promise.all([lifecycle.stop(), questions.stop(), spawn.stop(), outbox.stop()]).finally(() => process.exit(0))
+  })
   schedule('prompt automations', 1000, () => require('../store/promptAutomations').pump(config.writeDir))
   schedule('distributed lifecycle publish', 1000, () => outbox.flush())
   schedule('distributed runtime', 5000, async () => {
@@ -105,18 +114,22 @@ const runMaintenance = () => {
   schedule('question lifecycle publish', 1000, () => require('../store/questionLifecycle').flush(config.writeDir))
   schedule('session index reconcile', 60000, async () => {
     await require('../store/sessionIndex').reconcile(config.writeDir)
+    agentEvents.start()
     markReconciled()
     if (process.connected) process.send({ type: 'reconciled' })
+    // Restore work on startup and recover silent crashes or missed delivery
+    // when the session index is repaired.
+    if (seeded) await epicScheduler.recover()
+    else {
+      seeded = true
+      await epicScheduler.pump()
+    }
   })
   schedule('child recovery', 5000, async () => {
     await initiallyReconciled
     await require('../harness/delegation').recover()
   })
   schedule('run after', 1000, () => require('../harness/runAfter').pump())
-  schedule('epic recovery', 5000, async () => {
-    await initiallyReconciled
-    await require('../harness/epicScheduler').pump()
-  })
   schedule('idle notifications', 5000, async () => {
     await initiallyReconciled
     await require('../store/pushNotifications').pump(config.writeDir)

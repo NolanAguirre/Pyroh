@@ -25,7 +25,7 @@ const cancelLaunch = cancelHandoff => {
 
 // Spawn a fully detached process that outlives the parent. stdio is ignored;
 // the child is expected to manage its own log files.
-const spawnDetached = (command, args, { cancelHandoff, ...opts } = {}) => {
+const spawnDetached = (command, args, { cancelHandoff, onExit, ...opts } = {}) => {
   const child = spawn(command, args, {
     detached: true,
     windowsHide: true,
@@ -35,6 +35,7 @@ const spawnDetached = (command, args, { cancelHandoff, ...opts } = {}) => {
   child.once('error', (err) => {
     process.stderr.write(`harness daemon could not start: ${err.message}\n`)
   })
+  if (onExit) child.once('exit', onExit)
   child.unref()
   if (!child.pid) throw new Error('Harness daemon could not start')
   if (cancelHandoff) {
@@ -70,6 +71,13 @@ const launchHarness = (cliArgs, opts) => {
       cwd: process.platform === 'win32' ? process.cwd() : SERVICE_ROOT,
       ...opts,
       stdio,
+      onExit: code => {
+        // An abrupt exit may leave no terminal run event. The scheduler
+        // still has to acquire the lease and recover the saved attempt.
+        if (code !== 0 && cliArgs[2] === '--run-id') {
+          require('./agentEvents').notifyFinish(cliArgs[1], cliArgs[3], config.writeDir)
+        }
+      },
       env: { ...ENV, ...opts.env, HARNESS_LOG_FILE: file },
     })
   } finally {

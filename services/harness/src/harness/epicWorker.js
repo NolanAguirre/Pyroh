@@ -131,6 +131,8 @@ const launch = (execution, ticket, job, save) => {
   save()
 }
 
+const hasLiveOwner = sessionId => locks.ownerAlive(readJson(paths.daemonPid(sessionId, config.writeDir)))
+
 // An uncertain launch retains its ownership reservation indefinitely. Only a
 // definitive receipt or an acquired session lease permits recovery/retry.
 const reconcileRun = attempt => {
@@ -139,8 +141,7 @@ const reconcileRun = attempt => {
   const runs = store.listRuns(session.id, config.writeDir)
   if (runs.length !== 1 || runs[0].id !== attempt.runId) throw new Error('Worker run identity changed')
   const run = runs[0]
-  const owner = readJson(paths.daemonPid(session.id, config.writeDir))
-  if (locks.ownerAlive(owner)) return { run: null, waiting: session.status === 'awaiting_input' }
+  if (hasLiveOwner(session.id)) return { run: null, waiting: session.status === 'awaiting_input' }
   const spawn = readJson(path.join(paths.sessionDir(session.id, config.writeDir), 'spawn-request.json'))
   const terminal = run.endedAt && (run.status === 'completed' ||
     (['error', 'cancelled'].includes(run.status) && (run.pid || run.providerRunId || run.receiptRecovered)))
@@ -168,4 +169,4 @@ const reconcileRun = attempt => {
   } finally { lock?.release() }
 }
 
-module.exports = { isPath, conflicts, overlaps, ownership, promptFor, parseResult, launch, reconcileRun, sessionIdFor, launchToken }
+module.exports = { isPath, conflicts, overlaps, ownership, promptFor, parseResult, launch, reconcileRun, hasLiveOwner, sessionIdFor, launchToken }

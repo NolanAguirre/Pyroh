@@ -67,7 +67,7 @@ const withLock = async callback => {
   let lock
   try { lock = fileLock.acquire(path.join(directory(), 'scheduler.lock'), { nonblock: true }) }
   catch (error) {
-    if (error.code === 'LOCK_BUSY') throw Object.assign(new Error('Epic scheduler is busy'), { status: 409 })
+    if (error.code === 'LOCK_BUSY') throw Object.assign(new Error('Epic scheduler is busy'), { status: 409, code: 'EPIC_SCHEDULER_BUSY' })
     throw error
   }
   try { return await callback() }
