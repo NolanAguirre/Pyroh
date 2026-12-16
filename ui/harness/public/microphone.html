@@ -14,9 +14,9 @@
   </head>
   <body>
     <h1>Harness microphone</h1>
-    <p>Share this recording with <strong id="destination"></strong> over unencrypted HTTP?</p>
+    <p>Stopping sends this recording to <strong id="destination"></strong> over unencrypted HTTP.</p>
     <p role="status" id="status">Connecting…</p>
-    <button id="record" disabled>Start recording</button>
+    <button id="record" disabled>Stop and transcribe</button>
     <button id="cancel">Cancel</button>
     <script type="module">
       const destination = location.hash.slice(1)
@@ -24,8 +24,9 @@
       const button = document.getElementById('record')
       const parentWindow = window.opener
       document.getElementById('cancel').onclick = () => window.close()
-      if (window.top !== window || !parentWindow || location.origin !== 'http://localhost:6060' ||
-          !destination.startsWith('http://') || new URL(destination).origin !== destination) {
+      if (window.top !== window || !parentWindow || location.hostname !== 'localhost' || !window.isSecureContext ||
+          !destination.startsWith('http://') || new URL(destination).origin !== destination ||
+          new URL(destination).port !== location.port) {
         status.textContent = 'Open this recorder from Harness or Chat.'
         throw new Error('Invalid recorder context')
       }
@@ -51,8 +52,19 @@
         recorder.stop()
         release()
       }
-      const start = async () => {
-        button.disabled = true
+      let connecting = false
+      const start = async ticket => {
+        connecting = true
+        try {
+          const response = await fetch('/harness/api/voice/recorder', {
+            method: 'POST', headers: { 'X-Recorder-Ticket': ticket },
+          })
+          if (!response.ok || (await response.json()).destination !== destination) throw new Error()
+        } catch {
+          return fail('Could not confirm the recording destination. Try again.')
+        }
+        if (closed || parentWindow.closed) return
+        send('mic-connected')
         status.textContent = 'Waiting for microphone access…'
         try {
           stream = await navigator.mediaDevices.getUserMedia({ audio: true })
@@ -75,7 +87,6 @@
             send('mic-audio', { audio, interrupted: !stopRequested })
           }
           recorder.start(1000)
-          button.textContent = 'Stop and transcribe'
           button.onclick = () => stop()
           button.disabled = false
           status.textContent = 'Recording…'
@@ -97,11 +108,7 @@
       }, 500)
       window.addEventListener('message', event => {
         if (event.source !== parentWindow || event.origin !== destination || closed) return
-        if (event.data?.type === 'mic-connect' && !button.onclick) {
-          status.textContent = 'Only record for a site you trust.'
-          button.onclick = start
-          button.disabled = false
-        }
+        if (event.data?.type === 'mic-connect' && !connecting) void start(event.data.ticket)
         if (event.data?.type === 'mic-stop') stop()
       })
       send('mic-ready')

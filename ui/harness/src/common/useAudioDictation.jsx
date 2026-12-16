@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
-import { Button, useAudioDictation as useLiveDictation } from 'component-library'
+import { useAudioDictation as useLiveDictation } from 'component-library'
 import openLocalRecorder from './openLocalRecorder'
-import './audioCapture.css'
+import { base } from './serviceRoutes'
 
 const idle = { recording: false, pending: false, recoverable: false, status: '', error: '', downloads: [] }
 const formats = {
@@ -9,42 +9,19 @@ const formats = {
   ogg: 'audio/ogg', oga: 'audio/ogg', wav: 'audio/wav', mp3: 'audio/mpeg',
 }
 
-const AudioCapture = ({ cancel, record, choose, error, waiting }) => {
-  const dialog = useRef(null)
-  const input = useRef(null)
-  useLayoutEffect(() => {
-    const element = dialog.current
-    element.showModal()
-    return () => element.close()
-  }, [])
-
-  return (
-    <dialog className="audio-capture" ref={dialog} aria-label="Record or choose audio"
-      onCancel={cancel} onKeyDown={event => event.stopPropagation()}>
-      <strong>Record or choose audio</strong>
-      <p>Audio goes to {window.location.origin} over unencrypted HTTP.</p>
-      {waiting ? <p role="status">Start recording in the localhost window.</p> : <>
-        <Button type="button" onClick={record}>Open local microphone</Button>
-        <p>Requires Harness on this device at localhost:6060.</p>
-        <input ref={input} hidden type="file" accept="audio/*" capture="user"
-          onChange={event => choose(event.target.files?.[0])} />
-        <Button type="button" variant="secondary" onClick={() => input.current.click()}>Use device recorder</Button>
-        <label>Or choose a recording (under 23 MB)
-          <input type="file" accept=".webm,.mp4,.m4a,.ogg,.oga,.wav,.mp3"
-            onChange={event => choose(event.target.files?.[0])} />
-        </label>
-      </>}
-      {error && <p role="alert">{error}</p>}
-      <Button type="button" variant="ghost" onClick={cancel}>Cancel</Button>
-    </dialog>
-  )
-}
+const insecureHttp = typeof window !== 'undefined' && !window.isSecureContext && window.location.protocol === 'http:'
+const recorderConfig = insecureHttp && fetch(`${base}/api/voice/config`, {
+  cache: 'no-store', signal: AbortSignal.timeout(5000),
+}).then(response => response.json()).then(config => config.localRecorder === true).catch(() => false)
 
 const useHttpDictation = ({ scopeKey, contextKey, enabled = true, transcribeAudio, rewriteTranscript, onFinal }) => {
   const [state, setState] = useState(idle)
+  const [local, setLocal] = useState(null)
+  const input = useRef(null)
   const active = useRef(null)
   const callbacks = useRef(null)
   useLayoutEffect(() => { callbacks.current = { rewriteTranscript, onFinal } })
+  useLayoutEffect(() => { recorderConfig.then(setLocal) }, [])
 
   const discard = useCallback(() => {
     const operation = active.current
@@ -111,7 +88,8 @@ const useHttpDictation = ({ scopeKey, contextKey, enabled = true, transcribeAudi
     const type = audio.type.split(';')[0]
     const format = Object.values(formats).includes(type) ? type : Object.hasOwn(formats, extension) && formats[extension]
     if (!format || !audio.size || audio.size >= 23000000) {
-      setState({ ...idle, choosing: true, error: 'Choose a nonempty WebM, MP4, M4A, Ogg, WAV or MP3 recording under 23 MB.' })
+      discard()
+      setState({ ...idle, error: 'Use a nonempty WebM, MP4, M4A, Ogg, WAV or MP3 recording under 23 MB.' })
       return
     }
     operation.audio = audio.slice(0, audio.size, format)
@@ -122,15 +100,18 @@ const useHttpDictation = ({ scopeKey, contextKey, enabled = true, transcribeAudi
 
   const record = () => {
     const operation = active.current
-    setState({ ...idle, choosing: true, waiting: true })
+    setState({ ...idle, pending: true, status: 'Opening microphone…' })
     operation.recorder = openLocalRecorder({
-      onStart: () => setState({ ...idle, recording: true, status: 'Recording on localhost… Stop to transcribe.' }),
+      onStart: () => setState({ ...idle, recording: true, status: 'Recording… Stop to transcribe.' }),
       onAudio: (audio, interrupted) => {
         operation.interrupted = interrupted
         if (interrupted) operation.delivery = null
         choose(audio, !interrupted)
       },
-      onError: error => setState({ ...idle, choosing: true, error }),
+      onError: error => {
+        discard()
+        setState({ ...idle, error })
+      },
       onCancel: discard,
     })
   }
@@ -147,21 +128,32 @@ const useHttpDictation = ({ scopeKey, contextKey, enabled = true, transcribeAudi
   }
 
   const toggle = () => {
-    if (!enabled || stop()) return
+    if (!enabled || local === null || stop()) return
+    if (!local) {
+      setState({ ...idle, status: 'Live dictation on another device requires HTTPS. Use a device recording over HTTP.' })
+      input.current.click()
+      return
+    }
     active.current = {}
-    setState({ ...idle, choosing: true })
+    record()
   }
 
   return {
-    ...state, supported: true, requiresGesture: true, toggle, discard, interrupt: discard,
+    ...state, supported: local !== null, requiresGesture: true, toggle, discard, interrupt: discard,
     finishForSubmit: stop,
     retry: () => { if (state.recoverable && active.current) void transcribe(active.current) },
-    capture: state.choosing && <AudioCapture cancel={discard} record={record} choose={choose}
-      error={state.error} waiting={state.waiting} />,
+    capture: <input key={`${scopeKey}:${contextKey}`} ref={input} type="file" accept="audio/*" capture="user"
+      hidden={!local || !state.error || state.recoverable} aria-label="Use a device recording"
+      onChange={event => {
+        const audio = event.target.files?.[0]
+        event.target.value = ''
+        if (!audio || !enabled || active.current) return
+        active.current = {}
+        choose(audio)
+      }} />,
   }
 }
 
-const useAudioDictation = typeof window !== 'undefined' && !window.isSecureContext && window.location.protocol === 'http:'
-  ? useHttpDictation : useLiveDictation
+const useAudioDictation = insecureHttp ? useHttpDictation : useLiveDictation
 
 export default useAudioDictation

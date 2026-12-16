@@ -12,6 +12,7 @@ const wavenetSpeechAligned = require('./routes/wavenetSpeechAligned')
 const createVoiceService = () => {
   const app = express()
   app.get('/api/voice/config', voiceConfig)
+  app.post('/api/voice/recorder', require('./routes/recorder').recorder)
   app.get('/api/voice/voices', voices)
   app.post('/api/voice/transcriptions', transcriptions)
   app.post('/api/voice/rewrite', require('./routes/rewrite'))
