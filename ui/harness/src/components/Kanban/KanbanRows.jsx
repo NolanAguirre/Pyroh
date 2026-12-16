@@ -9,20 +9,20 @@ import EpicModeActions from './EpicModeActions'
 import useCardDrag from './useCardDrag'
 import AttachmentDropCard, { rejectFileDrop } from './AttachmentDropCard'
 
-const COLLAPSED_EPICS_KEY = 'harness.kanban.collapsed-epics'
+const EXPANDED_EPICS_KEY = 'harness.kanban.expanded-epics'
 
-const readCollapsedEpics = () => {
+const readExpandedEpics = () => {
   try {
-    const value = JSON.parse(localStorage.getItem(COLLAPSED_EPICS_KEY) || '[]')
+    const value = JSON.parse(localStorage.getItem(EXPANDED_EPICS_KEY) || '[]')
     return Array.isArray(value) ? value.filter((id) => typeof id === 'string' && id) : []
   } catch {
     return []
   }
 }
 
-const writeCollapsedEpics = (ids) => {
+const writeExpandedEpics = (ids) => {
   try {
-    localStorage.setItem(COLLAPSED_EPICS_KEY, JSON.stringify(ids))
+    localStorage.setItem(EXPANDED_EPICS_KEY, JSON.stringify(ids))
   } catch { /* Storage is optional. */ }
 }
 
@@ -48,9 +48,9 @@ const TaskCard = ({ card, hierarchy, busy, dragging, dropBefore, order, totalCou
 
 const KanbanRows = ({ board, hierarchy, busy, searching, matchesCard, getEpicModes, onRunEpic, onOpenCard, onSpawn, onNewCard, onEditColumn, onNewColumn, onMoveColumn, onArchive, onMoveCard, onMoveTask, onMoveEpic }) => {
   const [collapsedIds, setCollapsedIds] = useState([])
-  const [collapsedEpicIds, setCollapsedEpicIds] = useState(readCollapsedEpics)
+  const [expandedEpicIds, setExpandedEpicIds] = useState(readExpandedEpics)
   const [dropTarget, setDropTarget] = useState(null)
-  useEffect(() => { writeCollapsedEpics(collapsedEpicIds) }, [collapsedEpicIds])
+  useEffect(() => { writeExpandedEpics(expandedEpicIds) }, [expandedEpicIds])
   const { dragged, dragRef, clearDrag, getDragProps } = useCardDrag(busy, () => setDropTarget(null))
   const columns = board.boardColumnsByBoardId.nodes
   const cards = columns.flatMap(activeCards)
@@ -61,8 +61,7 @@ const KanbanRows = ({ board, hierarchy, busy, searching, matchesCard, getEpicMod
   const rows = [...epics.filter((epic) => !searching || matchesCard(epic) || cards.some((card) => card.parentId === epic.id && matchesCard(card))), null]
   const collapsed = (column) => !searching && collapsedIds.includes(column.id)
   const toggleColumn = (id) => setCollapsedIds((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id])
-  const epicCollapsed = (id) => collapsedEpicIds.includes(id)
-  const toggleEpic = (id) => setCollapsedEpicIds((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id])
+  const toggleEpic = (id) => setExpandedEpicIds((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id])
   const dragOver = (event, target, kind) => {
     if (rejectFileDrop(event)) return
     const dragged = dragRef.current
@@ -116,7 +115,7 @@ const KanbanRows = ({ board, hierarchy, busy, searching, matchesCard, getEpicMod
       </tr></thead>
       <tbody>{rows.map((epic) => {
         const rowKey = epic?.id || 'standalone'
-        const childrenCollapsed = Boolean(epic && epicCollapsed(epic.id))
+        const childrenCollapsed = Boolean(epic && !expandedEpicIds.includes(epic.id))
         const childCount = epic ? cards.filter((card) => card.parentId === epic.id).length : 0
         return <tr key={rowKey}>
           <th scope="row" className={`kanban__epic-heading${dropTarget === `row:${rowKey}` ? ' kanban__drop-before' : ''}`} onDragOver={(event) => dragOver(event, `row:${rowKey}`, 'epic')} onDrop={(event) => dropEpic(event, epic?.id || null)}>
