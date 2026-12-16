@@ -382,7 +382,8 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
 
   const send = () => submitMessage('send')
   const queueMessage = () => submitMessage('queue')
-  const dictationLabel = dictation.recording ? 'Stop dictation' : 'Record and save'
+  const dictationLabel = dictation.recording ? 'Stop dictation' : dictation.fileCapture ? 'Record or choose audio' : 'Record and save'
+  const dictationDisabled = composerBusy || dictation.pending || dictation.recoverable || !dictation.supported
   useSubmitShortcut(send, { enabled: dictation.recording || dictation.pending })
 
   const act = (fn) => async () => {
@@ -765,6 +766,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
                 >
                   {inputCommand ? commandEntry?.label || 'Run command' : steering ? 'Send' : active?.sendLabel || 'Send'}
                 </IconButton>
+                <div className="composer__dictation">
                   <IconButton
                     className="composer__icon-button"
                     icon={(
@@ -777,15 +779,33 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
                     size="sm"
                     onClick={dictation.toggle}
                     onPointerDown={dictation.prepareMicrophone}
-                    disabled={composerBusy || dictation.pending || dictation.recoverable || !dictation.supported}
+                    disabled={dictationDisabled}
                     aria-pressed={dictation.recording}
+                    aria-haspopup={dictation.fileCapture ? 'dialog' : undefined}
                     devId="hr5v2m8"
                     title={dictationLabel}
                     aria-label={dictationLabel}
                     aria-busy={dictation.pending}
                   >
-                    {dictation.recording ? 'Stop' : 'Record'}
+                    {dictation.recording ? 'Stop' : dictation.fileCapture ? 'Record or choose' : 'Record'}
                   </IconButton>
+                  {!dictation.fileCapture && (
+                    <IconButton
+                      className="composer__icon-button composer__dictation-options"
+                      icon={<Icon d={ICONS.chevronDown} />}
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={dictation.openOptions}
+                      disabled={dictationDisabled || dictation.recording}
+                      aria-haspopup="dialog"
+                      aria-label="Speech-to-text options"
+                      title="Speech-to-text options"
+                    >
+                      Speech-to-text options
+                    </IconButton>
+                  )}
+                </div>
               </div>
               </DevScope>
             </div>
@@ -825,7 +845,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
             {commandEntry ? <p className="hint">Command: {commandEntry.usage}</p> : null}
             {readAloud.status ? <p className="hint" role="status">{readAloud.status}</p> : null}
             {readAloud.error ? <p className="composer__error hint hint--error" role="alert">Read aloud error: {readAloud.error}</p> : null}
-            {(dictation.status || dictation.error) && (
+            {!dictation.choosing && (dictation.status || dictation.error) && (
               <DevScope id="7e8z6vm" state={{ error: Boolean(dictation.error) }}>
                 {dictation.status ? <p className="hint" role="status">{dictation.status}</p> : null}
                 {dictation.error ? <p className="composer__error hint hint--error" role="alert">Dictation error: {dictation.error}</p> : null}

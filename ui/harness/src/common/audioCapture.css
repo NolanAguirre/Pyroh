@@ -1,0 +1,20 @@
+.audio-capture {
+  width: 24rem;
+  max-width: calc(100% - 4rem);
+  padding: 1.25rem;
+  color: var(--text);
+  background: var(--bg-elev);
+  border: 0.0625rem solid var(--border);
+  border-radius: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.audio-capture::backdrop {
+  background: rgb(0 0 0 / 60%);
+}
+
+.audio-capture__options {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
