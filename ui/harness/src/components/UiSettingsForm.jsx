@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import { DevScope, FormRange, FormToggle } from 'component-library'
-import api from '../api'
+import { useWorkspaceApi } from '../common/workspaceApi'
 import TtsVoiceSettings from '../common/TtsVoiceSettings'
 import { getTtsMode, getTtsSelection } from '../common/ttsMode'
 import WavenetSettings from './WavenetSettings'
 import PushNotificationSettings from './PushNotificationSettings'
-import { promptGrouping, usePromptGrouping } from '../common/promptGrouping'
+import { usePromptGroupingStore, usePromptGrouping } from '../common/promptGrouping'
 
 const MIN_TRANSCRIPT_FONT_SIZE = 12
 const MAX_TRANSCRIPT_FONT_SIZE = 24
 
 const UiSettingsForm = ({ devId, transcriptFontSize, onTranscriptFontSize, maxSubagentDepth, onMaxSubagentDepth, ttsSpeed = 1, onTtsSpeed, ttsMode = 'cloud', onTtsMode, ttsVoice = '', ttsSpeakerId = '', onTtsSelection, ttsSelectionSaving, audioAutoSubmit = false, onAudioAutoSubmit, audioAutoSubmitSaving, toolSettings, error }) => {
+  const api = useWorkspaceApi()
   const [spellcheckAvailable, setSpellcheckAvailable] = useState(null)
   const [spellcheckEnabled, setSpellcheckEnabled] = useState(null)
   const [spellcheckSaving, setSpellcheckSaving] = useState(false)
@@ -29,6 +30,7 @@ const UiSettingsForm = ({ devId, transcriptFontSize, onTranscriptFontSize, maxSu
   const [briefingSettingsLoading, setBriefingSettingsLoading] = useState(true)
   const [briefingSettingsSaving, setBriefingSettingsSaving] = useState(false)
   const [briefingSettingsError, setBriefingSettingsError] = useState('')
+  const promptGrouping = usePromptGroupingStore()
   const groupIncludedPrompts = usePromptGrouping()
   const [groupingSaving, setGroupingSaving] = useState(false)
   const [groupingError, setGroupingError] = useState('')

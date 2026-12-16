@@ -9,7 +9,7 @@ import {
   StatusBarItem,
 } from 'component-library'
 import TabStrip from '../TabStrip/tabStrip'
-import api from '../../api'
+import { useWorkspaceApi } from '../../common/workspaceApi'
 import GroupNameInput from './GroupNameInput'
 import StartupForm from './StartupForm'
 import TerminalPanel from './TerminalPanel'
@@ -18,6 +18,7 @@ import { DEFAULT_SIZE, connectionLabel, errorText } from './terminalUtils'
 import './Terminal.css'
 
 const TerminalView = ({ devId, workspaces = [], workspace, workspaceId, term = null, onTermChange, onSelectWorkspace, onBack, embedded = false, onFullPage }) => {
+  const api = useWorkspaceApi()
   const [terminals, setTerminals] = useState([])
   const [groups, setGroups] = useState([])
   const [loaded, setLoaded] = useState(false)

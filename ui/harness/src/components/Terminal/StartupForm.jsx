@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import { Button, DevScope } from 'component-library'
-import api from '../../api'
+import { useWorkspaceApi } from '../../common/workspaceApi'
 import { errorText } from './terminalUtils'
 
 const STARTUP_PLACEHOLDER = '# workspace name\n## tab name\nnpm run dev'
 
 const StartupForm = ({ devId, popup, onSave, onError }) => {
+  const api = useWorkspaceApi()
   const [text, setText] = useState('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)

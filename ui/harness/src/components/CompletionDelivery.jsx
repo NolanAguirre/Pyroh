@@ -33,7 +33,7 @@ const CompletionDelivery = () => {
           playback.current = player
           let status = 'failed'
           try {
-            if (await player.play(`${event.name}. ${event.text}`)) status = 'spoken'
+            if (await player.play(`${event.name}. ${event.text}`, event.sessionId || event.workspaceId)) status = 'spoken'
             if (!stopped) setNotice(current => current ? { ...current, status: status === 'spoken' ? 'Spoken update complete. Also saved in Brief.' : 'Playback stopped. Update saved in Brief.' } : current)
           } catch {
             disableCompletionSpeech()

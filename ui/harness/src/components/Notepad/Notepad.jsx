@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { DevScope, FormTextarea } from 'component-library'
-import api from '../../api'
+import { useWorkspaceApi } from '../../common/workspaceApi'
 import MarkdownPreview, { isMarkdown } from '../../common/MarkdownPreview'
 import './Notepad.css'
 
@@ -14,6 +14,7 @@ const queueNoteOperation = (operation) => {
 }
 
 const Notepad = ({ devId }) => {
+  const api = useWorkspaceApi()
   const id = useId()
   const [files, setFiles] = useState(null)
   const [displayNames, setDisplayNames] = useState({})

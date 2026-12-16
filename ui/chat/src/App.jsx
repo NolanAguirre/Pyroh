@@ -5,12 +5,14 @@ import FilesPage from './pages/FilesPage.jsx'
 import SettingsPage from './pages/SettingsPage.jsx'
 import SpeechCommandPage from './pages/SpeechCommandPage.jsx'
 import WorkspacePicker from './components/WorkspacePicker.jsx'
+import { at } from '../../harness/src/common/serviceRoutes'
+import { chatMachine, voiceBase } from './common/chatRoutes'
 import createChatApi from './common/chatApi.js'
 import NavigationMenu from './common/NavigationMenu.jsx'
 import { readChatSelection, writeChatSelection } from './common/chatSelection.js'
 
 const HARNESS_WORKSPACE = { name: 'harness', cwdPatterns: [/\/harness\/?$/], label: 'harness' }
-const harnessPlugin = createHarnessPlugin({ baseUrl: '/harness/api', workspace: HARNESS_WORKSPACE, uiName: 'Chat' })
+const harnessPlugin = createHarnessPlugin({ baseUrl: at(chatMachine, '/api'), voiceBaseUrl: voiceBase(chatMachine), workspace: HARNESS_WORKSPACE, uiName: 'Chat' })
 const api = createChatApi()
 const ROUTE_BASE = '/chat'
 const TABS = ['chat', 'files', 'settings']

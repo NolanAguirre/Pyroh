@@ -1,9 +1,9 @@
 import { useSyncExternalStore } from 'react'
-import api from '../api'
+import { useWorkspaceApi } from './workspaceApi'
 
 // Shared "group included prompts" setting. Loaded once, then kept in sync
 // between the settings form and every transcript prompt.
-const createPromptGrouping = () => {
+const createPromptGrouping = api => {
   let value = false
   let loaded = null
   const listeners = new Set()
@@ -46,6 +46,15 @@ const createPromptGrouping = () => {
   return { subscribe, get: () => value, set }
 }
 
-export const promptGrouping = createPromptGrouping()
+const stores = new WeakMap()
 
-export const usePromptGrouping = () => useSyncExternalStore(promptGrouping.subscribe, promptGrouping.get)
+export const usePromptGroupingStore = () => {
+  const api = useWorkspaceApi()
+  if (!stores.has(api)) stores.set(api, createPromptGrouping(api))
+  return stores.get(api)
+}
+
+export const usePromptGrouping = () => {
+  const store = usePromptGroupingStore()
+  return useSyncExternalStore(store.subscribe, store.get)
+}

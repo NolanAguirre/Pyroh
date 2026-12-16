@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Badge, Button, Card, CardHeader, CardSection, CheckboxDisplay, FormInput, SelectDisplay } from 'component-library'
-import api from '../../api'
+import { useWorkspaceApi } from '../../common/workspaceApi'
 import usePromptAutomations from './usePromptAutomations'
 import './PromptAutomations.css'
 
@@ -36,6 +36,7 @@ const Choice = ({ label, value, items, onChange, disabled }) => {
 }
 
 const AutomationEditor = ({ initial, events, argumentTypes, onSaved, onCancel }) => {
+  const api = useWorkspaceApi()
   const [draft, setDraft] = useState(() => ({ ...initial, arguments: [...initial.arguments], programArgs: [...initial.programArgs] }))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
@@ -130,6 +131,7 @@ const Execution = ({ execution }) => {
 }
 
 const PromptAutomations = () => {
+  const api = useWorkspaceApi()
   const { catalog, executions, error, loading, saved, removed, refresh } = usePromptAutomations()
   const [draft, setDraft] = useState(null)
   const [busy, setBusy] = useState(false)

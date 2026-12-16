@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import api from '../../api'
+import { useWorkspaceApi } from '../../common/workspaceApi'
 
 const useMcpRegistry = workspaceId => {
+  const api = useWorkspaceApi()
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)

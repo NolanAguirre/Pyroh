@@ -1,7 +1,7 @@
+import { COMMENTS_QUERY, useKanbanApi } from './api'
 import { useState } from 'react'
 import { Button, FormTextarea, DevScope } from 'component-library'
 import KanbanQuery from './KanbanQuery'
-import { COMMENTS_QUERY, addComment, addReply, markBlocker } from './api'
 import { blockerText, ResolveBlocker } from './CardBlockers'
 
 const CommentComposer = ({ devId, reply = false, busy, onPost, onCancel, postDevId, cancelDevId }) => {
@@ -40,6 +40,7 @@ const CommentText = ({ item }) => {
 }
 
 const CommentList = ({ devId, user, cardId, busy, onChange, allCardComments }) => {
+  const { addComment, addReply, markBlocker } = useKanbanApi()
   const comments = allCardComments.nodes
   const [replyTo, setReplyTo] = useState(null)
   const [blockersOnly, setBlockersOnly] = useState(false)

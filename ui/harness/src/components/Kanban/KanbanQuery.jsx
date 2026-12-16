@@ -1,10 +1,11 @@
+import { useKanbanApi } from './api'
 import { cloneElement, useEffect, useMemo, useSyncExternalStore } from 'react'
 import { Button, DevScope } from 'component-library'
-import { client } from './client'
 
 const KanbanQuery = ({ devId, query, variables = {}, children }) => {
+  const { client } = useKanbanApi()
   const variablesKey = JSON.stringify(variables)
-  const entry = useMemo(() => client.query(query, JSON.parse(variablesKey)), [query, variablesKey])
+  const entry = useMemo(() => client.query(query, JSON.parse(variablesKey)), [client, query, variablesKey])
   const snapshot = useSyncExternalStore(entry.subscribe, entry.snapshot, entry.snapshot)
   useEffect(() => { entry.load().catch(() => {}) }, [entry])
   return <DevScope id={devId}>

@@ -7,7 +7,7 @@ import {
   DevScope,
   FormSearch,
 } from 'component-library'
-import api from '../../api'
+import { useWorkspaceApi } from '../../common/workspaceApi'
 import MemoryForm from './MemoryForm'
 import './Memories.css'
 
@@ -21,6 +21,7 @@ const matches = (memory, query) => {
 }
 
 const useMemories = () => {
+  const api = useWorkspaceApi()
   const [refreshToken, setRefreshToken] = useState(0)
   const [state, setState] = useState({ memories: [], error: null, loading: true })
 
@@ -54,6 +55,7 @@ const useMemories = () => {
 }
 
 const SessionLink = ({ sessionId, onOpenSession, onError }) => {
+  const api = useWorkspaceApi()
   if (!sessionId || sessionId === 'manual') return <span>Manual</span>
   if (!onOpenSession) return <code>{sessionId}</code>
 
@@ -66,7 +68,7 @@ const SessionLink = ({ sessionId, onOpenSession, onError }) => {
       onClick={async (event) => {
         event.stopPropagation()
         try {
-          await onOpenSession(sessionId)
+          await onOpenSession(api.tag(sessionId))
         } catch (err) {
           onError(err.message)
         }
@@ -78,6 +80,7 @@ const SessionLink = ({ sessionId, onOpenSession, onError }) => {
 }
 
 const MemoryDetail = ({ memory, onSaved, onDeleted, onOpenSession, onSavingChange }) => {
+  const api = useWorkspaceApi()
   const [editing, setEditing] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
@@ -171,6 +174,7 @@ const MemoryDetail = ({ memory, onSaved, onDeleted, onOpenSession, onSavingChang
 }
 
 const MemoriesView = ({ devId, onBack, onOpenSession }) => {
+  const api = useWorkspaceApi()
   const { memories, error, loading, refresh, add, replace, remove } = useMemories()
   const [creating, setCreating] = useState(false)
   const [saving, setSaving] = useState(false)

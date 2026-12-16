@@ -12,7 +12,7 @@ import {
   FoldTrigger,
   FormTextarea,
 } from 'component-library'
-import api from '../../api'
+import { useWorkspaceApi } from '../../common/workspaceApi'
 
 const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
@@ -56,6 +56,7 @@ const versionStatus = (version) => {
 }
 
 const PromptCard = ({ devId, prompt, triggerOptions = [], scope, scopeName, disabled, onSaved, onBusyChange, query = '' }) => {
+  const api = useWorkspaceApi()
   const { provider, model, mode } = scope
   const mounted = useRef(false)
   const [open, setOpen] = useState(false)

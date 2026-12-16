@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { randomUUID } from 'component-library'
-import api from './api'
 
-const useDictateNotes = () => {
+const useDictateNotes = api => {
   const [data, setData] = useState(null)
   const [loadError, setLoadError] = useState('')
   const [error, setError] = useState('')
@@ -25,7 +24,7 @@ const useDictateNotes = () => {
     } catch (failure) {
       if (active.current) setLoadError(failure.message)
     }
-  }, [])
+  }, [api])
 
   useEffect(() => {
     active.current = true

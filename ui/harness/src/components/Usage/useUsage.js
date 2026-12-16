@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import api from '../../api'
+import { useWorkspaceApi } from '../../common/workspaceApi'
 
 export const defaultRange = () => {
   const end = new Date()
@@ -24,6 +24,7 @@ export const rangeError = ({ start, end }) => {
 }
 
 const useUsage = () => {
+  const api = useWorkspaceApi()
   const [request, setRequest] = useState(() => ({ ...defaultRange(), refresh: false }))
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)

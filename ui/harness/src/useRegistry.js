@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
-import api from './api'
+import { useWorkspaceApi } from './common/workspaceApi'
 
 // Modes and panels allowed for the active workspace, plus plugins that failed to load.
 const useRegistry = (workspaceId) => {
+  const api = useWorkspaceApi()
   const [registry, setRegistry] = useState({ modes: [], panels: [], pluginErrors: [] })
 
   useEffect(() => {

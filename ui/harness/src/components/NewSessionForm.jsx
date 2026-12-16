@@ -7,7 +7,7 @@ import {
   DevScope,
   fuzzyScore,
 } from 'component-library'
-import api from '../api'
+import { apiFor } from '../api'
 import useProviders from '../useProviders'
 import CodexSettings from './CodexSettings'
 import GrokSettings from './GrokSettings'
@@ -64,6 +64,7 @@ const NewSessionForm = ({
   const submissionLock = useRef(false)
 
   const selectedWorkspace = workspaces?.find((item) => item.id === workspaceId) || workspace
+  const api = apiFor(selectedWorkspace?.id)
   const providers = useProviders(selectedWorkspace?.id, initialProviders)
   const workspaceOptions = (workspaces || []).map((item) => ({ value: item.id, displayValue: item.name }))
   const defaultsMachine = api.machineOf(selectedWorkspace?.id)
@@ -72,6 +73,8 @@ const NewSessionForm = ({
   useEffect(() => {
     let cancelled = false
     setFavoriteError('')
+    setFavoritesReady(false)
+    setModelFavorites({})
     api.getUiSettings()
       .then(({ settings }) => {
         if (cancelled) return
@@ -82,7 +85,7 @@ const NewSessionForm = ({
         if (!cancelled) setFavoriteError(`Could not load model favorites: ${err.message || String(err)}`)
       })
     return () => { cancelled = true }
-  }, [favoritesAttempt])
+  }, [api, favoritesAttempt])
 
   useEffect(() => {
     setSaveDefaultsError('')

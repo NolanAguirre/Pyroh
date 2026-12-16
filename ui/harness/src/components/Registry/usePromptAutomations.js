@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import api from '../../api'
+import { useWorkspaceApi } from '../../common/workspaceApi'
 
 const usePromptAutomations = () => {
+  const api = useWorkspaceApi()
   const [catalog, setCatalog] = useState(null)
   const [executions, setExecutions] = useState([])
   const [error, setError] = useState(null)

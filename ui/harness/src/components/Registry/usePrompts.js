@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import api from '../../api'
+import { useWorkspaceApi } from '../../common/workspaceApi'
 
 const usePrompts = ({ provider, model, mode }) => {
+  const api = useWorkspaceApi()
   const scopeKey = JSON.stringify([provider, model, mode])
   const [state, setState] = useState({ scopeKey: null, prompts: null, models: [], modes: [], triggerOptions: [], error: null, loading: true })
   const [revision, setRevision] = useState(0)

@@ -1,10 +1,9 @@
+import { BOARDS_QUERY, useKanbanApi } from './api'
 import { Children, useEffect, useMemo, useRef, useState } from 'react'
 import { kanbanId } from 'prompt-triggers'
 import { readRoute, routeUrl } from './navigation'
-import { BOARDS_QUERY, archiveCard, mutate, moveCard, moveColumn, moveTask, moveEpicRow, restoreCard, saveCard } from './api'
 import TaskComments from './TaskComments'
 import CardBlockers, { BlockerBadge } from './CardBlockers'
-import { client } from './client'
 import TaskAttachments from './TaskAttachments'
 import CardRelationships from './CardRelationships'
 import CardReference from './CardReference'
@@ -15,7 +14,7 @@ import EpicExecution from './EpicExecution'
 import useEpicModes from './useEpicModes'
 import { createCardHierarchy } from './hierarchy'
 import { AudioDictationRecovery, Button, PopupDisplay, Matrix, FormInput, DevScope, Fold, FoldTrigger, FoldContent, SplitPane, readDictationDraft, writeDictationDraft, useAudioDictation, useBrowserLocation } from 'component-library'
-import api from '../../api'
+import { useWorkspaceApi } from '../../common/workspaceApi'
 import { Icon, ICONS } from '../Session/icons'
 import KanbanQuery from './KanbanQuery'
 import KanbanRows from './KanbanRows'
@@ -36,6 +35,7 @@ const readDescriptionDraft = editor => {
 }
 
 const Editor = ({ devId, user, editor, boards, hierarchy, busy, error, onSave, onDelete, onArchive, onOpenCard, onCommentChange, onSaveAndSpawn, workspace, epicModes, epicWorkspace, epicRun, onRunEpic, onOpenSession, popup }) => {
+  const api = useWorkspaceApi()
   const [title, setTitle] = useState(editor.item.title || '')
   const draftKey = descriptionDraftKey(editor)
   const [description, setDescriptionState] = useState(() => readDescriptionDraft(editor))
@@ -246,6 +246,8 @@ const BoardLayout = ({ scoped, children }) => {
 }
 
 const BoardWorkspace = ({ devId, user, onSwitchUser, allBoards, openBlockers, scopedBoardId = '', workspaceId, workspace, workspaces = [], providers = [], onCreated, onOpenSession }) => {
+  const { client, archiveCard, mutate, moveCard, moveColumn, moveTask, moveEpicRow, restoreCard, saveCard } = useKanbanApi()
+  const api = useWorkspaceApi()
   const { url, navigate } = useBrowserLocation()
   const [scopedTaskId, setScopedTaskId] = useState('')
   const route = scopedBoardId
@@ -303,7 +305,8 @@ const BoardWorkspace = ({ devId, user, onSwitchUser, allBoards, openBlockers, sc
   const boardWorkspace = (boardId) => {
     const externalId = boards.find((item) => item.id === boardId)?.externalId
     if (!externalId) return null
-    return workspaces.find((item) => item.id === externalId) || (workspace?.id === externalId ? workspace : null)
+    const ownerId = api.tag(externalId)
+    return workspaces.find((item) => item.id === ownerId) || (workspace?.id === ownerId ? workspace : null)
   }
   const epicOwner = (card) => {
     const item = card?.id ? hierarchy.getCard(card.id) : null

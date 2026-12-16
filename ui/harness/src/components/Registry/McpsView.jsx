@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Badge, Button, Card, CardHeader, CardSection, CheckboxDisplay, FormSearch, SelectDisplay } from 'component-library'
-import api from '../../api'
+import { useWorkspaceApi } from '../../common/workspaceApi'
 import McpEditor from './McpEditor'
 import useMcpRegistry from './useMcpRegistry'
 import './McpsView.css'
@@ -16,6 +16,7 @@ const SettingsDetails = ({ settings }) => {
 }
 
 const McpRegistry = ({ scope, scopeOptions, onScopeChange }) => {
+  const api = useWorkspaceApi()
   const workspaceId = scope === '__global' ? null : scope
   const scopeName = workspaceId ? 'workspace' : 'global'
   const { data, loading, busy, error, notice, actionError, conflict, refresh, mutate } = useMcpRegistry(workspaceId)

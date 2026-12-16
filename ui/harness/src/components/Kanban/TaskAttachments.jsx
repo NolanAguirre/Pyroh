@@ -1,6 +1,6 @@
+import { useKanbanApi } from './api'
 import { useEffect, useRef, useState } from 'react'
 import { Button, DevScope } from 'component-library'
-import { attachmentUrl, listAttachments, removeAttachment } from './attachmentApi'
 import AttachmentUploads from './AttachmentUploads'
 import useAttachmentUploads, { ATTACHMENT_ADDED } from './useAttachmentUploads'
 
@@ -11,6 +11,7 @@ const formatSize = (size) => {
 }
 
 const SavedAttachments = ({ cardId, busy }) => {
+  const { attachmentUrl, listAttachments, removeAttachment } = useKanbanApi()
   const [attachments, setAttachments] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')

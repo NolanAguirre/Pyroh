@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button } from 'component-library'
-import api from '../api'
+import { useWorkspaceApi } from '../common/workspaceApi'
 import { applicationServerKey, keyMatches, pushUnavailableReason, registerPushWorker } from '../common/pushNotifications'
 
 const PushNotificationSettings = () => {
+  const api = useWorkspaceApi()
   const [device, setDevice] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')

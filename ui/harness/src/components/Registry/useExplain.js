@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import api from '../../api'
+import { useWorkspaceApi } from '../../common/workspaceApi'
 
 const useExplain = (workspaceId, provider) => {
+  const api = useWorkspaceApi()
   const [refreshToken, setRefreshToken] = useState(0)
   const [state, setState] = useState({ data: null, error: null, loading: true })
 

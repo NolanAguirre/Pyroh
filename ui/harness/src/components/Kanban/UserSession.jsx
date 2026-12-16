@@ -1,12 +1,13 @@
+import { useKanbanApi } from './api'
 import { useEffect, useRef, useState } from 'react'
 import { Button, FormInput, DevScope } from 'component-library'
-import { signIn } from './api'
 
 const rememberedName = () => {
   try { return localStorage.getItem('kanban-user-name') || '' } catch { return '' }
 }
 
 const UserSession = ({ devId, children }) => {
+  const { signIn } = useKanbanApi()
   const [name, setName] = useState(rememberedName)
   const [user, setUser] = useState(null)
   const [busy, setBusy] = useState(Boolean(name))

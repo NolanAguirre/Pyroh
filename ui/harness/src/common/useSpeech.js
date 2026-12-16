@@ -1,8 +1,8 @@
 import { useAudioSpeech } from 'component-library'
-import api from '../api'
+import { apiFor } from '../api'
 
 const useSpeech = ({ resetKey, readingStatus = 'Reading…' } = {}) => {
-  return useAudioSpeech({ synthesizeSpeech: api.synthesizeSpeech, resetKey, readingStatus })
+  return useAudioSpeech({ synthesizeSpeech: apiFor(resetKey).synthesizeSpeech, resetKey, readingStatus })
 }
 
 export default useSpeech

@@ -1,8 +1,8 @@
+import { useKanbanApi } from './api'
 import { useEffect, useRef, useState } from 'react'
 import { AudioDictationRecovery, Button, readDictationDraft, writeDictationDraft, useAudioDictation } from 'component-library'
-import api from '../../api'
+import { useWorkspaceApi } from '../../common/workspaceApi'
 import { Icon, ICONS } from '../Session/icons'
-import { client } from './client'
 
 const storageKey = boardId => `harness.kanban-request.${boardId}`
 const readRequest = boardId => {
@@ -19,6 +19,8 @@ const saveRequest = (boardId, value) => {
 }
 
 const RequestForm = ({ board, workspaceId }) => {
+  const { client } = useKanbanApi()
+  const api = useWorkspaceApi()
   const [submission, setSubmission] = useState(() => readRequest(board.id))
   const draftKey = `harness.kanban-request-draft.${board.id}`
   const [prompt, setPromptState] = useState(() => submission?.prompt || readDictationDraft(draftKey))
@@ -121,7 +123,7 @@ const RequestForm = ({ board, workspaceId }) => {
     setRejected(false)
   }
   const finished = job && job.status !== 'running'
-  const sessionUrl = job?.sessionId ? `?workspace=w_kanban&session=${encodeURIComponent(job.sessionId)}` : null
+  const sessionUrl = job?.sessionId ? `?${new URLSearchParams({ workspace: api.tag('w_kanban'), session: api.tag(job.sessionId) })}` : null
 
   return <form className="kanban-assistant__form column" onSubmit={submit}>
     <p>Target: <strong>{board.title}</strong>. Claude will manage cards on this board.</p>

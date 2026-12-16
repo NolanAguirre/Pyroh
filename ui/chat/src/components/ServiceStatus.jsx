@@ -1,3 +1,4 @@
+import { chatBase, chatMachine } from '../common/chatRoutes'
 import { useEffect, useState } from 'react'
 import { Badge, Card, CardHeader, CardSection, DevScope } from 'component-library'
 
@@ -25,7 +26,7 @@ const ServiceStatus = () => {
 
     const load = async () => {
       try {
-        const response = await fetch('/chat/api/healthz', {
+        const response = await fetch(`${chatBase(chatMachine)}/healthz`, {
           signal: controller.signal,
           cache: 'no-store',
         })

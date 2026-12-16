@@ -1,9 +1,10 @@
+import { useKanbanApi } from './api'
 import { useEffect, useRef, useState } from 'react'
-import { completeAttachment, prepareAttachment, uploadAttachment } from './attachmentApi'
 
 export const ATTACHMENT_ADDED = 'kanban-attachment-added'
 
 const useAttachmentUploads = (cardId, busy) => {
+  const { completeAttachment, prepareAttachment, uploadAttachment } = useKanbanApi()
   const [uploads, setUploads] = useState([])
   const [working, setWorking] = useState(false)
   const controller = useRef(null)

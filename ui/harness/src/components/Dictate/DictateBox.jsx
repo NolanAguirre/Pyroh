@@ -1,12 +1,11 @@
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { AudioDictationRecovery, Button, DevScope, TextArea, readDictationDraft, useAudioDictation, useAudioSpeech, writeDictationDraft } from 'component-library'
 import MarkdownPreview from '../../common/MarkdownPreview'
 import { ICONS, Icon } from '../Sidebar/icons'
 import useDictateNotes from './useDictateNotes'
-import api from './api'
+import createDictateApi from './api'
 import './DictateBox.css'
 
-const DRAFT_KEY = 'harness.dictate.draft'
 const MAX_NOTE_LENGTH = 20000
 
 const formatTime = value => {
@@ -15,9 +14,11 @@ const formatTime = value => {
   return date.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 }
 
-const DictateBox = () => {
-  const notes = useDictateNotes()
-  const [draft, setDraft] = useState(() => readDictationDraft(DRAFT_KEY))
+const DictateBox = ({ machine }) => {
+  const api = useMemo(() => createDictateApi(machine), [machine])
+  const draftKey = `harness.dictate.draft${machine ? `@${machine}` : ''}`
+  const notes = useDictateNotes(api)
+  const [draft, setDraft] = useState(() => readDictationDraft(draftKey))
   const draftRef = useRef(draft)
   const [feedback, setFeedback] = useState('')
   const summary = notes.summary
@@ -25,7 +26,7 @@ const DictateBox = () => {
   const speech = useAudioSpeech({ synthesizeSpeech: api.synthesizeSpeech, resetKey: summary?.createdAt || '' })
 
   const updateDraft = text => {
-    writeDictationDraft(DRAFT_KEY, text)
+    writeDictationDraft(draftKey, text)
     draftRef.current = text
     setDraft(text)
     if (text) setFeedback('')
@@ -44,7 +45,7 @@ const DictateBox = () => {
     return combined
   }
   const dictation = useAudioDictation({
-    scopeKey: DRAFT_KEY,
+    scopeKey: draftKey,
     contextKey: 'dictate',
     transcribeAudio: api.transcribeAudio,
     onProgress: appendDictation,

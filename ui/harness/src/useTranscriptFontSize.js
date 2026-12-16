@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import api from './api'
+import { useWorkspaceApi } from './common/workspaceApi'
 
 // Enqueue every edit immediately. The API serializes saves across mounted views.
 const useTranscriptFontSize = () => {
+  const api = useWorkspaceApi()
   const [transcriptFontSize, setTranscriptFontSize] = useState(13)
   const [maxSubagentDepth, setMaxSubagentDepth] = useState(2)
   const [ttsSpeed, setTtsSpeed] = useState(1)

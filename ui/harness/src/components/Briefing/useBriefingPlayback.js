@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createSpeechMusicSession, createSpeechQueue } from 'component-library'
-import api from '../../api'
+import { apiFor } from '../../api'
 
 export const createPlayback = (onChange, onWarning, audio = new Audio()) => {
   const controller = new AbortController()
@@ -99,9 +99,9 @@ export const createPlayback = (onChange, onWarning, audio = new Audio()) => {
       state.resume()
     })
   }
-  const play = async text => {
+  const play = async (text, sourceId) => {
     const queue = createSpeechQueue({
-      sources: [{ text }], synthesizeSpeech: api.synthesizeSpeech, signal: controller.signal,
+      sources: [{ text }], synthesizeSpeech: apiFor(sourceId).synthesizeSpeech, signal: controller.signal,
     })
     await waitForResume()
     if (controller.signal.aborted) return false
@@ -185,7 +185,7 @@ const useBriefingPlayback = ({ briefs, blockedIds, complete, isOpen, getText }) 
         const text = latest.current.getText(id)
         if (!text.trim()) throw new Error('This brief has no readable text')
         run.activeId = id
-        const completed = await run.playback.play(text)
+        const completed = await run.playback.play(text, brief.id)
         if (!completed || current.current !== run) return
         run.saving = true
         run.playback.setStatus('Saving listened progress…')

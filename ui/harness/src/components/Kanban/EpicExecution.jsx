@@ -1,9 +1,9 @@
+import { useKanbanApi } from './api'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from 'component-library'
 import api from '../../api'
 import { urlWithSelection } from '../../appUrl'
 import { controlEpicExecution, getEpicExecution, listEpicExecutions } from './epicExecutionApi'
-import { client } from './client'
 import './EpicExecution.css'
 
 const label = value => String(value || 'unknown').replaceAll('_', ' ')
@@ -39,6 +39,7 @@ const Handoff = ({ handoff }) => {
 }
 
 const EpicExecution = ({ workspaceId, epicId, boardId, onOpenSession }) => {
+  const { client } = useKanbanApi()
   const [execution, setExecution] = useState(null)
   const [busy, setBusy] = useState('refresh')
   const [error, setError] = useState('')

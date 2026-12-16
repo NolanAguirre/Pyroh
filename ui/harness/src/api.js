@@ -1,4 +1,5 @@
 import { createVoiceClient } from 'component-library'
+import { at, base, splitId, tagId } from './common/serviceRoutes'
 
 const fail = async (res) => {
   let body = null
@@ -33,8 +34,6 @@ const send = (method, url, body) =>
 
 const post = (url, body) => send('POST', url, body).then(json)
 
-let uiSettingsSave = Promise.resolve()
-
 // Multi-machine: ids from a remote machine carry an `@<machine>` suffix and
 // their requests go through nginx at /m/<machine>/. No machines = local only.
 let machinesRequest = null
@@ -65,24 +64,6 @@ const loadMachines = () => {
   }
   return machinesRequest
 }
-
-const splitId = (value) => {
-  if (typeof value !== 'string') return { id: value, machine: null }
-  const at = value.lastIndexOf('@')
-  if (at < 0) return { id: value, machine: null }
-  return { id: value.slice(0, at), machine: value.slice(at + 1) }
-}
-
-const tagId = (id, machine) => {
-  if (!machine || !id || typeof id !== 'string') return id
-  if (splitId(id).machine) return id
-  return `${id}@${machine}`
-}
-
-// Vite's base, so the app also works behind a path prefix such as /harness/.
-const base = import.meta.env.BASE_URL.replace(/\/$/, '')
-
-const at = (machine, path) => `${base}${machine ? `/m/${encodeURIComponent(machine)}` : ''}${path}`
 
 const tagWorkspace = (workspace, machine) => (machine && workspace ? {
   ...workspace,
@@ -228,23 +209,32 @@ const listTerminalItems = async (kind, key, tag, workspace, { all = false } = {}
   return { [key]: lists.flat() }
 }
 
-const mcpUrl = (workspaceId, suffix = '') => {
+const mcpUrl = (workspaceId, scope, suffix = '') => {
   const { id, machine } = splitId(workspaceId)
-  return at(machine, `/api${id ? `/workspaces/${encodeURIComponent(id)}` : ''}/registry/mcp${suffix}`)
+  return at(workspaceId ? machine : scope, `/api${id ? `/workspaces/${encodeURIComponent(id)}` : ''}/registry/mcp${suffix}`)
 }
 
-const api = {
+const getUiSettings = async (scope, { signal } = {}) => {
+  await settingsSaves.get(scope)?.catch(() => {})
+  return fetch(at(scope, '/api/ui'), { signal, cache: 'no-store' }).then(json)
+}
+
+const createApi = scope => ({
+  machine: scope,
+  tag: id => tagId(id, scope),
+  serviceUrl: path => at(scope, path),
+  forWorkspace: id => apiFor(id),
   getPushConfig: async sessionId => {
-    const { machine } = splitId(sessionId)
+    const machine = sessionId ? splitId(sessionId).machine : scope
     const [push, machines] = await Promise.all([
       fetch(at(machine, '/api/push/config'), { cache: 'no-store' }).then(json),
       loadMachines(),
     ])
     return { ...push, machine: machine || (machines.self && machines.machines.includes(machines.self) ? machines.self : null) }
   },
-  getPushSubscription: (endpoint, sessionId) => post(at(splitId(sessionId).machine, '/api/push/subscriptions/status'), { endpoint }),
-  savePushSubscription: (subscription, machine, { refreshOnly = false, sessionId } = {}) => send('PUT', at(splitId(sessionId).machine, '/api/push/subscriptions'), { subscription, machine, refreshOnly }).then(json),
-  deletePushSubscription: (endpoint, sessionId) => send('DELETE', at(splitId(sessionId).machine, '/api/push/subscriptions'), { endpoint }).then(json),
+  getPushSubscription: (endpoint, sessionId) => post(at(sessionId ? splitId(sessionId).machine : scope, '/api/push/subscriptions/status'), { endpoint }),
+  savePushSubscription: (subscription, machine, { refreshOnly = false, sessionId } = {}) => send('PUT', at(sessionId ? splitId(sessionId).machine : scope, '/api/push/subscriptions'), { subscription, machine, refreshOnly }).then(json),
+  deletePushSubscription: (endpoint, sessionId) => send('DELETE', at(sessionId ? splitId(sessionId).machine : scope, '/api/push/subscriptions'), { endpoint }).then(json),
   getCompletionNotification: sessionId => {
     const { id, machine } = splitId(sessionId)
     return fetch(at(machine, `/api/sessions/${encodeURIComponent(id)}/completion-notification`), { cache: 'no-store' }).then(json)
@@ -260,52 +250,53 @@ const api = {
   })).flat(),
   finishCompletionSpeech: (event, clientId, status) => post(at(event.machine,
     `/api/completion-notifications/${encodeURIComponent(event.id)}/speech`), { clientId, status }),
-  ...createVoiceClient({ voiceBaseUrl: at(null, '/api/voice'), getUiSettings: options => api.getUiSettings(options) }),
+  ...createVoiceClient({ voiceBaseUrl: at(scope, '/api/voice'), getUiSettings: options => getUiSettings(scope, options) }),
   getSetup: ({ signal } = {}) =>
-    fetch(at(null, '/api/setup'), { signal, cache: 'no-store' }).then(json),
-  initializeSetup: () => post(at(null, '/api/setup/initialize')),
-  updateSetup: (changes) => send('PATCH', at(null, '/api/setup'), { changes }).then(json),
+    fetch(at(scope, '/api/setup'), { signal, cache: 'no-store' }).then(json),
+  initializeSetup: () => post(at(scope, '/api/setup/initialize')),
+  updateSetup: (changes) => send('PATCH', at(scope, '/api/setup'), { changes }).then(json),
   getMcpRegistry: (workspaceId, { signal } = {}) =>
-    fetch(mcpUrl(workspaceId), { signal, cache: 'no-store' }).then(json),
+    fetch(mcpUrl(workspaceId, scope), { signal, cache: 'no-store' }).then(json),
   putMcpService: (workspaceId, localId, body) =>
-    send('PUT', mcpUrl(workspaceId, `/services/${encodeURIComponent(localId)}`), body).then(json),
+    send('PUT', mcpUrl(workspaceId, scope, `/services/${encodeURIComponent(localId)}`), body).then(json),
   deleteMcpService: (workspaceId, localId, body) =>
-    send('DELETE', mcpUrl(workspaceId, `/services/${encodeURIComponent(localId)}`), body).then(json),
+    send('DELETE', mcpUrl(workspaceId, scope, `/services/${encodeURIComponent(localId)}`), body).then(json),
   patchMcpSettings: (workspaceId, body) =>
-    send('PATCH', mcpUrl(workspaceId, '/settings'), body).then(json),
+    send('PATCH', mcpUrl(workspaceId, scope, '/settings'), body).then(json),
   getUsage: ({ start, end, refresh = false, signal } = {}) => {
     const query = new URLSearchParams({ start, end })
     if (refresh) query.set('refresh', 'true')
-    return fetch(at(null, `/api/usage?${query}`), { signal, cache: 'no-store' }).then(json)
+    return fetch(at(scope, `/api/usage?${query}`), { signal, cache: 'no-store' }).then(json)
   },
   getSchedulerJobs: ({ signal } = {}) =>
-    fetch(at(null, '/api/scheduler/jobs'), { signal, cache: 'no-store' }).then(json),
-  requestKanbanAssistant: (input) => post(at(null, '/api/kanban/requests'), input),
-  getKanbanAssistant: (id, { signal } = {}) => fetch(at(null, `/api/kanban/requests/${encodeURIComponent(id)}`), { signal, cache: 'no-store' }).then(json),
+    fetch(at(scope, '/api/scheduler/jobs'), { signal, cache: 'no-store' }).then(json),
+  requestKanbanAssistant: input => post(at(scope, '/api/kanban/requests'), {
+    ...input, workspaceId: splitId(input.workspaceId).id,
+  }),
+  getKanbanAssistant: (id, { signal } = {}) => fetch(at(scope, `/api/kanban/requests/${encodeURIComponent(id)}`), { signal, cache: 'no-store' }).then(json),
   getBriefing: async ({ signal } = {}) => {
-    const [local, machines] = await Promise.all([
-      fetch(at(null, '/api/briefing'), { signal, cache: 'no-store' }).then(json), loadMachines(),
+    const { machines, self } = await loadMachines()
+    const topicsFor = async machine => {
+      const state = await fetch(at(machine, '/api/briefing'), { signal, cache: 'no-store' }).then(json)
+      const topics = (state.topics || []).map(topic => ({ ...topic, id: tagId(topic.id, machine),
+        workspaceId: tagId(topic.workspaceId, machine),
+        briefs: topic.briefs.map(brief => {
+          const sessionId = tagId(brief.sessionId, machine)
+          const workspaceId = tagId(brief.workspaceId, machine)
+          return { ...brief, id: tagId(brief.id, machine), sessionId, workspaceId,
+            url: `${base}/?workspace=${encodeURIComponent(workspaceId || '')}&session=${encodeURIComponent(sessionId || '')}` }
+        }) }))
+      return { ...state, topics }
+    }
+    const [local, remotes] = await Promise.all([
+      topicsFor(self), Promise.allSettled(machines.filter(machine => machine !== self).map(topicsFor)),
     ])
-    const remotes = await Promise.allSettled(machines.machines.filter(machine => machine !== machines.self)
-      .map(async machine => {
-        const state = await fetch(at(machine, '/api/briefing'), { signal, cache: 'no-store' }).then(json)
-        return (state.topics || []).map(topic => ({ ...topic, id: tagId(topic.id, machine),
-          workspaceId: tagId(topic.workspaceId, machine),
-          briefs: topic.briefs.map(brief => {
-            const sessionId = tagId(brief.sessionId, machine)
-            const workspaceId = tagId(brief.workspaceId, machine)
-            return { ...brief, id: tagId(brief.id, machine), sessionId, workspaceId,
-              url: `${base}/?workspace=${encodeURIComponent(workspaceId)}&session=${encodeURIComponent(sessionId)}` }
-          }) }))
-      }))
-    const localTopics = (local.topics || []).map(topic => ({ ...topic, briefs: topic.briefs.map(brief => ({ ...brief,
-      url: `${base}/?workspace=${encodeURIComponent(brief.workspaceId || '')}&session=${encodeURIComponent(brief.sessionId || '')}` })) }))
-    return { ...local, topics: [...localTopics, ...remotes.filter(result => result.status === 'fulfilled').flatMap(result => result.value)],
+    return { ...local, topics: [...local.topics, ...remotes.filter(result => result.status === 'fulfilled').flatMap(result => result.value.topics)],
       remoteError: remotes.some(result => result.status === 'rejected') ? 'Some servers are unavailable. Their briefs will appear when they reconnect.' : null }
   },
-  requestBriefing: () => post(at(null, '/api/briefing')),
+  requestBriefing: async () => post(at((await loadMachines()).self, '/api/briefing')),
   requestBriefingPrune: async previousJobId => {
-    await post(at(null, '/api/briefing/prune'), { previousJobId })
+    await post(at((await loadMachines()).self, '/api/briefing/prune'), { previousJobId })
     return api.getBriefing()
   },
   acknowledgeBriefing: (briefIds, kind) => {
@@ -339,11 +330,11 @@ const api = {
   // Tags a record streamed from `sessionId`'s machine (SSE payloads).
   adoptSession: (sessionId, session) => tagSession(session, splitId(sessionId).machine),
   adoptSubmission: (sessionId, submission) => tagSubmission(submission, splitId(sessionId).machine),
-  getProviders: (workspaceId) => fetch(at(splitId(workspaceId).machine, '/api/providers'), { cache: 'no-store' }).then(json),
+  getProviders: (workspaceId) => fetch(at(workspaceId ? splitId(workspaceId).machine : scope, '/api/providers'), { cache: 'no-store' }).then(json),
   getSessionDefaults: (workspaceId) =>
-    fetch(at(splitId(workspaceId).machine, '/api/session-defaults'), { cache: 'no-store' }).then(json),
+    fetch(at(workspaceId ? splitId(workspaceId).machine : scope, '/api/session-defaults'), { cache: 'no-store' }).then(json),
   saveSessionDefaults: (config, workspaceId) =>
-    send('PUT', at(splitId(workspaceId).machine, '/api/session-defaults'), config).then(json),
+    send('PUT', at(workspaceId ? splitId(workspaceId).machine : scope, '/api/session-defaults'), config).then(json),
   getCouncilConfig: (workspaceId, { signal } = {}) =>
     fetch(at(splitId(workspaceId).machine, '/api/council/config'), { signal, cache: 'no-store' }).then(json),
   saveCouncilConfig: (workspaceId, config) =>
@@ -397,7 +388,7 @@ const api = {
     return post(at(machine, `/api/vision-mode/runs/${encodeURIComponent(id)}/answer`), { answer })
       .then(data => ({ run: tagVisionMode(data.run, machine) }))
   },
-  getPromptTriggers: () => fetch(at(null, '/api/prompt-triggers')).then(json),
+  getPromptTriggers: () => fetch(at(scope, '/api/prompt-triggers')).then(json),
   evaluatePrompt: (sessionId, body, { signal } = {}) => {
     const { id, machine } = splitId(sessionId)
     return fetch(at(machine, `/api/sessions/${encodeURIComponent(id)}/prompt-evaluation`), {
@@ -407,20 +398,18 @@ const api = {
       signal,
     }).then(json)
   },
-  getUiSettings: async ({ signal } = {}) => {
-    await uiSettingsSave.catch(() => {})
-    return fetch(at(null, '/api/ui'), { signal, cache: 'no-store' }).then(json)
-  },
-  getConfig: () => fetch(at(null, '/api/config')).then(json),
+  getUiSettings: options => getUiSettings(scope, options),
+  getConfig: () => fetch(at(scope, '/api/config')).then(json),
   setUiSettings: (patch) => {
-    uiSettingsSave = uiSettingsSave
+    const uiSettingsSave = (settingsSaves.get(scope) || Promise.resolve())
       .catch(() => {})
-      .then(() => fetch(at(null, '/api/ui'), {
+      .then(() => fetch(at(scope, '/api/ui'), {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(patch),
         keepalive: true,
       }).then(json))
+    settingsSaves.set(scope, uiSettingsSave)
     return uiSettingsSave
   },
   listWorkDir: (path, machine = null) =>
@@ -453,7 +442,7 @@ const api = {
   },
   // Allowed modes and panels; global scope when there is no workspace.
   getRegistry: (workspaceId) => {
-    if (!workspaceId) return fetch(at(null, '/api/registry')).then(json)
+    if (!workspaceId) return fetch(at(scope, '/api/registry')).then(json)
     const { id, machine } = splitId(workspaceId)
     return fetch(at(machine, `/api/workspaces/${encodeURIComponent(id)}/registry`)).then(json)
   },
@@ -463,10 +452,10 @@ const api = {
     const query = surface ? `?${new URLSearchParams({ surface })}` : ''
     return fetch(at(machine, `/api/workspaces/${encodeURIComponent(id)}/modes${query}`), { signal }).then(json)
   },
-  listPromptAutomations: ({ signal } = {}) => fetch(at(null, '/api/prompt-automations'), { signal, cache: 'no-store' }).then(json),
-  savePromptAutomation: (rule) => send('PUT', at(null, `/api/prompt-automations/${encodeURIComponent(rule.id)}`), rule).then(json),
-  deletePromptAutomation: (id) => fetch(at(null, `/api/prompt-automations/${encodeURIComponent(id)}`), { method: 'DELETE' }).then(json),
-  listPromptAutomationExecutions: ({ signal } = {}) => fetch(at(null, '/api/prompt-automations/executions'), { signal, cache: 'no-store' }).then(json),
+  listPromptAutomations: ({ signal } = {}) => fetch(at(scope, '/api/prompt-automations'), { signal, cache: 'no-store' }).then(json),
+  savePromptAutomation: (rule) => send('PUT', at(scope, `/api/prompt-automations/${encodeURIComponent(rule.id)}`), rule).then(json),
+  deletePromptAutomation: (id) => fetch(at(scope, `/api/prompt-automations/${encodeURIComponent(id)}`), { method: 'DELETE' }).then(json),
+  listPromptAutomationExecutions: ({ signal } = {}) => fetch(at(scope, '/api/prompt-automations/executions'), { signal, cache: 'no-store' }).then(json),
   // Built-in prompt templates with the vars each one interpolates.
   listPrompts: ({ signal, provider, model, mode } = {}) => {
     const params = new URLSearchParams()
@@ -474,7 +463,7 @@ const api = {
     if (model) params.set('model', model)
     if (model && mode) params.set('mode', mode)
     const query = params.size ? `?${params}` : ''
-    return fetch(at(null, `/api/prompts${query}`), { signal }).then(json)
+    return fetch(at(scope, `/api/prompts${query}`), { signal }).then(json)
   },
   // Saves or resets the selected scope's template and incoming-message targets.
   updatePrompt: (id, template, { provider, model, mode } = {}, messageTypes, includeOnce, triggerConditions, includeOncePerReference) => {
@@ -488,13 +477,13 @@ const api = {
     if (template !== null && includeOnce !== undefined) payload.includeOnce = includeOnce
     if (template !== null && includeOncePerReference !== undefined) payload.includeOncePerReference = includeOncePerReference
     if (template !== null && triggerConditions !== undefined) payload.triggerConditions = triggerConditions
-    return send('PUT', at(null, `/api/prompts/${encodeURIComponent(id)}${query}`), payload).then(json)
+    return send('PUT', at(scope, `/api/prompts/${encodeURIComponent(id)}${query}`), payload).then(json)
   },
 
   // Every registry entry with its decision; global scope when there is no workspace.
   explainRegistry: (workspaceId, { provider } = {}, { signal } = {}) => {
     const query = provider ? `?${new URLSearchParams({ provider })}` : ''
-    if (!workspaceId) return fetch(at(null, `/api/registry/explain${query}`), { signal }).then(json)
+    if (!workspaceId) return fetch(at(scope, `/api/registry/explain${query}`), { signal }).then(json)
     const { id, machine } = splitId(workspaceId)
     return fetch(at(machine, `/api/workspaces/${encodeURIComponent(id)}/registry/explain${query}`), { signal }).then(json)
   },
@@ -567,13 +556,7 @@ const api = {
     fetch(sessionUrl(id, '/log').url, { signal }).then((res) => res.ok ? res.text() : json(res)),
   eventsUrl: (id) => sessionUrl(id, '/events').url,
   listCheckpoints: async ({ signal } = {}) => {
-    const lists = await eachMachine(async (machine) => {
-      const { checkpoints } = await fetch(at(machine, '/api/analytics/checkpoints'), {
-        signal, cache: 'no-store',
-      }).then(json)
-      return checkpoints
-    })
-    const checkpoints = [...new Map(lists.flat().map((checkpoint) => [checkpoint.id, checkpoint])).values()]
+    const { checkpoints } = await fetch(at(scope, '/api/analytics/checkpoints'), { signal, cache: 'no-store' }).then(json)
     return { checkpoints: checkpoints.sort((a, b) => Date.parse(b.at) - Date.parse(a.at)) }
   },
   getToolStats: (params = {}, { signal } = {}) => {
@@ -581,25 +564,26 @@ const api = {
     Object.entries(params).forEach(([key, value]) => {
       if (value !== undefined && value !== null && value !== '') query.set(key, String(value))
     })
-    return fetch(at(null, `/api/analytics/tool-calls?${query}`), { signal }).then(json)
+    if (params.workspace) query.set('workspace', splitId(params.workspace).id)
+    return fetch(at(scope, `/api/analytics/tool-calls?${query}`), { signal }).then(json)
   },
   listMemories: (params = {}, { signal } = {}) => {
     const query = new URLSearchParams()
     Object.entries(params).forEach(([key, value]) => {
       if (value !== undefined && value !== null && value !== '') query.set(key, String(value))
     })
-    return fetch(at(null, `/api/memory/memories?${query}`), { signal }).then(json)
+    return fetch(at(scope, `/api/memory/memories?${query}`), { signal }).then(json)
   },
-  getMemory: (id) => fetch(at(null, `/api/memory/memories/${encodeURIComponent(id)}`)).then(json),
-  createMemory: (memory) => post(at(null, '/api/memory/memories'), memory),
-  updateMemory: (id, patch) => send('PATCH', at(null, `/api/memory/memories/${encodeURIComponent(id)}`), patch).then(json),
-  deleteMemory: (id) => fetch(at(null, `/api/memory/memories/${encodeURIComponent(id)}`), { method: 'DELETE' }).then(empty),
-  listNoteFiles: () => fetch(at(null, '/api/notepad/files')).then(json),
-  createNoteFile: (name) => post(at(null, '/api/notepad/files'), { name }),
-  renameNoteFile: (file, displayName) => send('PATCH', at(null, '/api/notepad/files'), { file, displayName }).then(json),
-  deleteNoteFile: (file) => send('DELETE', at(null, '/api/notepad/files'), { file }).then(empty),
-  getNote: (file) => fetch(at(null, `/api/notepad${file === undefined ? '' : `?file=${encodeURIComponent(file)}`}`)).then(json),
-  saveNote: (text, file) => send('PUT', at(null, `/api/notepad${file === undefined ? '' : `?file=${encodeURIComponent(file)}`}`), { text }).then(json),
+  getMemory: (id) => fetch(at(scope, `/api/memory/memories/${encodeURIComponent(id)}`)).then(json),
+  createMemory: (memory) => post(at(scope, '/api/memory/memories'), memory),
+  updateMemory: (id, patch) => send('PATCH', at(scope, `/api/memory/memories/${encodeURIComponent(id)}`), patch).then(json),
+  deleteMemory: (id) => fetch(at(scope, `/api/memory/memories/${encodeURIComponent(id)}`), { method: 'DELETE' }).then(empty),
+  listNoteFiles: () => fetch(at(scope, '/api/notepad/files')).then(json),
+  createNoteFile: (name) => post(at(scope, '/api/notepad/files'), { name }),
+  renameNoteFile: (file, displayName) => send('PATCH', at(scope, '/api/notepad/files'), { file, displayName }).then(json),
+  deleteNoteFile: (file) => send('DELETE', at(scope, '/api/notepad/files'), { file }).then(empty),
+  getNote: (file) => fetch(at(scope, `/api/notepad${file === undefined ? '' : `?file=${encodeURIComponent(file)}`}`)).then(json),
+  saveNote: (text, file) => send('PUT', at(scope, `/api/notepad${file === undefined ? '' : `?file=${encodeURIComponent(file)}`}`), { text }).then(json),
   getCodeStats: (workspace, { signal } = {}) => {
     const target = fsTarget(workspace)
     return fetch(at(target.machine, `/api/analytics/code-stats?${target.query({})}`), { signal }).then(json)
@@ -695,8 +679,8 @@ const api = {
     const { id, machine } = splitId(terminalId)
     return fetch(at(machine, `/api/terminal/${encodeURIComponent(id)}`), { method: 'DELETE' }).then(empty)
   },
-  getTerminalStartup: () => fetch(at(null, '/api/terminal/startup'), { cache: 'no-store' }).then(json),
-  saveTerminalStartup: (text) => send('PUT', at(null, '/api/terminal/startup'), { text }).then(json),
+  getTerminalStartup: () => fetch(at(scope, '/api/terminal/startup'), { cache: 'no-store' }).then(json),
+  saveTerminalStartup: (text) => send('PUT', at(scope, '/api/terminal/startup'), { text }).then(json),
   gitStatus: (workspace, { signal } = {}) => {
     const target = fsTarget(workspace)
     return fetch(at(target.machine, `/api/git/status?${target.query({})}`), { signal }).then(json)
@@ -760,6 +744,17 @@ const api = {
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:'
     return `${proto}//${location.host}${at(machine, `/api/terminal/${encodeURIComponent(id)}/socket`)}`
   },
+})
+
+// Keep callbacks stable for recordings, playback and delayed writes.
+const clients = new Map()
+const settingsSaves = new Map()
+
+export const apiFor = id => {
+  const { machine } = splitId(id)
+  if (!clients.has(machine)) clients.set(machine, createApi(machine))
+  return clients.get(machine)
 }
 
+const api = apiFor(null)
 export default api

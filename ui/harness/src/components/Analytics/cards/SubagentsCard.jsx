@@ -1,8 +1,10 @@
+import { useWorkspaceApi } from '../../../common/workspaceApi'
 import { Card, CardHeader, CardLabel, CardSection, Matrix } from 'component-library'
 import { urlWithSelection } from '../../../appUrl'
 import { formatNumber, formatDuration } from '../../../format'
 
 const SubagentsCard = ({ subagents }) => {
+  const api = useWorkspaceApi()
   const harness = subagents.harness
   const total = usage => (usage?.reads.cache || 0) + (usage?.reads.fresh || 0) + (usage?.writes.cache || 0) + (usage?.writes.fresh || 0)
   const scopeRows = subagents
@@ -22,7 +24,7 @@ const SubagentsCard = ({ subagents }) => {
         <Matrix label="Harness child runs" rowLabel="Transcript"
           rows={harness.runs.map(run => ({ ...run, id: `${run.sessionId}:${run.runId}` }))}
           columns={[{ id: 'status', title: 'Outcome' }, { id: 'model', title: 'Provider / model' }, { id: 'durationMs', title: 'Duration' }, { id: 'usage', title: 'Reported tokens' }]}
-          renderRowHeader={run => <a href={urlWithSelection(new URL(window.location.href), run.workspaceId, run.sessionId, null, null, null).href}>{run.runId}</a>}
+          renderRowHeader={run => <a href={urlWithSelection(new URL(window.location.href), api.tag(run.workspaceId), api.tag(run.sessionId), null, null, null).href}>{run.runId}</a>}
           renderCell={(run, column) => column.id === 'model' ? `${run.provider} / ${run.model || 'default'}`
             : column.id === 'durationMs' ? formatDuration(run.durationMs)
               : column.id === 'usage' ? run.usage ? formatNumber(run.usage.total) : 'Not reported' : run.status || 'Unknown'}

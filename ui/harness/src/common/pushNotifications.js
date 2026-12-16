@@ -60,20 +60,20 @@ export const keyMatches = (subscription, publicKey) => {
   return bytes.length === expected.length && bytes.every((byte, index) => byte === expected[index])
 }
 
-export const refreshPushSubscription = async () => {
+export const refreshPushSubscription = async client => {
   if (pushUnavailableReason()) return
   const registration = await registerPushWorker()
   const subscription = await registration.pushManager.getSubscription()
   if (!subscription) return
   if (Notification.permission !== 'granted') {
-    await api.deletePushSubscription(subscription.endpoint)
+    await client.deletePushSubscription(subscription.endpoint)
     return
   }
-  const status = await api.getPushSubscription(subscription.endpoint)
+  const status = await client.getPushSubscription(subscription.endpoint)
   if (!status.enabled) return
-  const config = await api.getPushConfig()
+  const config = await client.getPushConfig()
   if (keyMatches(subscription, config.publicKey)) {
-    await api.savePushSubscription(subscription.toJSON(), config.machine, { refreshOnly: true })
+    await client.savePushSubscription(subscription.toJSON(), config.machine, { refreshOnly: true })
   }
 }
 

@@ -1,4 +1,6 @@
 import { createVoiceClient } from 'component-library'
+import { at } from '../../../harness/src/common/serviceRoutes'
+import { chatBase, chatMachine, voiceBase } from './chatRoutes'
 
 const CHATGPT_FONT_SIZE_EVENT = 'chatgpt-transcript-font-size'
 const CHATGPT_AUDIO_AUTO_SUBMIT_EVENT = 'chatgpt-audio-auto-submit'
@@ -7,8 +9,8 @@ let uiSettingsSave = Promise.resolve()
 
 export { CHATGPT_FONT_SIZE_EVENT, CHATGPT_AUDIO_AUTO_SUBMIT_EVENT }
 
-const createChatApi = () => {
-  const base = '/chat/api'
+const createChatApi = (machine = chatMachine) => {
+  const base = chatBase(machine)
 
   const request = async (path, options = {}) => {
     const response = await fetch(`${base}${path}`, {
@@ -53,7 +55,7 @@ const createChatApi = () => {
   const exportUrl = id => `${base}/conversations/${encodeURIComponent(id)}/export`
 
   const requestUiSettings = async (options = {}) => {
-    const response = await fetch('/harness/api/ui', {
+    const response = await fetch(at(machine, '/api/ui'), {
       cache: 'no-store',
       credentials: 'same-origin',
       ...options,
@@ -89,7 +91,7 @@ const createChatApi = () => {
     return settings
   }
 
-  const voice = createVoiceClient({ getUiSettings, speedSetting: 'chatgptTtsSpeed', playbackSpeed: true })
+  const voice = createVoiceClient({ voiceBaseUrl: voiceBase(machine), getUiSettings, speedSetting: 'chatgptTtsSpeed', playbackSpeed: true })
 
   const saveChatgptTranscriptFontSize = (size, options = {}) => {
     uiSettingsSave = uiSettingsSave.catch(() => {}).then(() => requestUiSettings({

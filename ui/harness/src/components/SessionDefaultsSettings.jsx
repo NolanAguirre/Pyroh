@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Button, DropdownTypeahead, DropdownTypeaheadTrigger, DropdownTypeaheadMenu } from 'component-library'
-import api from '../api'
+import { useWorkspaceApi, useWorkspaceId } from '../common/workspaceApi'
 import useProviders, { loadProviders } from '../useProviders'
 import ProviderPicker from '../common/ProviderPicker'
 import CodexSettings from './CodexSettings'
@@ -14,9 +14,11 @@ const CONTEXTS = [
 ]
 
 const SessionDefaultsSettings = () => {
+  const api = useWorkspaceApi()
   const [config, setConfig] = useState(null)
   const [editing, setEditing] = useState({})
-  const providers = useProviders()
+  const workspaceId = useWorkspaceId()
+  const providers = useProviders(workspaceId)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -27,7 +29,7 @@ const SessionDefaultsSettings = () => {
     let cancelled = false
     setLoading(true)
     setError('')
-    Promise.all([api.getSessionDefaults(), loadProviders()])
+    Promise.all([api.getSessionDefaults(), loadProviders(workspaceId)])
       .then(([defaults]) => {
         if (cancelled) return
         setConfig(defaults)

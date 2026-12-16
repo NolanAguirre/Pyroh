@@ -1,5 +1,5 @@
+import { BLOCKERS_QUERY, useKanbanApi } from './api'
 import { Button } from 'component-library'
-import { BLOCKERS_QUERY, resolveBlocker } from './api'
 import { getCardLabel } from './cardLabels'
 import KanbanQuery from './KanbanQuery'
 import { routeUrl } from './navigation'
@@ -24,6 +24,7 @@ export const blockerText = comment => {
 }
 
 export const ResolveBlocker = ({ comment, busy, onChange }) => {
+  const { resolveBlocker } = useKanbanApi()
   return <Button type="button" variant="secondary" size="sm" disabled={busy}
     onClick={() => onChange(() => resolveBlocker(comment.id, !comment.blockerResolved))}>
     {comment.blockerResolved ? 'Reopen blocker' : 'Resolve blocker'}

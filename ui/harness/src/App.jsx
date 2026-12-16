@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import PanelSlot from './common/PanelSlot'
 import { hasUnsavedEditorDrafts } from './components/Editor/useOpenFiles'
@@ -39,11 +39,13 @@ import Briefing from './components/Briefing/Briefing'
 import CompletionDelivery from './components/CompletionDelivery'
 import SpeechCommandPage from '../../chat/src/pages/SpeechCommandPage.jsx'
 import useBriefing from './components/Briefing/useBriefing'
-import api from './api'
+import { getModelSettings, patchModelSettings } from './api/index.js'
+import { splitId, tagId } from './common/serviceRoutes'
+import { WorkspaceContext, useWorkspaceApi, useWorkspaceId } from './common/workspaceApi'
+import { refreshPushSubscription } from './common/pushNotifications'
 import './App.css'
 
 const HARNESS_WORKSPACE = { name: 'harness', cwdPatterns: [/\/harness\/?$/], label: 'harness' }
-const harnessPlugin = createHarnessPlugin({ client: api, workspace: HARNESS_WORKSPACE, uiName: 'Harness' })
 const SIDEBAR_TOOLS = ['editor', 'terminal', 'git']
 const MOBILE_QUERY = '(max-width: 768px)'
 
@@ -58,7 +60,41 @@ restoreStoredWorkspace()
 
 const App = () => {
   const { url, navigate } = useBrowserLocation()
-  const { workspaceId: activeWorkspaceId, sessionId: activeId, view, file, term } = selectionFromUrl(url)
+  const catalog = useWorkspaces()
+  const { workspaceId, sessionId, term } = selectionFromUrl(url)
+  const machine = splitId(workspaceId).machine || splitId(sessionId).machine || catalog.self
+  const activeWorkspaceId = tagId(workspaceId, machine)
+  const activeId = tagId(sessionId, machine)
+  const activeTerm = tagId(term, machine)
+  const scope = activeWorkspaceId || (machine ? `@${machine}` : null)
+
+  useEffect(() => {
+    if (workspaceId !== activeWorkspaceId || sessionId !== activeId || term !== activeTerm) {
+      navigate(urlWithSelection(url, activeWorkspaceId, activeId, undefined, undefined, activeTerm).href, { replace: true })
+    }
+  }, [url, navigate, workspaceId, activeWorkspaceId, sessionId, activeId, term, activeTerm])
+
+  if (!catalog.routesReady) return null
+  return (
+    <>
+      <CompletionDelivery />
+      <WorkspaceContext.Provider key={machine || ''} value={scope}>
+        <WorkspaceApp catalog={catalog} url={url} navigate={navigate} activeWorkspaceId={activeWorkspaceId} activeId={activeId} term={activeTerm} />
+      </WorkspaceContext.Provider>
+    </>
+  )
+}
+
+const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, term }) => {
+  const { view, file } = selectionFromUrl(url)
+  const api = useWorkspaceApi()
+  const harnessPlugin = useMemo(() => createHarnessPlugin({
+    client: { ...api, getModelSettings, patchModelSettings, stopSession: api.stop },
+    workspace: HARNESS_WORKSPACE,
+    preferredWorkspaceId: activeWorkspaceId,
+    uiName: 'Harness',
+  }), [api, activeWorkspaceId])
+  useEffect(() => { refreshPushSubscription(api).catch(() => {}) }, [api])
   const editorNavigationGuard = useRef(null)
   const [toolHost] = useState(() => {
     const host = document.createElement('div')
@@ -68,7 +104,7 @@ const App = () => {
   const mobile = useMediaQuery(MOBILE_QUERY)
   const [mobilePane, setMobilePane] = useState(() => (activeId ? MOBILE_CHAT : MOBILE_SESSIONS))
   const showChat = () => setMobilePane(MOBILE_CHAT)
-  const providers = useProviders()
+  const providers = useProviders(useWorkspaceId())
   const [jobsCollapsed, setJobsCollapsed] = useState(false)
   const [sessionSearchQuery, setSessionSearchQuery] = useState('')
   const [kanbanOpen, setKanbanOpen] = useState(false)
@@ -128,7 +164,7 @@ const App = () => {
     go(id, null, nextTerm === undefined ? {} : { replace: true, term: nextTerm })
   }, [go])
 
-  const { workspaces, workspacesLoaded, putWorkspace, deleteWorkspace } = useWorkspaces()
+  const { workspaces, workspacesLoaded, putWorkspace, deleteWorkspace } = catalog
 
   const { toolSettings, transcriptFontSize, changeTranscriptFontSize, maxSubagentDepth, changeMaxSubagentDepth, ttsSpeed, changeTtsSpeed, ttsMode, changeTtsMode, ttsVoice, ttsSpeakerId, changeTtsSelection, ttsSelectionSaving, audioAutoSubmit, changeAudioAutoSubmit, audioAutoSubmitSaving, settingsError } = useTranscriptFontSize()
   const hotkeySettings = useHotkeys()
@@ -161,10 +197,12 @@ const App = () => {
   useEffect(() => {
     if (!workspacesLoaded) return
     if (activeWorkspaceId && workspaces.some((item) => item.id === activeWorkspaceId)) return
+    // An absent remote may just be offline. Never silently move its work to another machine.
+    if (activeWorkspaceId && api.machine) return
     const next = workspaces[0]?.id || null
     if (next === activeWorkspaceId) return
     go(next, null, { replace: true })
-  }, [workspacesLoaded, workspaces, activeWorkspaceId, go])
+  }, [workspacesLoaded, workspaces, activeWorkspaceId, go, api])
 
   useEffect(() => {
     if (!activeId || sessionsReadyFor !== activeWorkspaceId) return
@@ -425,7 +463,6 @@ const App = () => {
   return (
     <DevInspector enabled={import.meta.env.DEV} forms={harnessPlugin.forms} views={harnessPlugin.views}>
       <DevScope id="hr7k2m9" state={{ workspace: activeWorkspaceId, session: activeId, view: activePanel ? view : 'sessions', file, term, running: runningCount, mobile }}>
-        <CompletionDelivery />
         {hotkeyError && <p className="hint hint--error" role="alert">{hotkeyError}</p>}
         {registry.pluginErrors.map((plugin) => (
           <p key={`${plugin.scope}:${plugin.name}`} className="hint hint--error" role="alert" title={`${plugin.file || plugin.name}\n${plugin.error}`}>
@@ -454,7 +491,7 @@ const App = () => {
           <Notepad devId="x72v4pe" />
         </PopupDisplay>
         <PopupDisplay devId="vcdrfva" contentDevId="bjuewcf" isOpen={recordingOpen} close={() => setRecordingOpen(false)} lockScroll panelClassName="session-recording__popup sidebar__toolbar-popup">
-          <SpeechCommandPage embedded workspaceId={workspace?.id || null} onNavigate={href => {
+          <SpeechCommandPage key={activeWorkspaceId} embedded workspaceId={activeWorkspaceId} machine={api.machine} onNavigate={href => {
             const target = new URL(href, window.location.origin)
             const selection = selectionFromUrl(target)
             if (selection.view === 'kanban') {

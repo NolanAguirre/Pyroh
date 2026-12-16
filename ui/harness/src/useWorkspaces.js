@@ -7,6 +7,8 @@ const byFavoriteThenName = (a, b) => Number(Boolean(b.favorite)) - Number(Boolea
 const useWorkspaces = () => {
   const [workspaces, setWorkspaces] = useState([])
   const [workspacesLoaded, setWorkspacesLoaded] = useState(false)
+  const [routesReady, setRoutesReady] = useState(false)
+  const [self, setSelf] = useState(null)
   const revision = useRef(0)
   const machines = useRef([])
 
@@ -17,6 +19,8 @@ const useWorkspaces = () => {
       // A route change during discovery starts a new load on the same request.
       if (current !== revision.current) return
       machines.current = routes.machines
+      setSelf(routes.self)
+      setRoutesReady(true)
       const { workspaces: list } = await api.listWorkspaces(routes)
       if (current !== revision.current) return
       setWorkspaces(list.filter((item) => !item.deleted).sort(byFavoriteThenName))
@@ -55,7 +59,7 @@ const useWorkspaces = () => {
     setWorkspaces((prev) => prev.filter((item) => item.id !== id))
   }
 
-  return { workspaces, workspacesLoaded, putWorkspace, deleteWorkspace }
+  return { workspaces, workspacesLoaded, self, routesReady, putWorkspace, deleteWorkspace }
 }
 
 export default useWorkspaces

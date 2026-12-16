@@ -1,8 +1,5 @@
-const APP_BASE = import.meta.env.BASE_URL.replace(/\/$/, '')
-const GRAPHQL_URL = `${APP_BASE}/kanban-api/graphql`
-
-const request = async (query, variables) => {
-  const response = await fetch(GRAPHQL_URL, {
+const request = async (url, query, variables) => {
+  const response = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ query, variables }),
@@ -14,7 +11,7 @@ const request = async (query, variables) => {
   return result.data
 }
 
-const createClient = () => {
+export const createClient = url => {
   const queries = new Map()
   const query = (document, variables) => {
     const key = JSON.stringify([document, variables])
@@ -31,7 +28,7 @@ const createClient = () => {
       if (pending && !force) return pending
       const current = ++generation
       publish({ ...state, error: null, loading: true })
-      pending = request(document, variables).then((data) => {
+      pending = request(url, document, variables).then((data) => {
         if (current === generation) publish({ data, error: null, loading: false })
         return data
       }).catch((error) => {
@@ -59,7 +56,7 @@ const createClient = () => {
     return entry
   }
   const mutate = async ({ mutation, variables }) => {
-    const data = await request(mutation, variables)
+    const data = await request(url, mutation, variables)
     // Refresh mounted connections after writes so moves, deletes, and replies
     // retain the source GraphQL contract without a schema-introspection cache.
     await Promise.allSettled([...queries.values()].filter((entry) => entry.active()).map((entry) => entry.load(true)))
@@ -68,5 +65,3 @@ const createClient = () => {
   const refresh = () => Promise.all([...queries.values()].filter(entry => entry.active()).map(entry => entry.load(true)))
   return { query, mutate, refresh }
 }
-
-export const client = createClient()

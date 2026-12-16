@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
-import api from '../../api'
+import { useWorkspaceApi } from '../../common/workspaceApi'
 
 const REFRESH_MS = 30000
 
 const useSchedulerJobs = () => {
+  const api = useWorkspaceApi()
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')

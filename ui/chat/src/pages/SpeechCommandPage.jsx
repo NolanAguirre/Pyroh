@@ -1,31 +1,26 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button, DevScope, TextArea } from 'component-library'
+import { splitId, tagId } from '../../../harness/src/common/serviceRoutes'
+import createChatApi from '../common/chatApi.js'
 import useDictation from '../common/useDictation.js'
 import useSpeechSessionCommand from '../common/useSpeechSessionCommand.js'
 import { ICONS, Icon } from '../../../harness/src/components/Sidebar/icons.jsx'
 import DictateBox from '../../../harness/src/components/Dictate/DictateBox.jsx'
 import './SpeechCommandPage.css'
 
-const DRAFT_KEY = 'harness-speech-command-draft'
-
-const SessionCommandPage = ({ embedded = false, workspaceId: selectedWorkspaceId, onNavigate }) => {
-  const [defaultWorkspace] = useState(() => {
-    const workspaceId = selectedWorkspaceId === undefined ? new URLSearchParams(window.location.search).get('workspace') : selectedWorkspaceId
-    if (!workspaceId) return null
-    const separator = workspaceId.lastIndexOf('@')
-    return separator < 0
-      ? { id: workspaceId, machine: null }
-      : { id: workspaceId.slice(0, separator), machine: workspaceId.slice(separator + 1) }
-  })
+const SessionCommandPage = ({ embedded = false, workspaceId, machine, onNavigate }) => {
+  const defaultWorkspace = workspaceId ? splitId(workspaceId) : null
+  const draftKey = tagId('harness-speech-command-draft', machine)
+  const client = useMemo(() => createChatApi(machine), [machine])
   const [draft, setDraft] = useState(() => {
-    try { return sessionStorage.getItem(DRAFT_KEY) || '' } catch { return '' }
+    try { return sessionStorage.getItem(draftKey) || '' } catch { return '' }
   })
   const draftRef = useRef(draft)
   const [error, setError] = useState('')
   const updateDraft = (value, requireSaved = false) => {
     try {
-      if (value) sessionStorage.setItem(DRAFT_KEY, value)
-      else sessionStorage.removeItem(DRAFT_KEY)
+      if (value) sessionStorage.setItem(draftKey, value)
+      else sessionStorage.removeItem(draftKey)
     } catch (failure) {
       if (requireSaved) throw failure
     }
@@ -35,7 +30,7 @@ const SessionCommandPage = ({ embedded = false, workspaceId: selectedWorkspaceId
   }
   const command = useSpeechSessionCommand({
     draft,
-    scope: DRAFT_KEY,
+    scope: draftKey,
     defaultWorkspace,
     onNavigate,
     onSubmitted: () => updateDraft(''),
@@ -53,7 +48,8 @@ const SessionCommandPage = ({ embedded = false, workspaceId: selectedWorkspaceId
     return combined
   }
   const dictation = useDictation({
-    sessionId: DRAFT_KEY,
+    sessionId: draftKey,
+    client,
     mode: 'speech-commands',
     deferRewrite: true,
     onProgress: appendDictation,
@@ -118,7 +114,7 @@ const SessionCommandPage = ({ embedded = false, workspaceId: selectedWorkspaceId
   )
 }
 
-const SpeechCommandPage = props => {
+const SpeechCommandPage = ({ workspaceId = new URLSearchParams(window.location.search).get('workspace'), machine = splitId(workspaceId).machine, ...props }) => {
   const [mode, setMode] = useState('dictate')
   return (
     <div className={`speech-window${props.embedded ? '' : ' speech-window--page'} column`}>
@@ -128,7 +124,7 @@ const SpeechCommandPage = props => {
           <Button type="button" size="sm" variant={mode === 'session' ? 'primary' : 'secondary'} aria-pressed={mode === 'session'} onClick={() => setMode('session')}>New session</Button>
         </nav>
       </DevScope>
-      {mode === 'dictate' ? <DictateBox /> : <SessionCommandPage {...props} />}
+      {mode === 'dictate' ? <DictateBox key={machine} machine={machine} /> : <SessionCommandPage key={workspaceId} {...props} workspaceId={workspaceId} machine={machine} />}
     </div>
   )
 }

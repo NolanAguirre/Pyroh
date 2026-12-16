@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from 'react'
 import { Button, FormToggle } from 'component-library'
-import api from '../api'
+import { useWorkspaceApi } from '../common/workspaceApi'
 
 const savedValue = field => {
   if (field.kind === 'secret' || field.value == null) return ''
@@ -95,6 +95,7 @@ const SetupField = ({ field, value, disabled, onChange, onClear }) => {
 const errorStatus = err => err.status ? ` (HTTP ${err.status})` : ''
 
 const SetupSettings = () => {
+  const api = useWorkspaceApi()
   const [status, setStatus] = useState(null)
   const [view, setView] = useState('features')
   const [query, setQuery] = useState('')

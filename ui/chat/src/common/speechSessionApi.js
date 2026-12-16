@@ -1,7 +1,8 @@
+import { at, tagId } from '../../../harness/src/common/serviceRoutes'
+
 const createSpeechSessionApi = () => {
   const request = async (path, { machine, body, signal } = {}) => {
-    const prefix = `/harness${machine ? `/m/${encodeURIComponent(machine)}` : ''}`
-    const response = await fetch(`${prefix}${path}`, {
+    const response = await fetch(at(machine, path), {
       credentials: 'same-origin',
       cache: 'no-store',
       signal,
@@ -46,7 +47,7 @@ const createSpeechSessionApi = () => {
   }
 
   const submit = (workspace, session, body) => request(`/api/sessions/${encodeURIComponent(session.id)}/submissions`, { machine: workspace.machine, body })
-  const taggedId = (id, machine) => machine ? `${id}@${machine}` : id
+  const taggedId = tagId
   const sessionUrl = (workspace, session) => {
     const query = new URLSearchParams({ workspace: taggedId(workspace.id, workspace.machine) })
     if (session) query.set('session', taggedId(session.id, workspace.machine))

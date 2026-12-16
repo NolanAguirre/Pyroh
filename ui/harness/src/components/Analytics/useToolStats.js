@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import api from '../../api'
+import { useWorkspaceApi } from '../../common/workspaceApi'
 
 const useToolStats = (params) => {
+  const api = useWorkspaceApi()
   const key = JSON.stringify(params)
   const [refreshToken, setRefreshToken] = useState(0)
   const [state, setState] = useState({ stats: null, error: null, loading: true })

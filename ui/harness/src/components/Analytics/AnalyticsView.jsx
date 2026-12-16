@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { DevScope } from 'component-library'
-import api from '../../api'
+import { useWorkspaceApi } from '../../common/workspaceApi'
 import { ALL, CUSTOM, NONE } from './constants'
 import { tokenUsage } from './tokenMetrics'
 import useToolStats from './useToolStats'
@@ -38,6 +38,7 @@ const rangeParams = (range, { from, to }) => {
 }
 
 const AnalyticsView = ({ devId, workspaces = [], providers = [], onBack, onOpenSession }) => {
+  const api = useWorkspaceApi()
   const [range, setRange] = useState('7d')
   const [customRange, setCustomRange] = useState(defaultCustomRange)
   const [bucket, setBucket] = useState('day')
@@ -73,7 +74,8 @@ const AnalyticsView = ({ devId, workspaces = [], providers = [], onBack, onOpenS
     top: 10,
   })
 
-  const workspaceName = (id) => workspaces.find((item) => item.id === id)?.name || id
+  const workspaceName = id => workspaces.find(item => item.id === api.tag(id))?.name || id
+  const openSession = run => onOpenSession({ ...run, sessionId: api.tag(run.sessionId), workspaceId: api.tag(run.workspaceId) })
   const toggleTool = (name) => setTool((current) => (current === name ? null : name))
   const toggleTarget = (key) => setOpenTargets((current) => ({ ...current, [key]: !current[key] }))
 
@@ -86,7 +88,7 @@ const AnalyticsView = ({ devId, workspaces = [], providers = [], onBack, onOpenS
     <DevScope id={devId} state={{ range, customRange, bucket, workspace, provider, by, tool, loading }}>
       <div className="analytics">
         <AnalyticsTopbar
-          workspaces={workspaces}
+          workspaces={workspaces.filter(item => (item.machine || null) === api.machine)}
           providers={providers}
           range={range}
           checkpoints={checkpoints}
@@ -133,10 +135,10 @@ const AnalyticsView = ({ devId, workspaces = [], providers = [], onBack, onOpenS
                   targets={stats.targets}
                   openTargets={openTargets}
                   toggleTarget={toggleTarget}
-                  onOpenSession={onOpenSession}
+                  onOpenSession={openSession}
                 />
               )}
-              <PerRunCard perRun={perRun} onOpenSession={onOpenSession} />
+              <PerRunCard perRun={perRun} onOpenSession={openSession} />
 
               <div className="analytics__grid">
                 <SubagentsCard subagents={stats.subagents} />

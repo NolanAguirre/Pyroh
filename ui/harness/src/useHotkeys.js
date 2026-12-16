@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import api from './api'
+import { useWorkspaceApi } from './common/workspaceApi'
 import { DEFAULT_HOTKEYS, HOTKEY_ACTIONS, resolveHotkeys, sameHotkey } from './hotkeys'
 
 const disabledMessage = (ids) => ids.length
@@ -7,6 +7,7 @@ const disabledMessage = (ids) => ids.length
   : ''
 
 const useHotkeys = () => {
+  const api = useWorkspaceApi()
   const [hotkeys, setHotkeys] = useState(DEFAULT_HOTKEYS)
   const [ready, setReady] = useState(false)
   const [saving, setSaving] = useState(false)

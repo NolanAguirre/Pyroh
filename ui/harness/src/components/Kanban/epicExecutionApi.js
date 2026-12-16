@@ -1,13 +1,8 @@
-import api from '../../api'
-
-const BASE_URL = import.meta.env.BASE_URL.replace(/\/$/, '')
+import { at, splitId } from '../../common/serviceRoutes'
 
 const target = workspaceId => {
-  const machine = api.machineOf(workspaceId)
-  return {
-    workspaceId: machine ? workspaceId.slice(0, workspaceId.lastIndexOf('@')) : workspaceId,
-    url: `${BASE_URL}${machine ? `/m/${encodeURIComponent(machine)}` : ''}/api/epic-executions`,
-  }
+  const { id, machine } = splitId(workspaceId)
+  return { workspaceId: id, url: at(machine, '/api/epic-executions') }
 }
 
 const readResponse = async response => {

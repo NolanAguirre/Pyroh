@@ -1,10 +1,12 @@
 import { createVoiceClient } from 'component-library'
+import { at } from '../../common/serviceRoutes'
 
-const createDictateApi = () => {
+const createDictateApi = machine => {
+  const base = at(machine, '/api')
   const request = async (path, { method = 'GET', body } = {}) => {
     let response
     try {
-      response = await fetch(`/harness/api/dictation${path}`, {
+      response = await fetch(`${base}/dictation${path}`, {
         method, credentials: 'same-origin', cache: 'no-store',
         ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
       })
@@ -17,7 +19,7 @@ const createDictateApi = () => {
   }
 
   return {
-    ...createVoiceClient({ voiceBaseUrl: '/harness/api/voice', uiSettingsUrl: '/harness/api/ui' }),
+    ...createVoiceClient({ voiceBaseUrl: `${base}/voice`, uiSettingsUrl: `${base}/ui` }),
     load: () => request(''),
     addNote: note => request('/notes', { method: 'POST', body: note }),
     removeNote: id => request(`/notes/${encodeURIComponent(id)}`, { method: 'DELETE' }),
@@ -26,4 +28,4 @@ const createDictateApi = () => {
   }
 }
 
-export default createDictateApi()
+export default createDictateApi

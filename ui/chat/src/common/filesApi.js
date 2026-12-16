@@ -1,5 +1,7 @@
+import { chatBase, chatMachine } from './chatRoutes'
+
 const createFilesApi = (accountId, workspaceId = null, conversationId = null) => {
-  const base = '/chat/api'
+  const base = chatBase(chatMachine)
 
   const request = async (path, options = {}) => {
     const response = await fetch(`${base}${path}`, {
