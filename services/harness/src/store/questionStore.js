@@ -222,6 +222,8 @@ const awaitAnswer = (sessionId, qid, writeDir = config.writeDir, { signal, signa
       // Disk is authoritative even when lifecycle delivery stalls or is lost.
       stopWatch = require('../harness/lifecycleWait').watchMailbox(paths.questionsDir(sessionId, writeDir),
         name => name === `${qid}.json` || name === `${qid}.answer.json`, refresh)
+      check()
+      if (settled) return
       consumer = createQuestionLifecycleConsumer({
         transport: natsConfig({ writeDir, dbPath: config.dbPath }),
         name: `harness-question-waiter-${qid}`,

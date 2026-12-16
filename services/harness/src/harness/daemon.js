@@ -151,7 +151,7 @@ const runDaemon = async ({ sessionId, runId, action, mode }) => {
   const finalize = (patch, sessionStatus, exitCode, sessionExtra = {}) => {
     if (exiting) return
     exiting = true
-    clearInterval(parentWatch)
+    parentWatch?.abort()
     try { require('./delegation').closeRun(sessionId, runId) }
     catch (err) { logLine(`child cleanup failed: ${formatError(err)}`) }
     try {
@@ -218,18 +218,26 @@ const runDaemon = async ({ sessionId, runId, action, mode }) => {
   }
   if (readControlIntent(sessionId, writeDir)) onSignal().catch(err => fail(err, 'stop failed', 2))
   if (session.parentRunId) {
-    const checkParent = () => {
-      if (sessionStore.loadSession(sessionId, writeDir)?.delegationDetached) return
+    const parent = session.parentSessionId
+    parentWatch = new AbortController()
+    require('./lifecycleWait').waitForChange({
+      signal: parentWatch.signal,
+      files: [paths.sessionFile(parent, writeDir), paths.runFile(parent, session.parentRunId, writeDir),
+        paths.daemonPid(parent, writeDir), paths.sessionFile(sessionId, writeDir)],
+      optional: [path.join(paths.sessionDir(parent, writeDir), 'delegation')],
+    }, retry => {
+      if (exiting || terminating || sessionStore.loadSession(sessionId, writeDir)?.delegationDetached) return true
       const delegation = require('./delegation')
-      const allowed = session.childKind === 'workflow' ? delegation.workflowAllowed : delegation.parentAllowed
-      if (!allowed(session.parentSessionId, session.parentRunId)) {
+      const workflow = session.childKind === 'workflow'
+      const allowed = workflow ? delegation.workflowAllowed : delegation.parentAllowed
+      if (!allowed(parent, session.parentRunId)) {
         writeJson(paths.controlFile(sessionId, writeDir), { intent: 'stop', at: Date.now() })
         onSignal().catch(err => fail(err, 'parent cleanup failed', 2))
+        return true
       }
-    }
-    checkParent()
-    parentWatch = setInterval(checkParent, 1000)
-    parentWatch.unref()
+      // A workflow controller can die without updating its pid record.
+      if (workflow) retry(Date.now() + 1000)
+    }).catch(err => fail(err, 'parent watch failed', 2))
   }
   process.on('SIGTERM', onSignal)
   process.on('SIGINT', onSignal)

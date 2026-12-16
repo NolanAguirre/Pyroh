@@ -85,6 +85,7 @@ const runMaintenance = () => {
     },
     onReconnect: async () => {
       await initiallyReconciled
+      if (stopping) return
       await require('../harness/delegation').recover()
       await epicScheduler.pump()
       jobs.recover()
@@ -106,7 +107,7 @@ const runMaintenance = () => {
     try { await outbox.flush() }
     finally { retryAt(outbox.status().retryAt) }
   })
-  const runAfter = jobs.register('run-after', () => require('../harness/runAfter').pump())
+  const runAfter = jobs.register('run-after', retryAt => require('../harness/runAfter').pump(retryAt))
   const summaries = jobs.register('summaries', retryAt => require('../harness/sessionSummaries').pump(retryAt))
   const push = jobs.register('push', retryAt => require('../store/pushNotifications').pump(writeDir, retryAt))
   const completions = jobs.register('completions', async retryAt => {
@@ -125,11 +126,11 @@ const runMaintenance = () => {
   const cancellations = new Map()
   const cancelChildren = jobs.register('cancellations', async retryAt => {
     const due = []
-    for (const [id, at] of cancellations) {
-      if (at > Date.now()) retryAt(at)
+    for (const [id, cancellation] of cancellations) {
+      if (cancellation.at > Date.now()) retryAt(cancellation.at)
       else {
         cancellations.delete(id)
-        due.push(id)
+        due.push(cancellation.parent)
       }
     }
     if (due.length) await require('../harness/delegation').recover({ sessionIds: due })
@@ -141,7 +142,7 @@ const runMaintenance = () => {
     const parent = parentSessionId || session?.parentSessionId
     if (parent && session?.stopRequestedAt && session.stopRequestedAt + 10000 >= Date.now()) {
       const at = session.stopRequestedAt + 10001
-      cancellations.set(parent, Math.min(at, cancellations.get(parent) ?? Infinity))
+      cancellations.set(sessionId, { at, parent })
       cancelChildren()
     }
     try {
@@ -161,8 +162,10 @@ const runMaintenance = () => {
   spawn.start()
   questions.start()
   lifecycle.start()
-  process.once('disconnect', () => {
+  const shutdown = () => {
+    if (stopping) return
     stopping = true
+    markReconciled()
     for (const timer of intervals) clearInterval(timer)
     for (const unsubscribe of listeners) unsubscribe()
     jobs.stop()
@@ -170,7 +173,9 @@ const runMaintenance = () => {
     stopEpics()
     agentEvents.stop()
     Promise.all([lifecycle.stop(), questions.stop(), spawn.stop(), outbox.stop()]).finally(() => process.exit(0))
-  })
+  }
+  process.once('disconnect', shutdown)
+  process.once('SIGTERM', shutdown)
   schedule('distributed runtime', 5000, async () => {
     const runtime = require('../distributed/flag').load('runtime')
     if (runtime !== null) await runtime.tick()

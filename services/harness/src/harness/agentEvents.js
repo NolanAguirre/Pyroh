@@ -39,8 +39,20 @@ const createAgentEvents = writeDir => {
   const dir = directory(writeDir)
   let watcher
   let scheduled
+  let retry
+  let stopped = false
+  const restore = error => {
+    report(error)
+    if (stopped || retry) return
+    retry = setTimeout(() => {
+      retry = null
+      start()
+    }, 1000)
+    retry.unref()
+  }
   const drain = () => {
     scheduled = null
+    if (stopped) return
     try {
       for (const name of fs.readdirSync(dir)) {
         const match = signal.exec(name)
@@ -54,24 +66,30 @@ const createAgentEvents = writeDir => {
         if (type === 'work') events.emit(type, { name: sessionId, sessionId: runId })
         else events.emit(type, { sessionId, runId })
       }
-    } catch (error) { report(error) }
+    } catch (error) { restore(error) }
   }
   const start = () => {
+    stopped = false
     if (watcher) return drain()
     try {
       fs.mkdirSync(dir, { recursive: true })
       watcher = fs.watch(dir, () => {
         scheduled ||= setImmediate(drain)
       })
-      watcher.on('error', error => {
-        report(error)
-        watcher.close()
+      const current = watcher
+      current.on('error', error => {
+        if (watcher !== current) return
+        current.close()
         watcher = null
+        restore(error)
       })
-    } catch (error) { report(error) }
+    } catch (error) { restore(error) }
     drain()
   }
   const stop = () => {
+    stopped = true
+    clearTimeout(retry)
+    retry = null
     watcher?.close()
     watcher = null
     clearImmediate(scheduled)

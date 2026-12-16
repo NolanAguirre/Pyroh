@@ -3,7 +3,7 @@ const path = require('node:path')
 
 // Watch the containing directory because records are atomically replaced.
 // Install before the initial read and remember changes during async reads.
-const waitForChange = async ({ files = [], directories = [], signal }, inspect) => {
+const waitForChange = async ({ files = [], directories = [], optional = [], signal }, inspect) => {
   const watchers = new Map()
   const targets = new Map()
   for (const file of files) {
@@ -12,6 +12,11 @@ const waitForChange = async ({ files = [], directories = [], signal }, inspect) 
     targets.get(dir).add(path.basename(file))
   }
   for (const dir of directories) targets.set(dir, null)
+  for (const dir of optional) {
+    const parent = path.dirname(dir)
+    if (!targets.has(parent)) targets.set(parent, new Set())
+    targets.get(parent)?.add(path.basename(dir))
+  }
   let pending = false
   let resume
   let timer
@@ -23,7 +28,7 @@ const waitForChange = async ({ files = [], directories = [], signal }, inspect) 
     if (watchers.has(dir)) return
     try {
       const watcher = fs.watch(dir, (_, name) => {
-        if (!name || !names || names.has(name)) wake()
+        if (!name || (names ? names.has(name) : name.endsWith('.json') && !name.startsWith('.'))) wake()
       })
       watchers.set(dir, watcher)
       watcher.on('error', () => {
@@ -39,6 +44,9 @@ const waitForChange = async ({ files = [], directories = [], signal }, inspect) 
   try {
     while (true) {
       pending = false
+      for (const dir of optional) {
+        if (!targets.has(dir) && fs.existsSync(dir)) targets.set(dir, null)
+      }
       for (const [dir, names] of targets) listen(dir, names)
       // A killed owner may leave no final write. Deadlines and shorter
       // launch/lease grace periods take precedence over crash recovery.
@@ -140,7 +148,7 @@ const watchMailbox = (dir, accepts, check) => {
       if (!stopped) check()
     })
   }
-  const listen = () => {
+  const listen = (initial = false) => {
     if (stopped) return
     try {
       watcher = fs.watch(dir, (_, name) => {
@@ -155,9 +163,9 @@ const watchMailbox = (dir, accepts, check) => {
     } catch {
       timer = setTimeout(listen, 500)
     }
-    wake()
+    if (!initial) wake()
   }
-  listen()
+  listen(true)
   return () => {
     stopped = true
     clearImmediate(scheduled)

@@ -164,12 +164,15 @@ const launchLocked = (session) => {
   }
 }
 
-const dispatchOne = (sessionId) => {
+const dispatchOne = (sessionId, retryAt = () => {}) => {
   let lock
   try {
     lock = sessionLock.acquire(sessionId, config.writeDir)
   } catch (err) {
-    if (err.status === 409) return null
+    if (err.status === 409) {
+      if (!daemonAlive(sessionId)) retryAt(Date.now() + 250)
+      return null
+    }
     throw err
   }
   try {
@@ -259,12 +262,12 @@ const enqueue = (session, { prompt, mode, runAfterSessionId, promptProvenance, i
 
 let pumping = false
 
-const pump = async () => {
+const pump = async (retryAt = () => {}) => {
   if (pumping) return
   pumping = true
   try {
     for (const session of sessionIndex.query({ statuses: ['queued'], includeArchived: true })) {
-      try { dispatchOne(session.id) }
+      try { dispatchOne(session.id, retryAt) }
       catch (err) {
         process.stderr.write(`run after ${session.id}: ${err && err.message ? err.message : err}\n`)
       }

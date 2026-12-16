@@ -241,6 +241,11 @@ const pump = async (retryAt = () => {}) => {
       catch (err) { if (err.status !== 409) process.stderr.write(`queued messages ${sessionId}: ${err.message}\n`) }
       const head = queue.read(sessionId).messages[0]
       if (head?.retryAt > Date.now()) retryAt(head.retryAt)
+      else if (head) {
+        const session = store.loadSession(sessionId, config.writeDir)
+        if (session && !['running', 'awaiting_input', 'queued', 'subagent'].includes(session.status) &&
+            session.childKind !== 'workflow') retryAt(Date.now() + 500)
+      }
       await new Promise(resolve => setImmediate(resolve))
     }
   } finally { pumping = false }

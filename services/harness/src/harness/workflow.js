@@ -1,3 +1,4 @@
+const path = require('node:path')
 const paths = require('../store/paths')
 const { waitForChange } = require('./lifecycleWait')
 const config = require('../config')
@@ -48,6 +49,7 @@ const runWorkflowTurn = async ({ parent, parentRunId, mode, modelSetting, target
   let stoppedAt
   return waitForChange({
     files: [paths.sessionFile(session.id, writeDir), paths.daemonPid(session.id, writeDir)],
+    optional: [path.join(paths.sessionDir(session.id, writeDir), 'delegation')],
     directories: [paths.runsDir(session.id, writeDir)],
     signal,
   }, async retry => {

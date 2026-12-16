@@ -1,3 +1,4 @@
+const path = require('node:path')
 const config = require('../config')
 const sessions = require('../store/sessionStore')
 const locks = require('../store/sessionLock')
@@ -20,6 +21,7 @@ const available = (sessionId, retry) => {
 
 const observe = ({ sessionId, deadline, check, signal, stopFile }, inspect) => waitForChange({
   files: [paths.sessionFile(sessionId), paths.daemonPid(sessionId), stopFile].filter(Boolean),
+  optional: [path.join(paths.sessionDir(sessionId), 'delegation')],
   directories: [paths.runsDir(sessionId)], signal,
 }, async retry => {
   check()
