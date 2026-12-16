@@ -181,6 +181,8 @@ help: ## Show this help
 	@printf '%s\n' '  services.git.help                git: Show service help'
 	@printf '%s\n' '  install                          Install all services and UIs, including python venvs'
 	@printf '%s\n' '  install.system                   Install Ubuntu/Fedora/Amazon Linux/macOS system deps (ARGS="--start-postgres" optional)'
+	@printf '%s\n' '  Fresh Fedora                     sh scripts/install-system-deps --setup-local && make start'
+	@printf '%s\n' '  Fedora VM test                   scripts/test-fedora-vm (Apple Silicon Mac with Homebrew QEMU)'
 	@printf '%s\n' '  install.js                       Install only JS packages across all services and UIs'
 	@printf '%s\n' '  install.py                       Install python venvs for the GPU services'
 	@printf '%s\n' '  start                            Supervise the harness stack; Ctrl+C closes the terminal host and shells'

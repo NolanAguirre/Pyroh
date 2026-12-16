@@ -1,0 +1,97 @@
+#!/bin/bash
+# Run from an Apple Silicon Mac with Homebrew QEMU. Only committed files ship.
+# Set FEDORA_IMAGE to reuse a previously downloaded, unmodified Cloud Base image.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+firmware="$(brew --prefix qemu)/share/qemu"
+port=${FEDORA_SSH_PORT:-25345}
+image=${FEDORA_IMAGE:-"$HOME/Library/Caches/Pyroh/Fedora-Cloud-Base-Generic-45-1.4.aarch64.qcow2"}
+digest=1632acc8bc14d45b6c9596a0acc71b070d3748d1abdcf1a519be5c983bb0286c
+work=$(mktemp -d)
+cleanup() {
+    if [ -s "$work/pid" ]; then
+        kill "$(cat "$work/pid")" 2>/dev/null || :
+    fi
+    rm -rf "$work"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+
+if [ ! -f "$image" ]; then
+    mkdir -p "$(dirname "$image")"
+    curl -fL --retry 3 -o "$work/download" \
+        https://download.fedoraproject.org/pub/fedora/linux/releases/45/Cloud/aarch64/images/Fedora-Cloud-Base-Generic-45-1.4.aarch64.qcow2
+    echo "$digest  $work/download" | shasum -a 256 -c -
+    mv "$work/download" "$image"
+else
+    echo "$digest  $image" | shasum -a 256 -c -
+fi
+git clone --quiet --no-local --single-branch . "$work/checkout"
+git -C "$work/checkout" log -1 --oneline
+git -C "$work/checkout" archive --prefix=Pyroh/ --format=tar.gz HEAD > "$work/source.tar.gz"
+qemu-img create -q -f qcow2 -F qcow2 -b "$(realpath "$image")" "$work/disk" 48G
+cd "$work"
+cp "$firmware/edk2-arm-vars.fd" vars.fd
+ssh-keygen -q -t ed25519 -N '' -f id
+mkdir seed
+echo 'instance-id: pyroh-test' > seed/meta-data
+printf '#cloud-config\npreserve_hostname: true\nssh_authorized_keys:\n  - %s\n' "$(cat id.pub)" > seed/user-data
+hdiutil makehybrid -o seed.iso -iso -joliet -default-volume-name cidata seed
+qemu-system-aarch64 -accel hvf -cpu host -M virt -smp 6 -m 8192 -nodefaults \
+    -display none -serial file:console.log -monitor none -no-reboot -daemonize -pidfile pid \
+    -drive "if=pflash,format=raw,readonly=on,file=$firmware/edk2-aarch64-code.fd" \
+    -drive if=pflash,format=raw,file=vars.fd -drive if=virtio,format=qcow2,file=disk \
+    -drive if=virtio,format=raw,readonly=on,file=seed.iso -device virtio-rng-pci \
+    -nic "user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:$port-:22"
+
+guest() {
+    ssh -o BatchMode=yes -o ConnectTimeout=5 -o IdentitiesOnly=yes -o ServerAliveInterval=30 \
+        -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$work/known_hosts" \
+        -i "$work/id" -p "$port" fedora@127.0.0.1 "$@"
+}
+for attempt in {1..60}; do
+    if guest true 2>connect.log; then break; fi
+    if [ "$attempt" = 60 ]; then tail -50 console.log; cat connect.log; exit 1; fi
+    sleep 2
+done
+guest 'cloud-init status --wait && cat /etc/fedora-release'
+guest 'tar -xzf -' < source.tar.gz
+guest 'bash -se' <<'GUEST'
+cd Pyroh
+sh scripts/install-system-deps --setup-local </dev/null
+make start > ~/start.log 2>&1 &
+launcher=$!
+diagnose() {
+    tail -60 ~/start.log
+    for service in infrastructure/local-stack/scan/*; do
+        [ -f "$service/down" ] || echo "$service $(s6-svstat "$service")"
+    done
+    tail -n 12 services/*/start.log services/*/consumer.log ui/*/*.log infrastructure/voice/piper-start.log
+}
+trap 'echo "Failed at $BASH_COMMAND" >&2; diagnose >&2' ERR
+proxy=http://127.0.0.1:6060
+get() { curl -fsS --max-time 10 "$1" >/dev/null; }
+for attempt in {1..150}; do
+    kill -0 "$launcher"
+    if get "$proxy/harness/" 2>/dev/null && get "$proxy/api/models/kokoro/healthz" 2>/dev/null; then break; fi
+    sleep 2
+done
+for path in harness/ harness/src/main.jsx api/workspaces chat/ chat/api/healthz \
+    analytics/ analytics/api/health api/notepad/files api/memory/memories api/models/kokoro/healthz; do
+    echo "Checking /$path"
+    get "$proxy/$path"
+done
+curl -fsS --max-time 10 http://127.0.0.1:6000/health
+curl -fsS --max-time 10 -H 'Content-Type: application/json' \
+    -d '{"query":"{__typename}"}' "$proxy/kanban-api/graphql" | grep -q '"data"'
+sleep 15
+for service in infrastructure/local-stack/scan/*; do
+    [ ! -f "$service/down" ] || continue
+    echo "$service $(s6-svstat "$service")"
+    test "$(s6-svstat -o up "$service")" = true
+    test "$(s6-svstat -o updownfor "$service")" -ge 10
+done
+make stop
+wait "$launcher"
+echo 'Fedora startup and shutdown passed.'
+GUEST
