@@ -12,6 +12,7 @@ import {
   Tooltip,
 } from 'component-library'
 import NewSessionForm from './NewSessionForm'
+import useSidebarEpics from './Sidebar/useSidebarEpics'
 import SessionRow from './Sidebar/SessionRow'
 import SidebarHeader from './Sidebar/SidebarHeader'
 import WorkspaceSection from './Sidebar/WorkspaceSection'
@@ -37,21 +38,23 @@ const writeCollapsed = (ids) => {
   }
 }
 
-const groupCouncilSessions = (nodes, enclosingCouncilRunId) => {
+const groupSessions = (nodes, enclosingCouncilRunId) => {
   const groups = new Map()
   const rows = []
   for (const node of nodes) {
+    const executionId = node.session.epicJob?.executionId
     const councilRunId = node.session.councilRunId
-    if (!councilRunId || councilRunId === enclosingCouncilRunId) {
+    if (!executionId && (!councilRunId || councilRunId === enclosingCouncilRunId)) {
       rows.push(node)
       continue
     }
-    if (!groups.has(councilRunId)) {
-      const group = { councilRunId, members: [] }
-      groups.set(councilRunId, group)
+    const collapseId = executionId ? `epic:${executionId}` : `council:${councilRunId}`
+    if (!groups.has(collapseId)) {
+      const group = { collapseId, executionId, councilRunId, members: [] }
+      groups.set(collapseId, group)
       rows.push(group)
     }
-    groups.get(councilRunId).members.push(node)
+    groups.get(collapseId).members.push(node)
   }
   return rows
 }
@@ -143,6 +146,7 @@ const SessionsSidebar = ({
     writeCollapsed(collapsedIds)
   }, [collapsedIds])
 
+  const epics = useSidebarEpics(workspace?.id, shownSessions)
   const groupedSessions = useMemo(() => {
     const ids = new Set(shownSessions.map(session => session.id))
     const wasteParentId = (session) => (
@@ -151,6 +155,11 @@ const SessionsSidebar = ({
         : null
     )
     const parentId = (session) => {
+      const executionId = session.epicJob?.executionId
+      if (executionId) {
+        const source = epics.get(executionId)?.sourceSessionId
+        return source !== session.id && ids.has(source) ? source : null
+      }
       const wasteParent = wasteParentId(session)
       if (wasteParent && ids.has(wasteParent)) return wasteParent
       if (session.childKind === 'fork' || !session.parentSessionId || !ids.has(session.parentSessionId)) return null
@@ -173,27 +182,32 @@ const SessionsSidebar = ({
       .map(branch)
     // Keep rows visible even if a malformed parent chain contains a cycle.
     return [...roots, ...shownSessions.filter(session => !visited.has(session.id)).map(branch).filter(Boolean)]
-  }, [shownSessions])
+  }, [shownSessions, epics])
 
   const renderSessions = (nodes, nested = false, enclosingCouncilRunId = null) => {
-    return groupCouncilSessions(nodes, enclosingCouncilRunId).map(node => {
-      if (!node.councilRunId) return renderSession(node, nested, enclosingCouncilRunId)
-      const { councilRunId, members } = node
-      const collapseId = `council:${councilRunId}`
+    return groupSessions(nodes, enclosingCouncilRunId).map(node => {
+      if (!node.members) return renderSession(node, nested, enclosingCouncilRunId)
+      const { collapseId, executionId, councilRunId, members } = node
+      const title = executionId ? epics.get(executionId)?.title || executionId.slice(0, 8) : null
       const collapsed = collapsedIds.has(collapseId)
       return (
-        <div key={collapseId} className="sidebar__council-group">
+        <div key={collapseId} className={`sidebar__session-group${executionId ? ' sidebar__session-group--epic' : ''}`}>
           <FoldDisplay isOpen={!collapsed} toggle={() => toggleCollapsed(collapseId)}>
             <FoldTrigger>
-              <span className="sidebar__council-heading" title={`Council ${councilRunId}`}>
-                <span>Council {councilRunId.slice(0, 8)}</span>
+              <span className="sidebar__group-heading" title={title || `Council ${councilRunId}`}>
+                {executionId ? (
+                  <>
+                    <span>Implementing Epic</span>
+                    <span className="sidebar__epic-title">{title}</span>
+                  </>
+                ) : <span>Council {councilRunId.slice(0, 8)}</span>}
                 <Badge size="small" variant="neutral">{members.length}</Badge>
               </span>
             </FoldTrigger>
             <FoldContent>
               {!collapsed && (
-                <div className="sidebar__council-members">
-                  {members.map(member => renderSession(member, nested, councilRunId))}
+                <div className="sidebar__group-members">
+                  {members.map(member => renderSession(member, nested && !executionId, councilRunId || enclosingCouncilRunId))}
                 </div>
               )}
             </FoldContent>
