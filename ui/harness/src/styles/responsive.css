@@ -45,14 +45,10 @@
 
   .sidebar__header {
     justify-content: flex-start;
-    flex-shrink: 0;
-    overflow-x: auto;
-    overflow-y: hidden;
   }
 
   .sidebar__header-actions {
     justify-content: flex-start;
-    flex-wrap: nowrap;
     gap: 6px;
   }
 

@@ -142,6 +142,8 @@
 }
 
 .session-view__split > .split-pane__pane--second {
+  /* Leave room for the transcript when a saved composer height exceeds the pane. */
+  max-height: calc(100% - min(10rem, 35%));
   display: flex;
   flex-direction: column;
 }

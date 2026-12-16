@@ -472,12 +472,14 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
   return (
     <DevInspector enabled={import.meta.env.DEV} forms={harnessPlugin.forms} views={harnessPlugin.views}>
       <DevScope id="hr7k2m9" state={{ workspace: activeWorkspaceId, session: activeId, view: activePanel ? view : 'sessions', file, term, running: runningCount, mobile }}>
-        {hotkeyError && <p className="hint hint--error" role="alert">{hotkeyError}</p>}
-        {registry.pluginErrors.map((plugin) => (
-          <p key={`${plugin.scope}:${plugin.name}`} className="hint hint--error" role="alert" title={`${plugin.file || plugin.name}\n${plugin.error}`}>
-            Plugin {plugin.name} did not load: {plugin.error.split('\n')[0]}
-          </p>
-        ))}
+        <div className="app__alerts">
+          {hotkeyError && <p className="hint hint--error" role="alert">{hotkeyError}</p>}
+          {registry.pluginErrors.map((plugin) => (
+            <p key={`${plugin.scope}:${plugin.name}`} className="hint hint--error" role="alert" title={`${plugin.file || plugin.name}\n${plugin.error}`}>
+              Plugin {plugin.name} did not load: {plugin.error.split('\n')[0]}
+            </p>
+          ))}
+        </div>
         {activeTool && !sidebarTool ? (
           <PanelSlot host={toolHost} fullPage />
         ) : activePanel?.placement === 'page' && !sidebarTool ? (
