@@ -19,14 +19,16 @@ const recorder = (req, res) => {
   }
 
   const ticket = req.get('X-Recorder-Ticket')
-  if (source.hostname === 'localhost') {
+  const request = req.get('X-Recorder-Request')
+  if (ticket) {
+    if (source.hostname !== 'localhost' || request) return res.sendStatus(403)
     const destination = tickets.get(ticket)
     if (!destination || new URL(destination).port !== source.port) return res.sendStatus(403)
     tickets.delete(ticket)
     return res.json({ destination })
   }
 
-  if (ticket || req.get('X-Recorder-Request') !== 'start') return res.sendStatus(403)
+  if (request !== 'start') return res.sendStatus(403)
   if (tickets.size >= 256) return res.sendStatus(429)
   const id = randomUUID()
   tickets.set(id, origin)
