@@ -1,6 +1,12 @@
 import { useState } from 'react'
 import { Card, CardHeader, CardSection, CardRow, CardLabel, DevScope, ProgressBar, Timeline } from 'component-library'
 import { formatNumber, formatDuration, formatCompactNumber } from '../format'
+import { ioText, ioDetail } from './Analytics/format'
+
+const TokenRatio = ({ tokens }) => {
+  const inputPerOutput = tokens.output > 0 ? Math.round((tokens.input || 0) / tokens.output * 100) / 100 : null
+  return <div className="metrics__stat-val" title={ioDetail(tokens)}>{ioText({ inputPerOutput })}</div>
+}
 
 const TokenBar = ({ label, value, total }) => (
   <DevScope id="hr9z4m1" state={{ label }}>
@@ -14,7 +20,7 @@ const TokenBar = ({ label, value, total }) => (
   </DevScope>
 )
 
-const MetricsPanel = ({ devId, session, runs }) => {
+const MetricsPanel = ({ devId, session, runs, childSessions = [] }) => {
   const [selectedId, setSelectedId] = useState(null)
   const tokens = session?.totals?.tokens || {}
   const total = tokens.total || 0
@@ -22,6 +28,15 @@ const MetricsPanel = ({ devId, session, runs }) => {
   const cacheWrite = tokens.cacheWrite || 0
   const freshInput = Math.max(0, (tokens.input || 0) - cacheRead)
   const ownRuns = runs.filter((run) => !run.inherited)
+  const buildTokens = ownRuns.reduce((sum, { mode, usage }) => {
+    if (!usage || mode === 'plan' || mode === 'ask') return sum
+    sum.input += usage.inputTokens ?? usage.input_tokens ?? usage.input ?? 0
+    sum.output += usage.outputTokens ?? usage.output_tokens ?? usage.output ?? 0
+    return sum
+  }, { input: 0, output: 0 })
+  const subagentCount = new Set(childSessions
+    .filter(child => child.sessionId && child.childKind !== 'workflow' && child.childKind !== 'fork')
+    .map(child => child.sessionId)).size
   const turnCounts = ownRuns.reduce((counts, run) => {
     const mode = run.mode || 'unknown'
     counts.set(mode, (counts.get(mode) || 0) + 1)
@@ -93,6 +108,23 @@ const MetricsPanel = ({ devId, session, runs }) => {
               <CardLabel>Runs</CardLabel>
               <div className="metrics__stat-val">{ownRuns.length}</div>
               <div className="metrics__stat-sub">turns</div>
+            </CardSection>
+          </CardRow>
+          <CardRow>
+            <CardSection>
+              <CardLabel>Input : output</CardLabel>
+              <TokenRatio tokens={tokens} />
+              <div className="metrics__stat-sub">All runs</div>
+            </CardSection>
+            <CardSection>
+              <CardLabel>Input : output</CardLabel>
+              <TokenRatio tokens={buildTokens} />
+              <div className="metrics__stat-sub">No plan/ask</div>
+            </CardSection>
+            <CardSection>
+              <CardLabel>Subagents</CardLabel>
+              <div className="metrics__stat-val">{formatNumber(subagentCount)}</div>
+              <div className="metrics__stat-sub">Spawned</div>
             </CardSection>
           </CardRow>
           <CardSection>

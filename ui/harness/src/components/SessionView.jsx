@@ -550,6 +550,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
           </div>
 
           <SessionInspector
+            childSessions={children}
             sessionId={sessionId}
             session={session}
             runs={runs}
