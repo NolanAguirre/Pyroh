@@ -22,22 +22,37 @@ import useSidebarSessions, { LATEST_KEPT } from './Sidebar/useSidebarSessions'
 import { ICONS, Icon, TrashIcon } from './Sidebar/icons'
 
 const COLLAPSED_KEY = 'harness.sidebar.collapsed'
+const EXPANDED_SESSIONS_KEY = 'harness.sidebar.expandedSessions'
 
-const readCollapsed = () => {
+const readIds = (key) => {
   try {
-    const value = JSON.parse(localStorage.getItem(COLLAPSED_KEY) || '[]')
+    const value = JSON.parse(localStorage.getItem(key) || '[]')
     return new Set(Array.isArray(value) ? value.filter((id) => typeof id === 'string' && id) : [])
   } catch {
     return new Set()
   }
 }
 
-const writeCollapsed = (ids) => {
-  try {
-    localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...ids]))
-  } catch {
-    // ignore
-  }
+const useStoredIds = (key) => {
+  const [ids, setIds] = useState(() => readIds(key))
+  const toggle = useCallback((id) => {
+    setIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }, [])
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(key, JSON.stringify([...ids]))
+    } catch {
+      // ignore
+    }
+  }, [key, ids])
+
+  return [ids, toggle, setIds]
 }
 
 const groupLabels = { vision: 'Vision', council: 'Council', epic: 'Implementing Epic' }
@@ -153,29 +168,18 @@ const SessionsSidebar = ({
     return ids
   }, [hierarchy, shownSessions])
 
-  const [collapsedIds, setCollapsedIds] = useState(readCollapsed)
-  const toggleCollapsed = useCallback((id) => {
-    setCollapsedIds((prev) => {
-      const next = new Set(prev)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
-  }, [])
-
-  useEffect(() => {
-    writeCollapsed(collapsedIds)
-  }, [collapsedIds])
+  const [collapsedGroups, toggleGroup] = useStoredIds(COLLAPSED_KEY)
+  const [expandedSessions, toggleSession, setExpandedSessions] = useStoredIds(EXPANDED_SESSIONS_KEY)
 
   const renderSessions = (nodes, parentId = null) => {
     return nodes.map(node => {
       if (node.session) return renderSession(node, parentId)
       const { collapseId, kind, id, children, count } = node
       const title = node.title || (kind === 'epic' && epics.get(id)?.title) || id.slice(0, 8)
-      const collapsed = collapsedIds.has(collapseId)
+      const collapsed = collapsedGroups.has(collapseId)
       const row = (
         <div className={`sidebar__session-group sidebar__session-group--${kind}${parentId ? ' sidebar__child-session' : ''}`}>
-          <FoldDisplay isOpen={!collapsed} toggle={() => toggleCollapsed(collapseId)}>
+          <FoldDisplay isOpen={!collapsed} toggle={() => toggleGroup(collapseId)}>
             <FoldTrigger>
               <span className="sidebar__group-heading" title={`${groupLabels[kind]} ${title} (${id})`}>
                 <span>{groupLabels[kind]}</span>
@@ -214,7 +218,7 @@ const SessionsSidebar = ({
     if (session.sidebarSummarizerOf === parentId) childClasses.push('sidebar__child-session--summarizer')
     else if (waste) childClasses.push('sidebar__child-session--token-waste')
     const collapsible = children.length > 0
-    const collapsed = collapsible && collapsedIds.has(session.id)
+    const collapsed = collapsible && !expandedSessions.has(session.id)
     return (
       <div
         key={session.id}
@@ -231,25 +235,20 @@ const SessionsSidebar = ({
           pinBusy={pinBusy}
           hasChildren={collapsible}
           collapsed={collapsed}
-          onToggleCollapsed={toggleCollapsed}
+          onToggleCollapsed={toggleSession}
         />
         {!collapsed && renderSessions(children, session.id)}
       </div>
     )
   }
 
-  const canCollapseTops = topAgentIds.some((id) => !collapsedIds.has(id))
+  const openTopCount = topAgentIds.filter((id) => expandedSessions.has(id)).length
 
   const collapseTopAgents = () => {
-    setCollapsedIds((prev) => {
+    setExpandedSessions((prev) => {
       const next = new Set(prev)
-      let changed = false
-      for (const id of topAgentIds) {
-        if (next.has(id)) continue
-        next.add(id)
-        changed = true
-      }
-      return changed ? next : prev
+      for (const id of topAgentIds) next.delete(id)
+      return next
     })
   }
 
@@ -324,13 +323,13 @@ const SessionsSidebar = ({
                 <span className="sidebar__toggle-text">Show archived</span>
               </label>
               <div className="sidebar__filter-actions">
-                <DevScope id="p3c8k1m" state={{ open: topAgentIds.filter((id) => !collapsedIds.has(id)).length }}>
+                <DevScope id="p3c8k1m" state={{ open: openTopCount }}>
                   <Button
                     variant="secondary"
                     size="sm"
                     title="Collapse all top agents"
                     aria-label="Collapse all top agents"
-                    disabled={!canCollapseTops}
+                    disabled={!openTopCount}
                     onClick={collapseTopAgents}
                   >
                     <Icon d={ICONS.collapse} />

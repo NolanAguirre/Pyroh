@@ -82,7 +82,7 @@ const SessionRow = memo(({
   onPin,
   pinBusy,
   hasChildren = false,
-  collapsed = false,
+  collapsed = true,
   onToggleCollapsed,
 }) => {
   const [editing, setEditing] = useState(false)
