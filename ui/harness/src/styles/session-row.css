@@ -21,12 +21,16 @@
 
 .session-row--summarizer {
   --session-role-color: #14b8a6;
-  border-left: 0.1875rem solid var(--session-role-color)
+}
+
+.session-row--council-member,
+.session-row--summarizer {
+  border-left: 0.1875rem solid var(--session-role-color);
 }
 
 .session-row--council-member .session-row__name,
 .session-row--summarizer .session-row__name {
-  color: var(--session-role-color);
+  color: #fff;
 }
 
 .session-row:hover {
