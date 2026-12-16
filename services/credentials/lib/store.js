@@ -35,7 +35,7 @@ const transaction = async (pool, work) => {
 }
 
 // The authentication layer supplies principal independently of the caller's requested binding.
-const authorize = async (client, principal, binding, operation) => {
+const authorize = async (client, principal, binding, operation, audit) => {
   const { providerId, accountId, purpose, credentialId, revision } = binding ?? {}
   if (!identifier(principal) || !uuid(providerId) || !uuid(accountId) || !identifier(purpose)) throw denied
   const grant = await client.query(`
@@ -52,6 +52,7 @@ const authorize = async (client, principal, binding, operation) => {
     FOR SHARE OF g, a, p
   `, [principal, providerId, accountId, purpose, operation])
   if (grant.rowCount !== 1) throw denied
+  audit.grantId = grant.rows[0].id
   // Recheck against the database clock after waiting for any conflicting row locks.
   const requireCurrentGrant = async () => {
     if (!grant.rows[0].expires_at) return
@@ -65,6 +66,17 @@ const authorize = async (client, principal, binding, operation) => {
     if (credentialId !== undefined || revision !== undefined) throw invalid
     await requireCurrentGrant()
     return { ...scope, credentialId: randomUUID() }
+  }
+  if (audit.action === 'bind') {
+    const active = await client.query(`
+      SELECT id, revision, updated_at FROM credentials.credentials
+      WHERE account_id = $1 AND purpose = $2 AND revoked_at IS NULL AND NOT deleted AND NOT test
+      FOR SHARE
+    `, [accountId, purpose])
+    await requireCurrentGrant()
+    const current = active.rows[0]
+    if (active.rowCount !== 1 || (binding.newWork !== true && current.id !== credentialId)) throw unavailable
+    return { ...scope, credentialId: current.id, revision: current.revision, updatedAt: current.updated_at }
   }
   if (!uuid(credentialId)) throw invalid
   const result = await client.query(`
@@ -81,16 +93,81 @@ const authorize = async (client, principal, binding, operation) => {
 
 const metadata = scope => ({ ...scope, masked: '********' })
 
-export const createStore = async pool => {
+const authenticate = async (client, actor, audit, requireToken) => {
+  if (requireToken && (!Buffer.isBuffer(actor?.digest) || actor.digest.length !== 32)) throw denied
+  if (!requireToken && !identifier(actor)) throw denied
+  const result = await client.query(`
+    SELECT id, principal, kind, enabled AND NOT deleted AND NOT test AND revoked_at IS NULL
+      AND (expires_at IS NULL OR expires_at > CLOCK_TIMESTAMP()) AS active
+    FROM credentials.identities WHERE ${requireToken ? 'token_hash' : 'principal'} = $1 FOR SHARE
+  `, [requireToken ? actor.digest : actor])
+  if (result.rowCount !== 1) throw denied
+  const identity = result.rows[0]
+  audit.identityId = identity.id
+  if (!identity.active || (requireToken && identity.kind !== actor.kind)) throw denied
+  const service = audit.action === 'use' || audit.action === 'bind'
+  if (audit.action !== 'metadata' && identity.kind !== (service ? 'service' : 'admin')) throw denied
+  return identity.principal
+}
+
+const selectBinding = async (client, principal, binding) => {
+  const { providerId, accountId, purpose, credentialId, newWork } = binding
+  if (!uuid(providerId) || !identifier(purpose) || binding.revision !== undefined) throw invalid
+  if (newWork !== true) {
+    if (newWork !== undefined || !uuid(accountId) || !uuid(credentialId)) throw invalid
+    return binding
+  }
+  if (credentialId !== undefined) throw invalid
+  if (accountId !== undefined) return binding
+  const defaults = await client.query(`
+    SELECT account_id FROM credentials.grants
+    WHERE principal = $1 AND provider_id = $2 AND purpose = $3 AND operation = 'use'
+      AND is_default AND revoked_at IS NULL AND NOT deleted AND NOT test
+    FOR SHARE
+  `, [principal, providerId, purpose])
+  if (defaults.rowCount !== 1) throw denied
+  return { ...binding, accountId: defaults.rows[0].account_id }
+}
+
+const record = (client, { action, identityId, grantId, credentialId }, succeeded) => client.query(`
+  INSERT INTO credentials.audit (action, identity_id, grant_id, credential_id, succeeded)
+  VALUES ($1, $2, $3, $4, $5)
+`, [action, identityId, grantId, credentialId, succeeded])
+
+// Keep the trusted in-process store's principal contract. The socket server
+// exclusively uses the token-checking factory, never a request's principal.
+export const createStore = pool => openStore(pool, false)
+export const createAuthenticatedStore = pool => openStore(pool, true)
+
+const openStore = async (pool, requireToken) => {
   const cipher = await transaction(pool, async client => {
     const { rows } = await client.query('SELECT DISTINCT key_id FROM credentials.credential_versions')
     return createCipher(rows.map(row => row.key_id))
   })
 
-  const run = (operation, principal, binding, work) => transaction(pool, async client => {
-    const scope = await authorize(client, principal, binding, operation)
-    return work(client, scope)
-  })
+  const reject = (audit = { action: 'request' }) => transaction(pool, client => record(client, audit, false))
+  const run = async (action, actor, binding, work) => {
+    const audit = { action }
+    try {
+      return await transaction(pool, async client => {
+        const principal = await authenticate(client, actor, audit, requireToken)
+        const selected = action === 'bind' ? await selectBinding(client, principal, binding) : binding
+        const scope = await authorize(client, principal, selected, action === 'bind' ? 'use' : action, audit)
+        audit.credentialId = scope.credentialId
+        const current = await client.query(`
+          SELECT id FROM credentials.identities WHERE id = $1
+            AND (expires_at IS NULL OR expires_at > CLOCK_TIMESTAMP())
+        `, [audit.identityId])
+        if (current.rowCount !== 1) throw denied
+        const result = await work(client, scope)
+        await record(client, audit, true)
+        return result
+      })
+    } catch (error) {
+      await reject(audit)
+      throw error
+    }
+  }
 
   const write = operation => (principal, binding, secret) => run(operation, principal, binding, async (client, scope) => {
     if (!Buffer.isBuffer(secret) || !secret.length || secret.length > 65536) throw invalid
@@ -117,6 +194,7 @@ export const createStore = async pool => {
   })
 
   const read = (principal, binding) => run('metadata', principal, binding, (_, scope) => metadata(scope))
+  const bind = (proof, binding) => run('bind', proof, binding, (_, scope) => metadata(scope))
 
   const revoke = (principal, binding) => run('revoke', principal, binding, async (client, scope) => {
     const { rows } = await client.query(`
@@ -155,20 +233,21 @@ export const createStore = async pool => {
   })
 
   const withSecret = async (principal, binding, consume) => {
-    const { scope, version } = await run('use', principal, binding, async (client, scope) => {
-      const { rows } = await client.query(`
-        SELECT id, revision, operation, key_id, nonce, ciphertext, auth_tag FROM credentials.credential_versions
-        WHERE credential_id = $1 AND revision = $2 AND NOT deleted AND NOT test
-      `, [scope.credentialId, scope.revision])
-      if (!rows.length) throw unavailable
-      return { scope, version: rows[0] }
-    })
     let secret
     try {
-      secret = cipher.open(scope, version)
-      await consume(secret)
-    } catch {
-      throw new Error('credential_use_failed')
+      await run('use', principal, binding, async (client, scope) => {
+        const { rows } = await client.query(`
+          SELECT id, revision, operation, key_id, nonce, ciphertext, auth_tag FROM credentials.credential_versions
+          WHERE credential_id = $1 AND revision = $2 AND NOT deleted AND NOT test
+        `, [scope.credentialId, scope.revision])
+        if (rows.length !== 1) throw unavailable
+        secret = cipher.open(scope, rows[0])
+      })
+      try {
+        await consume(secret)
+      } catch {
+        throw new Error('credential_use_failed')
+      }
     } finally {
       secret?.fill(0)
     }
@@ -176,6 +255,6 @@ export const createStore = async pool => {
 
   return {
     add: write('add'), replace: write('replace'), rotate: write('rotate'),
-    read, revoke, remove, rewrap, withSecret, close: cipher.destroy
+    bind, read, revoke, remove, rewrap, withSecret, reject: () => reject(), close: cipher.destroy
   }
 }
