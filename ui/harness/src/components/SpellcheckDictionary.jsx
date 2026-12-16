@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react'
-import { Button, FormInput } from 'component-library'
+import { Button, DevScope, FormInput } from 'component-library'
 import { useWorkspaceApi } from '../common/workspaceApi'
 
 const MAX_LENGTH = 120
 const normalize = value => value.trim().replace(/\s+/g, ' ')
 const comparisonKey = value => normalize(value).replace(/[‘’]/g, "'").toLowerCase()
 
-const SpellcheckDictionary = () => {
+const SpellcheckDictionary = ({ devId }) => {
   const api = useWorkspaceApi()
   const [entries, setEntries] = useState(null)
   const [draft, setDraft] = useState('')
@@ -33,12 +33,24 @@ const SpellcheckDictionary = () => {
   }, [api, attempt])
 
   if (!entries) {
-    if (!error) return <p className="hint" role="status">Loading dictionary…</p>
+    if (!error) {
+      return (
+        <DevScope id={devId} state={{ loading: true }}>
+          <DevScope id="q7jsp8t">
+            <p className="hint" role="status">Loading dictionary…</p>
+          </DevScope>
+        </DevScope>
+      )
+    }
     return (
-      <div className="spellcheck-dictionary__row">
-        <p className="hint hint--error" role="alert">{error}</p>
-        <Button type="button" size="sm" onClick={() => setAttempt(value => value + 1)}>Retry</Button>
-      </div>
+      <DevScope id={devId} state={{ loading: true, error: true }}>
+        <div className="spellcheck-dictionary__row">
+          <DevScope id="9e1oa7j">
+            <p className="hint hint--error" role="alert">{error}</p>
+          </DevScope>
+          <Button type="button" size="sm" devId="nzzy11n" onClick={() => setAttempt(value => value + 1)}>Retry</Button>
+        </div>
+      </DevScope>
     )
   }
 
@@ -68,43 +80,52 @@ const SpellcheckDictionary = () => {
   }
 
   return (
-    <div className="spellcheck-dictionary">
-      <form className="spellcheck-dictionary__row" onSubmit={add}>
-        <FormInput
-          autoFocus
-          aria-label="Custom word or phrase"
-          placeholder="Word or phrase"
-          spellCheck={false}
-          maxLength={MAX_LENGTH}
-          readOnly={saving}
-          field={{ value: draft, onChange: event => setDraft(event.target.value) }}
-        />
-        <Button type="submit" size="sm" disabled={!canAdd}>Add</Button>
-      </form>
-      <p className="hint" role="status">
-        {saving ? 'Saving…' : duplicate ? 'Already in the dictionary.' : 'Press Enter to add a word or phrase for spellcheck. Up to 120 characters.'}
-      </p>
-      {error && <p className="hint hint--error" role="alert">{error}</p>}
-      {entries.length ? (
-        <ul className="spellcheck-dictionary__list" aria-label="Custom words and phrases">
-          {entries.map((value, index) => (
-            <li className="spellcheck-dictionary__row" key={value}>
-              <span>{value}</span>
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                aria-label={`Remove ${value}`}
-                disabled={saving}
-                onClick={() => save(entries.filter((_, i) => i !== index))}
-              >
-                Remove
-              </Button>
-            </li>
-          ))}
-        </ul>
-      ) : <p className="hint">No custom words or phrases yet.</p>}
-    </div>
+    <DevScope id={devId} state={{ error: Boolean(error) }}>
+      <div className="spellcheck-dictionary">
+        <form className="spellcheck-dictionary__row" onSubmit={add}>
+          <DevScope id="10f1214" state={{ empty: entry.length === 0, duplicate }}>
+            <FormInput
+              autoFocus
+              aria-label="Custom word or phrase"
+              placeholder="Word or phrase"
+              spellCheck={false}
+              maxLength={MAX_LENGTH}
+              readOnly={saving}
+              field={{ value: draft, onChange: event => setDraft(event.target.value) }}
+            />
+          </DevScope>
+          <Button type="submit" size="sm" devId="7gk8lvk" disabled={!canAdd}>Add</Button>
+        </form>
+        <DevScope id="7nxx0rl" state={{ saving, duplicate }}>
+          <p className="hint" role="status">
+            {saving ? 'Saving…' : duplicate ? 'Already in the dictionary.' : 'Press Enter to add a word or phrase for spellcheck. Up to 120 characters.'}
+          </p>
+        </DevScope>
+        {error ? <DevScope id="9e1oa7j"><p className="hint hint--error" role="alert">{error}</p></DevScope> : null}
+        {entries.length ? (
+          <ul className="spellcheck-dictionary__list" aria-label="Custom words and phrases">
+            {entries.map((value, index) => (
+              <DevScope id="2vxxsu2" key={value} state={{ entry: value }}>
+                <li className="spellcheck-dictionary__row">
+                  <span>{value}</span>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    devId="ri8xcyc"
+                    aria-label={`Remove ${value}`}
+                    disabled={saving}
+                    onClick={() => save(entries.filter((_, i) => i !== index))}
+                  >
+                    Remove
+                  </Button>
+                </li>
+              </DevScope>
+            ))}
+          </ul>
+        ) : <DevScope id="pp0sxwg"><p className="hint">No custom words or phrases yet.</p></DevScope>}
+      </div>
+    </DevScope>
   )
 }
 

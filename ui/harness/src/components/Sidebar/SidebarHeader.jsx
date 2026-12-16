@@ -149,13 +149,16 @@ const MoreMenu = ({
           <Tab devId="d6p8v2n">Dictionary</Tab>
         </TabList>
         <TabPanel panelIndex={0}>
+          <DevScope id="ae4qe37" state={{ filtering: Boolean(needle), empty: !visible.size && !menuPanels.length }}>
           <div className="sidebar__more-menu-search">
-            <FormSearch
-              autoFocus
-              aria-label="Filter tools"
-              placeholder="Filter tools…"
-              field={{ value: query, onChange: (event) => setQuery(event.target.value) }}
-            />
+            <DevScope id="c5i6yjq" state={{ filtering: Boolean(needle) }}>
+              <FormSearch
+                autoFocus
+                aria-label="Filter tools"
+                placeholder="Filter tools…"
+                field={{ value: query, onChange: (event) => setQuery(event.target.value) }}
+              />
+            </DevScope>
           </div>
           {visible.size || menuPanels.length ? <div className="sidebar__more-menu-grid">
             {visible.has('Dictionary') ? (
@@ -246,10 +249,11 @@ const MoreMenu = ({
               </Button>
             </Popup> : null}
             {menuPanels.map((panel) => panelButton(panel, view, onOpenPanel, workspace, () => popup?.close(), { labeled: true }))}
-          </div> : <p className="hint">No matches.</p>}
+          </div> : <DevScope id="3si2l2f"><p className="hint">No matches.</p></DevScope>}
+          </DevScope>
         </TabPanel>
         <TabPanel panelIndex={1}>
-          <SpellcheckDictionary key={workspace?.id} />
+          <SpellcheckDictionary key={workspace?.id} devId="33hfytz" />
         </TabPanel>
       </TabsDisplay>
     </div>
