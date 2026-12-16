@@ -3,12 +3,13 @@
 help: ## Show this help
 	@grep -E '^[a-zA-Z_.-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-16s %s\n", $$1, $$2}'
 
-setup: ## Clone component-library beside the project if missing
-	@if [ ! -d "../../../component-library" ]; then \
-		git clone git@github.com:NolanAguirre/component-library.git "../../../component-library"; \
+setup: ## Prepare the shared component-library sources and dependencies
+	@if [ ! -d "../../component-library" ]; then \
+		git clone --depth 1 https://github.com/NolanAguirre/component-library.git "../../../component-library"; \
 	fi
+	cd ../../component-library && npm install
 
-install: ## Install dependencies
+install: setup ## Install dependencies
 	npm install
 
 dev: ## Start the Vite dev server
