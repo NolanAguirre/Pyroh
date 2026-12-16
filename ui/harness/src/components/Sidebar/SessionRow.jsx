@@ -147,13 +147,16 @@ const SessionRow = memo(({
 
   const isLive = session.status === 'running' || session.status === 'awaiting_input'
   const isSubagent = Boolean(session.parentSessionId) && session.childKind !== 'fork'
+  const councilRole = session.sidebarSummarizerOf || session.visionModeRole === 'summarizer'
+    ? 'summarizer'
+    : session.councilRunId ? 'council-member' : null
   const tokenTotal = session.totals?.tokens?.total ?? 0
   const durationMs = session.totals?.durationMs || 0
 
   return (
     <DevScope id="hr1a5e8" state={{ session: session.id, active, editing, named: Boolean(session.name), pinned: Boolean(session.pinned) }}>
       <div
-        className={`session-row${active ? ' session-row--active' : ''}${session.archived ? ' session-row--archived' : ''}${session.pinned ? ' session-row--pinned' : ''}`}
+        className={`session-row${councilRole ? ` session-row--${councilRole}` : ''}${active ? ' session-row--active' : ''}${session.archived ? ' session-row--archived' : ''}${session.pinned ? ' session-row--pinned' : ''}`}
         onClick={() => onSelect(session.id)}
         role="button"
         tabIndex={0}
