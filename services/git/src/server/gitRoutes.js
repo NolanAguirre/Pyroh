@@ -1,5 +1,6 @@
 const express = require('express')
 const gitRepo = require('../store/gitRepo')
+const merge = require('./routes/merge')
 
 const router = express.Router()
 
@@ -50,8 +51,8 @@ router.get('/log', route(async (req, res) => {
 }))
 
 router.post('/checkout', route(async (req, res) => {
-  const { workspace, branch, create, startPoint } = bodyOf(req)
-  res.json(await gitRepo.checkout({ workspace, branch, create, startPoint }))
+  const { workspace, branch, create, startPoint, prBranch } = bodyOf(req)
+  res.json(await gitRepo.checkout({ workspace, branch, create, startPoint, prBranch }))
 }))
 
 router.post('/stage', route(async (req, res) => {
@@ -80,8 +81,11 @@ router.post('/push', route(async (req, res) => {
 }))
 
 router.post('/pull', route(async (req, res) => {
-  res.json(await gitRepo.pull({ workspace: bodyOf(req).workspace }))
+  const { workspace, strategy } = bodyOf(req)
+  res.json(await gitRepo.pull({ workspace, strategy }))
 }))
+
+router.post('/merge', route(merge))
 
 router.post('/rebase', route(async (req, res) => {
   res.json(await gitRepo.rebase({ workspace: bodyOf(req).workspace }))

@@ -1,4 +1,5 @@
 import { Button, DevScope, DropdownTypeahead, DropdownTypeaheadMenu, DropdownTypeaheadTrigger, Popup, SelectDisplay } from 'component-library'
+import MergeBranchForm from './MergeBranchForm'
 import NewBranchForm from './NewBranchForm'
 
 const GitTopbar = ({
@@ -62,6 +63,7 @@ const GitTopbar = ({
             <DevScope id="8f1tz86" state={{ branch: status.branch || null, count: branchOptions.length }}>
               <div className="git-topbar__branch-select">
                 <DropdownTypeahead
+                  key={busy === 'checkout' ? 'switching' : 'current'}
                   defaultValue={currentOption}
                   options={branchOptions}
                   change={switchBranch}
@@ -77,10 +79,24 @@ const GitTopbar = ({
                 devId="ervsdf2"
                 current={status.branch}
                 busy={busy}
-                onCreate={(name, startPoint) => repo.checkout(name, { create: true, startPoint: startPoint || undefined })}
+                error={repo.error}
+                onCreate={(name, startPoint, prBranch) => repo.checkout(name, { create: true, startPoint, prBranch })}
               />
               <Button devId="kf57qnr" variant="secondary" size="sm" title="Create a new branch" disabled={Boolean(busy)}>
                 + Branch
+              </Button>
+            </Popup>
+            <Popup key={status.branch} devId="z1tmw7c" panelClassName="new-session-panel">
+              <MergeBranchForm
+                devId="n7wmx9c"
+                current={status.branch}
+                branches={branches}
+                busy={busy}
+                error={repo.error}
+                onMerge={repo.merge}
+              />
+              <Button devId="rs53c4k" variant="secondary" size="sm" title="Merge another branch into the current branch" disabled={Boolean(busy) || !status.branch || status.detached}>
+                Merge…
               </Button>
             </Popup>
           </div>
@@ -92,6 +108,9 @@ const GitTopbar = ({
             </Button>
             <Button devId="7di69ic" variant="secondary" size="sm" title="Pull (fast-forward only)" loading={busy === 'pull'} disabled={Boolean(busy) || !status.upstream} onClick={repo.pull}>
               Pull{behind ? ` ↓${behind}` : ''}
+            </Button>
+            <Button devId="f8j2b4w" variant="secondary" size="sm" title="Pull and merge upstream into the current branch" loading={busy === 'pull with merge'} disabled={Boolean(busy) || !status.upstream || !status.branch} onClick={repo.pullMerge}>
+              Pull with merge
             </Button>
             <Button devId="w6p3n8c" variant="secondary" size="sm" title="Pull with rebase onto upstream" loading={busy === 'rebase'} disabled={Boolean(busy) || !status.upstream || !status.branch} onClick={repo.rebase}>
               Rebase

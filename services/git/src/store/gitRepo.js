@@ -2,6 +2,7 @@ const fs = require('fs')
 const path = require('path')
 const { execFile } = require('child_process')
 const { resolveRoot } = require('./workspaceRoot')
+const { createLifecycle } = require('./gitLifecycle')
 
 const MAX_BUFFER = 64 * 1024 * 1024
 const MAX_DIFF_BYTES = 2 * 1024 * 1024
@@ -62,7 +63,7 @@ const checkPaths = (paths) => {
 
 const checkRef = (name, label) => {
   if (typeof name !== 'string' || !name.trim()) throw httpError(400, `${label} is required`)
-  if (name.startsWith('-')) throw httpError(400, `Invalid ${label}`)
+  if (name.trim().startsWith('-')) throw httpError(400, `Invalid ${label}`)
   return name.trim()
 }
 
@@ -132,8 +133,7 @@ const readStatus = async (top) => {
   return parseStatus(stdout)
 }
 
-const status = async ({ workspace }) => {
-  const top = await repoTop(workspace)
+const repoStatus = async (top) => {
   const parsed = await readStatus(top)
   const remotes = await tryRun(top, ['remote'])
   return {
@@ -142,6 +142,42 @@ const status = async ({ workspace }) => {
     detached: !parsed.branch,
     remotes: remotes ? remotes.stdout.split('\n').filter(Boolean) : [],
   }
+}
+
+const status = async ({ workspace }) => repoStatus(await repoTop(workspace))
+
+const readHead = async (top) => {
+  const { stdout } = await run(top, ['status', '--porcelain=v2', '--branch', '-z', '--untracked-files=no'])
+  const { branch, oid, upstream } = parseStatus(stdout)
+  return { branch, oid, upstream }
+}
+
+// A compound command has one plugin snapshot. Every pre-action runs before
+// Git starts, and post-actions run from the inner operation out.
+const mutate = async ({ workspace, top, args, input, operations, before, network = false, statusOnly = false }) => {
+  const head = before || await readHead(top)
+  const lifecycle = await createLifecycle({ workspace, root: top, operation: operations[0], input, before: head })
+  for (const operation of operations) await lifecycle.pre(`pre-${operation}`)
+
+  const { stdout, stderr } = await run(top, args, network ? { timeout: NETWORK_TIMEOUT } : {})
+  const output = (network ? [stdout, stderr].join('\n') : stdout).trim()
+  const after = await readHead(top)
+  const result = { after, output }
+  for (const operation of [...operations].reverse()) {
+    if (operation === 'checkout' && head.branch === after.branch) continue
+    await lifecycle.post(`post-${operation}`, result)
+    if (operation === 'rebase' && head.oid && after.oid && head.oid !== after.oid) {
+      // pull --rebase can fast-forward without rewriting any local commits.
+      const fastForward = await tryRun(top, ['merge-base', '--is-ancestor', head.oid, after.oid])
+      if (!fastForward) await lifecycle.post('post-rewrite', result)
+    }
+  }
+
+  // Include file changes made by post-actions in the UI refresh.
+  const current = await repoStatus(top)
+  const response = statusOnly ? current : { output, status: current }
+  if (lifecycle.responses.length) response.lifecycle = lifecycle.responses
+  return response
 }
 
 const BRANCH_FORMAT = ['%(refname)', '%(refname:short)', '%(objectname:short)', '%(upstream:short)', '%(HEAD)', '%(committerdate:unix)', '%(contents:subject)'].join('%00')
@@ -160,20 +196,26 @@ const branches = async ({ workspace }) => {
   }
 }
 
-const checkout = async ({ workspace, branch, create, startPoint }) => {
+const checkout = async ({ workspace, branch, create, startPoint, prBranch }) => {
   const top = await repoTop(workspace)
   const name = checkRef(branch, 'branch')
   const args = create ? ['switch', '-c', name] : ['switch', name]
-  if (create && !isAbsent(startPoint)) args.push(checkRef(startPoint, 'start point'))
-  await run(top, args)
-  return status({ workspace })
+  const from = create && !isAbsent(startPoint) ? checkRef(startPoint, 'start point') : null
+  if (from) args.push(from)
+  // Git can also create a local tracking branch when switching to a remote.
+  const creating = Boolean(create) || !await tryRun(top, ['show-ref', '--verify', '--quiet', `refs/heads/${name}`])
+  return mutate({
+    workspace, top, args, statusOnly: true,
+    operations: creating ? ['checkout', 'branch'] : ['checkout'],
+    input: { branch: name, create: creating, startPoint: from, prBranch: prBranch === true },
+  })
 }
 
 const stage = async ({ workspace, paths }) => {
   const top = await repoTop(workspace)
   const list = checkPaths(paths)
-  await run(top, list.length ? ['add', '-A', '--', ...list] : ['add', '-A'])
-  return status({ workspace })
+  const args = list.length ? ['add', '-A', '--', ...list] : ['add', '-A']
+  return mutate({ workspace, top, args, operations: ['add'], input: { paths: list }, statusOnly: true })
 }
 
 const unstage = async ({ workspace, paths }) => {
@@ -206,15 +248,14 @@ const commit = async ({ workspace, message, amend }) => {
   if (amend) args.push('--amend')
   if (text) args.push('-m', text)
   else args.push('--no-edit')
-  const { stdout } = await run(top, args)
-  return { output: stdout.trim(), status: await status({ workspace }) }
+  return mutate({ workspace, top, args, operations: ['commit'], input: { message: text, amend: Boolean(amend) } })
 }
 
 const pickRemote = (remotes) => (remotes.includes('origin') ? 'origin' : remotes[0])
 
 const push = async ({ workspace, force }) => {
   const top = await repoTop(workspace)
-  const current = await status({ workspace })
+  const current = await repoStatus(top)
   if (!current.branch) throw httpError(409, 'Cannot push a detached HEAD')
   const args = ['push']
   if (force) args.push('--force-with-lease')
@@ -223,23 +264,41 @@ const push = async ({ workspace, force }) => {
     if (!remote) throw httpError(409, 'No remote configured')
     args.push('-u', remote, current.branch)
   }
-  const { stdout, stderr } = await run(top, args, { timeout: NETWORK_TIMEOUT })
-  return { output: [stdout, stderr].join('\n').trim(), status: await status({ workspace }) }
+  const { branch, oid, upstream } = current
+  return mutate({
+    workspace, top, args, operations: ['push'], network: true, before: { branch, oid, upstream },
+    input: { branch, upstream, force: Boolean(force), publish: !upstream },
+  })
 }
 
-const pull = async ({ workspace }) => {
+const pull = async ({ workspace, strategy = 'ff-only' }) => {
   const top = await repoTop(workspace)
-  const { stdout, stderr } = await run(top, ['pull', '--ff-only'], { timeout: NETWORK_TIMEOUT })
-  return { output: [stdout, stderr].join('\n').trim(), status: await status({ workspace }) }
+  if (!['ff-only', 'merge', 'rebase'].includes(strategy)) throw httpError(400, 'Invalid pull strategy')
+  const before = await readHead(top)
+  if (strategy === 'rebase') {
+    if (!before.branch) throw httpError(409, 'Cannot rebase a detached HEAD')
+    if (!before.upstream) throw httpError(409, 'No upstream branch')
+  }
+  const flags = {
+    'ff-only': ['--ff-only'],
+    merge: ['--no-rebase', '--ff', '--no-edit'],
+    rebase: ['--rebase'],
+  }
+  return mutate({
+    workspace, top, before, args: ['pull', ...flags[strategy]], network: true,
+    operations: strategy === 'ff-only' ? ['pull'] : ['pull', strategy],
+    input: { strategy, branch: before.branch, upstream: before.upstream },
+  })
 }
 
-const rebase = async ({ workspace }) => {
+const rebase = async ({ workspace }) => pull({ workspace, strategy: 'rebase' })
+
+const merge = async ({ workspace, branch }) => {
   const top = await repoTop(workspace)
-  const current = await readStatus(top)
-  if (!current.branch) throw httpError(409, 'Cannot rebase a detached HEAD')
-  if (!current.upstream) throw httpError(409, 'No upstream branch')
-  const { stdout, stderr } = await run(top, ['pull', '--rebase'], { timeout: NETWORK_TIMEOUT })
-  return { output: [stdout, stderr].join('\n').trim(), status: await status({ workspace }) }
+  const name = checkRef(branch, 'branch')
+  return mutate({
+    workspace, top, args: ['merge', '--no-edit', '--', name], operations: ['merge'], input: { branch: name },
+  })
 }
 
 const fetch = async ({ workspace }) => {
@@ -345,4 +404,4 @@ const commitFiles = async ({ workspace, commit: rev }) => {
   }
 }
 
-module.exports = { status, branches, checkout, stage, unstage, discard, commit, push, pull, rebase, fetch, diff, log, commitFiles }
+module.exports = { status, branches, checkout, stage, unstage, discard, commit, push, pull, rebase, merge, fetch, diff, log, commitFiles }

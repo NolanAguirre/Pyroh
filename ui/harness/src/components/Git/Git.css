@@ -1,8 +1,23 @@
 /* Top bar */
+.git-topbar {
+  flex-wrap: wrap;
+}
+
+.git-topbar .editor-topbar__title {
+  min-width: min(10rem, 100%);
+}
+
+.git-topbar .editor-topbar__title strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .git-topbar__branch,
 .git-topbar__sync {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  max-width: 100%;
   gap: 6px;
   flex-shrink: 0;
 }
@@ -22,6 +37,23 @@
 .git-topbar__branch-select .form-dropdown__trigger:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+.git-branch-form__pr {
+  align-items: center;
+  gap: 0.5rem;
+  cursor: pointer;
+}
+
+.git-branch-form__target,
+.git-branch-form__error {
+  overflow-wrap: anywhere;
+}
+
+.git-branch-form__error {
+  white-space: pre-wrap;
+  max-height: 9rem;
+  overflow-y: auto;
 }
 
 .editor-view--embedded .git-topbar__branch,

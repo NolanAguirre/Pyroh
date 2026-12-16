@@ -1,20 +1,19 @@
 import { useState } from 'react'
 import { Button, DevScope } from 'component-library'
 
-const NewBranchForm = ({ devId, popup, current, busy, onCreate }) => {
+const NewBranchForm = ({ devId, popup, current, busy, error, onCreate }) => {
   const [name, setName] = useState('')
   const [startPoint, setStartPoint] = useState('')
+  const [prBranch, setPrBranch] = useState(false)
+  const [submitted, setSubmitted] = useState(false)
 
   const submit = async (event) => {
     event.preventDefault()
     const branch = name.trim()
-    if (!branch) return
-    const result = await onCreate(branch, startPoint.trim())
-    if (result && popup && popup.close) {
-      setName('')
-      setStartPoint('')
-      popup.close()
-    }
+    if (!branch || busy) return
+    setSubmitted(true)
+    const result = await onCreate(branch, startPoint.trim(), prBranch)
+    if (result) popup?.close()
   }
 
   return (
@@ -47,13 +46,18 @@ const NewBranchForm = ({ devId, popup, current, busy, onCreate }) => {
             />
           </label>
         </DevScope>
+        <label className="row git-branch-form__pr">
+          <input type="checkbox" checked={prBranch} onChange={(event) => setPrBranch(event.target.checked)} />
+          PR branch
+        </label>
+        {submitted && error && <p className="hint hint--error git-branch-form__error" role="alert">{error}</p>}
         <div className="new-session__actions">
           {popup && (
             <Button devId="xfas6fn" variant="ghost" size="sm" type="button" onClick={() => popup.close()}>
               Cancel
             </Button>
           )}
-          <Button devId="og76ww7" variant="primary" type="submit" loading={busy === 'checkout'} disabled={!name.trim()}>
+          <Button devId="og76ww7" variant="primary" type="submit" loading={busy === 'checkout'} disabled={!name.trim() || Boolean(busy)}>
             Create Branch
           </Button>
         </div>

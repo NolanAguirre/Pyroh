@@ -1,6 +1,22 @@
 export const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
 export const MOD = IS_MAC ? '⌘' : 'Ctrl'
 
+const formatResponse = (response) => {
+  if (typeof response === 'string') return response
+  if (typeof response?.message === 'string') return response.message
+  return JSON.stringify(response, null, 2)
+}
+
+export const formatGitOutput = ({ output, lifecycle = [] }) => {
+  const lines = output ? [output] : []
+  for (const { plugin, event, response, error } of lifecycle) {
+    const source = `[${plugin} · ${event}]`
+    if (response !== undefined) lines.push(`${source} ${formatResponse(response)}`)
+    if (error) lines.push(`Warning ${source} ${error}`)
+  }
+  return lines.join('\n')
+}
+
 export const STATUS_LABEL = {
   M: 'Modified',
   A: 'Added',

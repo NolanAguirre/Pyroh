@@ -714,10 +714,9 @@ const createApi = scope => ({
     const query = target.query({ path, origPath: origPath || '', staged: staged ? '1' : '', commit: commit || '' })
     return fetch(at(target.machine, `/api/git/diff?${query}`), { signal }).then(json)
   },
-  gitCheckout: (workspace, branch, { create = false, startPoint } = {}) => {
+  gitCheckout: (workspace, branch, { create = false, startPoint, prBranch } = {}) => {
     const target = fsTarget(workspace)
-    return post(at(target.machine, '/api/git/checkout'),
-      target.body(startPoint ? { branch, create, startPoint } : { branch, create }))
+    return post(at(target.machine, '/api/git/checkout'), target.body({ branch, create, startPoint: startPoint || undefined, prBranch }))
   },
   gitStage: (workspace, paths) => {
     const target = fsTarget(workspace)
@@ -739,9 +738,13 @@ const createApi = scope => ({
     const target = fsTarget(workspace)
     return post(at(target.machine, '/api/git/push'), target.body({ force }))
   },
-  gitPull: (workspace) => {
+  gitPull: (workspace, { strategy } = {}) => {
     const target = fsTarget(workspace)
-    return post(at(target.machine, '/api/git/pull'), target.body({}))
+    return post(at(target.machine, '/api/git/pull'), target.body({ strategy }))
+  },
+  gitMerge: (workspace, branch) => {
+    const target = fsTarget(workspace)
+    return post(at(target.machine, '/api/git/merge'), target.body({ branch }))
   },
   gitRebase: (workspace) => {
     const target = fsTarget(workspace)
