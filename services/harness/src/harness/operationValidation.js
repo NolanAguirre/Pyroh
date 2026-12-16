@@ -11,6 +11,8 @@ const authorName = { ...string, minLength: 1, maxLength: 100 }
 const offset = { type: 'integer', minimum: 0, maximum: 2147483647 }
 const limit = { type: 'integer', minimum: 1, maximum: 100 }
 const pagination = { limit, offset }
+const workspaceIdPattern = /^w_[a-zA-Z0-9_]+$/
+const workspaceId = { ...string, pattern: workspaceIdPattern.source }
 const archived = { ...string, enum: ['active', 'archived', 'all'] }
 const file = { ...string, pattern: '^[a-zA-Z0-9][a-zA-Z0-9 _.-]{0,119}\\.txt$' }
 const child = { sessionId: { ...string, minLength: 1 }, runId: { ...string, minLength: 1 } }
@@ -19,6 +21,7 @@ const childRequired = ['sessionId', 'runId']
 // API input constraints are independent of provider tool definitions.
 const schemas = {
   authenticate: schema({}),
+  workspace_list: schema(pagination),
   terminal_prepare: schema({
     command: { ...string, minLength: 1, maxLength: 65536 }, cwd: string, name: authorName,
     retryKey: { ...string, minLength: 1, maxLength: 256 },
@@ -27,7 +30,7 @@ const schemas = {
     agents: { type: 'array', minItems: 1, maxItems: 4, items: { type: 'object', ...schema({
     task: { ...string, minLength: 1 }, retryKey: { ...string, minLength: 1, maxLength: 256 },
     dontReturn: boolean, model: string, provider: { ...string, enum: ['claude', 'codex', 'cursor', 'grok'] },
-    mode: { ...string, enum: ['agent', 'plan', 'ask'] },
+    mode: { ...string, enum: ['agent', 'plan', 'ask'] }, workspaceId,
   }, ['task', 'retryKey']), additionalProperties: false } } }, ['agents']),
   status: schema(child, childRequired),
   wait: schema({ ...child, seconds: { type: 'number', minimum: 0, maximum: 20 } }, childRequired),
@@ -122,6 +125,9 @@ const validateOperation = (operation, args) => {
     if (!Object.hasOwn(args, key)) throw invalid(`${key} is required`)
   }
   for (const [key, value] of Object.entries(args)) validateValue(properties[key], value, key)
+  if (operation === 'spawn' && !args.topLevel && args.agents.some(agent => Object.hasOwn(agent, 'workspaceId'))) {
+    throw invalid('workspaceId requires topLevel: true')
+  }
 }
 
 const validateRequest = body => {
@@ -130,4 +136,4 @@ const validateRequest = body => {
   return { operation: body.operation, arguments: body.operation === 'authenticate' && body.arguments === undefined ? {} : body.arguments }
 }
 
-module.exports = { validateOperation, validateRequest }
+module.exports = { validateOperation, validateRequest, workspaceIdPattern }

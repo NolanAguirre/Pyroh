@@ -4,6 +4,7 @@ const crypto = require('crypto')
 const config = require('../config')
 const paths = require('../store/paths')
 const store = require('../store/sessionStore')
+const workspaceStore = require('../store/workspaceStore')
 const { readJson, readJsonAsync, writeJson } = require('../store/jsonFile')
 const locks = require('../store/sessionLock')
 const fileLock = require('../store/fileLock')
@@ -71,6 +72,7 @@ const canDelegate = (session) => Boolean(session && !session.stopRequestedAt && 
 // Independent chats have no UI ancestry. Keep the spawning limit across that boundary.
 const spawnDepth = session => session?.spawnDepth ?? session?.depth
 const canSpawn = (session) => !session?.epicJob && canDelegate(session) && spawnDepth(session) < getUiSettings(config.writeDir).maxSubagentDepth
+const canSelectWorkspace = session => canSpawn(session) && !session.internalRole && !internalReadOnly.isReadOnly(session)
 const assertSpawnDepth = (session) => {
   const maxDepth = getUiSettings(config.writeDir).maxSubagentDepth
   const depth = spawnDepth(session)
@@ -230,7 +232,48 @@ const stateFor = (context) => {
   return state
 }
 
-const targetFor = (parent, state, args) => {
+const modeRank = { agent: 0, plan: 1, ask: 2 }
+const providerRestriction = parent => {
+  // Provider-specific boundaries cannot safely be translated to another provider.
+  if (parent.provider === 'codex' && ((parent.codex?.sandbox || 'danger-full-access') !== 'danger-full-access' || (parent.codex?.approvalPolicy || 'never') !== 'never')) {
+    return 'This parent has Codex sandbox or approval restrictions; use inherit or a model available through Codex'
+  }
+  if (parent.provider === 'claude' && parent.claude?.permissionMode && parent.claude.permissionMode !== 'bypassPermissions') {
+    return 'This parent has Claude approval restrictions; use inherit or a model available through Claude'
+  }
+}
+
+const eligibleWorkspace = workspace => {
+  if (!workspace || workspace.deleted || workspace.builtin ||
+    [workspaceStore.SYSTEM_WORKSPACE_ID, workspaceStore.KANBAN_WORKSPACE_ID].includes(workspace.id) ||
+    typeof workspace.id !== 'string' || !/^w_[a-zA-Z0-9_]+$/.test(workspace.id) ||
+    typeof workspace.cwd !== 'string' || !path.isAbsolute(workspace.cwd)) return false
+  try {
+    fs.accessSync(workspace.cwd, fs.constants.X_OK)
+    return fs.statSync(workspace.cwd).isDirectory()
+  } catch {
+    return false
+  }
+}
+
+const workspaceList = (context, { limit = 50, offset = 0 } = {}) => {
+  const state = stateFor(context)
+  const parent = store.loadSession(context.sessionId, config.writeDir)
+  if (state.toolScope || !canSelectWorkspace(parent)) fail('Workspace discovery is unavailable for this turn')
+  const providers = providerRestriction(parent) ? [parent.provider] : require('../agents/driver').listProviders()
+  const modes = Object.keys(modeRank).filter(mode => modeRank[mode] >= modeRank[state.baseMode])
+  const workspaces = workspaceStore.listWorkspaces(config.writeDir).filter(eligibleWorkspace).filter(workspace => {
+    // Agent mode is locked on. Restricted callers need an allowed plan or ask mode.
+    if (state.baseMode === 'agent') return true
+    const resolved = registry.resolve(workspace)
+    return providers.some(provider => provider !== 'grok' && modes.some(id =>
+      registry.decide(resolved, { kind: 'mode', id, provider }).effect === 'allow'))
+  })
+  const items = workspaces.slice(offset, offset + limit).map(({ id, name, cwd }) => ({ id, name, cwd }))
+  return { items, next: offset + limit < workspaces.length ? offset + limit : null }
+}
+
+const targetFor = (parent, state, args, workspace) => {
   if (args.model !== undefined && (typeof args.model !== 'string' || !args.model.trim())) fail('model must be a nonempty model ID or inherit')
   if (args.provider !== undefined && (typeof args.provider !== 'string' || !args.provider.trim())) fail('provider must be a nonempty provider ID')
   const parentModel = require('../prompt/context').sessionModel(parent)
@@ -255,19 +298,13 @@ const targetFor = (parent, state, args) => {
       ? 'cursor' : candidates.includes(parent.provider) ? parent.provider : candidates[0]
   }
   const mode = args.mode || state.baseMode
-  const rank = { agent: 0, plan: 1, ask: 2 }
-  if (!Object.hasOwn(rank, mode) || rank[mode] < rank[state.baseMode]) fail('Child mode must be at least as restrictive as the parent base mode')
+  if (!Object.hasOwn(modeRank, mode) || modeRank[mode] < modeRank[state.baseMode]) fail('Child mode must be at least as restrictive as the parent base mode')
   internalReadOnly.assertMode({ ...parent, provider }, mode)
   if (!require('../agents/driver').listProviders().includes(provider)) fail(`Unknown provider: ${provider}`)
-  registry.requireMode(registry.sessionWorkspace(parent), mode, { provider })
+  registry.requireMode(workspace, mode, { provider })
   if (provider === 'grok' && mode !== 'agent') fail('Grok restricted child modes cannot be enforced by its current transport; use Cursor, Codex, or Claude')
-  // Provider-specific boundaries cannot safely be translated to another provider.
-  if (parent.provider === 'codex' && ((parent.codex?.sandbox || 'danger-full-access') !== 'danger-full-access' || (parent.codex?.approvalPolicy || 'never') !== 'never') && provider !== 'codex') {
-    fail('This parent has Codex sandbox or approval restrictions; use inherit or a model available through Codex')
-  }
-  if (parent.provider === 'claude' && parent.claude?.permissionMode && parent.claude.permissionMode !== 'bypassPermissions' && provider !== 'claude') {
-    fail('This parent has Claude approval restrictions; use inherit or a model available through Claude')
-  }
+  const restriction = providerRestriction(parent)
+  if (restriction && provider !== parent.provider) fail(restriction)
   return { provider, model, mode,
     ...(provider === 'codex' && parent.provider === 'codex' ? { codex: { ...parent.codex, ...(model !== parentModel ? { reasoningEffort: null } : {}) } } : {}),
     ...(provider === 'claude' && parent.provider === 'claude' ? { claude: parent.claude } : {}),
