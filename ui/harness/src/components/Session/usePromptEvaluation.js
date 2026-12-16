@@ -3,8 +3,15 @@ import api from '../../api'
 
 const usePromptEvaluation = (sessionId, request, revision) => {
   const payload = JSON.stringify(request)
-  const key = JSON.stringify([sessionId, payload, revision])
+  const [visibilityRevision, setVisibilityRevision] = useState(0)
+  const key = JSON.stringify([sessionId, payload, revision, visibilityRevision])
   const [state, setState] = useState(null)
+
+  useEffect(() => {
+    const refresh = () => setVisibilityRevision(value => value + 1)
+    window.addEventListener('harness:prompt-visibility-changed', refresh)
+    return () => window.removeEventListener('harness:prompt-visibility-changed', refresh)
+  }, [])
 
   useEffect(() => {
     const controller = new AbortController()

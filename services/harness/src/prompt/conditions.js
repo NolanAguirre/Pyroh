@@ -50,7 +50,7 @@ const condition = ({ id, label, description, target, defaultOn, eligible, patter
     const matches = matchesFor(text, selectedPatterns, accepts)
     if (selectedPatterns && !matches.length) return null
     if (!overlay.enabled(id)) return {
-      id, label, target, defaultOn, effect: 'excluded', description: 'Excluded by a prompt overlay', matches,
+      id, label, target, defaultOn, effect: 'excluded', disabledByPlugin: true, description: 'Excluded by a prompt overlay', matches,
     }
     // Bootstrap only selects linked MCP services, so it needs no prompt text.
     if (id === 'bootstrapServices'

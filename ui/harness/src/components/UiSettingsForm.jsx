@@ -34,6 +34,9 @@ const UiSettingsForm = ({ devId, transcriptFontSize, onTranscriptFontSize, maxSu
   const groupIncludedPrompts = usePromptGrouping()
   const [groupingSaving, setGroupingSaving] = useState(false)
   const [groupingError, setGroupingError] = useState('')
+  const [showPluginDisabledPrompts, setShowPluginDisabledPrompts] = useState(null)
+  const [promptVisibilitySaving, setPromptVisibilitySaving] = useState(false)
+  const [promptVisibilityError, setPromptVisibilityError] = useState('')
 
   useEffect(() => {
     let cancelled = false
@@ -64,6 +67,7 @@ const UiSettingsForm = ({ devId, transcriptFontSize, onTranscriptFontSize, maxSu
         setSpellcheckEnabled(settings?.spellcheckEnabled ?? true)
         setBriefingAgentsEnabled(settings.briefingAgentsEnabled)
         setBriefingSystemPrompts(settings?.briefingSystemPrompts ?? true)
+        setShowPluginDisabledPrompts(settings?.showPluginDisabledPrompts ?? false)
         if (!cancelled && settings && typeof settings.sessionNaming === 'boolean') setSessionNaming(settings.sessionNaming)
       })
       .catch((err) => {
@@ -130,6 +134,21 @@ const UiSettingsForm = ({ devId, transcriptFontSize, onTranscriptFontSize, maxSu
     } finally {
       briefingBusy.current = false
       setBriefingSettingsSaving(false)
+    }
+  }
+
+  const changePromptVisibility = async next => {
+    if (promptVisibilitySaving) return
+    setPromptVisibilitySaving(true)
+    setPromptVisibilityError('')
+    try {
+      const { settings } = await api.setUiSettings({ showPluginDisabledPrompts: next })
+      setShowPluginDisabledPrompts(settings.showPluginDisabledPrompts)
+      window.dispatchEvent(new Event('harness:prompt-visibility-changed'))
+    } catch (err) {
+      setPromptVisibilityError(err.message || String(err))
+    } finally {
+      setPromptVisibilitySaving(false)
     }
   }
 
@@ -220,6 +239,16 @@ const UiSettingsForm = ({ devId, transcriptFontSize, onTranscriptFontSize, maxSu
             {groupingError ? <span className="hint hint--error" role="alert">{groupingError}</span> : null}
           </label>
         </DevScope>
+        <label className="field ui-settings__card">
+          <span className="field__label">Show plugin-disabled prompts</span>
+          <FormToggle
+            aria-label="Show plugin-disabled prompts"
+            disabled={showPluginDisabledPrompts == null || promptVisibilitySaving}
+            field={{ value: showPluginDisabledPrompts ?? false, onChange: event => changePromptVisibility(event.target.checked) }}
+          />
+          <span className="hint">Show prompts disabled by global or workspace plugins in the prompt box.</span>
+          {promptVisibilityError && <span className="hint hint--error" role="alert">{promptVisibilityError}</span>}
+        </label>
         <label className="field ui-settings__card">
           <span className="field__label">Audio auto-submit</span>
           <FormToggle

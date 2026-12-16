@@ -1,6 +1,7 @@
 const config = require('../config')
 const Harness = require('../harness/Harness')
 const sessionStore = require('../store/sessionStore')
+const { getUiSettings } = require('../store/uiSettings')
 const workspaceStore = require('../store/workspaceStore')
 const registry = require('../registry')
 const { sessionModel } = require('../prompt/context')
@@ -76,7 +77,12 @@ const evaluatePromptRoute = async (req, res) => {
     const fired = actionsFromConditions(result.triggered)
     const preview = await prependNotesWithProvenance(fired, { ...session, ...context }, result.prompt, { preview: true, context })
     // Feedback shows changes from the default; prompt assembly still uses every applied condition.
-    const triggered = result.triggered.filter(entry => entry.effect === 'excluded' || (entry.effect === 'applied') !== entry.defaultOn)
+    const showPluginDisabledPrompts = result.triggered.some(entry => entry.disabledByPlugin)
+      && getUiSettings(config.writeDir).showPluginDisabledPrompts
+    const triggered = result.triggered.filter(entry => {
+      if (entry.disabledByPlugin) return showPluginDisabledPrompts
+      return entry.effect === 'excluded' || (entry.effect === 'applied') !== entry.defaultOn
+    })
       .map(entry => ({ ...entry, matches: entry.matches.map(match => ({
         start: originalOffset(match.start), end: originalOffset(match.end, true),
       })) }))
