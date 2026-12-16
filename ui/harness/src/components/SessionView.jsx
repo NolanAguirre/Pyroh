@@ -831,6 +831,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
                 {dictation.error ? <p className="composer__error hint hint--error" role="alert">Dictation error: {dictation.error}</p> : null}
               </DevScope>
             )}
+            {dictation.capture}
             <AudioDictationRecovery dictation={dictation} />
           </footer>
         </DevScope>

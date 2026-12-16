@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Harness microphone</title>
+    <style>
+      body { background: #171a21; color: #e6e8ec; font: 16px/1.5 system-ui; margin: 24px; overflow-wrap: anywhere; }
+      h1 { font-size: 20px; }
+      button { font: inherit; padding: 6px 14px; border: none; border-radius: 6px; cursor: pointer; }
+      #record { background: #6ea8fe; color: #101318; }
+      #record:disabled { opacity: 0.6; }
+    </style>
+  </head>
+  <body>
+    <h1>Harness microphone</h1>
+    <p>Share this recording with <strong id="destination"></strong> over unencrypted HTTP?</p>
+    <p role="status" id="status">Connecting…</p>
+    <button id="record" disabled>Start recording</button>
+    <button id="cancel">Cancel</button>
+    <script type="module">
+      const destination = location.hash.slice(1)
+      const status = document.getElementById('status')
+      const button = document.getElementById('record')
+      const parentWindow = window.opener
+      document.getElementById('cancel').onclick = () => window.close()
+      if (window.top !== window || !parentWindow || location.origin !== 'http://localhost:6060' ||
+          !destination.startsWith('http://') || new URL(destination).origin !== destination) {
+        status.textContent = 'Open this recorder from Harness or Chat.'
+        throw new Error('Invalid recorder context')
+      }
+      document.getElementById('destination').textContent = destination
+      const send = (type, fields) => parentWindow.postMessage({ type, ...fields }, destination)
+      let stream
+      let recorder
+      let closed = false
+      let stopRequested = false
+      const release = () => stream?.getTracks().forEach(track => track.stop())
+      const fail = message => {
+        closed = true
+        release()
+        status.textContent = message
+        button.disabled = true
+        send('mic-error', { message })
+      }
+      const stop = (requested = true) => {
+        if (recorder?.state !== 'recording') return
+        stopRequested = requested
+        button.disabled = true
+        status.textContent = 'Finishing recording…'
+        recorder.stop()
+        release()
+      }
+      const start = async () => {
+        button.disabled = true
+        status.textContent = 'Waiting for microphone access…'
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+          if (closed) return release()
+          const mimeType = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find(type => MediaRecorder.isTypeSupported(type))
+          if (!mimeType) return fail('This browser cannot record WebM or MP4. Choose a recording instead.')
+          recorder = new MediaRecorder(stream, { mimeType, audioBitsPerSecond: 128000 })
+          const parts = []
+          let bytes = 0
+          recorder.ondataavailable = event => {
+            parts.push(event.data)
+            bytes += event.data.size
+            if (bytes >= 22000000) stop(false)
+          }
+          recorder.onerror = () => fail('Recording was interrupted. Check your microphone.')
+          recorder.onstop = () => {
+            release()
+            if (closed) return
+            const audio = new Blob(parts, { type: mimeType })
+            send('mic-audio', { audio, interrupted: !stopRequested })
+          }
+          recorder.start(1000)
+          button.textContent = 'Stop and transcribe'
+          button.onclick = () => stop()
+          button.disabled = false
+          status.textContent = 'Recording…'
+          send('mic-started')
+        } catch (error) {
+          fail(error.name === 'NotAllowedError' ? 'Allow microphone access for localhost and try again.' : 'Could not start the local microphone.')
+        }
+      }
+      window.addEventListener('pagehide', () => {
+        closed = true
+        release()
+      })
+      setInterval(() => {
+        if (parentWindow.closed) {
+          closed = true
+          release()
+          window.close()
+        }
+      }, 500)
+      window.addEventListener('message', event => {
+        if (event.source !== parentWindow || event.origin !== destination || closed) return
+        if (event.data?.type === 'mic-connect' && !button.onclick) {
+          status.textContent = 'Only record for a site you trust.'
+          button.onclick = start
+          button.disabled = false
+        }
+        if (event.data?.type === 'mic-stop') stop()
+      })
+      send('mic-ready')
+    </script>
+  </body>
+</html>

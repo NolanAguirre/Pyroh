@@ -176,6 +176,7 @@ const Composer = ({
         <p id="chat-speech-status" className="composer__speech-status" role="status">{speech.status}</p>
         <p id="chat-speech-error" className="composer__speech-error" role="alert">{speech.error}</p>
         {dictation.error && <p className="composer__dictation-error" role="alert">{dictation.error}</p>}
+        {dictation.capture}
         <AudioDictationRecovery dictation={dictation} />
       </form>
     </DevScope>

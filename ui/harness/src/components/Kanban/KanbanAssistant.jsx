@@ -1,6 +1,7 @@
 import { useKanbanApi } from './api'
 import { useEffect, useRef, useState } from 'react'
-import { AudioDictationRecovery, Button, readDictationDraft, writeDictationDraft, useAudioDictation } from 'component-library'
+import { AudioDictationRecovery, Button, readDictationDraft, writeDictationDraft } from 'component-library'
+import useAudioDictation from '../../common/useAudioDictation'
 import { useWorkspaceApi } from '../../common/workspaceApi'
 import { Icon, ICONS } from '../Session/icons'
 
@@ -143,6 +144,7 @@ const RequestForm = ({ board, workspaceId }) => {
     </div>}
     {!submission && dictation.status && <p role="status">{dictation.status}</p>}
     {!submission && dictation.error && <p className="kanban__error" role="alert">{dictation.error}</p>}
+    {dictation.capture}
     {!submission && <AudioDictationRecovery dictation={dictation} />}
     {!submission && prompt.length > 20000 && <p className="kanban__error" role="alert">Shorten the request to 20,000 characters before sending.</p>}
     {submission && <p role="status">{sending ? 'Submitting request…' : rejected ? 'Request not sent.' : !job ? 'Checking request…' : job.status === 'running' ? 'Agent is updating this board…' : job.status === 'completed' ? 'Request finished.' : 'Request stopped.'}</p>}

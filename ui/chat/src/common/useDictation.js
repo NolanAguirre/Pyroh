@@ -1,5 +1,5 @@
 import { useCallback } from 'react'
-import { useAudioDictation } from 'component-library'
+import useAudioDictation from '../../../harness/src/common/useAudioDictation'
 import createChatApi from './chatApi.js'
 import { matchSpeechCommand } from './speechCommands.js'
 

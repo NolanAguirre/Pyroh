@@ -1,0 +1,24 @@
+.audio-capture {
+  width: min(25rem, 92vw);
+  padding: 1.25rem;
+  color: var(--text, #e6e8ec);
+  background: var(--bg-elev, #171a21);
+  border: 1px solid var(--border, #2a2f3a);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+
+.audio-capture::backdrop {
+  background: rgb(0 0 0 / 60%);
+}
+
+.audio-capture label,
+.audio-capture input[type="file"]:not([hidden]) {
+  display: block;
+  max-width: 100%;
+  margin-block: 0.75rem;
+}
+
+.audio-capture [role="alert"] {
+  color: var(--danger, #f85149);
+}

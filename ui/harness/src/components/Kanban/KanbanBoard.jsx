@@ -13,7 +13,8 @@ import EpicModeActions, { EpicRunNotice } from './EpicModeActions'
 import EpicExecution from './EpicExecution'
 import useEpicModes from './useEpicModes'
 import { createCardHierarchy } from './hierarchy'
-import { AudioDictationRecovery, Button, PopupDisplay, Matrix, FormInput, DevScope, Fold, FoldTrigger, FoldContent, SplitPane, readDictationDraft, writeDictationDraft, useAudioDictation, useBrowserLocation } from 'component-library'
+import { AudioDictationRecovery, Button, PopupDisplay, Matrix, FormInput, DevScope, Fold, FoldTrigger, FoldContent, SplitPane, readDictationDraft, writeDictationDraft, useBrowserLocation } from 'component-library'
+import useAudioDictation from '../../common/useAudioDictation'
 import { useWorkspaceApi } from '../../common/workspaceApi'
 import { Icon, ICONS } from '../Session/icons'
 import KanbanQuery from './KanbanQuery'
@@ -102,6 +103,7 @@ const Editor = ({ devId, user, editor, boards, hierarchy, busy, error, onSave, o
           </div>
           {dictation.status && <p role="status">{dictation.status}</p>}
           {dictation.error && <p className="kanban__error" role="alert">{dictation.error}</p>}
+          {dictation.capture}
           <AudioDictationRecovery dictation={dictation} />
           {description.length > 20000 && <p className="kanban__error" role="alert">Shorten the description to 20,000 characters before saving.</p>}
           <div className="kanban__advanced">

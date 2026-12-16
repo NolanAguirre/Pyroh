@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
-import { AudioDictationRecovery, Button, DevScope, TextArea, readDictationDraft, useAudioDictation, useAudioSpeech, writeDictationDraft } from 'component-library'
+import { AudioDictationRecovery, Button, DevScope, TextArea, readDictationDraft, useAudioSpeech, writeDictationDraft } from 'component-library'
+import useAudioDictation from '../../common/useAudioDictation'
 import MarkdownPreview from '../../common/MarkdownPreview'
 import { ICONS, Icon } from '../Sidebar/icons'
 import useDictateNotes from './useDictateNotes'
@@ -108,6 +109,7 @@ const DictateBox = ({ machine }) => {
           {dictation.error && <p className="dictate__error" role="alert">{dictation.error}</p>}
           {tooLong && <p className="dictate__error" role="alert">Shorten the note to 20,000 characters before saving.</p>}
           {notes.error && <p className="dictate__error" role="alert">{notes.error}</p>}
+          {dictation.capture}
           <AudioDictationRecovery dictation={dictation} />
         </form>
         <section className="dictate__section column card-section" aria-labelledby="dictate-summary-title">

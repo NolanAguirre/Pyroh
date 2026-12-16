@@ -101,6 +101,7 @@ const SessionCommandPage = ({ embedded = false, workspaceId, machine, onNavigate
             updateDraft('')
           }}>Clear command</Button>
         </div>
+        {dictation.capture}
         <p className={`${prefix}__dictation-status`} role="status">{dictation.status}</p>
         {dictation.error && <p className={`${prefix}__dictation-error`} role="alert">{dictation.error}</p>}
         {dictation.downloads?.map(download => <a key={download.url} href={download.url} download={download.name}>Save audio part {download.part}</a>)}

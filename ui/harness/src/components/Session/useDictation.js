@@ -1,4 +1,4 @@
-import { useAudioDictation } from 'component-library'
+import useAudioDictation from '../../common/useAudioDictation'
 import { apiFor } from '../../api'
 
 const useDictation = ({ sessionId, mode, onProgress, onFinal }) => {
