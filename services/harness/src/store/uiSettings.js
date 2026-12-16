@@ -14,6 +14,7 @@ const MAX_TTS_SPEED = 2
 const MIN_CHATGPT_TTS_SPEED = 0.25
 const MAX_CHATGPT_TTS_SPEED = 4
 const DEFAULT_TTS_SPEED = 1
+const DEFAULT_SPELLCHECK_DICTIONARY = ['agent', 'agents', 'sub-agent', 'sub-agents']
 const DEFAULT_NEW_CHAT_HOTKEY = { key: ' ', ctrl: true, alt: false, shift: false, meta: false }
 const HOTKEY_ACTIONS = ['newChat', 'workspace', 'editor', 'terminal', 'kanban', 'notes', 'git', 'analytics']
 
@@ -54,6 +55,19 @@ const parseMaxSubagentDepth = (value) =>
   Number.isInteger(value) && value >= 0 && value <= MAX_SUBAGENT_DEPTH ? value : null
 
 const parseBoolean = (value) => (typeof value === 'boolean' ? value : null)
+
+const parseSpellcheckDictionary = value => {
+  if (!Array.isArray(value)) return null
+  const entries = new Map()
+  for (const item of value) {
+    if (typeof item !== 'string') return null
+    const entry = item.trim().replace(/\s+/g, ' ')
+    if (!entry || entry.length > 120) return null
+    const key = entry.toLowerCase().replace(/’/g, "'")
+    if (!entries.has(key)) entries.set(key, entry)
+  }
+  return [...entries.values()]
+}
 
 const parseModelFavorites = (value) => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
@@ -105,6 +119,7 @@ const normalize = (stored) => {
     sessionNaming: naming == null ? true : naming,
     inPageTools: parseBoolean(stored?.inPageTools) ?? true,
     spellcheckEnabled: parseBoolean(stored?.spellcheckEnabled) ?? true,
+    spellcheckDictionary: parseSpellcheckDictionary(stored?.spellcheckDictionary) ?? [...DEFAULT_SPELLCHECK_DICTIONARY],
     briefingAgentsEnabled: parseBoolean(stored?.briefingAgentsEnabled) ?? true,
     briefingSystemPrompts: parseBoolean(stored && stored.briefingSystemPrompts) ?? true,
     groupIncludedPrompts: parseBoolean(stored?.groupIncludedPrompts) ?? false,
@@ -134,6 +149,7 @@ const saveUiSettings = (patch, writeDir) => normalize(updateSection('ui', (store
     ['maxSubagentDepth', parseMaxSubagentDepth, 0, MAX_SUBAGENT_DEPTH],
     ['sessionNaming', parseBoolean],
     ['spellcheckEnabled', parseBoolean],
+    ['spellcheckDictionary', parseSpellcheckDictionary],
     ['inPageTools', parseBoolean],
     ['briefingAgentsEnabled', parseBoolean],
     ['briefingSystemPrompts', parseBoolean],
@@ -162,6 +178,8 @@ const saveUiSettings = (patch, writeDir) => normalize(updateSection('ui', (store
     if (value == null) {
       const message = key === 'ttsPronunciationDictionary'
         ? dictionaryError.replace('pronunciationDictionary', 'ttsPronunciationDictionary')
+        : key === 'spellcheckDictionary'
+        ? 'Each dictionary entry must be a word or phrase of up to 120 characters'
         : key === 'ttsMode'
         ? 'ttsMode must be local or cloud'
         : key === 'ttsVoice'

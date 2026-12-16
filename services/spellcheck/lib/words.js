@@ -17,13 +17,23 @@ const SPACED_MCP = /(?<!\S)["'“‘(]*(m[ \t]+c[ \t]+p)(?=["'”’),.;:!?]*(?:
 const CAMEL = /[a-z][A-Z]/
 const EDGE_PUNCTUATION = /^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g
 
-const skipRanges = (text, triggers) => {
+const ignoreSet = ignore => new Set((ignore || []).map(word => String(word).toLowerCase().replace(/’/g, "'")))
+
+const skipRanges = (text, triggers, ignored) => {
   const ranges = []
   for (const pattern of SKIP_PATTERNS) {
     for (const match of text.matchAll(pattern)) ranges.push([match.index, match.index + match[0].length])
   }
   for (const span of triggers || []) {
     if (Number.isInteger(span?.start) && Number.isInteger(span?.end)) ranges.push([span.start, span.end])
+  }
+  // Protect only complete phrases. Their individual words still need checking elsewhere.
+  for (const entry of ignored) {
+    const parts = entry.trim().split(/\s+/)
+    if (parts.length < 2) continue
+    const phrase = parts.map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/'/g, "['’]")).join('\\s+')
+    const pattern = new RegExp("(?<![\\p{L}\\p{N}_])(?=(" + phrase + ")(?![\\p{L}\\p{N}_]))", 'giu')
+    for (const match of text.matchAll(pattern)) ranges.push([match.index, match.index + match[1].length])
   }
   return ranges
 }
@@ -44,8 +54,8 @@ const isCheckable = (word, token) => {
 const tokenize = (text) => [...text.matchAll(/\S+/g)].map((m) => ({ text: m[0], start: m.index }))
 
 const findCandidates = (text, { triggers, ignore }) => {
-  const ranges = skipRanges(text, triggers)
-  const ignored = new Set((ignore || []).map((w) => String(w).toLowerCase()))
+  const ignored = ignoreSet(ignore)
+  const ranges = skipRanges(text, triggers, ignored)
   const tokens = tokenize(text)
   const candidates = []
   tokens.forEach((token, index) => {
@@ -104,8 +114,8 @@ const ABBREVIATIONS = new Set([
 ])
 
 const findMechanicalFixes = (text, { triggers, ignore } = {}) => {
-  const ranges = skipRanges(text, triggers)
-  const ignored = new Set((ignore || []).map((word) => String(word).toLowerCase().replace(/’/g, "'")))
+  const ignored = ignoreSet(ignore)
+  const ranges = skipRanges(text, triggers, ignored)
   const edits = []
 
   for (const match of text.matchAll(SPACED_MCP)) {

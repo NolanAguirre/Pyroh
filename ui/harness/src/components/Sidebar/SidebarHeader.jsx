@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { useWorkspaceId } from '../../common/workspaceApi'
 import { splitId } from '../../common/serviceRoutes'
-import { Popup, Button, DevScope, FormSearch } from 'component-library'
+import { Popup, Button, DevScope, FormSearch, Tabs, TabList, Tab, TabPanel } from 'component-library'
 import NewSessionForm from '../NewSessionForm'
 import NewWorkspaceForm from '../NewWorkspaceForm'
 import SetupSettings from '../SetupSettings'
+import SpellcheckDictionary from '../SpellcheckDictionary'
 import UiSettingsForm from '../UiSettingsForm'
 import HotkeySettings from '../HotkeySettings'
 import RemoteSettings from '../RemoteSettings'
@@ -140,95 +141,106 @@ const MoreMenu = ({
         <h2 className="sidebar__more-menu-title">Workspace & Tools</h2>
         <p className="hint">Manage workspaces, global preferences, and auxiliary views.</p>
       </div>
-      <div className="sidebar__more-menu-search">
-        <FormSearch
-          autoFocus
-          aria-label="Filter tools"
-          placeholder="Filter tools…"
-          field={{ value: query, onChange: (event) => setQuery(event.target.value) }}
-        />
-      </div>
-      {visible.size || menuPanels.length ? <div className="sidebar__more-menu-grid">
-        {visible.has('New workspace') ? <Popup devId="hr8v4j2" panelClassName="new-session-panel new-workspace-panel sidebar__toolbar-popup" showBack backDevId="p2w6n8c" onCloseButton={popup?.close}>
-          <NewWorkspaceForm devId="hr0k6t2" onCreated={onWorkspaceCreated} />
-          <Button variant="secondary" size="sm" devId="hr2p9x5" title="Create a new workspace" aria-label="New workspace">
-            <Icon d={ICONS.workspace} />
-            <span className="sidebar__more-menu-copy">
-              <span className="sidebar__more-menu-label">New workspace</span>
-              <span className="sidebar__more-menu-desc" aria-hidden="true">Point a workspace at a project root directory</span>
-            </span>
-          </Button>
-        </Popup> : null}
-        {visible.has('General settings') ? <MenuPopup popupId="n7p3v6c" buttonId="k4m8q2w" backDevId="q9m4t2h" label="General settings" description="Appearance, audio, and defaults" icon={ICONS.settings} onCloseButton={popup?.close}>
-          <UiSettingsForm
-            devId="b2x9t5h"
-            transcriptFontSize={transcriptFontSize}
-            onTranscriptFontSize={onTranscriptFontSize}
-            maxSubagentDepth={maxSubagentDepth}
-            onMaxSubagentDepth={onMaxSubagentDepth}
-            ttsSpeed={ttsSpeed}
-            onTtsSpeed={onTtsSpeed}
-            ttsMode={ttsMode}
-            onTtsMode={onTtsMode}
-            ttsVoice={ttsVoice}
-            ttsSpeakerId={ttsSpeakerId}
-            onTtsSelection={onTtsSelection}
-            ttsSelectionSaving={ttsSelectionSaving}
-            audioAutoSubmit={audioAutoSubmit}
-            onAudioAutoSubmit={onAudioAutoSubmit}
-            audioAutoSubmitSaving={audioAutoSubmitSaving}
-            toolSettings={toolSettings}
-            error={settingsError}
-          />
-        </MenuPopup> : null}
-        {visible.has('Hotkeys') ? <MenuPopup popupId="hk3p8m2" buttonId="ajzjh8e" backDevId="v6c1r8d" label="Hotkeys" description="Key bindings for chat, panels, and navigation" icon={ICONS.hotkeys} onCloseButton={popup?.close}>
-          <SettingsPanel title="Hotkeys" hint="Shortcuts are saved on disk.">
-            <HotkeySettings devId="wbt9ktk" {...hotkeySettings} />
-          </SettingsPanel>
-        </MenuPopup> : null}
-        {visible.has('Remotes') ? <MenuPopup popupId="rm6t4v9" buttonId="itk95lc" backDevId="n3k7w5s" label="Remotes" description="Other Pyroh instances this one can reach" icon={ICONS.remotes} onCloseButton={popup?.close}>
-          <SettingsPanel title="Remotes" hint="Only manual routes are saved on disk.">
-            <DevScope id="snw3mkk">
-              <RemoteSettings />
-            </DevScope>
-          </SettingsPanel>
-        </MenuPopup> : null}
-        {visible.has('Modes and nodes') ? <MenuPopup popupId="md5n9q2" buttonId="bbhg3a7" backDevId="h8f2p6j" label="Modes and nodes" description="Model targets for modes and nodes" icon={ICONS.models} onCloseButton={popup?.close}>
-          <SettingsPanel title="Modes and nodes" hint="Saved for this workspace.">
-            <DevScope id="qguhscm">
-              <ModelSettings key={workspace?.id || 'global'} workspaceId={workspace?.id} />
-            </DevScope>
-          </SettingsPanel>
-        </MenuPopup> : null}
-        {visible.has('New session defaults') ? <MenuPopup popupId="sd8w1c4" buttonId="xi7631b" backDevId="t4y9b1m" label="New session defaults" description="Starting provider and model for new sessions" icon={ICONS.defaults} onCloseButton={popup?.close}>
-          <SettingsPanel title="New session defaults" hint="Saved on disk.">
-            <DevScope id="5nemsj0">
-              <SessionDefaultsSettings />
-            </DevScope>
-          </SettingsPanel>
-        </MenuPopup> : null}
-        {visible.has('Setup') ? <Popup devId="s4t8p2e" panelClassName="ui-settings-panel sidebar__toolbar-popup" showBack backDevId="c7d3x5a" onCloseButton={popup?.close}>
-          <div className="ui-settings">
-            <div className="ui-settings__header">
-              <h2>Setup</h2>
-              <p className="hint">Environment profile files are saved on disk.</p>
-            </div>
-            <div className="ui-settings__body">
-              <DevScope id="8mo190c">
-                <SetupSettings />
-              </DevScope>
-            </div>
+      <Tabs defaultIndex={0}>
+        <TabList>
+          <Tab>Query</Tab>
+          <Tab>Dictionary</Tab>
+        </TabList>
+        <TabPanel panelIndex={0}>
+          <div className="sidebar__more-menu-search">
+            <FormSearch
+              autoFocus
+              aria-label="Filter tools"
+              placeholder="Filter tools…"
+              field={{ value: query, onChange: (event) => setQuery(event.target.value) }}
+            />
           </div>
-          <Button variant="secondary" size="sm" devId="3iwnq4x" title="Setup" aria-label="Setup">
-            <Icon d={ICONS.setup} />
-            <span className="sidebar__more-menu-copy">
-              <span className="sidebar__more-menu-label">Setup</span>
-              <span className="sidebar__more-menu-desc" aria-hidden="true">Environment files, defaults, and credentials</span>
-            </span>
-          </Button>
-        </Popup> : null}
-        {menuPanels.map((panel) => panelButton(panel, view, onOpenPanel, workspace, () => popup?.close(), { labeled: true }))}
-      </div> : <p className="hint">No matches.</p>}
+          {visible.size || menuPanels.length ? <div className="sidebar__more-menu-grid">
+            {visible.has('New workspace') ? <Popup devId="hr8v4j2" panelClassName="new-session-panel new-workspace-panel sidebar__toolbar-popup" showBack backDevId="p2w6n8c" onCloseButton={popup?.close}>
+              <NewWorkspaceForm devId="hr0k6t2" onCreated={onWorkspaceCreated} />
+              <Button variant="secondary" size="sm" devId="hr2p9x5" title="Create a new workspace" aria-label="New workspace">
+                <Icon d={ICONS.workspace} />
+                <span className="sidebar__more-menu-copy">
+                  <span className="sidebar__more-menu-label">New workspace</span>
+                  <span className="sidebar__more-menu-desc" aria-hidden="true">Point a workspace at a project root directory</span>
+                </span>
+              </Button>
+            </Popup> : null}
+            {visible.has('General settings') ? <MenuPopup popupId="n7p3v6c" buttonId="k4m8q2w" backDevId="q9m4t2h" label="General settings" description="Appearance, audio, and defaults" icon={ICONS.settings} onCloseButton={popup?.close}>
+              <UiSettingsForm
+                devId="b2x9t5h"
+                transcriptFontSize={transcriptFontSize}
+                onTranscriptFontSize={onTranscriptFontSize}
+                maxSubagentDepth={maxSubagentDepth}
+                onMaxSubagentDepth={onMaxSubagentDepth}
+                ttsSpeed={ttsSpeed}
+                onTtsSpeed={onTtsSpeed}
+                ttsMode={ttsMode}
+                onTtsMode={onTtsMode}
+                ttsVoice={ttsVoice}
+                ttsSpeakerId={ttsSpeakerId}
+                onTtsSelection={onTtsSelection}
+                ttsSelectionSaving={ttsSelectionSaving}
+                audioAutoSubmit={audioAutoSubmit}
+                onAudioAutoSubmit={onAudioAutoSubmit}
+                audioAutoSubmitSaving={audioAutoSubmitSaving}
+                toolSettings={toolSettings}
+                error={settingsError}
+              />
+            </MenuPopup> : null}
+            {visible.has('Hotkeys') ? <MenuPopup popupId="hk3p8m2" buttonId="ajzjh8e" backDevId="v6c1r8d" label="Hotkeys" description="Key bindings for chat, panels, and navigation" icon={ICONS.hotkeys} onCloseButton={popup?.close}>
+              <SettingsPanel title="Hotkeys" hint="Shortcuts are saved on disk.">
+                <HotkeySettings devId="wbt9ktk" {...hotkeySettings} />
+              </SettingsPanel>
+            </MenuPopup> : null}
+            {visible.has('Remotes') ? <MenuPopup popupId="rm6t4v9" buttonId="itk95lc" backDevId="n3k7w5s" label="Remotes" description="Other Pyroh instances this one can reach" icon={ICONS.remotes} onCloseButton={popup?.close}>
+              <SettingsPanel title="Remotes" hint="Only manual routes are saved on disk.">
+                <DevScope id="snw3mkk">
+                  <RemoteSettings />
+                </DevScope>
+              </SettingsPanel>
+            </MenuPopup> : null}
+            {visible.has('Modes and nodes') ? <MenuPopup popupId="md5n9q2" buttonId="bbhg3a7" backDevId="h8f2p6j" label="Modes and nodes" description="Model targets for modes and nodes" icon={ICONS.models} onCloseButton={popup?.close}>
+              <SettingsPanel title="Modes and nodes" hint="Saved for this workspace.">
+                <DevScope id="qguhscm">
+                  <ModelSettings key={workspace?.id || 'global'} workspaceId={workspace?.id} />
+                </DevScope>
+              </SettingsPanel>
+            </MenuPopup> : null}
+            {visible.has('New session defaults') ? <MenuPopup popupId="sd8w1c4" buttonId="xi7631b" backDevId="t4y9b1m" label="New session defaults" description="Starting provider and model for new sessions" icon={ICONS.defaults} onCloseButton={popup?.close}>
+              <SettingsPanel title="New session defaults" hint="Saved on disk.">
+                <DevScope id="5nemsj0">
+                  <SessionDefaultsSettings />
+                </DevScope>
+              </SettingsPanel>
+            </MenuPopup> : null}
+            {visible.has('Setup') ? <Popup devId="s4t8p2e" panelClassName="ui-settings-panel sidebar__toolbar-popup" showBack backDevId="c7d3x5a" onCloseButton={popup?.close}>
+              <div className="ui-settings">
+                <div className="ui-settings__header">
+                  <h2>Setup</h2>
+                  <p className="hint">Environment profile files are saved on disk.</p>
+                </div>
+                <div className="ui-settings__body">
+                  <DevScope id="8mo190c">
+                    <SetupSettings />
+                  </DevScope>
+                </div>
+              </div>
+              <Button variant="secondary" size="sm" devId="3iwnq4x" title="Setup" aria-label="Setup">
+                <Icon d={ICONS.setup} />
+                <span className="sidebar__more-menu-copy">
+                  <span className="sidebar__more-menu-label">Setup</span>
+                  <span className="sidebar__more-menu-desc" aria-hidden="true">Environment files, defaults, and credentials</span>
+                </span>
+              </Button>
+            </Popup> : null}
+            {menuPanels.map((panel) => panelButton(panel, view, onOpenPanel, workspace, () => popup?.close(), { labeled: true }))}
+          </div> : <p className="hint">No matches.</p>}
+        </TabPanel>
+        <TabPanel panelIndex={1}>
+          <SpellcheckDictionary key={workspace?.id} />
+        </TabPanel>
+      </Tabs>
     </div>
   )
 }

@@ -1,10 +1,10 @@
 const config = require('./config')
-const { BASE_IGNORE, createSpellcheck } = require('../../spellcheck/lib/client')
+const { createSpellcheck } = require('../../spellcheck/lib/client')
 const workspaceStore = require('./store/workspaceStore')
 const { getUiSettings } = require('./store/uiSettings')
 
 const ignoreWords = async () => {
-  const words = new Set(BASE_IGNORE)
+  const words = new Set()
   try {
     for (const workspace of await workspaceStore.listWorkspacesAsync(config.writeDir)) {
       const name = String(workspace.name || '').toLowerCase().trim()
@@ -31,18 +31,19 @@ const cachedIgnoreWords = () => {
 const { correctText: requestCorrection } = createSpellcheck({
   url: config.spellcheckUrl,
   timeoutMs: config.spellcheckTimeoutMs,
-  ignoreWords: cachedIgnoreWords,
+  ignoreWords: async ({ dictionary }) => [...dictionary, ...await cachedIgnoreWords()],
 })
 
 const correctText = async (text, options) => {
   if (!config.spellcheckUrl) return text
   try {
-    if (!getUiSettings(config.writeDir).spellcheckEnabled) return text
+    const { spellcheckEnabled, spellcheckDictionary } = getUiSettings(config.writeDir)
+    if (!spellcheckEnabled) return text
+    return requestCorrection(text, { ...options, dictionary: spellcheckDictionary })
   } catch (error) {
     console.error(`spellcheck: settings unavailable: ${error.message}`)
     return text
   }
-  return requestCorrection(text, options)
 }
 
 module.exports = { correctText }
