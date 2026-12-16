@@ -2,23 +2,48 @@ import { useEffect, useState } from 'react'
 import { Button, DevScope } from 'component-library'
 import api from '../api'
 
+const manualConfig = ({ self, resolver, machines }) => ({
+  self: self || '',
+  resolver: resolver || '',
+  machines: machines || [],
+})
+
+const discoveryState = ({ discovered = [], lanEnabled = false }) => ({ discovered, lanEnabled })
+
 const RemoteSettings = () => {
   const [config, setConfig] = useState(null)
+  const [{ discovered, lanEnabled }, setDiscovery] = useState({})
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [attempt, setAttempt] = useState(0)
 
+  const loaded = !!config
   useEffect(() => {
+    if (busy) return
     let cancelled = false
-    setError('')
-    api.getRemotes().then(({ config: saved }) => {
-      if (!cancelled) setConfig({ self: saved.self || '', resolver: saved.resolver || '', machines: saved.machines || [] })
-    }).catch((err) => {
-      if (!cancelled) setError(err.message)
-    })
-    return () => { cancelled = true }
-  }, [attempt])
+    let timer
+    const refresh = async () => {
+      try {
+        const result = await api.getRemotes()
+        if (cancelled) return
+        if (!loaded) setConfig(manualConfig(result.config))
+        setDiscovery(discoveryState(result))
+      } catch (err) {
+        if (!cancelled && !loaded) setError(err.message)
+      }
+      if (!cancelled && loaded) timer = setTimeout(refresh, 5000)
+    }
+    if (loaded) timer = setTimeout(refresh, 5000)
+    else {
+      setError('')
+      refresh()
+    }
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [attempt, busy, loaded])
 
   const change = (next) => {
     setConfig(next)
@@ -51,8 +76,9 @@ const RemoteSettings = () => {
         resolver: config.resolver.trim() || null,
         machines: config.machines.map(({ name, host }) => ({ name: name.trim(), host: host.trim() })),
       })
-      setConfig({ ...result.config, self: result.config.self || '', resolver: result.config.resolver || '' })
-      setMessage(result.applied ? 'Saved. Routing reloaded and workspace list refreshed.' : 'Saved. Start the local nginx service to use these routes.')
+      setConfig(manualConfig(result.config))
+      setDiscovery(discoveryState(result))
+      setMessage(result.applied === false ? 'Saved. Start the local nginx service to use these routes.' : 'Remotes saved.')
     } catch (err) {
       setError(err.message)
     } finally {
@@ -65,10 +91,22 @@ const RemoteSettings = () => {
       <p className="hint">Connect this Pyroh to other running instances. Remote workspaces appear as workspace@name. Local workspaces stay available.</p>
       {!config && !error && <DevScope id="ek8gg23"><p className="hint" role="status">Loading remotes…</p></DevScope>}
       {config && <>
+        <section className="ui-settings__remote">
+          <strong>Automatic remotes</strong>
+          <p className="hint">SSH forwards to port 6060 on a remote machine appear here automatically.</p>
+          <p className="hint">LAN discovery is {lanEnabled ? 'enabled' : 'disabled'} on this machine. Set HARNESS_DISCOVERY_KEY to the same value (32 or more characters) on both machines.</p>
+          {!discovered.length && <p className="hint">No remotes discovered.</p>}
+          {discovered.map(({ name, host, source }) => (
+            <p className="hint" key={name}>
+              <strong>{name}</strong> · {host} · {source === 'lan' ? 'LAN' : 'SSH forward'}
+            </p>
+          ))}
+        </section>
         <fieldset className="ui-settings__remote-fields" disabled={busy}>
+          <strong>Manual remotes</strong>
           <DevScope id="qmvt9vt" state={{ count: config.machines.length }}>
             <div className="ui-settings__remote-list">
-              {!config.machines.length && <p className="hint">No remotes configured.</p>}
+              {!config.machines.length && <p className="hint">No manual remotes configured.</p>}
               {config.machines.map((machine, index) => (
                 <DevScope id="s0s0whp" key={index} state={{ name: machine.name, host: machine.host }}>
                   <div className="ui-settings__remote">

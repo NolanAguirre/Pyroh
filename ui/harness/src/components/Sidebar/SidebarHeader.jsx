@@ -163,7 +163,7 @@ const MoreMenu = ({
           </SettingsPanel>
         </MenuPopup>
         <MenuPopup popupId="rm6t4v9" buttonId="itk95lc" backDevId="n3k7w5s" label="Remotes" description="Other Pyroh instances this one can reach" icon={ICONS.remotes} onCloseButton={popup?.close}>
-          <SettingsPanel title="Remotes" hint="Routes are saved on disk.">
+          <SettingsPanel title="Remotes" hint="Only manual routes are saved on disk.">
             <DevScope id="snw3mkk">
               <RemoteSettings />
             </DevScope>

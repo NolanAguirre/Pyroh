@@ -19,6 +19,8 @@ help: ## Show this help
 	@printf '%s\n' '  Subscription quota uses existing Codex/Claude login where supported. No browser credentials are read.'
 	@printf '%s\n' '  VOICE_USAGE_DIR defaults to ~/.harness/voice-usage; set the same path in voice and harness if overriding.'
 	@printf '%s\n' '  Do not create empty default credential files: env-dir values override inherited variables.'
+	@printf '%s\n' '  HARNESS_DISCOVERY_KEY pairs laptops using the same random key (32+ characters, UDP 46060 and TCP 6060).'
+	@printf '%s\n' '  Local forwards to Harness on port 6060 are discovered without a LAN key.'
 	@printf '%s\n' '  fal MCP is selectable per session or through mcp_include with service fal; it is not always included.'
 	@printf '%s\n' '  HARNESS_FAL_MCP_URL defaults to http://localhost:6022/mcp; set empty to disable or override for another host.'
 	@printf '%s\n' '  fal tools discover models and schemas, generate images with a model argument, and retrieve progress/results.'

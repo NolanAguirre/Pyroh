@@ -108,6 +108,7 @@ module.exports = {
     HARNESS_WORKSPACE_PARENT: system('Sets the parent directory for newly created workspaces.'),
     HARNESS_WRITE_DIR: system('Sets the root for Harness session files and other local state.'),
     HARNESS_PUBLIC_URL: system('Sets the public Harness base URL used for callbacks and API requests.'),
+    HARNESS_DISCOVERY_KEY: credential('Use the same random key of at least 32 characters on each trusted laptop to discover Harness peers on the LAN.', 'You want automatic LAN discovery.'),
     HARNESS_ANALYTICS_URL: system('Connects Harness to analytics for notifications and queries when set.'),
     HARNESS_CATEGORIZER_URL: system('Connects Harness to the categorizer for automatic naming when session naming is enabled.'),
     HARNESS_SPELLCHECK_URL: system('Enables spellcheck requests by supplying the spellcheck service URL.'),

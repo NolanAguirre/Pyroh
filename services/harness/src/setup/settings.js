@@ -89,6 +89,9 @@ function settingValue(metadata, key, value) {
     if (value !== 'true' && value !== 'false') throw badRequest(`Choose on or off for ${key}.`)
     if (['zero-disables', 'numeric'].includes(metadata.encoding)) return value === 'true' ? '1' : '0'
   }
+  if (key === 'HARNESS_DISCOVERY_KEY' && value && value.trim().length < 32) {
+    throw badRequest('Use a random discovery key of at least 32 characters.')
+  }
   if (value && metadata.options && !metadata.options.includes(value)) throw badRequest(`Choose a listed value for ${key}.`)
   return value
 }
