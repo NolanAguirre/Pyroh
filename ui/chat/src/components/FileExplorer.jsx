@@ -45,18 +45,19 @@ const FileRow = ({ entry, onOpen, onOpenFile, selectedPath }) => {
   }, [copied])
 
   const copyPath = () => {
-    navigator.clipboard?.writeText(entry.path).then(() => {
+    if (!entry.absolute) return
+    navigator.clipboard?.writeText(entry.absolute).then(() => {
       setCopied(true)
     }).catch(() => {})
   }
 
   return (
-    <DevScope id="1b9tac5" state={{ path: entry.path, type: entry.type }}>
+    <DevScope id="1b9tac5" state={{ path: entry.path, absolute: entry.absolute, type: entry.type }}>
       <li className={`row file-explorer__entry${isDir ? ' file-explorer__entry--dir' : ''}`}>
         {isDir
           ? <button type="button" className="file-explorer__name file-explorer__name--dir" onClick={() => onOpen(entry.path)}>{entry.name}/</button>
           : <button type="button" className="file-explorer__name file-explorer__name--file" aria-current={selectedPath === entry.path ? 'true' : undefined} onClick={() => onOpenFile?.(entry.path)}>{entry.name}</button>}
-        <Button type="button" variant="ghost" size="sm" addClassName="file-explorer__copy" aria-label={copied ? 'Copied path' : `Copy path ${entry.path}`} title={copied ? 'Copied' : 'Copy path'} onClick={copyPath}>{copied ? 'Copied' : 'Copy'}</Button>
+        <Button type="button" variant="ghost" size="sm" addClassName="file-explorer__copy" aria-label={copied ? 'Copied path' : `Copy path ${entry.absolute || entry.path}`} title={copied ? 'Copied' : entry.absolute || 'Copy path'} onClick={copyPath}>{copied ? 'Copied' : 'Copy'}</Button>
         <span className="file-explorer__size">{isDir ? '' : formatSize(entry.size)}</span>
         <span className="file-explorer__time">{formatTime(entry.mtime)}</span>
       </li>

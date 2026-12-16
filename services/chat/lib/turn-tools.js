@@ -41,7 +41,19 @@ export const createTurnTools = ({ files, accountId, workspaceId, chatReader, fil
     if (name === subagentTool.name) return await spawn({ callId, args, signal })
     if (name === 'read_chat') return await chatReader.execute(args, signal)
     if (webTools.some(tool => tool.name === name)) return await web.execute(name, args, signal)
-    return await session.execute(name, args, signal)
+    const result = await session.execute(name, args, signal)
+    if (name !== 'list_files' || !Array.isArray(result.results)) return result
+    return {
+      ...result,
+      results: result.results.map(item => Array.isArray(item.entries) ? {
+        ...item,
+        entries: item.entries.map(entry => {
+          const listed = { ...entry }
+          delete listed.absolute
+          return listed
+        })
+      } : item)
+    }
   }
   return {
     tools,

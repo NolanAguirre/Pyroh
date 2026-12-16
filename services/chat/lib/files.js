@@ -1,4 +1,4 @@
-import { opendir, link, rename, unlink } from 'node:fs/promises'
+import { opendir, link, realpath, rename, unlink } from 'node:fs/promises'
 import { createHash, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { createSerial, failure } from './errors.js'
@@ -267,7 +267,7 @@ export const createFiles = root => {
               try {
                 await access([...parts, entry.name], { intent: 'inspect' }, async next => {
                   const stat = next.stat
-                  entries.push({ path: [...parts, entry.name].join('/'), type: stat.isDirectory() ? 'directory' : 'file', mtime: stat.mtimeMs, ...(stat.isFile() ? { bytes: stat.size } : {}) })
+                  entries.push({ path: [...parts, entry.name].join('/'), absolute: await realpath(next.path), type: stat.isDirectory() ? 'directory' : 'file', mtime: stat.mtimeMs, ...(stat.isFile() ? { bytes: stat.size } : {}) })
                 })
               } catch (error) {
                 signal.throwIfAborted()

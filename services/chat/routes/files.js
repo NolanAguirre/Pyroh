@@ -20,6 +20,7 @@ const files = (sessions, files, workspaces, conversations) => route(async (reque
     entries: result.entries.map(entry => ({
       name: entry.path.split('/').at(-1),
       path: entry.path,
+      absolute: entry.absolute,
       type: entry.type === 'directory' ? 'dir' : 'file',
       size: entry.bytes,
       mtime: entry.mtime
