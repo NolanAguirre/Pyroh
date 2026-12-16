@@ -315,6 +315,7 @@
 }
 
 .sidebar__list {
+  overflow-x: hidden;
   overflow-y: auto;
   padding: 8px;
   display: flex;
