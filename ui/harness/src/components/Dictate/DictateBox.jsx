@@ -99,7 +99,7 @@ const DictateBox = ({ machine }) => {
             <Button type="button" size="sm" variant={recording ? 'danger' : 'primary'} devId="zld6u2m"
               onPointerDown={dictation.prepareMicrophone} onClick={recording ? submit : startDictation}
               disabled={!recording && (transcribing || notes.saving || !dictation.supported)} aria-pressed={recording}>
-              <Icon d={ICONS.microphone} />{recording ? 'Stop and save' : dictation.fileCapture ? 'Record or choose audio' : 'Dictate'}
+              <Icon d={ICONS.microphone} />{recording ? 'Stop and save' : 'Dictate'}
             </Button>
             {!recording && <Button type="submit" size="sm" variant="secondary" devId="f5a0277" loading={notes.saving}
               disabled={!draft.trim() || tooLong || transcribing}>Save note</Button>}

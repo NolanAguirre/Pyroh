@@ -137,7 +137,7 @@ const RequestForm = ({ board, workspaceId }) => {
         onClick={dictation.toggle} disabled={sending || dictation.pending || dictation.recoverable || !dictation.supported}
         onPointerDown={dictation.prepareMicrophone}
         aria-pressed={dictation.recording} aria-busy={dictation.pending} devId="kbvoice">
-        <Icon d={ICONS.mic} />{dictation.recording ? 'Stop and transcribe' : dictation.fileCapture ? 'Record or choose audio' : 'Dictate request'}
+        <Icon d={ICONS.mic} />{dictation.recording ? 'Stop and transcribe' : 'Dictate request'}
       </Button>
       {(dictation.recording || dictation.pending) && <Button type="button" size="sm" variant="secondary" onClick={dictation.discard} devId="kbcancelvoice">Discard recording</Button>}
       <Button type="submit" size="sm" disabled={sending || dictation.recording || dictation.pending || dictation.recoverable || !prompt.trim() || prompt.length > 20000} devId="kbsendrequest">Send request</Button>

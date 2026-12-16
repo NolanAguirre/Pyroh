@@ -60,7 +60,7 @@ const SessionCommandPage = ({ embedded = false, workspaceId, machine, onNavigate
   })
 
   useEffect(() => {
-    if (command.locked || dictation.fileCapture) return
+    if (command.locked || dictation.requiresGesture) return
     const timer = setTimeout(() => dictation.toggle(), 0)
     return () => clearTimeout(timer)
   }, [])
@@ -74,7 +74,7 @@ const SessionCommandPage = ({ embedded = false, workspaceId, machine, onNavigate
 
   const Container = embedded ? 'section' : 'main'
   const prefix = embedded ? 'session-recording' : 'composer'
-  const dictationLabel = dictation.recording ? 'Stop and start session' : dictation.fileCapture ? 'Record or choose audio' : 'Start dictation'
+  const dictationLabel = dictation.recording ? 'Stop and start session' : 'Start dictation'
 
   return (
     <Container className={embedded ? 'session-recording column' : 'chatgpt__shell column'} role={embedded ? 'dialog' : undefined} aria-modal={embedded ? true : undefined} aria-labelledby="speech-command-title">

@@ -153,7 +153,7 @@ const useHttpDictation = ({ scopeKey, contextKey, enabled = true, transcribeAudi
   }
 
   return {
-    ...state, supported: true, fileCapture: true, toggle, discard, interrupt: discard,
+    ...state, supported: true, requiresGesture: true, toggle, discard, interrupt: discard,
     finishForSubmit: stop,
     retry: () => { if (state.recoverable && active.current) void transcribe(active.current) },
     capture: state.choosing && <AudioCapture cancel={discard} record={record} choose={choose}

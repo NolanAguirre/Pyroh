@@ -59,7 +59,7 @@ const Composer = ({
     if (dictationDisabled || sending) dictation.discard()
   }, [dictationDisabled, sending, dictation.discard])
 
-  const startDictationLabel = dictation.fileCapture ? 'Record or choose audio' : 'Start dictation'
+  const startDictationLabel = 'Start dictation'
   const speechLabel = speech.active ? speech.paused ? 'Resume reading' : 'Pause reading' : speech.canResume ? 'Resume reading' : 'Read last message'
 
   return (
