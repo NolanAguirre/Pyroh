@@ -51,6 +51,10 @@ help: ## Show this help
 	@printf '%s\n' '  services.scheduler.{help,install,start,consumer,bounce}  Scheduled programs and jobs API on port 6023'
 	@printf '%s\n' '  services.qwen4.{help,install,install.python,install.quant,install.model,start,consumer,package,deploy}  Background text API on port 6021; local auto-start disabled'
 	@printf '%s\n' '  infrastructure.qwen4.help        Remote qwen4 setup and packaging notes'
+	@printf '%s\n' '  services.deepseek.help           Configure transcript processing and self-hosted vLLM'
+	@printf '%s\n' '  infrastructure.runpod.deepseek-4.1.help    Show storage, credentials and cost controls'
+	@printf '%s\n' '  infrastructure.runpod.deepseek-4.1.cache   Populate the model volume on a paid CPU pod'
+	@printf '%s\n' '  infrastructure.runpod.deepseek-4.1.deploy  Drain the Harness queue on a paid GPU pod and terminate it'
 	@printf '%s\n' '  services.harness-mcp.{help,install,start,bounce}  Harness built-in MCP tools on port 6020'
 	@printf '%s\n' '  infrastructure.harness-mcp.{help,install,start,up,down,bounce}  Manage Harness MCP'
 	@printf '%s\n' '  services.agent-spawn.bounce      Restart supervised agent-spawn app processes; reread configured env'
@@ -834,3 +838,11 @@ services.qwen4.help services.qwen4.install services.qwen4.install.js services.qw
 
 infrastructure.qwen4.help infrastructure.qwen4.install infrastructure.qwen4.start infrastructure.qwen4.consumer infrastructure.qwen4.package infrastructure.qwen4.deploy:
 	$(MAKE) -C infrastructure/qwen4 $(patsubst infrastructure.qwen4.%,%,$@)
+
+.PHONY: services.deepseek.help
+services.deepseek.help:
+	$(MAKE) -C services/deepseek help
+
+.PHONY: infrastructure.runpod.deepseek-4.1.help infrastructure.runpod.deepseek-4.1.cache infrastructure.runpod.deepseek-4.1.deploy
+infrastructure.runpod.deepseek-4.1.help infrastructure.runpod.deepseek-4.1.cache infrastructure.runpod.deepseek-4.1.deploy:
+	$(MAKE) -C infrastructure/runpod/deepseek-4.1 $(patsubst infrastructure.runpod.deepseek-4.1.%,%,$@)
