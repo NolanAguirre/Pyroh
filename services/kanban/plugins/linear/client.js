@@ -13,7 +13,9 @@ const notFound = errors => {
   })
 }
 
-const createClient = ({ authorization }) => {
+const escapeLabel = value => value.replace(/[\r\n]/g, ' ').replace(/[\\`*_{}[\]()<>#!|]/g, '\\$&')
+
+const createClient = ({ authorization, withAuthorization }) => {
   const request = async (query, variables, context, lookup = false) => {
     if (context.signal?.aborted) throw failure('Linear sync aborted')
     const retryAt = await context.state.get('linear:retryAt')
@@ -22,24 +24,43 @@ const createClient = ({ authorization }) => {
     }
     const timeout = AbortSignal.timeout(TIMEOUT_MS)
     const signal = context.signal ? AbortSignal.any([context.signal, timeout]) : timeout
-    let response
-    let body
-    try {
-      response = await fetch(ENDPOINT, {
+    const post = async (header, requestSignal, token) => {
+      // Labels may already contain Markdown escapes. Scrub the current
+      // revision inside its delivery window, including any reflected text.
+      const escaped = token && escapeLabel(token)
+      const redact = token && ((key, value) => typeof value === 'string'
+        ? value.replaceAll(escaped, '[redacted]').replaceAll(token, '[redacted]')
+        : value)
+      const response = await fetch(ENDPOINT, {
         method: 'POST',
-        headers: { Authorization: authorization, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query, variables }),
-        signal
+        headers: { Authorization: header, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query, variables }, redact),
+        redirect: 'error',
+        signal: requestSignal
       })
-      body = await response.json()
+      let body
+      try {
+        body = redact ? JSON.parse(await response.text(), redact) : await response.json()
+      } catch {
+        requestSignal.throwIfAborted()
+        // Still count the HTTP response and honor a non-JSON 429.
+      }
+      const rateLimited = response.status === 429 || (Array.isArray(body?.errors) &&
+        body.errors.some(error => error?.extensions?.code === 'RATELIMITED'))
+      const retryAfter = rateLimited ? response.headers.get('retry-after') : null
+      return { ok: response.ok, status: response.status, rateLimited, retryAfter, body }
+    }
+    let response
+    try {
+      response = withAuthorization ? await withAuthorization(post, signal) : await post(authorization, signal)
     } catch {
       // Neither response bodies nor transport errors are logged: either may contain credentials.
       if (signal.aborted) throw failure('Linear request aborted or timed out')
-      if (response?.status !== 429) throw failure('Linear request failed or returned invalid JSON')
+      throw failure('Linear request failed or returned invalid JSON')
     }
-    const errors = Array.isArray(body?.errors) ? body.errors : []
-    if (response.status === 429 || errors.some(error => error?.extensions?.code === 'RATELIMITED')) {
-      const header = response.headers.get('retry-after')
+    const { body } = response
+    if (response.rateLimited) {
+      const header = response.retryAfter
       const seconds = header && /^\d+(\.\d+)?$/.test(header) ? Number(header) * 1000 : NaN
       const date = header ? Date.parse(header) - Date.now() : NaN
       const retryAfterMs = Math.max(1000, Number.isFinite(seconds) ? seconds : Number.isFinite(date) ? date : 60000)
@@ -47,6 +68,8 @@ const createClient = ({ authorization }) => {
       // The host retries deliveries. Persist the server deadline instead of blocking its worker.
       throw failure('Linear rate limit reached', { retryAfterMs })
     }
+    if (body === undefined) throw failure('Linear request failed or returned invalid JSON')
+    const errors = Array.isArray(body?.errors) ? body.errors : []
     if (lookup && [200, 400, 404].includes(response.status) && notFound(errors)) return null
     if (!response.ok) throw failure(`Linear HTTP request failed (${response.status})`)
     if (errors.length) {
@@ -104,4 +127,4 @@ const createClient = ({ authorization }) => {
   return { lookup, mutate, states }
 }
 
-module.exports = { createClient }
+module.exports = { createClient, escapeLabel }

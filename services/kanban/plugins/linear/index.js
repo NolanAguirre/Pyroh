@@ -1,5 +1,5 @@
 const { randomUUID } = require('node:crypto')
-const { createClient } = require('./client')
+const { createClient, escapeLabel } = require('./client')
 
 const LINEAR_API_KEY = process.env.LINEAR_API_KEY
 const LINEAR_ACCESS_TOKEN = process.env.LINEAR_ACCESS_TOKEN
@@ -22,21 +22,41 @@ const validUrl = value => {
   }
 }
 
+const createManagedClient = credentials => {
+  let sync
+  const withAuthorization = async (post, signal) => {
+    if (!sync) {
+      const { createLinearSync } = await import('../../../credentials/src/adapters/linear/sync.js')
+      sync = createLinearSync(credentials)
+    }
+    return sync.withAuthorization(post, signal)
+  }
+  return createClient({ withAuthorization })
+}
+
 const createLinearPlugin = (options = {}) => {
+  const managed = Object.hasOwn(options, 'credentials')
+  const credentials = options.credentials
+  const binding = credentials?.accessToken !== undefined ? credentials.accessToken : credentials?.apiKey
   const apiKey = options.apiKey ?? LINEAR_API_KEY
   const accessToken = options.accessToken ?? LINEAR_ACCESS_TOKEN
   const teamId = options.teamId ?? LINEAR_TEAM_ID
   const boards = options.boards || {}
   const configuredTeams = [teamId, ...Object.values(boards).map(board => board?.teamId)].filter(Boolean)
   const disabledReason = options.enabled === false ? 'Linear integration explicitly disabled'
-    : !apiKey && !accessToken ? 'Linear requires apiKey/accessToken or LINEAR_API_KEY/LINEAR_ACCESS_TOKEN'
+    : managed && options.enabled !== true ? 'Linear credential sync requires explicit enablement'
+    : managed && (!credentials?.tokenPath || !binding) ? 'Linear requires a service identity and credential binding'
+    : !managed && !apiKey && !accessToken ? 'Linear requires apiKey/accessToken or LINEAR_API_KEY/LINEAR_ACCESS_TOKEN'
       : !configuredTeams.length ? 'Linear requires a teamId fallback or boards with teamId UUIDs'
         : configuredTeams.some(id => !UUID.test(id)) ? 'Linear teamId values must be UUIDs'
           : null
-  const client = createClient({ authorization: accessToken ? `Bearer ${accessToken}` : apiKey })
+  const client = managed
+    ? createManagedClient(credentials)
+    : createClient({ authorization: accessToken ? `Bearer ${accessToken}` : apiKey })
+  // During staging legacy values remain redaction inputs only in managed mode.
   const secrets = [apiKey, accessToken].filter(value => typeof value === 'string' && value.length)
   const safe = value => secrets.reduce((text, secret) => text.split(secret).join('[redacted]'), String(value ?? ''))
-  const label = value => safe(value).replace(/[\r\n]/g, ' ').replace(/[\\`*_{}[\]()<>#!|]/g, '\\$&')
+  const label = value => escapeLabel(safe(value))
   // Serialize this instance's handlers so UUID reservations and relationship indexes cannot race.
   // The host must also retain its single-consumer lease across processes for this plugin scope.
   let pending = Promise.resolve()
