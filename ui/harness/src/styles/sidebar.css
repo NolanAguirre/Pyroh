@@ -386,6 +386,18 @@
   margin-top: 0.25rem;
 }
 
+.sidebar__session-group--vision > .fold > .fold__trigger {
+  color: #ec4899;
+}
+
+.sidebar__session-group--vision > .fold > .fold__trigger:focus-visible {
+  outline-color: #ec4899;
+}
+
+.sidebar__session-group--vision > .fold > .fold__content > .fold__content-inner > .sidebar__group-members {
+  border-left-color: #ec4899;
+}
+
 .sidebar__session-group--epic > .fold > .fold__trigger {
   padding: 0.25rem 0.375rem;
   font-size: 0.75rem;

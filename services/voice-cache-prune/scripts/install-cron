@@ -1,0 +1,99 @@
+#!/bin/sh
+set -eu
+
+make_path=$(command -v make) || {
+    echo 'install-cron requires make on PATH' >&2
+    exit 1
+}
+
+exec node - "$0" "$make_path" <<'NODE'
+const { execFileSync, spawnSync } = require('node:child_process')
+const os = require('node:os')
+const path = require('node:path')
+
+const VOICE_CACHE_PRUNE_CRON = process.env.VOICE_CACHE_PRUNE_CRON ?? '0 3 * * *'
+const VOICE_CACHE_DIR = (process.env.VOICE_CACHE_DIR || '').trim()
+const VOICE_CACHE_MAX_AGE_DAYS = (process.env.VOICE_CACHE_MAX_AGE_DAYS ?? '30').trim()
+
+const service = path.resolve(path.dirname(process.argv[2]), '..')
+const make = path.resolve(process.argv[3])
+const jobSuffix = ' run # harness:voice-cache-prune'
+
+const validField = (field, min, max) => field.split(',').every(part => {
+  const match = /^(\*|\d{1,2})(?:-(\d{1,2}))?(?:\/(\d{1,2}))?$/.exec(part)
+  if (!match) return false
+  const [, start, end, step] = match
+  if (step && (Number(step) < 1 || (start !== '*' && !end))) return false
+  if (start === '*') return !end
+  return Number(start) >= min && Number(start) <= max &&
+    (!end || (Number(end) >= Number(start) && Number(end) <= max))
+})
+
+const schedule = () => {
+  const bounds = [[0, 59], [0, 23], [1, 31], [1, 12], [0, 7]]
+  const fields = VOICE_CACHE_PRUNE_CRON.trim().split(/[ \t]+/)
+  if (/[\r\n]/.test(VOICE_CACHE_PRUNE_CRON) || fields.length !== bounds.length ||
+      !fields.every((field, index) => validField(field, ...bounds[index]))) {
+    throw new Error('VOICE_CACHE_PRUNE_CRON requires five valid numeric cron fields')
+  }
+  return fields.join(' ')
+}
+
+const quote = value => {
+  if (/[\r\n]/.test(value)) throw new Error('Cron paths must fit on one line')
+  // Cron processes percent signs before the shell sees its quotes.
+  return "'" + value.replace(/'/g, "'\\''").replace(/%/g, "'\\%'") + "'"
+}
+
+const entry = () => {
+  const days = VOICE_CACHE_MAX_AGE_DAYS
+  const ageMs = Number(days) * 86400000
+  if (!/^\+?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(days) || !Number.isFinite(ageMs) || ageMs <= 0) {
+    throw new Error('VOICE_CACHE_MAX_AGE_DAYS must be a positive finite number of days')
+  }
+
+  const dir = VOICE_CACHE_DIR || '~/.harness/voice-cache'
+  const cache = dir.startsWith('~/')
+    ? path.join(os.homedir(), dir.slice(2))
+    : path.resolve(service, '../voice', dir)
+  const nodeDir = path.dirname(process.execPath)
+  if (nodeDir.includes(':')) throw new Error('Node directory cannot contain a PATH separator')
+
+  return [
+    schedule(),
+    'PATH=' + quote(nodeDir + ':/usr/bin:/bin'),
+    'VOICE_CACHE_DIR=' + quote(cache),
+    'VOICE_CACHE_MAX_AGE_DAYS=' + quote(days),
+    quote(make), '-C', quote(service)
+  ].join(' ') + jobSuffix
+}
+
+const readTable = () => {
+  const result = spawnSync('crontab', ['-l'], { env: { ...process.env, LC_ALL: 'C' } })
+  if (result.error) throw result.error
+  if (result.status === 0) return result.stdout
+  const message = result.stderr.toString().trim()
+  if (result.status === 1 && !result.stdout.length && /^no crontab for [^\r\n]+$/.test(message)) {
+    return Buffer.alloc(0)
+  }
+  throw new Error(message || 'Could not read the user crontab')
+}
+
+const install = () => {
+  const job = entry()
+  // Round-trip existing lines byte for byte, even in a non-UTF-8 crontab.
+  const kept = readTable().toString('latin1').split('\n')
+    .filter(line => !(line.endsWith(jobSuffix) && /^[0-9*]/.test(line) && line.includes(' VOICE_CACHE_DIR=')))
+    .join('\n')
+  const separator = kept && !kept.endsWith('\n') ? '\n' : ''
+  const input = Buffer.concat([Buffer.from(kept, 'latin1'), Buffer.from(separator + job + '\n')])
+  execFileSync('crontab', ['-'], { input })
+}
+
+try {
+  install()
+} catch (error) {
+  console.error('install-cron: ' + error.message)
+  process.exitCode = 1
+}
+NODE
