@@ -313,6 +313,7 @@ const api = {
   },
   loadMachines,
   getRemotes: () => fetch(at(null, '/api/remotes'), { cache: 'no-store' }).then(json),
+  lookupLan: address => post(at(null, '/api/discovery/lan'), { address }),
   setRemotes: async (config) => {
     const result = await send('PUT', at(null, '/api/remotes'), config).then(json)
     machinesRequest = null

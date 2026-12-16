@@ -1,4 +1,5 @@
 const { createHash, randomBytes } = require('node:crypto')
+const { isIPv4 } = require('node:net')
 const { authentic, identity, lanEnabled, protocol, validId } = require('./identity')
 const { createLan } = require('./lan')
 const { listForwards } = require('./forwards')
@@ -25,7 +26,8 @@ const legacyForward = async (host, signal) => {
 
 const identify = async ({ host, source, expected }, signal) => {
   const challenge = randomBytes(32).toString('hex')
-  const deadline = AbortSignal.any([signal, AbortSignal.timeout(3000)])
+  const timeout = AbortSignal.timeout(3000)
+  const deadline = signal ? AbortSignal.any([signal, timeout]) : timeout
   const response = await fetch(`http://${host}/api/discovery/identity`, {
     headers: { 'x-harness-discovery-challenge': challenge },
     redirect: 'error',
@@ -43,8 +45,30 @@ const identify = async ({ host, source, expected }, signal) => {
   const peer = await response.json()
   if (peer?.protocol !== protocol || peer.challenge !== challenge || !validId(peer.id) ||
     typeof peer.name !== 'string' || !/^[a-z0-9_-]{1,48}$/.test(peer.name)) return null
-  if (source === 'lan' && (peer.id !== expected || !authentic(peer.proof, 'identity', challenge, peer.id, peer.name))) return null
-  return { id: peer.id, name: `${peer.name}-${peer.id.slice(0, 8)}`, host, source }
+  const verified = authentic(peer.proof, 'identity', challenge, peer.id, peer.name)
+  if (source === 'lan' && (peer.id !== expected || !verified)) return null
+  const name = `${peer.name}-${peer.id.slice(0, 8)}`
+  if (source === 'manual') return { id: peer.id, name, host, verified }
+  return { id: peer.id, name, host, source }
+}
+
+// Only look up the address the user supplied. Unsigned replies are suggestions
+// for the manual form and never enter automatic discovery.
+const lookupLan = async address => {
+  const input = typeof address === 'string' ? address.trim() : ''
+  const ip = /^(?:http:\/\/)?([\d.]+)(?::6060)?\/?$/i.exec(input)?.[1]
+  if (!ip || !isIPv4(ip) || !/^(?:10\.|172\.(?:1[6-9]|2\d|3[01])\.|192\.168\.)/.test(ip)) {
+    throw Object.assign(new Error('Enter a private IPv4 address on port 6060.'), { status: 400 })
+  }
+  const host = `${ip}:6060`
+  const peer = await identify({ host, source: 'manual' }).catch(() => null)
+  if (!peer) {
+    throw Object.assign(new Error(`No Harness identity received from ${host}. Check the address or add the remote manually.`), { status: 502 })
+  }
+  if (peer.id === identity().id) {
+    throw Object.assign(new Error('That address points to this machine.'), { status: 400 })
+  }
+  return { name: peer.name, host, verified: peer.verified }
 }
 
 const startDiscovery = () => {
@@ -76,7 +100,7 @@ const startDiscovery = () => {
       if (result.status !== 'fulfilled' || !result.value) continue
       const peer = result.value
       occupied.add(peer.host)
-      if (peer.id !== local.id) found.set(peer.id, peer)
+      if (peer.id !== local.id && !found.has(peer.id)) found.set(peer.id, peer)
     }
 
     // Keep the previous address when more than one interface reaches a peer.
@@ -86,7 +110,7 @@ const startDiscovery = () => {
     for (const peer of previous) {
       const live = found.get(peer.id)
       if (live) {
-        const same = results.find(result => result.value?.id === peer.id && result.value.host === peer.host)
+        const same = results.find(result => result.value?.id === peer.id && result.value.host === peer.host && result.value.source === live.source)
         next.push({ ...(same?.value || live), name: peer.name })
         found.delete(peer.id)
         misses.delete(peer.id)
@@ -123,4 +147,4 @@ const startDiscovery = () => {
   }
 }
 
-module.exports = { startDiscovery }
+module.exports = { startDiscovery, lookupLan }

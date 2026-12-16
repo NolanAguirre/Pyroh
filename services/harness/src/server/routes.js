@@ -75,6 +75,7 @@ router.post('/vision-mode/runs/:id/stop', require('../routes/stopVisionModeRun')
 router.post('/vision-mode/runs/:id/answer', require('../routes/answerVisionModeRun'))
 
 router.get('/discovery/identity', require('../routes/getDiscoveryIdentity'))
+router.post('/discovery/lan', require('../routes/lookupLan'))
 router.get('/remotes', require('../routes/getRemotes'))
 
 router.put('/remotes', require('../routes/saveRemotes'))
