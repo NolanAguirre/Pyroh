@@ -7,30 +7,6 @@
 
 /* Mobile */
 @media (max-width: 768px) {
-  .app__placeholder-hero {
-    padding: 20px 14px;
-  }
-
-  .app__hero-title {
-    font-size: 21px;
-  }
-
-  .app__hero-actions {
-    flex-wrap: wrap;
-  }
-
-  .app__ws-card-header {
-    flex-wrap: wrap;
-  }
-
-  .app__ws-cwd code {
-    overflow-wrap: anywhere;
-  }
-
-  .app__capabilities-grid {
-    grid-template-columns: 1fr;
-  }
-
   .ui-settings__hotkey-list,
   .ui-settings__general,
   .provider-settings,

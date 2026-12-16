@@ -12,6 +12,12 @@ export const MOBILE_SESSIONS = 0
 export const MOBILE_CHAT = 1
 export const MOBILE_JOBS = 2
 
+const SIDEBAR_MIN = 260
+const JOBS_MIN = 200
+const JOBS_COLLAPSED = 38
+const MAIN_MIN = 480
+const HANDLE_WIDTH = 5
+
 const mobilePaneClass = (pane, current) => `app__mobile-pane${current === pane ? '' : ' app__mobile-pane--hidden'}`
 
 export const MobileLayout = ({ pane, onPane, sidebar, main, jobs, runningCount, jobsLabel = 'Jobs' }) => {
@@ -55,14 +61,20 @@ const useViewportWidth = () => {
 }
 
 export const DesktopLayout = ({ sidebar, main, jobs, jobsCollapsed }) => {
-  const jobsMaxSize = Math.max(200, Math.round(useViewportWidth() * 0.5))
+  const width = useViewportWidth()
+  // Leave room for the center pane even when both panels have large saved widths.
+  const panelSpace = Math.max(SIDEBAR_MIN + JOBS_MIN, width - MAIN_MIN - 2 * HANDLE_WIDTH)
+  const spare = panelSpace - SIDEBAR_MIN - JOBS_MIN
+  const sidebarMaxSize = Math.min(500, SIDEBAR_MIN + Math.floor(spare / 2))
+  const jobsMaxSize = Math.min(Math.round(width * 0.5), panelSpace - sidebarMaxSize)
+  const collapsedMaxSize = Math.min(500, Math.max(SIDEBAR_MIN, width - MAIN_MIN - JOBS_COLLAPSED - HANDLE_WIDTH))
   return (
   <div className="app">
     <SplitPane
       direction="horizontal"
       defaultSize={320}
-      minSize={260}
-      maxSize={500}
+      minSize={SIDEBAR_MIN}
+      maxSize={jobsCollapsed ? collapsedMaxSize : sidebarMaxSize}
       storageKey="harness.sidebar.width"
       devId="w1n6c4y"
     >
@@ -73,9 +85,9 @@ export const DesktopLayout = ({ sidebar, main, jobs, jobsCollapsed }) => {
           direction="horizontal"
           primary="second"
           defaultSize={280}
-          minSize={200}
+          minSize={JOBS_MIN}
           maxSize={jobsMaxSize}
-          fixedSize={jobsCollapsed ? 38 : null}
+          fixedSize={jobsCollapsed ? JOBS_COLLAPSED : null}
           storageKey="harness.jobs.width"
           devId="hr8j5p1"
         >
