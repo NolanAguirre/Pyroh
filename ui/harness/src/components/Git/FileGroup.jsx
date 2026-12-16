@@ -31,7 +31,7 @@ const FileRow = ({ file, staged, selected, busy, onSelect, onStage, onUnstage, o
               <button type="button" className="git-icon-btn" title="Discard Changes" aria-label="Discard" disabled={busy} onClick={() => onDiscard([file.path])}>
                 <Icon d={ICONS.discard} />
               </button>
-              <button type="button" className="git-icon-btn" title="Stage Changes" aria-label="Stage" disabled={busy} onClick={() => onStage([file.path])}>
+              <button type="button" className="git-icon-btn git-file__stage" title="Stage Changes" aria-label="Stage" disabled={busy} onClick={() => onStage([file.path])}>
                 <Icon d={ICONS.stage} />
               </button>
             </>

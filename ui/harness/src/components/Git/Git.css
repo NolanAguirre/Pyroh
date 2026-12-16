@@ -258,6 +258,9 @@
 }
 
 .git-file__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text);
 }
@@ -274,12 +277,15 @@
 
 .git-file__actions {
   display: inline-flex;
+  flex-shrink: 0;
   gap: 2px;
   margin-left: auto;
   visibility: hidden;
 }
 
+.git-file__stage,
 .git-file:hover .git-file__actions,
+.git-file:focus-within .git-file__actions,
 .git-file--selected .git-file__actions {
   visibility: visible;
 }
