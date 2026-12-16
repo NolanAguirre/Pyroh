@@ -30,7 +30,8 @@ install.js:
 install.python:
 	"$(PYTHON)" -m venv cli/.venv
 	cli/.venv/bin/pip install --upgrade pip
-	cli/.venv/bin/pip install -r cli/requirements.txt
+	# CUDA wheels can exceed Fedora's per-user /tmp quota. Stage on the venv filesystem.
+	TMPDIR="$${TMPDIR:-$(CURDIR)/cli/.venv}" cli/.venv/bin/pip install -r cli/requirements.txt
 
 install.model:
 	./scripts/run-with-env-dir ./env-dir sh ./run-consumer --download
