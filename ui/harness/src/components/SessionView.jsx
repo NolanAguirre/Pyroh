@@ -382,6 +382,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
 
   const send = () => submitMessage('send')
   const queueMessage = () => submitMessage('queue')
+  const dictationLabel = dictation.recording ? 'Stop dictation' : dictation.fileCapture ? 'Record or choose audio' : 'Record and save'
   useSubmitShortcut(send, { enabled: dictation.recording || dictation.pending })
 
   const act = (fn) => async () => {
@@ -779,11 +780,11 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
                     disabled={composerBusy || dictation.pending || dictation.recoverable || !dictation.supported}
                     aria-pressed={dictation.recording}
                     devId="hr5v2m8"
-                    title={dictation.recording ? 'Stop dictation' : 'Record and save'}
-                    aria-label={dictation.recording ? 'Stop dictation' : 'Record and save'}
+                    title={dictationLabel}
+                    aria-label={dictationLabel}
                     aria-busy={dictation.pending}
                   >
-                    {dictation.recording ? 'Stop' : 'Record'}
+                    {dictation.recording ? 'Stop' : dictation.fileCapture ? dictationLabel : 'Record'}
                   </IconButton>
               </div>
               </DevScope>

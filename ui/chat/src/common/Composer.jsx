@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import AttachmentList from './AttachmentList.jsx'
 import { ATTACHMENT_ACCEPT, attachmentType } from '../../../../services/chat/lib/attachmentTypes.js'
-import { Button, DevScope, TextArea } from 'component-library'
+import { AudioDictationRecovery, Button, DevScope, TextArea } from 'component-library'
 
 const PlayIcon = () => {
   return <svg className="composer__action-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 2.5v11l10-5.5z" /></svg>
@@ -59,6 +59,7 @@ const Composer = ({
     if (dictationDisabled || sending) dictation.discard()
   }, [dictationDisabled, sending, dictation.discard])
 
+  const startDictationLabel = dictation.fileCapture ? 'Record or choose audio' : 'Start dictation'
   const speechLabel = speech.active ? speech.paused ? 'Resume reading' : 'Pause reading' : speech.canResume ? 'Resume reading' : 'Read last message'
 
   return (
@@ -155,12 +156,12 @@ const Composer = ({
                 size="sm"
                 onClick={dictation.toggle}
                 onPointerDown={dictation.prepareMicrophone}
-                disabled={dictationDisabled || sending || dictation.pending || !dictation.supported}
-                aria-label={dictation.pending ? dictation.status : dictation.recording ? 'Stop and transcribe' : 'Start dictation'}
+                disabled={dictationDisabled || sending || dictation.pending || dictation.recoverable || !dictation.supported}
+                aria-label={dictation.pending ? dictation.status : dictation.recording ? 'Stop and transcribe' : startDictationLabel}
                 aria-pressed={dictation.recording}
                 aria-busy={dictation.pending}
                 aria-describedby="chat-dictation-status"
-                title={dictation.error || dictation.status || 'Start dictation'}
+                title={dictation.error || dictation.status || startDictationLabel}
               >
                 <svg className={`composer__mic${dictation.recording ? ' composer__mic--recording' : ''}`} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M6 2.5h4v6.5h-4zM3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2M5.5 14h5" />
@@ -175,6 +176,7 @@ const Composer = ({
         <p id="chat-speech-status" className="composer__speech-status" role="status">{speech.status}</p>
         <p id="chat-speech-error" className="composer__speech-error" role="alert">{speech.error}</p>
         {dictation.error && <p className="composer__dictation-error" role="alert">{dictation.error}</p>}
+        <AudioDictationRecovery dictation={dictation} />
       </form>
     </DevScope>
   )

@@ -96,7 +96,7 @@ const Editor = ({ devId, user, editor, boards, hierarchy, busy, error, onSave, o
               onClick={dictation.toggle} disabled={dictation.pending || dictation.recoverable || !dictation.supported}
               onPointerDown={dictation.prepareMicrophone}
               aria-pressed={dictation.recording} aria-busy={dictation.pending} devId="kbdescriptionvoice">
-              <Icon d={ICONS.mic} />{dictation.recording ? 'Stop and transcribe' : 'Dictate description'}
+              <Icon d={ICONS.mic} />{dictation.recording ? 'Stop and transcribe' : dictation.fileCapture ? 'Record or choose audio' : 'Dictate description'}
             </Button>
             {(dictation.recording || dictation.pending) && <Button type="button" size="sm" variant="secondary" onClick={dictation.discard} devId="kbdescriptiondiscard">Discard recording</Button>}
           </div>

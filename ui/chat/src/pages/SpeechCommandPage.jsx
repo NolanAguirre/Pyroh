@@ -60,7 +60,7 @@ const SessionCommandPage = ({ embedded = false, workspaceId, machine, onNavigate
   })
 
   useEffect(() => {
-    if (command.locked) return
+    if (command.locked || dictation.fileCapture) return
     const timer = setTimeout(() => dictation.toggle(), 0)
     return () => clearTimeout(timer)
   }, [])
@@ -74,6 +74,7 @@ const SessionCommandPage = ({ embedded = false, workspaceId, machine, onNavigate
 
   const Container = embedded ? 'section' : 'main'
   const prefix = embedded ? 'session-recording' : 'composer'
+  const dictationLabel = dictation.recording ? 'Stop and start session' : dictation.fileCapture ? 'Record or choose audio' : 'Start dictation'
 
   return (
     <Container className={embedded ? 'session-recording column' : 'chatgpt__shell column'} role={embedded ? 'dialog' : undefined} aria-modal={embedded ? true : undefined} aria-labelledby="speech-command-title">
@@ -86,9 +87,9 @@ const SessionCommandPage = ({ embedded = false, workspaceId, machine, onNavigate
           updateDraft(event.target.value)
         }} onSubmit={send} rows={3} maxLength={100000} disabled={command.busy || command.locked} />
         <div className={`row ${prefix}__actions`}>
-          <Button type="button" variant={dictation.recording ? 'danger' : 'secondary'} size="sm" onClick={dictation.recording ? send : dictation.toggle} onPointerDown={dictation.prepareMicrophone} disabled={command.busy || command.locked || dictation.pending || dictation.recoverable || !dictation.supported} aria-label={dictation.recording ? 'Stop and start session' : 'Start dictation'} aria-pressed={dictation.recording}>
+          <Button type="button" variant={dictation.recording ? 'danger' : 'secondary'} size="sm" onClick={dictation.recording ? send : dictation.toggle} onPointerDown={dictation.prepareMicrophone} disabled={command.busy || command.locked || dictation.pending || dictation.recoverable || !dictation.supported} aria-label={dictationLabel} aria-pressed={dictation.recording}>
             <Icon d={ICONS.microphone} />
-            {dictation.recording ? 'Stop and start session' : 'Start dictation'}
+            {dictationLabel}
           </Button>
           {(dictation.recording || dictation.pending || dictation.recoverable) && <Button type="button" variant="ghost" size="sm" onClick={dictation.discard}>Cancel dictation</Button>}
           {dictation.retryable && <Button type="button" variant="secondary" size="sm" onClick={dictation.retry}>Retry transcription</Button>}
