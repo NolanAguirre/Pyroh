@@ -190,7 +190,12 @@ const observedSnapshot = (state, includeLive = true) => [includeLive && latestCa
     snapshotAt: 0, sources: [], coverage: { pending: [], excludedIdle: 0, summarized: 0 },
   })
 
-const requestPrune = (body = {}) => withStateLock(state => {
+const requestWork = action => {
+  const result = withStateLock(action)
+  require('./agentEvents').notifyWork('briefing', config.writeDir)
+  return result
+}
+const requestPrune = (body = {}) => requestWork(state => {
   const settings = briefingSettings()
   if (!settings.briefingAgentsEnabled) return view(state, settings)
   if (!body || typeof body !== 'object' || Array.isArray(body) ||
@@ -231,7 +236,7 @@ const requestPrune = (body = {}) => withStateLock(state => {
   save(state)
   return view(state, settings)
 })
-const request = () => withStateLock(state => {
+const request = () => requestWork(state => {
   const settings = briefingSettings()
   if (!settings.briefingAgentsEnabled) return view(state, settings)
   const snapshot = capture(state.baseline, settings)
@@ -471,13 +476,13 @@ const publishPrune = (state, job, session, run, brief) => {
   save(state)
 }
 
-const pumpPrune = () => {
+const pumpPrune = (retryAt = () => {}) => {
   if (readState().prune?.status !== 'pending' || !briefingSettings().briefingAgentsEnabled) return
   ensureDir(DIRECTORY)
   let lock
   try { lock = fileLock.acquire(path.join(DIRECTORY, 'state.lock'), { nonblock: true }) }
   catch (err) {
-    if (err.code === 'LOCK_BUSY') return
+    if (err.code === 'LOCK_BUSY') return retryAt(Date.now() + 250)
     throw err
   }
   try {
@@ -577,19 +582,22 @@ const pumpPrune = () => {
   } finally { lock.release() }
 }
 
-const pump = () => {
+const pump = (retryAt = () => {}) => {
   if (!readState().pending || !briefingSettings().briefingAgentsEnabled) return
   ensureDir(DIRECTORY)
   let lock
   try { lock = fileLock.acquire(path.join(DIRECTORY, 'state.lock'), { nonblock: true }) }
   catch (err) {
-    if (err.code === 'LOCK_BUSY') return
+    if (err.code === 'LOCK_BUSY') return retryAt(Date.now() + 250)
     throw err
   }
   let lease
   try {
     const state = readState()
     if (!state.pending) return
+    for (const item of state.pending.jobs) {
+      if (!item.status && !item.stopped && item.retryAt > Date.now() && (!item.runId || item.lastError)) retryAt(item.retryAt)
+    }
     const job = state.pending.jobs.find(job => !job.status && !job.stopped &&
       (job.runId && !job.lastError || Date.now() >= (job.retryAt || 0)))
     if (!job) return
@@ -659,6 +667,9 @@ const pump = () => {
       }
       finish(state)
       save(state)
+      if (state.pending && (job.status || job.stopped || job.lastError)) {
+        require('./agentEvents').notifyWork('briefing', config.writeDir)
+      }
     } catch (err) {
       if (err.status === 409) return
       job.lastError = err.message || String(err)
@@ -666,6 +677,7 @@ const pump = () => {
       // Keep the job, source, session, and delivery receipts intact on failure.
       job.retryAt = Date.now() + 60000
       save(state)
+      require('./agentEvents').notifyWork('briefing', config.writeDir)
     }
   } finally {
     lease?.release()

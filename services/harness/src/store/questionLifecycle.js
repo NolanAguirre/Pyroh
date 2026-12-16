@@ -69,6 +69,7 @@ const writeRecord = (sessionId, record, writeDir = config.writeDir, beforeCommit
   writeJson(file, next)
   fs.rmSync(`${file}.lifecycle-intent`, { force: true })
   require('./promptAutomations').enqueueEvent(event, 'question', writeDir)
+  require('../harness/agentEvents').notifyWork('questions', writeDir)
   setImmediate(() => { flush(writeDir).catch(report) })
   return next
 }

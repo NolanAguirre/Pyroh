@@ -232,13 +232,15 @@ const dispatchOne = async (sessionId) => {
 }
 
 let pumping = false
-const pump = async () => {
+const pump = async (retryAt = () => {}) => {
   if (pumping) return
   pumping = true
   try {
     for (const sessionId of await queue.sessions()) {
       try { await dispatchOne(sessionId) }
       catch (err) { if (err.status !== 409) process.stderr.write(`queued messages ${sessionId}: ${err.message}\n`) }
+      const head = queue.read(sessionId).messages[0]
+      if (head?.retryAt > Date.now()) retryAt(head.retryAt)
       await new Promise(resolve => setImmediate(resolve))
     }
   } finally { pumping = false }

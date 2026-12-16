@@ -152,7 +152,7 @@ const settle = (state, file, summarizer, idle) => {
   writeJson(file, state)
 }
 
-const processSource = async (source, sessions, system, dir, canLaunch) => {
+const processSource = async (source, sessions, system, dir, canLaunch, retryAt) => {
   const file = path.join(dir, `${source.id}.json`)
   let observedIdle = false
   const prepared = withIdleSource(source.id, idle => {
@@ -192,8 +192,12 @@ const processSource = async (source, sessions, system, dir, canLaunch) => {
         writeJson(file, state)
       }
       if (state.pending?.runId || state.pending?.stopped || ['running', 'awaiting_input', 'stopped'].includes(summarizer?.status)) return null
-      if (now - quiet.since < IDLE_DELAY) return null
-      if (!canLaunch || Date.now() < (state.pending?.retryAt || 0) || Date.now() < (state.lastStartedAt || 0) + INTERVAL) return null
+      const due = Math.max(quiet.since + IDLE_DELAY, state.pending?.retryAt || 0, (state.lastStartedAt || 0) + INTERVAL)
+      if (now < due) {
+        retryAt(due)
+        return null
+      }
+      if (!canLaunch) return null
       return { idle, state }
     } catch (err) {
       if (err.status !== 409) {
@@ -284,7 +288,7 @@ const processSource = async (source, sessions, system, dir, canLaunch) => {
   return Boolean(launched)
 }
 
-const pump = async () => {
+const pump = async (retryAt = () => {}) => {
   if (!briefingAgentsEnabled()) return
   const system = workspaceStore.ensureSystemWorkspace(config.writeDir)
   const dir = path.join(paths.workspaceDir(system.id, config.writeDir), 'summaries')
@@ -302,14 +306,14 @@ const pump = async () => {
     for (const source of sessions.filter(eligible)) {
       if (!briefingAgentsEnabled()) return
       try {
-        if (await processSource(source, sessions, system, dir, active < MAX_ACTIVE)) active += 1
+        if (await processSource(source, sessions, system, dir, active < MAX_ACTIVE, retryAt)) active += 1
       } catch (err) {
         if (err.status !== 409) process.stderr.write(`session summary ${source.id}: ${err.message}\n`)
       }
     }
     // Memory delivery is independent of summary progress and never blocks it.
     if (!briefingAgentsEnabled()) return
-    try { await summaryMemories.drain() } catch (err) {
+    try { await summaryMemories.drain(retryAt) } catch (err) {
       process.stderr.write(`summary memories: ${err.message}\n`)
     }
   } finally { lock.release() }

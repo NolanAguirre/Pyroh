@@ -85,7 +85,7 @@ const createAgentEvents = writeDir => {
     onWork: callback => subscribe('work', callback),
     onIdle: (callback, sessionId) => subscribe('idle', callback, sessionId),
     onFinish: (callback, sessionId) => subscribe('finish', callback, sessionId),
-    finish: event => events.emit('finish', event),
+    finish: event => Promise.all(events.listeners('finish').map(listener => listener(event))),
   }
 }
 

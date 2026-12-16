@@ -150,12 +150,23 @@ const publish = () => {
   })
 }
 
-const pump = async () => {
+const pump = async (retryAt = () => {}) => {
   publish()
-  await Promise.all(Object.values(notifications.read().requests || {})
+  const requests = Object.values(notifications.read().requests || {})
     .filter(request => !(request.retryAt > Date.now()) && !(request.claimUntil > Date.now()))
-    .slice(0, 2).map(processRequest))
+  // Check each request once per wake, keeping the two-summary concurrency cap.
+  while (requests.length) await Promise.all(requests.splice(0, 2).map(processRequest))
   publish()
+  const state = notifications.read()
+  for (const request of Object.values(state.requests || {})) {
+    const due = Math.max(request.retryAt || 0, request.claimUntil || 0)
+    if (due > Date.now()) retryAt(due)
+  }
+  for (const event of Object.values(state.events || {})) {
+    if (event.delivery === 'speech' && ['queued', 'claimed'].includes(event.deliveryStatus)) {
+      retryAt(event.at + notifications.SPEECH_AGE + 1)
+    }
+  }
 }
 
 module.exports = { snapshot, hasWork, pump }

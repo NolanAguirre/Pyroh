@@ -68,6 +68,7 @@ const runWorkflowDaemon = async ({ sessionId, mode, resume = false }) => {
       removePid(sessionId, config.writeDir)
       log.end()
       lease.release()
+      require('./agentEvents').notifyFinish(sessionId, run?.id, config.writeDir)
       const outcomes = await Promise.allSettled([
         require('../store/runLifecycle').flush(config.writeDir),
         require('../store/questionLifecycle').flush(config.writeDir),

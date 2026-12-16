@@ -126,7 +126,7 @@ const normalize = (stored) => {
 
 const getUiSettings = (writeDir) => normalize(readSection('ui', storageOptions(writeDir)))
 
-const updateUiSettings = (patch, writeDir) => normalize(updateSection('ui', (stored) => {
+const saveUiSettings = (patch, writeDir) => normalize(updateSection('ui', (stored) => {
   const next = { ...stored }
   const fields = [
     ['transcriptFontSize', parseTranscriptFontSize, MIN_TRANSCRIPT_FONT_SIZE, MAX_TRANSCRIPT_FONT_SIZE],
@@ -199,6 +199,16 @@ const updateUiSettings = (patch, writeDir) => normalize(updateSection('ui', (sto
   }
   return next
 }, storageOptions(writeDir)))
+
+const updateUiSettings = (patch, writeDir) => {
+  const result = saveUiSettings(patch, writeDir)
+  if (patch?.briefingAgentsEnabled) {
+    const { notifyWork } = require('../harness/agentEvents')
+    notifyWork('summaries', writeDir)
+    notifyWork('briefing', writeDir)
+  }
+  return result
+}
 
 module.exports = {
   MIN_TRANSCRIPT_FONT_SIZE,

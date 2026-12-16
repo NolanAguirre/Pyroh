@@ -194,8 +194,9 @@ const apply = async (sourceId, op) => {
 
 // Deliver queued operations in order. A transient failure keeps the operation
 // at the head of its queue and pauses all delivery, so order is preserved.
-const drain = async () => {
-  if (!enabled() || Date.now() < retryAt) return
+const drain = async (schedule = () => {}) => {
+  if (!enabled()) return
+  if (Date.now() < retryAt) return schedule(retryAt)
   let names
   try { names = fs.readdirSync(pendingDir()) } catch (err) {
     if (err.code === 'ENOENT') return
@@ -218,7 +219,7 @@ const drain = async () => {
         writeJson(stateFile(sourceId), state)
         if (op.attempts === 1) log(sourceId, [{ ...base, event: 'retrying', detail: state.lastError }])
         retryAt = Date.now() + RETRY_DELAY
-        return
+        return schedule(retryAt)
       }
       state.outbox.shift()
       const entry = state.keys[op.key]
@@ -232,7 +233,7 @@ const drain = async () => {
       log(sourceId, [failure ? { ...base, event: 'failed', detail: state.lastError } : { ...base, event: 'applied', outcome }])
     }
     if (!state.outbox.length) fs.rmSync(path.join(pendingDir(), sourceId), { force: true })
-    if (budget <= 0) return
+    if (budget <= 0) return schedule(Date.now())
   }
 }
 

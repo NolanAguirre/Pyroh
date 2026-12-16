@@ -143,7 +143,7 @@ const deliver = async (job, writeDir) => {
   })
 }
 
-const pump = async writeDir => {
+const pump = async (writeDir, retryAt = () => {}) => {
   const now = Date.now()
   const events = Object.values(completions.read().events || {})
     .filter(event => event.delivery === 'browser' && event.publishedAt && event.at > now - MAX_AGE)
@@ -191,6 +191,9 @@ const pump = async writeDir => {
     }
   })
   const results = await Promise.allSettled(jobs.map(job => deliver(job, writeDir)))
+  for (const delivery of Object.values(read(writeDir).deliveries || {})) {
+    if (!delivery.done) retryAt(delivery.nextAt)
+  }
   if (results.some(result => result.status === 'rejected')) {
     process.stderr.write('push notifications: delivery state unavailable, pending work will retry\n')
   }

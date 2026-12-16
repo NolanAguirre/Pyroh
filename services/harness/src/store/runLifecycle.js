@@ -69,6 +69,7 @@ const writeRun = (file, record, writeDir = config.writeDir) => withNativeRecordL
   const automations = require('./promptAutomations')
   automations.bind(next.promptProvenance?.promptAutomationId, next.sessionId, next.id, writeDir)
   if (automationEvent) automations.enqueueEvent(automationEvent, 'run', writeDir)
+  if (changed) require('../harness/agentEvents').notifyWork('runs', writeDir)
   if (changed) setImmediate(() => { flush(writeDir).catch(report) })
   return next
 })

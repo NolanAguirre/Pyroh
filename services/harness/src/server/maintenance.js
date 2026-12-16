@@ -2,6 +2,7 @@ const path = require('path')
 const { fork } = require('child_process')
 const config = require('../config')
 const { createRunLifecycleConsumer } = require('../harness/runLifecycleConsumer')
+const { createLifecycleJobs } = require('./lifecycleJobs')
 const { createAgentEvents } = require('../harness/agentEvents')
 const epicScheduler = require('../harness/epicScheduler')
 const transport = require('../harness/spawnConfig')
@@ -52,12 +53,15 @@ const runMaintenance = () => {
   const initiallyReconciled = new Promise(resolve => { markReconciled = resolve })
   const agentEvents = createAgentEvents(config.writeDir)
   const stopEpics = epicScheduler.listen(agentEvents)
+  const jobs = createLifecycleJobs()
+  const intervals = []
+  let stopping = false
   // Each job owns a process-local guard; durable claims remain scoped to the
   // particular session or delivery being changed.
   const schedule = (name, interval, task) => {
     let running = false
     const run = async () => {
-      if (running) return
+      if (running || stopping) return
       running = true
       const started = Date.now()
       try { await task() }
@@ -69,7 +73,7 @@ const runMaintenance = () => {
       }
     }
     run()
-    setInterval(run, interval)
+    intervals.push(setInterval(run, interval))
   }
   const lifecycle = createRunLifecycleConsumer({
     transport, name: 'harness-parent-lifecycle',
@@ -77,15 +81,13 @@ const runMaintenance = () => {
       require('../store/promptAutomations').enqueueEvent(event, 'run', config.writeDir)
       if (event.type === 'started' || event.scope === 'step') return
       await initiallyReconciled
-      agentEvents.finish(event)
-      await require('../harness/delegation').recover({
-        sessionIds: [...new Set([event.sessionId, event.parentSessionId].filter(Boolean))],
-      })
+      await agentEvents.finish(event)
     },
     onReconnect: async () => {
       await initiallyReconciled
       await require('../harness/delegation').recover()
       await epicScheduler.pump()
+      jobs.recover()
     },
   })
   const questions = require('../harness/questionLifecycleConsumer').createQuestionLifecycleConsumer({
@@ -96,27 +98,70 @@ const runMaintenance = () => {
   const outbox = require('../harness/lifecyclePublisher').createLifecycleOutboxPublisher({
     transport, storage: require('../distributed/storage').createLifecycleStorage({ writeDir: config.writeDir }),
   })
+  const { writeDir } = config
+  jobs.register('automations', () => require('../store/promptAutomations').pump(writeDir))
+  jobs.register('runs', () => require('../store/runLifecycle').flush(writeDir))
+  jobs.register('questions', () => require('../store/questionLifecycle').flush(writeDir))
+  jobs.register('outbox', async retryAt => {
+    try { await outbox.flush() }
+    finally { retryAt(outbox.status().retryAt) }
+  })
+  const runAfter = jobs.register('run-after', () => require('../harness/runAfter').pump())
+  const summaries = jobs.register('summaries', retryAt => require('../harness/sessionSummaries').pump(retryAt))
+  const push = jobs.register('push', retryAt => require('../store/pushNotifications').pump(writeDir, retryAt))
+  const completions = jobs.register('completions', async retryAt => {
+    await require('../harness/completionNotifications').pump(retryAt)
+    push()
+  })
+  const messages = jobs.register('messages', async retryAt => {
+    await require('../harness/queuedMessages').pump(retryAt)
+    completions()
+  })
+  const briefing = jobs.register('briefing', retryAt => {
+    const service = require('../harness/briefing')
+    service.pump(retryAt)
+    service.pumpPrune(retryAt)
+  })
+  const resume = async ({ sessionId, parentSessionId }) => {
+    await initiallyReconciled
+    if (stopping) return
+    const parent = parentSessionId || require('../store/sessionStore').loadSession(sessionId, writeDir)?.parentSessionId
+    try {
+      await require('../harness/delegation').recover({ sessionIds: [...new Set([sessionId, parent].filter(Boolean))] })
+    } finally {
+      runAfter()
+      messages()
+      briefing()
+      summaries()
+    }
+  }
+  const listeners = [agentEvents.onWork(jobs.wake), agentEvents.onIdle(resume), agentEvents.onFinish(resume)]
   spawn.start()
   questions.start()
   lifecycle.start()
   process.once('disconnect', () => {
+    stopping = true
+    for (const timer of intervals) clearInterval(timer)
+    for (const unsubscribe of listeners) unsubscribe()
+    jobs.stop()
     stopEpics()
     agentEvents.stop()
     Promise.all([lifecycle.stop(), questions.stop(), spawn.stop(), outbox.stop()]).finally(() => process.exit(0))
   })
-  schedule('prompt automations', 1000, () => require('../store/promptAutomations').pump(config.writeDir))
-  schedule('distributed lifecycle publish', 1000, () => outbox.flush())
   schedule('distributed runtime', 5000, async () => {
     const runtime = require('../distributed/flag').load('runtime')
     if (runtime !== null) await runtime.tick()
   })
-  schedule('run lifecycle publish', 1000, () => require('../store/runLifecycle').flush(config.writeDir))
-  schedule('question lifecycle publish', 1000, () => require('../store/questionLifecycle').flush(config.writeDir))
   schedule('session index reconcile', 60000, async () => {
     await require('../store/sessionIndex').reconcile(config.writeDir)
+    if (stopping) return
     agentEvents.start()
     markReconciled()
     if (process.connected) process.send({ type: 'reconciled' })
+    // Repair durable queues on startup and after a missed filesystem or
+    // broker event. Ordinary dispatch is driven by the listeners above.
+    jobs.recover()
+    await require('../harness/delegation').recover()
     // Restore work on startup and recover silent crashes or missed delivery
     // when the session index is repaired.
     if (seeded) await epicScheduler.recover()
@@ -124,29 +169,6 @@ const runMaintenance = () => {
       seeded = true
       await epicScheduler.pump()
     }
-  })
-  schedule('child recovery', 5000, async () => {
-    await initiallyReconciled
-    await require('../harness/delegation').recover()
-  })
-  schedule('run after', 1000, () => require('../harness/runAfter').pump())
-  schedule('idle notifications', 5000, async () => {
-    await initiallyReconciled
-    await require('../store/pushNotifications').pump(config.writeDir)
-  })
-  schedule('completion notifications', 5000, async () => {
-    await initiallyReconciled
-    await require('../harness/completionNotifications').pump()
-  })
-  schedule('queued messages', 1000, () => require('../harness/queuedMessages').pump())
-  schedule('session summaries', 30000, async () => {
-    await initiallyReconciled
-    await require('../harness/sessionSummaries').pump()
-  })
-  schedule('briefing', 1000, async () => {
-    await initiallyReconciled
-    require('../harness/briefing').pump()
-    require('../harness/briefing').pumpPrune()
   })
   schedule('Cursor usage recovery', 60000, async () => {
     await initiallyReconciled
