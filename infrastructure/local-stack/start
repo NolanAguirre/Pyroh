@@ -41,6 +41,24 @@ if s6-svscanctl -a scan 2>/dev/null; then
     exit 1
 fi
 
+# Git can leave ignored s6 state behind after a service is renamed or removed.
+# svscan treats every visible directory as a service, even without a run script.
+for entry in scan/*; do
+    [ -d "$entry" ] || continue
+    [ -f "$entry/run" ] && [ -x "$entry/run" ] && continue
+
+    # Only move inactive, runtime-only directories. Flag broken definitions.
+    extra=$(find "$entry" -mindepth 1 -maxdepth 1 ! -name supervise ! -name event ! -name .run-pid -print)
+    if [ -n "$extra" ] || [ -L "$entry" ] || [ ! -d "$entry/supervise" ] || s6-svok "$entry"; then
+        echo "start: $entry/run is missing or not executable" >&2
+        exit 1
+    fi
+    mkdir -p tmp
+    retired=$(mktemp -d tmp/retired.XXXXXXXX)
+    mv "$entry" "$retired/"
+    echo "start: moved stale $entry to $retired/" >&2
+done
+
 sh ../../scripts/check-spawn-deps
 "$STACK_MAKE" -C ../.. services.kanban.prepare
 "$STACK_MAKE" -C ../.. db.harness.deploy
