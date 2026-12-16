@@ -3,7 +3,7 @@ const crypto = require('crypto')
 const paths = require('./paths')
 const workspaceStore = require('./workspaceStore')
 const sessionIndex = require('./sessionIndex')
-const { notifyIdle } = require('../harness/agentEvents')
+const { notifyIdle, notifyFinish, notifyWork } = require('../harness/agentEvents')
 const { readJson, readJsonAsync, writeJson, ensureDir } = require('./jsonFile')
 const { listProviders } = require('../agents/driver')
 const { normalizeCodexOptions } = require('../agents/providers/codexOptions')
@@ -78,6 +78,12 @@ const writeSession = (next, writeDir, identityOptions = {}) => {
   if (previous && previous.status !== 'idle' && next.status === 'idle') {
     // Let synchronous finalization release the session lease first.
     setImmediate(() => notifyIdle(next.id, writeDir))
+  } else if (previous && previous.status !== next.status) {
+    if (['finished', 'stopped', 'paused', 'error', 'disconnected', 'completed', 'subagent'].includes(next.status)) {
+      setImmediate(() => notifyFinish(next.id, null, writeDir))
+    } else if (next.status === 'queued') {
+      setImmediate(() => notifyWork('run-after', writeDir))
+    }
   }
   return next
 }

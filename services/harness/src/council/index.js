@@ -9,6 +9,7 @@ const registry = require('../registry')
 const store = require('../store/councilStore')
 const settings = require('./config')
 const blocker = require('./epicBlocker')
+const { watchRuns } = require('../harness/lifecycleWait')
 const { awaitTurn } = require('../harness/sessionTurn')
 
 const MAX_ANSWER = 50000
@@ -36,6 +37,7 @@ const parseBallot = (raw, proposal) => {
 const createCouncil = () => {
   const owner = { pid: process.pid, identity: identity(), token: crypto.randomUUID() }
   const active = new Map()
+  const controllers = new WeakMap()
   let closing = false
   const save = (run) => {
     run.updatedAt = Date.now()
@@ -62,6 +64,7 @@ const createCouncil = () => {
     run.reason = reason
     run.message = message
     run.endedAt = Date.now()
+    controllers.get(run)?.abort()
     stopMembers(run)
     save(run)
   }
@@ -92,6 +95,7 @@ const createCouncil = () => {
       const deadline = Math.min(run.deadlineAt, attempt.startedAt + run.configuration.turnTimeoutMs)
       const result = await awaitTurn({
         sessionId: member.sessionId, runId: started.id, label: settings.memberName(member), startedAt: attempt.startedAt,
+        stopFile: store.stopFile(run.id), signal: controllers.get(run).signal,
         deadline, check: () => check(run), fail: interrupted, maxAnswer: MAX_ANSWER,
       })
       attempt.status = 'completed'
@@ -230,6 +234,7 @@ const createCouncil = () => {
         members: configuration.members.map(member => ({ ...member, brief: briefs ? briefs[member.id] : null, sessionId: null, answer: null, turns: [] })), rounds: [],
       }
       save(run)
+      controllers.set(run, new AbortController())
       active.set(id, run)
       if (epicBlocker) return run
       setImmediate(() => execute(run).catch(error => {
@@ -260,27 +265,31 @@ const createCouncil = () => {
   const stop = (id) => {
     const run = get(id)
     if (!run) throw settings.fail('Council run not found', 404)
-    if (run.status === 'running') store.requestStop(id)
+    if (run.status === 'running') {
+      store.requestStop(id)
+      controllers.get(active.get(run.id))?.abort()
+    }
     return run
   }
-  const recover = () => {
-    for (const id of store.listIds()) {
-      try { get(id) } catch (error) { process.stderr.write(`Council recovery ${id}: ${errorText(error)}\n`) }
-    }
-  }
+  let stopLifecycle
   const startLifecycle = () => {
+    if (stopLifecycle) return stopLifecycle
     closing = false
-    recover()
-    const timer = setInterval(recover, 15000)
-    timer.unref()
-    return () => {
+    const stopRecovery = watchRuns({
+      store, active, label: 'Council',
+      recover: run => !abandoned(run) || get(run.id)?.status === 'running',
+    })
+    stopLifecycle = () => {
+      if (closing) return
       closing = true
-      clearInterval(timer)
+      stopRecovery()
+      stopLifecycle = null
       for (const run of active.values()) {
         try { finish(run, 'human_required', 'API server shut down during the council run') }
         catch (error) { process.stderr.write(`Council shutdown ${run.id}: ${errorText(error)}\n`) }
       }
     }
+    return stopLifecycle
   }
   return { start: (body, origin) => startRun(body, false, origin), deliberateBlocker, get, list, stop, startLifecycle }
 }

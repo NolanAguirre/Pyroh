@@ -13,7 +13,6 @@ const MAX_RECOVERIES = 10
 const DEFAULT_MODE = 'vision'
 
 const errorText = (error) => error?.message || String(error)
-const sleep = (milliseconds) => new Promise(resolve => setTimeout(resolve, milliseconds))
 const clip = (value) => typeof value === 'string' ? value.slice(0, MAX_RESULT) : null
 // A halt ends or pauses the run with a visible stopping reason.
 const halt = (status, code, message) => Object.assign(new Error(message), { halt: { status, code } })
@@ -35,12 +34,16 @@ const createVisionRuntime = (host, definition) => {
   const documents = require('../../store/visionStore')
   const visionAccess = require('../../harness/visionAccess')
   const { resolveSessionDefaults } = require('../../store/sessionDefaults')
+  const { waitForChange, watchRuns } = require('../../harness/lifecycleWait')
   const { awaitTurn, awaitSettled } = require('../../harness/sessionTurn')
   const store = require('./store')(host.writeDir)
   const settings = require('./settings')(config.dbPath)
   const { savedMode } = require('./savedMode')
   const owner = { pid: process.pid, identity: identity(), token: crypto.randomUUID() }
   const active = new Map()
+  const waitOptions = run => ({
+    signal: active.get(run.id).signal, stopFile: store.stopFile(run.id), check: () => check(run),
+  })
   let closing = false
 
   const save = (run) => {
@@ -195,7 +198,7 @@ const createVisionRuntime = (host, definition) => {
       })
       const brief = await awaitTurn({
         sessionId: session.id, runId: started.id, label, startedAt: summary.startedAt,
-        deadline: summary.startedAt + SUMMARY_TIMEOUT_MS, check: () => check(run), fail: turnError, maxAnswer: MAX_BRIEF,
+        deadline: summary.startedAt + SUMMARY_TIMEOUT_MS, ...waitOptions(run), fail: turnError, maxAnswer: MAX_BRIEF,
       })
       try { verifyBrief(run, cycle, brief) }
       catch (error) { throw new Error(`${label}: ${errorText(error)}`) }
@@ -247,17 +250,20 @@ const createVisionRuntime = (host, definition) => {
         ...(typeof request.guidance === 'string' && request.guidance.trim() ? { guidance: request.guidance } : {}),
         briefs: Object.fromEntries(cycle.summaries.map(summary => [summary.memberId, summary.brief])),
       }, { visionId: run.id, sessionId: run.sourceSessionId || null })
-      while (true) {
+      result = await waitForChange({
+        signal: active.get(run.id).signal,
+        files: [councilStore.runFile(decision.runId), store.stopFile(run.id)],
+      }, () => {
         check(run)
-        result = council.get(decision.runId)
-        if (!result) throw new Error('Council run disappeared')
-        if (decision.rounds !== result.rounds.length) {
-          decision.rounds = result.rounds.length
+        const current = council.get(decision.runId)
+        if (!current) throw new Error('Council run disappeared')
+        if (decision.rounds !== current.rounds.length) {
+          decision.rounds = current.rounds.length
           save(run)
         }
-        if (result.status !== 'running') break
-        await sleep(1000)
-      }
+        if (current.status !== 'running') return current
+      })
+      check(run)
     } catch (error) {
       if (error.shutdown) throw error
       try { council.stop(decision.runId) }
@@ -369,7 +375,7 @@ const createVisionRuntime = (host, definition) => {
       }
       const latest = await awaitSettled({
         sessionId: implementation.sessionId, label: 'implementer', deadline: implementation.startedAt + IMPLEMENT_TIMEOUT_MS,
-        check: () => check(run), fail: turnError,
+        ...waitOptions(run), fail: turnError,
         onProgress: (status) => {
           if (implementation.status === status) return
           implementation.status = status
@@ -421,7 +427,7 @@ const createVisionRuntime = (host, definition) => {
       }
       const latest = await awaitSettled({
         sessionId, label: 'status refresh', deadline: refresh.startedAt + STATUS_TIMEOUT_MS,
-        check: () => check(run), fail: turnError,
+        ...waitOptions(run), fail: turnError,
       })
       const before = cycle.revisions.beforeImplementation
       const end = revisions(run.workspaceId)
@@ -502,7 +508,7 @@ const createVisionRuntime = (host, definition) => {
   }
   const pending = new Set()
   const launch = (run) => {
-    active.set(run.id, run)
+    active.set(run.id, new AbortController())
     const task = new Promise(resolve => setImmediate(resolve)).then(() => execute(run))
       .catch(error => {
         host.log(`Run ${run.id}: ${errorText(error)}`)
@@ -534,11 +540,11 @@ const createVisionRuntime = (host, definition) => {
     save(run)
     launch(run)
   })
-  const recover = () => {
-    if (closing) return
-    for (const id of store.listIds()) {
-      try { adopt(id) } catch (error) { process.stderr.write(`Vision mode recovery ${id}: ${errorText(error)}\n`) }
-    }
+  const recover = run => {
+    if (closing || (run.mode || DEFAULT_MODE) !== host.mode) return false
+    if (!abandoned(run)) return true
+    adopt(run.id)
+    return !active.has(run.id) && store.read(run.id)?.status === 'running'
   }
 
   const plain = (value, allowed, name) => {
@@ -606,7 +612,10 @@ const createVisionRuntime = (host, definition) => {
   const stop = (id, workspaceId) => {
     const current = ownedRun(id, workspaceId)
     if (!current) throw store.fail('Vision mode run not found', 404)
-    if (current.status === 'running') store.requestStop(id)
+    if (current.status === 'running') {
+      store.requestStop(id)
+      active.get(current.id)?.abort()
+    }
     if (current.status === 'awaiting_user') store.withLock(id, () => {
       const run = store.read(id)
       if (run?.status !== 'awaiting_user') return
@@ -646,12 +655,11 @@ const createVisionRuntime = (host, definition) => {
   const startLifecycle = () => {
     if (stopLifecycle) return stopLifecycle
     closing = false
-    recover()
-    const timer = setInterval(recover, 15000)
-    timer.unref()
+    const stopRecovery = watchRuns({ store, active, recover, label: 'Vision mode' })
     stopLifecycle = async () => {
       closing = true
-      clearInterval(timer)
+      stopRecovery()
+      for (const controller of active.values()) controller.abort()
       await Promise.allSettled([...pending])
       settings.close()
       stopLifecycle = null

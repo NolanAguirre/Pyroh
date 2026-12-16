@@ -1,0 +1,130 @@
+const fs = require('node:fs')
+const path = require('node:path')
+
+// Watch the containing directory because records are atomically replaced.
+// Install before the initial read and remember changes during async reads.
+const waitForChange = async ({ files = [], directories = [], signal }, inspect) => {
+  const watchers = new Map()
+  const targets = new Map()
+  for (const file of files) {
+    const dir = path.dirname(file)
+    if (!targets.has(dir)) targets.set(dir, new Set())
+    targets.get(dir).add(path.basename(file))
+  }
+  for (const dir of directories) targets.set(dir, null)
+  let pending = false
+  let resume
+  let timer
+  const wake = () => {
+    pending = true
+    resume?.()
+  }
+  const listen = (dir, names) => {
+    if (watchers.has(dir)) return
+    try {
+      const watcher = fs.watch(dir, (_, name) => {
+        if (!name || !names || names.has(name)) wake()
+      })
+      watchers.set(dir, watcher)
+      watcher.on('error', () => {
+        watcher.close()
+        watchers.delete(dir)
+        wake()
+      })
+    } catch (error) {
+      if (error.code !== 'ENOENT') process.stderr.write(`Lifecycle watch: ${error.message}\n`)
+    }
+  }
+  signal?.addEventListener('abort', wake)
+  try {
+    while (true) {
+      pending = false
+      for (const [dir, names] of targets) listen(dir, names)
+      // A killed owner may leave no final write. Deadlines and shorter
+      // launch/lease grace periods take precedence over crash recovery.
+      let next = Date.now() + (watchers.size === targets.size ? 30000 : 1000)
+      const result = await inspect(at => { next = Math.min(next, at) })
+      if (result !== undefined) return result
+      if (pending) continue
+      signal?.throwIfAborted()
+      await new Promise(resolve => {
+        resume = resolve
+        timer = setTimeout(wake, Math.max(1, next - Date.now()))
+      })
+      clearTimeout(timer)
+      resume = null
+    }
+  } finally {
+    clearTimeout(timer)
+    signal?.removeEventListener('abort', wake)
+    for (const watcher of watchers.values()) watcher.close()
+  }
+}
+
+// A different coordinator may still own a run at startup. Revisit only
+// foreign owners and failed reads/claims until they settle or are adopted.
+const watchRuns = ({ store, active, recover, label }) => {
+  const unresolved = new Set()
+  let retry
+  let watcher
+  let stopped = false
+  const schedule = () => {
+    if (stopped || retry) return
+    retry = setTimeout(() => {
+      retry = null
+      if (!watcher) start()
+      else for (const id of [...unresolved]) visit(id)
+    }, 15000)
+    retry.unref()
+  }
+  const visit = id => {
+    unresolved.delete(id)
+    if (active.has(id)) return
+    try {
+      const run = store.read(id)
+      if (run?.status !== 'running' || !recover(run)) return
+    } catch (error) {
+      process.stderr.write(`${label} recovery ${id}: ${error.message}\n`)
+    }
+    unresolved.add(id)
+    schedule()
+  }
+  const start = () => {
+    try {
+      fs.mkdirSync(store.runDir(), { recursive: true })
+      watcher = fs.watch(store.runDir(), { persistent: false }, (_, name) => {
+        if (stopped) return
+        if (!name) return scan()
+        if (/^[a-f0-9-]{36}\.json$/i.test(name)) visit(name.slice(0, -5))
+      })
+      watcher.on('error', () => {
+        watcher.close()
+        watcher = null
+        schedule()
+      })
+    } catch (error) {
+      process.stderr.write(`${label} watch: ${error.message}\n`)
+      schedule()
+    }
+    scan()
+  }
+  const scan = () => {
+    try {
+      for (const id of store.listIds()) visit(id)
+    } catch (error) {
+      process.stderr.write(`${label} recovery: ${error.message}\n`)
+      watcher?.close()
+      watcher = null
+      schedule()
+    }
+  }
+  start()
+  return () => {
+    stopped = true
+    clearTimeout(retry)
+    watcher?.close()
+    unresolved.clear()
+  }
+}
+
+module.exports = { waitForChange, watchRuns }

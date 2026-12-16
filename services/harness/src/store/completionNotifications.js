@@ -57,6 +57,7 @@ const configure = (sessionId, body) => {
     // including a summary that is still in flight after the task ended.
     Object.assign(state.requests[sessionId], { delivery: body.delivery, deviceId, clientId })
   })
+  require('../harness/agentEvents').notifyWork('completions', config.writeDir)
   return get(sessionId)
 }
 

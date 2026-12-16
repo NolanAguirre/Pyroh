@@ -61,6 +61,7 @@ const createStorageState = ({ writeDir, peerId, maxBytes = 67108864 }) => {
       const state = existing || fresh(peerId)
       demand(state.version === 1 && state.peerId === peerId, 'Storage belongs to another installation or version', 'id_conflict')
       let before = canonicalJson(state)
+      let outboxIds = new Set(Object.keys(state.outbox))
       for (const name of ['ownership', 'ownershipHandoffs', 'ownershipOutbox', 'ownershipCheckpoints', 'ownershipBindings', 'commandTombstones']) state[name] ||= {}
       const checkpoint = () => {
         if (active.failed) throw active.failed
@@ -69,6 +70,9 @@ const createStorageState = ({ writeDir, peerId, maxBytes = 67108864 }) => {
         // Capacity rejects the entire new transaction. Never evict pending work.
         demand(Buffer.byteLength(JSON.stringify(state, null, 2)) <= maxBytes, 'Durable storage capacity exhausted', 'storage_full')
         writeJson(file, state)
+        const ids = Object.keys(state.outbox)
+        if (ids.some(id => !outboxIds.has(id))) require('../../harness/agentEvents').notifyWork('outbox', writeDir)
+        outboxIds = new Set(ids)
         before = canonicalJson(state)
       }
       active = { state, checkpoint, join: false, fences: [], failed: null }

@@ -38,8 +38,9 @@ const saveConfig = (value) => {
   try { return writeJson(path.join(root(), 'config.json'), normalized) }
   finally { lock.release() }
 }
-const requestStop = (id) => writeJson(path.join(runDir(), `${validId(id)}.stop`), { at: Date.now() })
-const stopRequested = (id) => readJson(path.join(runDir(), `${validId(id)}.stop`), null)
+const stopFile = id => path.join(runDir(), `${validId(id)}.stop`)
+const requestStop = (id) => writeJson(stopFile(id), { at: Date.now() })
+const stopRequested = (id) => readJson(stopFile(id), null)
 const canonical = (value) => {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`
   if (value && typeof value === 'object') return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${canonical(value[key])}`).join(',')}}`
@@ -51,4 +52,4 @@ const publicRun = (run) => {
   return result
 }
 
-module.exports = { validId, read, write, withLock, listIds, readConfig, saveConfig, requestStop, stopRequested, canonical, publicRun }
+module.exports = { runDir, runFile, stopFile, validId, read, write, withLock, listIds, readConfig, saveConfig, requestStop, stopRequested, canonical, publicRun }

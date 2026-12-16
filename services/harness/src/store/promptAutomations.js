@@ -122,6 +122,7 @@ const receive = (event, kind = 'run', writeDir = config.writeDir) => {
 const enqueueEvent = (event, kind, writeDir = config.writeDir) => {
   if (!event.eventId || !/^[a-zA-Z0-9_-]+$/.test(event.eventId)) return
   writeJson(path.join(directory(writeDir), 'events', `${kind}-${event.eventId}.json`), { event, kind })
+  require('../harness/agentEvents').notifyWork('automations', writeDir)
 }
 const eventFiles = writeDir => {
   try { return fs.readdirSync(path.join(directory(writeDir), 'events')).filter(name => name.endsWith('.json') && !name.startsWith('.')) }
@@ -247,6 +248,7 @@ const pump = (writeDir = config.writeDir) => {
       return selected
     })
     await Promise.all(jobs.map(job => execute(job, writeDir)))
+    if (jobs.length) require('../harness/agentEvents').notifyWork('automations', writeDir)
   })().finally(() => pumps.delete(writeDir))
   pumps.set(writeDir, pending)
   return pending

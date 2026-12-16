@@ -1,14 +1,38 @@
 const config = require('../config')
 const sessions = require('../store/sessionStore')
+const locks = require('../store/sessionLock')
+const paths = require('../store/paths')
+const { waitForChange } = require('./lifecycleWait')
 const Harness = require('./Harness')
 
-const sleep = (milliseconds) => new Promise(resolve => setTimeout(resolve, milliseconds))
+// A terminal write and pid removal can both precede lease release. Do not
+// hand a session back to its coordinator until the next turn can acquire it.
+const available = (sessionId, retry) => {
+  try {
+    locks.acquire(sessionId, config.writeDir, { exclusive: true }).release()
+    return true
+  } catch (error) {
+    if (error.status !== 409) throw error
+    retry(Date.now() + 100)
+    return false
+  }
+}
 
-// Waits for one exact turn of a coordinator-owned session and returns its
-// answer. Any other turn, human prompt, or delegation in that session fails.
-const awaitTurn = async ({ sessionId, runId, label, startedAt, deadline, check, fail, maxAnswer }) => {
-  while (true) {
-    check()
+const observe = ({ sessionId, deadline, check, signal, stopFile }, inspect) => waitForChange({
+  files: [paths.sessionFile(sessionId), paths.daemonPid(sessionId), stopFile].filter(Boolean),
+  directories: [paths.runsDir(sessionId)], signal,
+}, async retry => {
+  check()
+  const pid = await Harness.daemonPidOfAsync(sessionId)
+  check()
+  retry(deadline)
+  return inspect(pid, retry)
+})
+
+// Council and summarizer turns are bound to one exact run.
+const awaitTurn = options => {
+  const { sessionId, runId, label, startedAt, deadline, fail, maxAnswer } = options
+  return observe(options, (pid, retry) => {
     const current = sessions.loadSession(sessionId, config.writeDir)
     const record = sessions.loadRun(sessionId, runId, config.writeDir)
     if (!current || !record) throw fail(`${label}: session or turn disappeared`)
@@ -22,34 +46,28 @@ const awaitTurn = async ({ sessionId, runId, label, startedAt, deadline, check, 
     if (['stopped', 'paused', 'error', 'disconnected', 'subagent', 'queued'].includes(current.status)) {
       throw fail(`${label}: unexpected session state ${current.status}`)
     }
-    const pid = await Harness.daemonPidOfAsync(sessionId)
-    check()
     if (Date.now() >= deadline) throw fail(`${label}: turn timed out`)
-    if (record.status === 'completed' && !pid) {
+    if (pid) return
+    if (record.status === 'completed') {
+      if (!available(sessionId, retry)) return
       if (typeof record.result !== 'string' || !record.result.trim() || record.result.length > maxAnswer) {
         throw fail(`${label}: empty or oversized answer (maximum ${maxAnswer} characters)`)
       }
       return record.result
     }
-    if (!pid && record.status === 'running' && Date.now() - startedAt > 10000) {
-      throw fail(`${label}: member process exited without a result`)
-    }
-    await sleep(500)
-  }
+    if (Date.now() >= startedAt + 10000) throw fail(`${label}: member process exited without a result`)
+    retry(startedAt + 10000)
+  })
 }
 
-// Waits until a writable work session has nothing left to do. Unlike awaitTurn
-// this tolerates questions to the user, delegated children, and later turns in
-// the same session. It returns the last finished turn.
-const awaitSettled = async ({ sessionId, label, deadline, check, fail, onProgress }) => {
+// Writable sessions may ask questions, delegate, or continue in a later turn.
+const awaitSettled = options => {
+  const { sessionId, label, deadline, fail, onProgress } = options
   let lastAlive = Date.now()
-  while (true) {
-    check()
+  return observe(options, (pid, retry) => {
     const current = sessions.loadSession(sessionId, config.writeDir)
     const latest = sessions.listRuns(sessionId, config.writeDir).at(-1)
     if (!current || !latest) throw fail(`${label}: session or turn disappeared`)
-    const pid = await Harness.daemonPidOfAsync(sessionId)
-    check()
     if (pid) lastAlive = Date.now()
     if (current.status === 'awaiting_input') {
       lastAlive = Date.now()
@@ -61,15 +79,18 @@ const awaitSettled = async ({ sessionId, label, deadline, check, fail, onProgres
       throw fail(`${label}: session ${current.status}${latest.error ? `: ${latest.error}` : ''}`)
     } else if (!pid && latest.endedAt && ['idle', 'completed', 'finished'].includes(current.status)) {
       if (latest.status !== 'completed') throw fail(`${label}: ${latest.status}: ${latest.error || 'turn failed'}`)
-      if (!require('./delegation').hasPendingChildren(sessionId)) return latest
-      onProgress?.('waiting_children')
+      if (!require('./delegation').hasPendingChildren(sessionId)) {
+        if (available(sessionId, retry)) return latest
+      } else onProgress?.('waiting_children')
     } else {
       onProgress?.('running')
-      if (!pid && Date.now() - lastAlive > 30000) throw fail(`${label}: session process exited without a result`)
+      if (!pid) {
+        if (Date.now() >= lastAlive + 30000) throw fail(`${label}: session process exited without a result`)
+        retry(lastAlive + 30000)
+      }
     }
     if (Date.now() >= deadline) throw fail(`${label}: timed out`)
-    await sleep(1000)
-  }
+  })
 }
 
 module.exports = { awaitTurn, awaitSettled }

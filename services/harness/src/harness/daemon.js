@@ -171,6 +171,7 @@ const runDaemon = async ({ sessionId, runId, action, mode }) => {
     }
     log.end()
     sessionLease.release()
+    require('./agentEvents').notifyFinish(sessionId, runId, writeDir)
     // Deliver from the saved runs after unlocking, even if lifecycle events
     // are missed. Recover this session too when its children finished first.
     Promise.resolve()

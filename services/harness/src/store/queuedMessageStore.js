@@ -29,6 +29,7 @@ const save = (sessionId, state, writeDir = config.writeDir) => {
   if (state.messages.length && !fs.existsSync(marker)) writeJson(marker, { sessionId })
   writeJson(fileFor(sessionId, writeDir), state)
   if (!state.messages.length) fs.rmSync(marker, { force: true })
+  require('../harness/agentEvents').notifyWork('messages', writeDir)
 }
 
 const enqueue = (sessionId, text, mode, writeDir = config.writeDir, promptProvenance, images, mcp = {}) => {
