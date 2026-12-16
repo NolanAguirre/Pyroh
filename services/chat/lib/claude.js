@@ -198,6 +198,8 @@ export const createClaude = ({ config, files }) => {
     }
     const onMessage = async event => {
       controller.signal.throwIfAborted()
+      // Long-running MCP calls can send progress with a parent tool ID.
+      if (event.type === 'tool_progress') return
       if (event.parent_tool_use_id) throw claudeError('Nested Claude agents are not available', 'claude_tool_not_allowed')
       if (event.type === 'system' && event.subtype === 'init') {
         const advertised = event.tools || []
