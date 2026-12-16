@@ -128,14 +128,14 @@ const SessionsSidebar = ({
     writeCollapsed(collapsedIds)
   }, [collapsedIds])
 
-  const renderSessions = (nodes, nested = false) => {
+  const renderSessions = (nodes, parentId = null) => {
     return nodes.map(node => {
-      if (node.session) return renderSession(node, nested)
+      if (node.session) return renderSession(node, parentId)
       const { collapseId, kind, id, children, count } = node
       const title = node.title || (kind === 'epic' && epics.get(id)?.title) || id.slice(0, 8)
       const collapsed = collapsedIds.has(collapseId)
       return (
-        <div key={collapseId} className={`sidebar__session-group sidebar__session-group--${kind}${nested ? ' sidebar__child-session' : ''}`}>
+        <div key={collapseId} className={`sidebar__session-group sidebar__session-group--${kind}${parentId ? ' sidebar__child-session' : ''}`}>
           <FoldDisplay isOpen={!collapsed} toggle={() => toggleCollapsed(collapseId)}>
             <FoldTrigger>
               <span className="sidebar__group-heading" title={`${groupLabels[kind]} ${title} (${id})`}>
@@ -157,16 +157,17 @@ const SessionsSidebar = ({
     })
   }
 
-  const renderSession = ({ session, children }, nested) => {
+  const renderSession = ({ session, children }, parentId) => {
     const waste = session.mode === 'token-waste' && session.sourceSessionId
+    const childClasses = ['sidebar__child-session']
+    if (session.sidebarSummarizerOf === parentId) childClasses.push('sidebar__child-session--summarizer')
+    else if (waste) childClasses.push('sidebar__child-session--token-waste')
     const collapsible = children.length > 0
     const collapsed = collapsible && collapsedIds.has(session.id)
     return (
       <div
         key={session.id}
-        className={nested
-          ? `sidebar__child-session${waste ? ' sidebar__child-session--token-waste' : ''}`
-          : undefined}
+        className={parentId ? childClasses.join(' ') : undefined}
       >
         <SessionRow
           session={session}
@@ -181,7 +182,7 @@ const SessionsSidebar = ({
           collapsed={collapsed}
           onToggleCollapsed={toggleCollapsed}
         />
-        {!collapsed && renderSessions(children, true)}
+        {!collapsed && renderSessions(children, session.id)}
       </div>
     )
   }

@@ -5,13 +5,15 @@ const paths = require('../store/paths')
 const sessionIndex = require('../store/sessionIndex')
 const { readJsonAsync } = require('../store/jsonFile')
 
-// Only older sessions lack an origin. Share their immutable links across
-// concurrent listings and keep prompts and full run records out of the cache.
-const cached = load => {
+// Share concurrent lookups and retain only stable links, never full runs.
+const cached = (load, retain = () => true) => {
   const entries = new Map()
   return key => {
     if (!entries.has(key)) {
-      entries.set(key, load(key).catch(() => {
+      entries.set(key, load(key).then(value => {
+        if (!retain(value)) entries.delete(key)
+        return value
+      }).catch(() => {
         entries.delete(key)
         return null
       }))
@@ -30,16 +32,57 @@ const epicOrigin = cached(async id => {
   return { workspaceId: execution.workspaceId, sessionId: execution.sourceSessionId, epicTitle: execution.snapshot?.epic?.title }
 })
 
+const visionLinks = cached(async visionId => {
+  const run = await read(path.join(config.writeDir, 'vision-mode', 'runs', visionId + '.json'))
+  if (!Array.isArray(run?.cycles)) return null
+  const councils = new Set()
+  const summaries = new Map()
+  for (const cycle of run.cycles) {
+    const councilId = cycle?.council?.runId
+    if (!councilId) continue
+    councils.add(councilId)
+    if (!Array.isArray(cycle.summaries)) continue
+    for (const summary of cycle.summaries) {
+      if (summary?.sessionId && summary.memberId) {
+        summaries.set(summary.sessionId, { councilId, memberId: summary.memberId })
+      }
+    }
+  }
+  return { workspaceId: run.workspaceId, sessionId: run.sourceSessionId, councils, summaries, endedAt: run.endedAt }
+}, links => links?.endedAt)
+
+const councilMembers = cached(async councilId => {
+  const run = await read(path.join(config.writeDir, 'council', 'runs', councilId + '.json'))
+  if (!Array.isArray(run?.members)) return null
+  const members = new Map()
+  for (const member of run.members) {
+    if (member?.id && member.sessionId) members.set(member.id, member.sessionId)
+  }
+  return { workspaceId: run.workspaceId, members, complete: members.size === run.members.length }
+}, links => links?.complete)
+
+const summarizerOrigin = async session => {
+  const visionId = session.visionModeRunId
+  if (!session.workspaceId || !runIdPattern.test(visionId)) return
+  const vision = await visionLinks(visionId)
+  if (vision?.workspaceId !== session.workspaceId) return
+  const summary = vision.summaries.get(session.id)
+  if (!summary || !runIdPattern.test(summary.councilId)) return
+  const council = await councilMembers(summary.councilId)
+  if (council?.workspaceId !== session.workspaceId) return
+  const memberSessionId = council.members.get(summary.memberId)
+  if (memberSessionId && memberSessionId !== session.id) {
+    return { sessionId: vision.sessionId, visionId, councilId: summary.councilId, memberSessionId }
+  }
+}
+
 const visionCouncils = cached(async workspaceId => {
   const links = new Map()
   for (const visionId of sessionIndex.sidebarSources(workspaceId, false)) {
     if (!runIdPattern.test(visionId)) continue
-    const run = await read(path.join(config.writeDir, 'vision-mode', 'runs', visionId + '.json'))
-    if (!run || run.workspaceId !== workspaceId || !Array.isArray(run.cycles)) continue
-    for (const cycle of run.cycles) {
-      const id = cycle?.council?.runId
-      if (id) links.set(id, { visionId, sessionId: run.sourceSessionId })
-    }
+    const vision = await visionLinks(visionId)
+    if (vision?.workspaceId !== workspaceId) continue
+    for (const id of vision.councils) links.set(id, { visionId, sessionId: vision.sessionId })
   }
   return links
 })
@@ -74,7 +117,8 @@ const originFor = async session => {
 }
 
 const sidebarPath = async session => {
-  const origin = await originFor(session)
+  const summary = session.visionModeRole === 'summarizer' && await summarizerOrigin(session)
+  const origin = summary || await originFor(session)
   const entries = []
   const parent = session.childKind !== 'fork' && session.parentSessionId
   const source = origin?.sessionId || (session.mode === 'token-waste' && session.sourceSessionId) || parent
@@ -84,8 +128,10 @@ const sidebarPath = async session => {
   if (session.epicJob?.executionId) {
     entries.push({ kind: 'epic', id: session.epicJob.executionId, ...(origin?.epicTitle ? { title: origin.epicTitle } : {}) })
   }
-  if (session.councilRunId) entries.push({ kind: 'council', id: session.councilRunId })
-  return entries
+  const councilId = summary?.councilId || session.councilRunId
+  if (councilId) entries.push({ kind: 'council', id: councilId })
+  if (summary) entries.push({ kind: 'session', id: summary.memberSessionId })
+  return { sidebarPath: entries, ...(summary ? { sidebarSummarizerOf: summary.memberSessionId } : {}) }
 }
 
 module.exports = sidebarPath

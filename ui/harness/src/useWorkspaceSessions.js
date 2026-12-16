@@ -11,6 +11,7 @@ const sameSessionRow = (a, b) => a.updatedAt === b.updatedAt
   && a.sourceSessionId === b.sourceSessionId
   && a.visionModeRunId === b.visionModeRunId
   && a.councilRunId === b.councilRunId
+  && a.sidebarSummarizerOf === b.sidebarSummarizerOf
   && a.epicJob?.executionId === b.epicJob?.executionId
   && JSON.stringify(a.sidebarPath) === JSON.stringify(b.sidebarPath)
   && Boolean(a.pinned) === Boolean(b.pinned)

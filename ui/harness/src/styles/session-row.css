@@ -251,3 +251,7 @@
 .sidebar__child-session--token-waste {
   border-left-color: #f97316;
 }
+
+.sidebar__child-session--summarizer {
+  border-left-color: #14b8a6;
+}

@@ -585,12 +585,12 @@ const list = async (workspaceId, { includeArchived = false, orderBy = 'createdAt
   const sidebarPath = require('./sidebarPath')
   return Promise.all(sessions.map(async session => {
     const workspace = workspaces.get(session.workspaceId)
-    const [lastInteractionAt, path] = await Promise.all([
+    const [lastInteractionAt, sidebar] = await Promise.all([
       chatInteractionStore.latest(session.id, config.writeDir),
       sidebarPath(session),
     ])
     const { sidebarOrigin, ...row } = session
-    return sessionStore.withCwd({ ...row, lastInteractionAt, sidebarPath: path }, workspace?.cwd || session.cwd || config.workBase, config.writeDir)
+    return sessionStore.withCwd({ ...row, lastInteractionAt, ...sidebar }, workspace?.cwd || session.cwd || config.workBase, config.writeDir)
   }))
 }
 

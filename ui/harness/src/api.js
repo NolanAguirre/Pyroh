@@ -98,6 +98,7 @@ const tagSession = (session, machine) => (machine && session ? {
   sourceSessionId: tagId(session.sourceSessionId, machine),
   parentSessionId: tagId(session.parentSessionId, machine),
   rootSessionId: tagId(session.rootSessionId, machine),
+  sidebarSummarizerOf: tagId(session.sidebarSummarizerOf, machine),
   ...(Array.isArray(session.sidebarPath) ? {
     sidebarPath: session.sidebarPath.map(entry => entry?.kind === 'session'
       ? { ...entry, id: tagId(entry.id, machine) }

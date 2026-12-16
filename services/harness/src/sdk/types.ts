@@ -76,6 +76,7 @@ export interface Session {
   model?: string | null
   mode?: string | null
   sidebarPath?: Array<{ kind: 'vision' | 'council' | 'epic' | 'session', id: string, title?: string }>
+  sidebarSummarizerOf?: string
   [key: string]: unknown
 }
 // Store and launch records contain additional provider-specific fields.
