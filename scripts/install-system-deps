@@ -14,7 +14,7 @@ Fedora/Amazon Linux install Sqitch from CPAN and build missing s6 helpers
 from source. Amazon Linux preserves an installed PostgreSQL major (defaults
 to 15), uses Node 22 packages, and
 enables AWS's SPAL repository for ripgrep (requires a recent AL2023 release).
-Amazon Linux installs a pinned official NATS Server RPM if it is missing.
+Fedora and Amazon Linux install a pinned official NATS Server RPM if missing.
 macOS requires Homebrew and the Xcode Command Line Tools, runs as your normal
 user, preserves an installed postgresql@N formula (defaults to 17),
 installs Sqitch from the sqitchers/sqitch tap if it is missing, and builds
@@ -197,14 +197,18 @@ case "$ID" in
                 as_root dnf --enablerepo=amazonlinux-spal install -y ripgrep
             fi
         else
-            set -- "$@" curl ripgrep nats-server postgresql-server postgresql postgresql-contrib perl-App-cpanminus
+            set -- "$@" curl ripgrep postgresql-server postgresql postgresql-contrib \
+                gettext-envsubst nodejs-devel python3.12 perl-App-cpanminus \
+                perl-Module-Build perl-ExtUtils-MakeMaker perl-LWP-Protocol-https \
+                perl-DateTime perl-Moo perl-Type-Tiny perl-Config-GitLike \
+                perl-URI-db perl-libintl-perl perl-Throwable perl-Path-Class
         fi
         as_root dnf install -y \
             ca-certificates gcc gcc-c++ make python3 python3-pip \
             git nginx tar gzip sqlite \
             perl-devel perl-DBD-Pg perl-DBD-SQLite "$@"
-        if [ "$ID" = amzn ] && ! command -v nats-server >/dev/null 2>&1; then
-            # Use the upstream RPM on AL2023, independently of optional repos.
+        if ! command -v nats-server >/dev/null 2>&1; then
+            # Neither Fedora nor AL2023 reliably ships NATS Server in its base repos.
             nats_version=2.15.3
             case "$(uname -m)" in
                 x86_64)
