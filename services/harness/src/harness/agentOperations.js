@@ -91,7 +91,7 @@ const authenticate = context => {
   const session = sessionStore.loadSession(context.sessionId, config.writeDir)
   const { maxSubagentDepth } = getUiSettings(config.writeDir)
   return { operations: availableOperations(context), toolScope: context.toolScope ?? null,
-    depth: session?.depth ?? 0, maxSubagentDepth }
+    depth: session?.spawnDepth ?? session?.depth ?? 0, maxSubagentDepth }
 }
 
 // Context is supplied only by the route's credential authentication.

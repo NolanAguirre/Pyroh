@@ -24,7 +24,7 @@ const notify = (type, sessionId, runId, writeDir = config.writeDir) => {
 const notifyIdle = (sessionId, writeDir) => notify('idle', sessionId, null, writeDir)
 const notifyFinish = (sessionId, runId, writeDir) => notify('finish', sessionId, runId, writeDir)
 
-const notifyWork = (name, writeDir) => notify('work', name, null, writeDir)
+const notifyWork = (name, writeDir, sessionId) => notify('work', name, sessionId, writeDir)
 
 const createAgentEvents = writeDir => {
   const events = new EventEmitter({ captureRejections: true })
@@ -51,7 +51,7 @@ const createAgentEvents = writeDir => {
           if (error.code !== 'ENOENT') report(error)
           continue
         }
-        if (type === 'work') events.emit(type, sessionId)
+        if (type === 'work') events.emit(type, { name: sessionId, sessionId: runId })
         else events.emit(type, { sessionId, runId })
       }
     } catch (error) { report(error) }

@@ -122,10 +122,28 @@ const runMaintenance = () => {
     service.pump(retryAt)
     service.pumpPrune(retryAt)
   })
+  const cancellations = new Map()
+  const cancelChildren = jobs.register('cancellations', async retryAt => {
+    const due = []
+    for (const [id, at] of cancellations) {
+      if (at > Date.now()) retryAt(at)
+      else {
+        cancellations.delete(id)
+        due.push(id)
+      }
+    }
+    if (due.length) await require('../harness/delegation').recover({ sessionIds: due })
+  })
   const resume = async ({ sessionId, parentSessionId }) => {
     await initiallyReconciled
     if (stopping) return
-    const parent = parentSessionId || require('../store/sessionStore').loadSession(sessionId, writeDir)?.parentSessionId
+    const session = require('../store/sessionStore').loadSession(sessionId, writeDir)
+    const parent = parentSessionId || session?.parentSessionId
+    if (parent && session?.stopRequestedAt && session.stopRequestedAt + 10000 >= Date.now()) {
+      const at = session.stopRequestedAt + 10001
+      cancellations.set(parent, Math.min(at, cancellations.get(parent) ?? Infinity))
+      cancelChildren()
+    }
     try {
       await require('../harness/delegation').recover({ sessionIds: [...new Set([sessionId, parent].filter(Boolean))] })
     } finally {
@@ -135,7 +153,11 @@ const runMaintenance = () => {
       summaries()
     }
   }
-  const listeners = [agentEvents.onWork(jobs.wake), agentEvents.onIdle(resume), agentEvents.onFinish(resume)]
+  const onWork = ({ name, sessionId }) => {
+    if (name === 'delivery' && sessionId) return resume({ sessionId })
+    jobs.wake(name)
+  }
+  const listeners = [agentEvents.onWork(onWork), agentEvents.onIdle(resume), agentEvents.onFinish(resume)]
   spawn.start()
   questions.start()
   lifecycle.start()
@@ -144,6 +166,7 @@ const runMaintenance = () => {
     for (const timer of intervals) clearInterval(timer)
     for (const unsubscribe of listeners) unsubscribe()
     jobs.stop()
+    cancellations.clear()
     stopEpics()
     agentEvents.stop()
     Promise.all([lifecycle.stop(), questions.stop(), spawn.stop(), outbox.stop()]).finally(() => process.exit(0))

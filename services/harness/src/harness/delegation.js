@@ -68,11 +68,14 @@ const workflowAllowed = (sessionId, runId) => {
 // Depth limits govern new children, not completion of work already accepted.
 const canDelegate = (session) => Boolean(session && !session.stopRequestedAt && session.status !== 'stopped' &&
   (!session.parentRunId || session.delegationDetached || parentAllowed(session.parentSessionId, session.parentRunId)))
-const canSpawn = (session) => !session?.epicJob && canDelegate(session) && session.depth < getUiSettings(config.writeDir).maxSubagentDepth
+// Independent chats have no UI ancestry. Keep the spawning limit across that boundary.
+const spawnDepth = session => session?.spawnDepth ?? session?.depth
+const canSpawn = (session) => !session?.epicJob && canDelegate(session) && spawnDepth(session) < getUiSettings(config.writeDir).maxSubagentDepth
 const assertSpawnDepth = (session) => {
   const maxDepth = getUiSettings(config.writeDir).maxSubagentDepth
-  if (!Number.isInteger(session?.depth) || session.depth >= maxDepth) {
-    fail(`Subagent depth limit reached: parent depth ${session?.depth ?? 'unknown'}, maximum child depth ${maxDepth}`)
+  const depth = spawnDepth(session)
+  if (!Number.isInteger(depth) || depth >= maxDepth) {
+    fail(`Subagent depth limit reached: parent depth ${depth ?? 'unknown'}, maximum child depth ${maxDepth}`)
   }
 }
 
@@ -272,6 +275,8 @@ const targetFor = (parent, state, args) => {
   }
 }
 
+const transcriptLink = session => session ? `/?workspace=${encodeURIComponent(session.workspaceId)}&session=${encodeURIComponent(session.id)}` : null
+
 const describeRecords = (child, session, run, pendingQuestions, runs = run ? [run] : []) => {
   const detached = session?.delegationDetached
   const cancelled = Boolean(child.cancelRequestedAt || (detached ? detached.cancelled : session?.stopRequestedAt))
@@ -289,7 +294,7 @@ const describeRecords = (child, session, run, pendingQuestions, runs = run ? [ru
     childKind: session?.childKind || child.childKind || 'delegation',
     workflow: session?.workflow || child.workflow || null, name: session?.name || null,
     workspaceId: session?.workspaceId, parentRunId: session?.parentRunId,
-    transcriptLink: session ? `/?workspace=${encodeURIComponent(session.workspaceId)}&session=${encodeURIComponent(session.id)}` : null,
+    transcriptLink: transcriptLink(session),
     state: cancelled ? 'cancelled' : child.error ? 'error' : done ? run?.status || 'detached' : session?.status === 'awaiting_input' ? 'awaiting_input' : waiting && run?.endedAt ? 'subagent' : run?.status || 'starting',
     done, spawnBatchId: child.spawnBatchId || null, returnMode: child.returnMode || 'results',
     dontReturn: child.dontReturn === true, provider: session?.provider, model: session?.model, mode: run?.mode,
@@ -323,7 +328,9 @@ const describeAsync = async (child, readQuestions = loadQuestionsAsync) => {
 
 const spawn = (context, args) => withLock(context.sessionId, context.runId, (file) => {
   const state = stateFor(context)
-  const returnMode = args.returnMode === undefined ? 'results' : args.returnMode
+  const { topLevel = false, returnMode = topLevel ? 'silent' : 'results' } = args
+  if (typeof topLevel !== 'boolean') fail('topLevel must be a boolean')
+  if (topLevel && returnMode !== 'silent') fail('Top-level agents require silent delivery. Omit returnMode or set it to silent.')
   if (!['results', 'completion', 'silent'].includes(returnMode)) fail('returnMode must be results, completion, or silent')
   if (!Array.isArray(args.agents) || !args.agents.length || args.agents.length > 4) fail('agents must contain one to four agents')
   const requests = args.agents.map(agent => {
@@ -337,15 +344,24 @@ const spawn = (context, args) => withLock(context.sessionId, context.runId, (fil
   const keys = requests.map(request => request.key)
   if (new Set(keys).size !== keys.length) fail('Each agent must have a unique retryKey')
   const batchId = hashOf(JSON.stringify([context.runId, [...keys].sort()]))
-  const previous = state.spawnBatches?.[batchId]
+  // Store only launch receipts for independent chats. They never enter child
+  // ownership, cancellation, recovery, or result delivery.
+  const records = topLevel ? (state.topLevelSpawns ||= {}) : state.children
+  const batches = topLevel ? (state.topLevelBatches ||= {}) : (state.spawnBatches ||= {})
+  const previous = batches[batchId]
   if (previous && (previous.returnMode || 'results') !== returnMode) fail('Retry the complete original batch with the same returnMode')
   const response = () => ({ batchId, returnMode, agents: keys.map(key => {
-    const result = describe(state.children[key])
+    if (topLevel) {
+      const { sessionId, runId, workspaceId, transcriptLink, error } = records[key]
+      return { topLevel, sessionId, runId, workspaceId, transcriptLink, error: error || null }
+    }
+    const result = describe(records[key])
     if (returnMode !== 'results') delete result.finalResponse
     return result
   }) })
   for (const request of requests) {
-    const prior = state.children[request.key]
+    if (topLevel ? state.children[request.key] : state.topLevelSpawns?.[request.key]) fail('retryKey was already used with a different topLevel setting')
+    const prior = records[request.key]
     if (!prior) {
       if (previous) fail('Saved spawn batch is missing a member')
       continue
@@ -355,7 +371,7 @@ const spawn = (context, args) => withLock(context.sessionId, context.runId, (fil
   }
   if (previous) {
     for (const key of keys) {
-      const child = state.children[key]
+      const child = records[key]
       if (!child.runId && !child.error && !child.cancelRequestedAt) {
         child.error = 'Spawn was interrupted before launch; this retry key remains reserved. Use a new key for a new attempt.'
       }
@@ -367,9 +383,12 @@ const spawn = (context, args) => withLock(context.sessionId, context.runId, (fil
     if (!child.runId && !child.error && !child.cancelRequestedAt) child.error = 'Spawn was interrupted before launch; retry with a new key.'
   }
   writeJson(file, state)
-  const active = statesFor(context.sessionId).flatMap(({ state: item }) => Object.values(item.children || {}))
+  const history = statesFor(context.sessionId)
+  const active = history.flatMap(({ state: item }) => Object.values(item.children || {}))
     .filter(child => !describe(child).done || childHasWork(child)).length
-  if (active + requests.length > 4) fail('Child limit reached: the entire batch must fit within four active children per parent session')
+  const independent = history.flatMap(({ state: item }) => Object.values(item.topLevelSpawns || {}))
+    .filter(receipt => receipt.runId && !receipt.error && store.loadRun(receipt.sessionId, receipt.runId, config.writeDir)?.status === 'running').length
+  if (active + independent + requests.length > 4) fail('Spawn limit reached. The entire batch must fit within four active agents per session.')
   const parent = store.loadSession(context.sessionId, config.writeDir)
   assertSpawnDepth(parent)
   // Validate every member before reserving any keys or starting any workers.
@@ -378,12 +397,11 @@ const spawn = (context, args) => withLock(context.sessionId, context.runId, (fil
     return { ...request, target: targetFor(parent, state, request.args) }
   })
   const createdAt = Date.now()
-  state.spawnBatches ||= {}
-  state.spawnBatches[batchId] = { id: batchId, childKeys: keys, returnMode, createdAt }
+  batches[batchId] = { id: batchId, childKeys: keys, returnMode, createdAt }
   for (const request of prepared) {
-    state.children[request.key] = { childKind: 'delegation', requestHash: request.requestHash, task: request.args.task,
-      dontReturn: request.dontReturn, returnMode, spawnBatchId: batchId, parentSessionId: parent.id, parentRunId: context.runId,
-      resultId: `${context.runId}:${request.key}`, createdAt,
+    const reservation = { requestHash: request.requestHash, dontReturn: request.dontReturn, returnMode, spawnBatchId: batchId, createdAt }
+    records[request.key] = topLevel ? reservation : { ...reservation, childKind: 'delegation', task: request.args.task,
+      parentSessionId: parent.id, parentRunId: context.runId, resultId: `${context.runId}:${request.key}`,
       ...(returnMode === 'silent' || (returnMode === 'results' && request.dontReturn)
         ? { delivery: { status: 'suppressed', suppressedAt: createdAt } } : {}),
     }
@@ -391,22 +409,26 @@ const spawn = (context, args) => withLock(context.sessionId, context.runId, (fil
   // Commit immutable membership and every reservation together before launch.
   writeJson(file, state)
   for (const { key, args: agent, target } of prepared) {
-    const child = state.children[key]
+    const child = records[key]
     try {
       const workspaceId = parent.workspaceId || require('../store/workspaceStore').findWorkspaceByCwd(parent.cwd, config.writeDir)?.id
       const session = store.createSession({ workspaceId, ...target }, config.writeDir)
       child.sessionId = session.id
+      if (topLevel) Object.assign(child, { workspaceId, transcriptLink: transcriptLink(session) })
       writeJson(file, state)
-      store.updateSession(session.id, { mode: target.mode, parentSessionId: parent.id, parentRunId: context.runId,
+      const ownership = topLevel ? {} : { parentSessionId: parent.id, parentRunId: context.runId,
         ...(internalReadOnly.isReadOnly(parent) ? { internalReadOnly: true } : {}),
-        rootSessionId: parent.rootSessionId || parent.id, childKind: 'delegation', delegationMode: target.mode }, config.writeDir)
-      if (store.loadSession(parent.id, config.writeDir)?.archived) {
+        rootSessionId: parent.rootSessionId || parent.id, childKind: 'delegation', delegationMode: target.mode }
+      store.updateSession(session.id, { ...ownership, mode: target.mode,
+        ...(topLevel || parent.spawnDepth !== undefined ? { spawnDepth: spawnDepth(parent) + 1 } : {}),
+      }, config.writeDir)
+      if (!topLevel && store.loadSession(parent.id, config.writeDir)?.archived) {
         store.updateSession(session.id, { archived: true }, config.writeDir)
       }
       assertSpawnDepth(store.loadSession(parent.id, config.writeDir))
       require('./Harness').spawnRun(session.id, target.mode === 'plan' ? 'plan' : 'run', {
         mode: target.mode, prompt: agent.task, autoName: true,
-        promptProvenance: require('../prompt/provenance').agentPrompt(agent.task, 'Task from parent agent'),
+        promptProvenance: require('../prompt/provenance').agentPrompt(agent.task, topLevel ? 'Independent agent task' : 'Task from parent agent'),
         onPrepared: (run) => {
           child.runId = run.id
           writeJson(file, state)
@@ -720,7 +742,9 @@ const recoverSweep = async () => {
     else recoverIdleOwner(session)
     await recoveryCheckpoint()
   }
-  await seedPending(recoveryCheckpoint)
+  // Continue bounded historical slices without waiting for a later sweep.
+  // Each checkpoint gives current completion events priority.
+  while (!seeded) await seedPending(recoveryCheckpoint)
 }
 const drainRecovery = async () => {
   try {
