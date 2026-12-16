@@ -1,8 +1,13 @@
-import type { CoreMode, ModeSurface, ModelSettingDefinition, ModelSettingValue, PhasePipeline, PluginDefinition, PluginManifest, PluginMode, PromptDocument, PromptOverlay, PromptProvenance, RunOptions, SavedModeDescriptor } from './types'
+import type { CoreMode, GitEvent, GitHandlers, ModeSurface, ModelSettingDefinition, ModelSettingValue, PhasePipeline, PluginDefinition, PluginManifest, PluginMode, PromptDocument, PromptOverlay, PromptProvenance, RunOptions, SavedModeDescriptor } from './types'
 
 export const SDK_VERSION = 1 as const
 export const CORE_MODES: readonly CoreMode[] = ['agent', 'ask', 'plan']
 export const MODE_SURFACES: readonly ModeSurface[] = ['session', 'kanban-epic', 'panel']
+export const GIT_EVENTS: readonly GitEvent[] = [
+  'pre-add', 'post-add', 'pre-commit', 'post-commit', 'pre-push', 'post-push',
+  'pre-pull', 'post-pull', 'pre-merge', 'post-merge', 'pre-rebase', 'post-rebase',
+  'post-rewrite', 'pre-checkout', 'post-checkout', 'pre-branch', 'post-branch',
+]
 export const BOOLEAN_MODE_FIELDS = ['terse', 'delegationEligible', 'promptOptional', 'newSession', 'autoName', 'snapshot', 'savePlan', 'steerable'] as const
 const ID = /^[a-z0-9][a-z0-9-]*$/
 const UNSAFE_KEYS = new Set(['__proto__', 'prototype', 'constructor'])
@@ -204,9 +209,18 @@ export const validateMode = (value: unknown): PluginMode => {
   if (input.pipeline && input.launch) throw validationError(`${input.id}: pipeline and launch cannot be combined`)
   return value as PluginMode
 }
+export const validateGitHandlers = (value: unknown): GitHandlers => {
+  const handlers = record(value, 'plugin.git')
+  for (const [event, handler] of Object.entries(handlers)) {
+    if (!GIT_EVENTS.includes(event as GitEvent)) throw validationError(`unknown Git event: ${event}`)
+    if (typeof handler !== 'function') throw validationError(`plugin.git.${event} must be a callback`)
+  }
+  return value as GitHandlers
+}
 export const validatePlugin = (value: unknown): PluginDefinition => {
   const input = record(value, 'plugin')
   if (input.manifest !== undefined) validateManifest(input.manifest)
+  if (input.git !== undefined) validateGitHandlers(input.git)
   if (input.modelSettings !== undefined) {
     validateModelSettings(input.modelSettings)
     if (!input.manifest) throw validationError('plugin.modelSettings requires a manifest')

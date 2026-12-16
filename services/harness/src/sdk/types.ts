@@ -307,8 +307,46 @@ export interface PromptOverlay {
   // Called for both draft previews and sends; preserve the document's provenance.
   rewritePrompt?: (prompt: PromptDocument, context: PromptContext) => MaybePromise<PromptDocument>
 }
+export interface GitState {
+  branch: string | null
+  oid: string | null
+  upstream: string | null
+}
+export interface GitInputs {
+  add: { paths: string[] }
+  commit: { message: string, amend: boolean }
+  push: { branch: string | null, upstream: string | null, force: boolean, publish: boolean }
+  pull: { strategy: 'ff-only' | 'merge' | 'rebase', branch: string | null, upstream: string | null }
+  merge: { branch: string }
+  checkout: { branch: string, create: boolean, startPoint: string | null, prBranch: boolean }
+}
+export type GitOperation = keyof GitInputs
+export type GitEvent = `${'pre' | 'post'}-${GitOperation | 'branch' | 'rebase'}` | 'post-rewrite'
+// Nested events keep the input of the operation that triggered them.
+type GitOperationFor<E extends GitEvent> =
+  E extends `${string}-branch` ? 'checkout' :
+  E extends `${string}-rebase` | 'post-rewrite' ? 'pull' :
+  E extends `${string}-merge` ? 'merge' | 'pull' :
+  E extends `${string}-${infer O extends GitOperation}` ? O : never
+export type GitContext<E extends GitEvent = GitEvent> = E extends GitEvent ? {
+  [O in GitOperationFor<E>]: {
+    event: E
+    workspace: Workspace | null
+    root: string
+    operation: O
+    input: GitInputs[O]
+    before: GitState
+    after?: GitState
+    output?: string
+  }
+}[GitOperationFor<E>] : never
+export type GitResponse = void | JsonValue | { message: string } | { reject: string }
+export type GitHandler<E extends GitEvent = GitEvent> =
+  (ctx: GitContext<E>, api: HarnessApi | null) => MaybePromise<GitResponse>
+export type GitHandlers = { [E in GitEvent]?: GitHandler<E> }
 export interface PluginDefinition {
   manifest?: PluginManifest
+  git?: GitHandlers
   modelSettings?: ModelSettingDefinition[]
   mcpServices?: McpServiceDefinition[]
   getModes?: (api: HarnessApi) => PluginMode[]

@@ -2,7 +2,7 @@ const fs = require('fs')
 const path = require('path')
 const { execFile } = require('child_process')
 const { resolveRoot } = require('./workspaceRoot')
-const { createLifecycle } = require('./gitLifecycle')
+const { withLifecycle } = require('./gitLifecycle')
 
 const MAX_BUFFER = 64 * 1024 * 1024
 const MAX_DIFF_BYTES = 2 * 1024 * 1024
@@ -156,28 +156,31 @@ const readHead = async (top) => {
 // Git starts, and post-actions run from the inner operation out.
 const mutate = async ({ workspace, top, args, input, operations, before, network = false, statusOnly = false }) => {
   const head = before || await readHead(top)
-  const lifecycle = await createLifecycle({ workspace, root: top, operation: operations[0], input, before: head })
-  for (const operation of operations) await lifecycle.pre(`pre-${operation}`)
+  const context = { workspace: workspace || null, root: top, operation: operations[0], input, before: head }
+  return withLifecycle(context, async ({ pre, post, has }) => {
+    for (const operation of operations) await pre(`pre-${operation}`)
 
-  const { stdout, stderr } = await run(top, args, network ? { timeout: NETWORK_TIMEOUT } : {})
-  const output = (network ? [stdout, stderr].join('\n') : stdout).trim()
-  const after = await readHead(top)
-  const result = { after, output }
-  for (const operation of [...operations].reverse()) {
-    if (operation === 'checkout' && head.branch === after.branch) continue
-    await lifecycle.post(`post-${operation}`, result)
-    if (operation === 'rebase' && head.oid && after.oid && head.oid !== after.oid) {
+    const { stdout, stderr } = await run(top, args, network ? { timeout: NETWORK_TIMEOUT } : {})
+    const output = (network ? [stdout, stderr].join('\n') : stdout).trim()
+    const rewrite = operations.includes('rebase') && has('post-rewrite')
+    if (rewrite || operations.some((operation) => has(`post-${operation}`))) {
+      const after = await readHead(top)
+      const result = { after, output }
       // pull --rebase can fast-forward without rewriting any local commits.
-      const fastForward = await tryRun(top, ['merge-base', '--is-ancestor', head.oid, after.oid])
-      if (!fastForward) await lifecycle.post('post-rewrite', result)
+      if (rewrite && head.oid && after.oid && head.oid !== after.oid) {
+        const fastForward = await tryRun(top, ['merge-base', '--is-ancestor', head.oid, after.oid])
+        if (!fastForward) await post('post-rewrite', result)
+      }
+      for (const operation of [...operations].reverse()) {
+        if (operation === 'checkout' && head.branch === after.branch) continue
+        await post(`post-${operation}`, result)
+      }
     }
-  }
 
-  // Include file changes made by post-actions in the UI refresh.
-  const current = await repoStatus(top)
-  const response = statusOnly ? current : { output, status: current }
-  if (lifecycle.responses.length) response.lifecycle = lifecycle.responses
-  return response
+    // Include file changes made by post-actions in the UI refresh.
+    const current = await repoStatus(top)
+    return statusOnly ? current : { output, status: current }
+  })
 }
 
 const BRANCH_FORMAT = ['%(refname)', '%(refname:short)', '%(objectname:short)', '%(upstream:short)', '%(HEAD)', '%(committerdate:unix)', '%(contents:subject)'].join('%00')
