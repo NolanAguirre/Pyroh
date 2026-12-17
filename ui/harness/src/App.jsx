@@ -86,7 +86,7 @@ const App = () => {
 }
 
 const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, term }) => {
-  const { view, file } = selectionFromUrl(url)
+  const { view, file, councilId } = selectionFromUrl(url)
   const api = useWorkspaceApi()
   const workspaceScope = useWorkspaceId()
   const harnessPlugin = useMemo(() => createHarnessPlugin({
@@ -108,7 +108,7 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
     return host
   })
   const mobile = useMediaQuery(MOBILE_QUERY)
-  const [mobilePane, setMobilePane] = useState(() => (activeId ? MOBILE_CHAT : MOBILE_SESSIONS))
+  const [mobilePane, setMobilePane] = useState(() => (activeId || councilId ? MOBILE_CHAT : MOBILE_SESSIONS))
   const showChat = () => setMobilePane(MOBILE_CHAT)
   const providers = useProviders(workspaceScope)
   const [jobsCollapsed, setJobsCollapsed] = useState(false)
@@ -132,12 +132,12 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
 
   useEffect(() => { setKanbanOpen(false) }, [activeWorkspaceId, url.href])
 
-  const go = useCallback((workspaceId, sessionId, { replace = false, view: nextView, file: nextFile, term: nextTerm, sidebar: nextSidebar } = {}) => {
+  const go = useCallback((workspaceId, sessionId, { replace = false, view: nextView, file: nextFile, term: nextTerm, sidebar: nextSidebar, councilId: nextCouncil } = {}) => {
     const workspaceChanged = workspaceId !== activeWorkspaceId
     if ((workspaceChanged || (nextView !== undefined && nextView !== view)) && editorNavigationGuard.current && !editorNavigationGuard.current()) return false
     const fileParam = nextFile === undefined && workspaceChanged ? null : nextFile
     const termParam = nextTerm === undefined && workspaceChanged ? null : nextTerm
-    const next = urlWithSelection(new URL(window.location.href), workspaceId, sessionId, nextView, fileParam, termParam)
+    const next = urlWithSelection(new URL(window.location.href), workspaceId, sessionId, nextView, fileParam, termParam, workspaceChanged ? null : nextCouncil)
     if (nextSidebar === true) next.searchParams.set('sidebar', '1')
     else if (nextSidebar === false || (nextView !== undefined && nextView !== view)) next.searchParams.delete('sidebar')
     navigate(next.href, { replace })
@@ -360,7 +360,11 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
       pinBusy={pinBusy}
       pinError={pinError}
       providers={providers}
-      activeId={activeId}
+      activeId={councilId ? null : activeId}
+      activeCouncilId={councilId}
+      onOpenCouncil={(id) => {
+        if (go(activeWorkspaceId, activeId, { view: null, councilId: id })) showChat()
+      }}
       onSelectWorkspace={onSelectWorkspace}
       onSelect={(id) => openSession(activeWorkspaceId, id)}
       onRename={renameSession}
@@ -461,7 +465,7 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
       devId="hr3v8p2"
       jobs={runningJobs}
       workspaces={workspaces}
-      activeId={activeId}
+      activeId={councilId ? null : activeId}
       onSelect={onSelectJob}
       collapsed={mobile ? false : jobsCollapsed}
       onCollapsedChange={setJobsCollapsed}

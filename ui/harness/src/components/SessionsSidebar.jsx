@@ -57,6 +57,34 @@ const useStoredIds = (key) => {
 
 const groupLabels = { vision: 'Vision', council: 'Council', epic: 'Implementing Epic' }
 
+const GroupHeading = ({ fold, kind, id, title, count, activeCouncilId, onOpenCouncil }) => {
+  const heading = (
+    <span className="sidebar__group-heading" title={`${groupLabels[kind]} ${title} (${id})`}>
+      <span>{groupLabels[kind]}</span>
+      <span className="sidebar__group-title">{title}</span>
+      <Badge size="small" variant="neutral">{count}</Badge>
+    </span>
+  )
+  if (kind !== 'council') return <FoldTrigger fold={fold}>{heading}</FoldTrigger>
+
+  return (
+    <>
+      <button
+        type="button"
+        className="sidebar__council-link"
+        aria-current={activeCouncilId === id ? 'page' : undefined}
+        aria-label={`View cycles and votes for Council ${title}`}
+        onClick={() => onOpenCouncil(id)}
+      >
+        {heading}
+      </button>
+      <FoldTrigger fold={fold}>
+        <span className="sidebar__fold-label">{`Sessions for Council ${title}`}</span>
+      </FoldTrigger>
+    </>
+  )
+}
+
 const GroupActions = ({ kind, id, title, archiveIds, archiveBusy, onArchiveSessions }) => {
   const count = archiveIds.length
   const label = count
@@ -89,6 +117,8 @@ const SessionsSidebar = ({
   searchQuery = '',
   onSearchQueryChange,
   activeId,
+  activeCouncilId,
+  onOpenCouncil,
   onSelectWorkspace,
   onSelect,
   onRename,
@@ -180,13 +210,14 @@ const SessionsSidebar = ({
       const row = (
         <div className={`sidebar__session-group sidebar__session-group--${kind}${parentId ? ' sidebar__child-session' : ''}`}>
           <FoldDisplay isOpen={!collapsed} toggle={() => toggleGroup(collapseId)}>
-            <FoldTrigger>
-              <span className="sidebar__group-heading" title={`${groupLabels[kind]} ${title} (${id})`}>
-                <span>{groupLabels[kind]}</span>
-                <span className="sidebar__group-title">{title}</span>
-                <Badge size="small" variant="neutral">{count}</Badge>
-              </span>
-            </FoldTrigger>
+            <GroupHeading
+              kind={kind}
+              id={id}
+              title={title}
+              count={count}
+              activeCouncilId={activeCouncilId}
+              onOpenCouncil={onOpenCouncil}
+            />
             <GroupActions
               kind={kind}
               id={id}

@@ -430,7 +430,8 @@
   grid-template-columns: minmax(0, 1fr) auto;
 }
 
-.sidebar__session-group > .fold > .fold__trigger {
+.sidebar__session-group > .fold > .fold__trigger,
+.sidebar__council-link {
   padding: 0.5rem 0.625rem;
   border-radius: 0.5rem 0 0 0.5rem;
   background: var(--bg-elev-2);
@@ -438,13 +439,49 @@
   font-size: 0.8125rem;
 }
 
-.sidebar__session-group > .fold > .fold__trigger:hover {
+.sidebar__session-group > .fold > .fold__trigger:hover,
+.sidebar__council-link:hover {
   background: var(--bg);
 }
 
-.sidebar__session-group > .fold > .fold__trigger:focus-visible {
+.sidebar__session-group > .fold > .fold__trigger:focus-visible,
+.sidebar__council-link:focus-visible {
   outline: 0.125rem solid #22c55e;
   outline-offset: -0.125rem;
+}
+
+.sidebar__session-group--council > .fold {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
+.sidebar__council-link {
+  border: 0;
+  min-width: 0;
+  padding-right: 0;
+  cursor: pointer;
+  font-weight: 500;
+}
+
+.sidebar__council-link[aria-current] {
+  box-shadow: inset 0.1875rem 0 currentColor;
+  background: var(--bg);
+}
+
+.sidebar__session-group--council > .fold > .fold__trigger {
+  padding: 0.5rem;
+  border-radius: 0;
+}
+
+.sidebar__session-group--council .fold__trigger-icon {
+  margin-left: 0;
+}
+
+.sidebar__fold-label {
+  position: absolute;
+  width: 0.0625rem;
+  height: 0.0625rem;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 .sidebar__group-heading {
