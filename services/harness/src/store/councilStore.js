@@ -3,6 +3,7 @@ const path = require('path')
 const config = require('../config')
 const { readJson, writeJson, ensureDir } = require('./jsonFile')
 const fileLock = require('./fileLock')
+const { createRunAdapter } = require('./groups/adapter')
 const settings = require('../council/config')
 
 const root = () => path.join(config.writeDir, 'council')
@@ -15,7 +16,9 @@ const validId = (id) => {
 }
 const runFile = (id) => path.join(runDir(), `${validId(id)}.json`)
 const read = (id) => readJson(runFile(id), null)
-const write = (run) => writeJson(runFile(run.id), { ...run, updatedAt: Date.now() })
+const prepare = run => ({ ...run, updatedAt: Date.now() })
+const write = (run) => writeJson(runFile(run.id), prepare(run))
+const forWorkspace = createRunAdapter({ type: 'council', writeDir: config.writeDir, legacyDir: runDir, legacyFile: runFile, prepare })
 const withLock = (id, action) => {
   ensureDir(runDir())
   let lock
@@ -52,4 +55,4 @@ const publicRun = (run) => {
   return result
 }
 
-module.exports = { runDir, runFile, stopFile, validId, read, write, withLock, listIds, readConfig, saveConfig, requestStop, stopRequested, canonical, publicRun }
+module.exports = { forWorkspace, runDir, runFile, stopFile, validId, read, write, withLock, listIds, readConfig, saveConfig, requestStop, stopRequested, canonical, publicRun }

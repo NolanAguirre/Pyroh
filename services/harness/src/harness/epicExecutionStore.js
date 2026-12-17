@@ -3,6 +3,7 @@ const path = require('node:path')
 const config = require('../config')
 const fileLock = require('../store/fileLock')
 const { readJson, writeJson } = require('../store/jsonFile')
+const { createRunAdapter } = require('../store/groups/adapter')
 const { UUID } = require('./epicPlan')
 
 const directory = () => path.join(config.writeDir, 'epic-executions')
@@ -50,7 +51,13 @@ const fileFor = id => {
   return path.join(directory(), `${id}.json`)
 }
 const get = id => readJson(fileFor(id))
-const save = state => writeJson(fileFor(state.id), { ...state, updatedAt: Date.now() })
+const prepare = state => ({ ...state, updatedAt: Date.now() })
+const save = state => writeJson(fileFor(state.id), prepare(state))
+const scoped = createRunAdapter({ type: 'epic', writeDir: config.writeDir, legacyDir: directory, legacyFile: fileFor, prepare })
+const forWorkspace = workspaceId => {
+  const adapter = scoped(workspaceId)
+  return { ...adapter, get: adapter.read, save: adapter.write }
+}
 const list = () => {
   try {
     return fs.readdirSync(directory()).filter(name => UUID.test(name.slice(0, -5)) && name.endsWith('.json'))
@@ -74,4 +81,4 @@ const withLock = async callback => {
   finally { lock.release() }
 }
 
-module.exports = { get, save, list, withLock, startPreparation, preparations, finishPreparation }
+module.exports = { forWorkspace, get, save, list, withLock, startPreparation, preparations, finishPreparation }

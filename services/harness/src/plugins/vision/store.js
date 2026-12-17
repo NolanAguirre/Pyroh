@@ -2,6 +2,7 @@ const fs = require('fs')
 const path = require('path')
 const { readJson, writeJson, ensureDir } = require('../../store/jsonFile')
 const fileLock = require('../../store/fileLock')
+const { createRunAdapter } = require('../../store/groups/adapter')
 
 // Run records for the recursive Vision mode. The documents themselves belong
 // to visionStore and are only reached through the Vision MCP or its store.
@@ -15,6 +16,7 @@ const createVisionModeStore = (writeDir) => {
     return id.toLowerCase()
   }
   const runFile = (id) => path.join(runDir(), `${validId(id)}.json`)
+  const forWorkspace = createRunAdapter({ type: 'vision', writeDir, legacyDir: runDir, legacyFile: runFile })
   const stopFile = (id) => path.join(runDir(), `${validId(id)}.stop`)
   const read = (id) => readJson(runFile(id), null)
   const write = (run) => writeJson(runFile(run.id), run)
@@ -49,7 +51,7 @@ const createVisionModeStore = (writeDir) => {
     return result
   }
 
-  return { runDir, runFile, stopFile, fail, validId, read, write, withLock, withWorkspaceLock, listIds, requestStop, stopRequested, clearStop, publicRun }
+  return { forWorkspace, runDir, runFile, stopFile, fail, validId, read, write, withLock, withWorkspaceLock, listIds, requestStop, stopRequested, clearStop, publicRun }
 }
 
 module.exports = createVisionModeStore
