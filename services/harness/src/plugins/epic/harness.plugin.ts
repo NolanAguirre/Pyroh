@@ -45,6 +45,7 @@ export default definePlugin({
     sendLabel: 'Prepare epic',
     placeholder: 'Epic card title or ID, plus any pause points or limits…',
     surfaces: ['kanban-epic'],
+    analytics: { version: 1, report: context => require('./report')(context) },
     instructions: (ctx, api) => {
       const id = /^Epic card ([0-9a-f-]+):/i.exec(ctx.prompt)?.[1]
       const history = id && uuid.test(id) ? api.epics.continuation(id.toLowerCase()) : null
