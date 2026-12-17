@@ -24,9 +24,11 @@
       const button = document.getElementById('record')
       const parentWindow = window.opener
       document.getElementById('cancel').onclick = () => window.close()
-      if (window.top !== window || !parentWindow || location.hostname !== 'localhost' || !window.isSecureContext ||
-          !destination.startsWith('http://') || new URL(destination).origin !== destination ||
-          new URL(destination).port !== location.port) {
+      const source = URL.canParse(destination) && new URL(destination)
+      const sameHost = location.protocol === 'https:' && source.hostname === location.hostname
+      const local = location.protocol === 'http:' && location.hostname === 'localhost' && source.port === location.port
+      if (window.top !== window || !parentWindow || !window.isSecureContext ||
+          source.protocol !== 'http:' || source.origin !== destination || !(sameHost || local)) {
         status.textContent = 'Open this recorder from Harness or Chat.'
         throw new Error('Invalid recorder context')
       }
@@ -57,7 +59,7 @@
         connecting = true
         try {
           const response = await fetch('/harness/api/voice/recorder', {
-            method: 'POST', headers: { 'X-Recorder-Ticket': ticket },
+            method: 'POST', headers: { 'X-Recorder-Ticket': ticket }, redirect: 'error',
           })
           if (!response.ok || (await response.json()).destination !== destination) throw new Error()
         } catch {
@@ -70,7 +72,7 @@
           stream = await navigator.mediaDevices.getUserMedia({ audio: true })
           if (closed) return release()
           const mimeType = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find(type => MediaRecorder.isTypeSupported(type))
-          if (!mimeType) return fail('This browser cannot record WebM or MP4. Choose a recording instead.')
+          if (!mimeType) return fail('This browser cannot record WebM or MP4. Try another browser.')
           recorder = new MediaRecorder(stream, { mimeType, audioBitsPerSecond: 128000 })
           const parts = []
           let bytes = 0
@@ -92,7 +94,7 @@
           status.textContent = 'Recording…'
           send('mic-started')
         } catch (error) {
-          fail(error.name === 'NotAllowedError' ? 'Allow microphone access for localhost and try again.' : 'Could not start the local microphone.')
+          fail(error.name === 'NotAllowedError' ? `Allow microphone access for ${location.host} and try again.` : 'Could not start the microphone.')
         }
       }
       window.addEventListener('pagehide', () => {

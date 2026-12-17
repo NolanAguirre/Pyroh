@@ -60,3 +60,4 @@ tmp/
 *.njsproj
 *.sln
 *.sw?
+.start

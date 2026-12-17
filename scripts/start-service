@@ -1,0 +1,18 @@
+#!/bin/sh
+set -e
+##<help>
+## Usage: sh ../../scripts/start-service command [args...]
+## From the service directory, record the UTC launch time and run in the foreground.
+##</help>
+
+if [ "$#" -eq 0 ] || ! command -v "$1" >/dev/null 2>&1; then
+    echo "start-service: missing command: ${1:-}" >&2
+    exit 127
+fi
+
+pending=$(mktemp ./.start.XXXXXX)
+trap 'rm -f "$pending"' 0
+trap 'exit 1' HUP INT TERM
+date -u '+%Y-%m-%dT%H:%M:%SZ' > "$pending"
+mv -fT "$pending" .start
+exec "$@"

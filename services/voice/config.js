@@ -1,5 +1,6 @@
 const HOST = process.env.HOST
 const PORT = process.env.PORT
+const HTTPS_PORT = process.env.HTTPS_PORT
 const VOICE_ENABLED = process.env.VOICE_ENABLED
 const OPENAI_API_KEY = process.env.OPENAI_API_KEY
 const VOICE_TRANSCRIPTION_MODEL = process.env.VOICE_TRANSCRIPTION_MODEL
@@ -21,6 +22,11 @@ const VOICE_REWRITE_URL = process.env.VOICE_REWRITE_URL
 const port = Number(PORT)
 if (!Number.isSafeInteger(port) || port < 1 || port > 65535) {
   throw new Error('PORT must be an integer between 1 and 65535')
+}
+
+const recorderPort = HTTPS_PORT ? Number(HTTPS_PORT) : undefined
+if (recorderPort !== undefined && (!Number.isSafeInteger(recorderPort) || recorderPort < 1 || recorderPort > 65535)) {
+  throw new Error('HTTPS_PORT must be an integer between 1 and 65535')
 }
 
 const kokoroUrl = new URL((KOKORO_URL || '').trim() || 'http://localhost:6017')
@@ -56,6 +62,7 @@ if (!['http:', 'https:'].includes(rewriteUrl.protocol) || rewriteUrl.username ||
 module.exports = {
   host: HOST || 'localhost',
   port,
+  recorderPort,
   speechAvailable: VOICE_ENABLED === 'true' && Boolean((OPENAI_API_KEY || '').trim()),
   openaiApiKey: (OPENAI_API_KEY || '').trim(),
   transcriptionModel: (VOICE_TRANSCRIPTION_MODEL || '').trim() || 'gpt-transcribe',

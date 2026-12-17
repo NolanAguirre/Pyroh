@@ -7,6 +7,7 @@ const voiceConfig = (req, res) => {
   return res.json({
     speechAvailable: config.speechAvailable,
     localRecorder: localRecorder(req),
+    recorderPort: config.recorderPort,
     ttsAvailable: providers.some(provider => provider.id === defaultProvider && provider.available),
     wavenetAvailable: config.wavenetAvailable,
     providers: providers.map(({ id, available }) => ({ id, available })),

@@ -1,13 +1,19 @@
 import { base } from './serviceRoutes'
 
-const openLocalRecorder = ({ onStart, onAudio, onError, onCancel }) => {
+const openLocalRecorder = ({ config, onStart, onAudio, onError, onCancel }) => {
   const recorderUrl = new URL(`${base}/microphone.html`, window.location.href)
-  recorderUrl.hostname = 'localhost'
+  if (config.localRecorder === true) {
+    // Only the server can tell whether localhost on this device is Harness.
+    recorderUrl.hostname = 'localhost'
+  } else {
+    recorderUrl.protocol = 'https:'
+    recorderUrl.port = config.recorderPort || (window.location.port ? '6443' : '443')
+  }
   recorderUrl.hash = window.location.origin
   const { origin } = recorderUrl
   const popup = window.open(recorderUrl.href, '_blank', 'popup,width=460,height=340')
   if (!popup) {
-    onError('Allow pop-ups for this site or choose a recording.')
+    onError('Allow pop-ups for this site and press Record again.')
     return null
   }
 
@@ -26,13 +32,13 @@ const openLocalRecorder = ({ onStart, onAudio, onError, onCancel }) => {
   const connect = async () => {
     try {
       const response = await fetch(`${base}/api/voice/recorder`, {
-        method: 'POST', headers: { 'X-Recorder-Request': 'start' }, signal: controller.signal,
+        method: 'POST', headers: { 'X-Recorder-Request': 'start' }, signal: controller.signal, redirect: 'error',
       })
       if (!response.ok) throw new Error()
       const { ticket } = await response.json()
       if (!controller.signal.aborted) popup.postMessage({ type: 'mic-connect', ticket }, origin)
     } catch {
-      if (!controller.signal.aborted) fail('Could not connect to the local microphone. Try again.')
+      if (!controller.signal.aborted) fail('Could not connect to the voice service. Try again.')
     }
   }
   const receive = event => {
@@ -58,7 +64,7 @@ const openLocalRecorder = ({ onStart, onAudio, onError, onCancel }) => {
     }
   }
   window.addEventListener('message', receive)
-  let timeout = setTimeout(() => fail('Could not reach the local microphone. Try again or use a device recording.'), 8000)
+  let timeout = setTimeout(() => fail(`Could not reach the microphone at ${origin}. Check the connection and certificate trust.`), 15000)
   const watch = setInterval(() => {
     if (!popup.closed) return
     close()
@@ -66,7 +72,7 @@ const openLocalRecorder = ({ onStart, onAudio, onError, onCancel }) => {
   }, 500)
   const stop = () => {
     popup.postMessage({ type: 'mic-stop' }, origin)
-    timeout = setTimeout(() => fail('The local recorder did not finish. Try again.'), 10000)
+    timeout = setTimeout(() => fail('The recorder did not finish. Try again.'), 10000)
   }
   return { close, stop }
 }
