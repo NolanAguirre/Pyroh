@@ -34,6 +34,13 @@ const workspaceDir = (workspaceId, writeDir = config.writeDir) =>
 const workspaceFile = (workspaceId, writeDir = config.writeDir) =>
   path.join(workspaceDir(workspaceId, writeDir), 'workspace.json')
 
+const groupsDir = (workspaceId, writeDir = config.writeDir) => {
+  if (typeof workspaceId !== 'string' || !/^w_[A-Za-z0-9]{1,126}$/.test(workspaceId)) {
+    throw Object.assign(new Error('Invalid group workspace id'), { status: 400 })
+  }
+  return path.join(workspaceDir(workspaceId, writeDir), 'groups')
+}
+
 const sessionsDir = (workspaceId, writeDir = config.writeDir) =>
   path.join(workspaceDir(workspaceId, writeDir), 'sessions')
 
@@ -207,6 +214,7 @@ module.exports = {
   workspacesDir,
   workspaceDir,
   workspaceFile,
+  groupsDir,
   sessionsDir,
   legacySessionsDir,
   rememberSession,
