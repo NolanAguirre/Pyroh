@@ -94,6 +94,7 @@ const convertGroups = async (stopped = () => false) => {
       if (stopped()) break
       report.indexes.push(createGroupStore(workspaceId, writeDir).relationships.reconcile())
     }
+    if (!stopped()) report.sessions = await require('./sessionCleanup').cleanupSessions(writeDir, stopped)
   } finally { lock?.release() }
   return report
 }
@@ -105,13 +106,13 @@ const startConversion = () => {
   let timer
   const run = async () => {
     try {
-      const { converted, deferred, failed, indexes } = await convertGroups(() => stopped)
+      const { converted, deferred, failed, indexes, sessions } = await convertGroups(() => stopped)
       if (stopped) return
       const partial = indexes.filter(index => index.partial)
       if (converted.length || failed.length || deferred.length || partial.length) {
-        process.stderr.write(`Group conversion ${JSON.stringify({ converted: converted.length, deferred, failed, partial })}\n`)
+        process.stderr.write(`Group conversion ${JSON.stringify({ converted: converted.length, deferred, failed, partial, sessions })}\n`)
       }
-      if (deferred.length) timer = setTimeout(run, 60000).unref()
+      if (deferred.length || sessions?.busy) timer = setTimeout(run, 60000).unref()
     } catch (error) {
       process.stderr.write(`Group conversion failed: ${error.message}\n`)
     }

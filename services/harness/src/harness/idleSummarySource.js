@@ -11,11 +11,27 @@ const queuedMessageStore = require('../store/queuedMessageStore')
 const steerStore = require('../store/steerStore')
 const { readJson } = require('../store/jsonFile')
 
+const { createRelationshipIndex } = require('../store/groups/relationships')
+
+const independentSource = source => {
+  if (!source.workspaceId) return true
+  if (source.epicBlockerCouncil) return false
+  try {
+    const index = createRelationshipIndex(source.workspaceId)
+    return index.navigation(id => id === source.id, graph => {
+      const result = graph.parents({ type: 'session', id: source.id })
+      return !result.paths.some(([{ parent, entry }]) =>
+        (parent.type === 'council' && entry.role === 'member') ||
+        (parent.type === 'vision' && entry.role === 'summarizer'))
+    })
+  } catch { return false }
+}
+
 const eligible = source => Boolean(source && source.workspaceId !== workspaceStore.SYSTEM_WORKSPACE_ID &&
   !source.internalRole && !source.parentSessionId && !source.sourceSessionId &&
-  !source.parentRunId && !source.childKind && !source.councilRunId && source.visionModeRole !== 'summarizer' &&
+  !source.parentRunId && !source.childKind &&
   !(source.depth > 0) && !source.lineage?.length &&
-  (!source.rootSessionId || source.rootSessionId === source.id))
+  (!source.rootSessionId || source.rootSessionId === source.id) && independentSource(source))
 
 const runMetadata = sessionId => {
   const dir = paths.runsDir(sessionId, config.writeDir)

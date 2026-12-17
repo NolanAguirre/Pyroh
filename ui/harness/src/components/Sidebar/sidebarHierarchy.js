@@ -1,33 +1,26 @@
 const kinds = new Set(['vision', 'council', 'epic', 'session'])
 
-const pathFor = (session, epics, ids) => {
+const pathFor = (session, ids) => {
   const path = Array.isArray(session.sidebarPath) && session.sidebarPath.filter(entry =>
     kinds.has(entry?.kind) && typeof entry.id === 'string' && entry.id.trim()
     && !(entry.kind === 'session' && entry.id === session.id))
   if (path?.length) return path
 
-  const entries = []
-  const executionId = session.epicJob?.executionId
-  const source = executionId && epics.get(executionId)?.sourceSessionId
   const waste = session.mode === 'token-waste' && session.sourceSessionId
   const parent = session.childKind !== 'fork' && session.parentSessionId
-  const parentId = [source, waste, parent].find(id => id !== session.id && ids.has(id))
-  if (parentId) entries.push({ kind: 'session', id: parentId })
-  if (session.visionModeRunId) entries.push({ kind: 'vision', id: session.visionModeRunId })
-  if (executionId) entries.push({ kind: 'epic', id: executionId })
-  if (session.councilRunId) entries.push({ kind: 'council', id: session.councilRunId })
-  return entries
+  const id = [waste, parent].find(value => value !== session.id && ids.has(value))
+  return id ? [{ kind: 'session', id }] : []
 }
 
 const entryKey = entry => `${entry.kind}:${entry.id}`
 
 // Resolve sources before filtering so a hidden source can still supply its groups.
-export const sidebarHierarchy = (sessions, epics) => {
+export const sidebarHierarchy = sessions => {
   const byId = new Map(sessions.map(session => [session.id, session]))
   const links = new Map()
   const prefixes = new Map()
   for (const session of sessions) {
-    const path = pathFor(session, epics, byId)
+    const path = pathFor(session, byId)
     const groups = []
     let parentId = null
     for (const entry of path) {
@@ -78,6 +71,7 @@ export const sidebarHierarchy = (sessions, epics) => {
       const sessionRow = rows.get(session.id)
       let children = roots
       let scope = ''
+      let vision
       for (const entry of paths.get(session.id).ancestors) {
         if (entry.kind === 'session') {
           const row = rows.get(entry.id)
@@ -87,6 +81,7 @@ export const sidebarHierarchy = (sessions, epics) => {
           }
           continue
         }
+        if (entry.kind === 'vision') vision = entry
         const key = entryKey(entry)
         if (!groups.has(children)) groups.set(children, new Map())
         const siblings = groups.get(children)
@@ -97,6 +92,10 @@ export const sidebarHierarchy = (sessions, epics) => {
           children.push(group)
         }
         const group = siblings.get(key)
+        if (entry.kind === 'council' && vision) {
+          group.cycle ??= vision.cycle
+          group.attempt ??= vision.attempt
+        }
         group.title ||= entry.title
         if (sessionRow) group.count += 1
         if (!session.archived) group.archiveIds.push(session.id)
@@ -104,6 +103,20 @@ export const sidebarHierarchy = (sessions, epics) => {
         scope = `${group.collapseId}/`
       }
       if (sessionRow) children.push(sessionRow)
+    }
+    // Keep the existing newest-first order even when a member was created
+    // later during recovery. Leave unnumbered and standalone rows in place.
+    for (const siblings of groups.values()) {
+      for (const group of siblings.values()) {
+        if (group.kind !== 'vision') continue
+        const cycle = node => node.session?.sidebarPath?.find(entry =>
+          entry.kind === 'vision' && entry.id === group.id) || node
+        const numbered = group.children.filter(node => Number.isInteger(cycle(node).cycle))
+        numbered.sort((a, b) => cycle(b).cycle - cycle(a).cycle ||
+          (cycle(b).attempt || 1) - (cycle(a).attempt || 1))
+        let index = 0
+        group.children = group.children.map(node => Number.isInteger(cycle(node).cycle) ? numbered[index++] : node)
+      }
     }
     return roots
   }

@@ -16,12 +16,13 @@ const bound = (value, maximum) => {
 
 // Only a root session without runId selects all its turns. A session-only
 // hop in a path must never turn into permission to follow every other run.
-const adjacent = (db, reverse) => {
+const adjacent = (db, reverse, navigation = false) => {
   const from = reverse ? 'child' : 'parent'
   const to = reverse ? 'parent' : 'child'
   const prepare = exact => db.prepare(`
     SELECT * FROM edge AS e
     WHERE ${from}_type = ? AND ${from}_id = ? ${exact ? `AND ${from}_run = ?` : ''}
+      ${navigation ? '' : "AND key NOT LIKE 'legacy:%' AND key NOT LIKE 'review:%'"}
       AND NOT (${reverse && exact ? '0' : '1'} AND e.parent_type = 'session' AND e.child_run = '' AND EXISTS (
         SELECT 1 FROM edge AS t WHERE t.parent_type = 'session' AND t.parent_id = e.parent_id
           AND t.parent_run = e.parent_run AND t.child_type = 'session' AND t.child_id = e.child_id AND t.child_run != ''
@@ -35,7 +36,7 @@ const adjacent = (db, reverse) => {
     : exact.all(node.type, node.id, node.runId || '', limit)
 }
 
-const traverse = (workspaceId, db, sources, status, root, reverse, recursive, depth, limit) => {
+const traverse = (workspaceId, db, sources, status, root, reverse, recursive, depth, limit, neighbors = adjacent(db, reverse)) => {
   const result = { workspaceId, paths: [], warnings: [], partial: false }
   const warn = (code, target) => {
     result.partial = true
@@ -58,7 +59,6 @@ const traverse = (workspaceId, db, sources, status, root, reverse, recursive, de
     return available.get(key)
   }
   if (!exists(root)) return result
-  const neighbors = adjacent(db, reverse)
   const queue = [{ node: root, trail: [], seen: new Set([JSON.stringify(root)]) }]
   let remaining = limit
   for (const { node, trail, seen } of queue) {
@@ -83,6 +83,7 @@ const traverse = (workspaceId, db, sources, status, root, reverse, recursive, de
         continue
       }
       const edge = { parent, child, entry: JSON.parse(row.entry) }
+      if (sources.visible && !sources.visible(edge)) continue
       const path = [...trail, edge]
       result.paths.push(path)
       const present = exists(next)
@@ -109,6 +110,48 @@ const createRelationshipIndex = (workspaceId, writeDir = config.writeDir) => {
       return unavailable(workspaceId)
     }
   }
+  // The sidebar resolves one workspace page against a single snapshot.
+  // Visibility is checked at session level, so missing historic turn files
+  // cannot hide an otherwise readable session or require transcript reads.
+  const navigation = (contains, visit) => cache.read((db, _, status) => {
+    const groups = require('./index').createGroupStore(workspaceId, writeDir)
+    const legacy = require('./legacyNavigation').legacyNavigation(workspaceId, writeDir)
+    const records = new Map()
+    // A nested target (or a Council opened by ID) can be outstanding even
+    // when its parent has already converted. Probe only indexed legacy keys.
+    const hint = db.prepare(`
+      SELECT entry FROM edge WHERE parent_type = ? AND parent_id = ? AND parent_run = ''
+        AND key LIKE 'legacy:%' LIMIT 1
+    `)
+    const record = (node, legacyId) => {
+      const key = node.type + ':' + node.id
+      if (!records.has(key)) {
+        try {
+          const state = groups.group(node.type, node.id).read()
+          const pending = !state && (legacyId || JSON.parse(hint.get(node.type, node.id)?.entry || '{}').legacyId)
+          records.set(key, { state: pending ? legacy.read(node, pending) : state, published: Boolean(state) })
+        } catch { records.set(key, null) }
+      }
+      return records.get(key)
+    }
+    const exists = node => node.type === 'session' ? contains(node.id) : Boolean(record(node)?.state)
+    const visible = ({ parent, child, entry }) => {
+      if (entry.legacyId && record(parent, entry.legacyId)?.published) return false
+      return exists(parent) && exists(child)
+    }
+    const select = (reverse, recursive) => {
+      const neighbors = adjacent(db, reverse, true)
+      return target => traverse(workspaceId, db, { exists, visible }, status, identity(workspaceId, target),
+        reverse, recursive, MAX_DEPTH, MAX_EDGES, neighbors)
+    }
+    return visit({
+      ancestors: select(true, true),
+      parents: select(true, false),
+      members: select(false, false),
+      state: node => record(node)?.state,
+      contains,
+    })
+  })
   const reconcile = (force = false, sessions = []) => {
     try {
       const result = cache.reconcile(force, [...sessions].map(id => ({ node: { type: 'session', id } })))
@@ -118,6 +161,7 @@ const createRelationshipIndex = (workspaceId, writeDir = config.writeDir) => {
     }
   }
   return {
+    navigation,
     members: query(false, false),
     parents: query(true, false),
     ancestors: query(true, true),
@@ -152,10 +196,12 @@ const withRelationshipWrite = (workspaceId, writeDir, source, write) => {
 
 const lineage = record => {
   const started = record?.lifecycleEvents?.find?.(item => item?.type === 'started')?.event
-  if (!record?.parentSessionId && !record?.parentRunId && !started?.parentSessionId && !started?.parentRunId) return null
+  const reviews = record?.mode === 'epic' && Array.isArray(record.epicReviews)
+    ? record.epicReviews.map(review => review?.councilId).filter(Boolean) : []
+  if (!reviews.length && !record?.parentSessionId && !record?.parentRunId && !started?.parentSessionId && !started?.parentRunId) return null
   return JSON.stringify([record.id, record.parentSessionId, record.parentRunId, record.childKind,
     record.delegationDetached, Boolean(record.localCommand), record.inherited,
-    started?.parentSessionId, started?.parentRunId, started?.childKind])
+    started?.parentSessionId, started?.parentRunId, started?.childKind, reviews])
 }
 
 const writeLineage = (file, previous, record, writeDir = config.writeDir) => {

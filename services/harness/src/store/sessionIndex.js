@@ -170,13 +170,18 @@ const query = ({ workspaceId, includeArchived = false, active, statuses, provide
   return fields === 'list' ? sessions.map(listRow) : sessions
 }
 
-// Legacy council links may reference archived sessions outside the current page.
-const sidebarSources = (workspaceId, blocker) => {
-  const columns = blocker
-    ? "session_id AS id FROM main.session WHERE workspace_id = ? AND json_extract(data, '$.mode') = 'epic'"
-    : "DISTINCT json_extract(data, '$.visionModeRunId') AS id FROM main.session WHERE workspace_id = ? AND json_extract(data, '$.visionModeRunId') IS NOT NULL"
-  return open().prepare(`SELECT ${columns}`).all(workspaceId).map(row => row.id)
+// Include archived sessions outside the current page without widening scope.
+const contains = (workspaceId, id) => {
+  open()
+  data.statements.contains ??= data.db.prepare('SELECT 1 FROM main.session WHERE workspace_id = ? AND session_id = ?')
+  return Boolean(data.statements.contains.get(workspaceId, id))
 }
+
+const membershipCandidates = () => open().prepare(`
+  SELECT session_id AS id, workspace_id AS workspaceId FROM main.session
+  WHERE json_type(data, '$.councilRunId') IS NOT NULL OR json_type(data, '$.visionModeRunId') IS NOT NULL
+    OR json_type(data, '$.visionModeRole') IS NOT NULL OR json_type(data, '$.sidebarOrigin') IS NOT NULL
+`).all()
 
 // UNION (not UNION ALL) stops on parent cycles.
 const descendants = (sessionId) => {
@@ -340,7 +345,8 @@ const waitForInitialSeed = (ready) => {
 module.exports = {
   upsert,
   query,
-  sidebarSources,
+  contains,
+  membershipCandidates,
   descendants,
   reconcile,
   whenReady,

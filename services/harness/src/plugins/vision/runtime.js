@@ -195,7 +195,6 @@ const createVisionRuntime = (host, definition) => {
       save(run)
       api.storage.updateSession(session.id, {
         name: `Vision ${run.id.slice(0, 8)} cycle ${cycle.number} / ${label}`, mode: 'ask',
-        sidebarOrigin: { sessionId: run.sourceSessionId || null }, visionModeRunId: run.id, visionModeRole: 'summarizer',
       })
       const started = Harness.spawnRun(session.id, 'run', {
         mode: 'ask',
@@ -375,7 +374,6 @@ const createVisionRuntime = (host, definition) => {
         }
         host.api(run.workspaceId).storage.updateSession(implementation.sessionId, {
           name: `Vision ${run.id.slice(0, 8)} cycle ${cycle.number} / implementer`, mode: 'agent',
-          sidebarOrigin: { sessionId: run.sourceSessionId || null }, visionModeRunId: run.id, visionModeRole: 'implementer',
         })
         cycle.revisions.beforeImplementation = revisions(run.workspaceId)
         save(run)

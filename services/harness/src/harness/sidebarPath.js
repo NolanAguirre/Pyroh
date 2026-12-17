@@ -1,138 +1,173 @@
-const fs = require('node:fs/promises')
-const path = require('node:path')
-const config = require('../config')
-const paths = require('../store/paths')
 const sessionIndex = require('../store/sessionIndex')
-const { readJsonAsync } = require('../store/jsonFile')
+const { createRelationshipIndex } = require('../store/groups/relationships')
+const { SESSION, matches } = require('../store/groups/layout')
 
-// Share concurrent lookups and retain only stable links, never full runs.
-const cached = (load, retain = () => true) => {
-  const entries = new Map()
-  return (id, workspaceId) => {
-    const key = workspaceId ? `${workspaceId}:${id}` : id
-    if (!entries.has(key)) {
-      entries.set(key, load(id, workspaceId).then(value => {
-        if (!retain(value)) entries.delete(key)
-        return value
-      }).catch(() => {
-        entries.delete(key)
-        return null
-      }))
-    }
-    return entries.get(key)
-  }
-}
-
-const read = file => readJsonAsync(file).catch(() => null)
-const runIdPattern = /^[a-f0-9-]{36}$/i
-
-const epicOrigin = cached(async (id, workspaceId) => {
-  if (!runIdPattern.test(id)) return null
-  const execution = require('./epicExecutionStore').forWorkspace(workspaceId).get(id)
-  if (!execution) return null
-  return { workspaceId: execution.workspaceId, sessionId: execution.sourceSessionId, epicTitle: execution.snapshot?.epic?.title }
-})
-
-const visionLinks = cached(async (visionId, workspaceId) => {
-  const run = require('../store/visionModeStore').forWorkspace(workspaceId).read(visionId)
-  if (!Array.isArray(run?.cycles)) return null
-  const councils = new Set()
-  const summaries = new Map()
-  for (const cycle of run.cycles) {
-    const councilId = cycle?.council?.runId
-    if (!councilId) continue
-    councils.add(councilId)
-    if (!Array.isArray(cycle.summaries)) continue
-    for (const summary of cycle.summaries) {
-      if (summary?.sessionId && summary.memberId) {
-        summaries.set(summary.sessionId, { councilId, memberId: summary.memberId })
-      }
-    }
-  }
-  return { workspaceId: run.workspaceId, sessionId: run.sourceSessionId, councils, summaries, endedAt: run.endedAt }
-}, links => links?.endedAt)
-
-const councilMembers = cached(async (councilId, workspaceId) => {
-  const run = require('../store/councilStore').forWorkspace(workspaceId).read(councilId)
-  if (!Array.isArray(run?.members)) return null
-  const members = new Map()
-  for (const member of run.members) {
-    if (member?.id && member.sessionId) members.set(member.id, member.sessionId)
-  }
-  return { workspaceId: run.workspaceId, members, complete: members.size === run.members.length }
-}, links => links?.complete)
-
-const summarizerOrigin = async session => {
-  const visionId = session.visionModeRunId
-  if (!session.workspaceId || !runIdPattern.test(visionId)) return
-  const vision = await visionLinks(visionId, session.workspaceId)
-  if (vision?.workspaceId !== session.workspaceId) return
-  const summary = vision.summaries.get(session.id)
-  if (!summary || !runIdPattern.test(summary.councilId)) return
-  const council = await councilMembers(summary.councilId, session.workspaceId)
-  if (council?.workspaceId !== session.workspaceId) return
-  const memberSessionId = council.members.get(summary.memberId)
-  if (memberSessionId && memberSessionId !== session.id) {
-    return { sessionId: vision.sessionId, visionId, councilId: summary.councilId, memberSessionId }
-  }
-}
-
-const visionCouncils = cached(async workspaceId => {
-  const links = new Map()
-  for (const visionId of sessionIndex.sidebarSources(workspaceId, false)) {
-    if (!runIdPattern.test(visionId)) continue
-    const vision = await visionLinks(visionId, workspaceId)
-    if (vision?.workspaceId !== workspaceId) continue
-    for (const id of vision.councils) links.set(id, { visionId, sessionId: vision.sessionId })
-  }
-  return links
-})
-
-const blockerCouncils = cached(async workspaceId => {
-  const links = new Map()
-  for (const sessionId of sessionIndex.sidebarSources(workspaceId, true)) {
-    const dir = paths.runsDir(sessionId, config.writeDir)
-    const names = await fs.readdir(dir).catch(() => [])
-    for (const name of names) {
-      if (!name.endsWith('.json')) continue
-      const run = await read(path.join(dir, name))
-      if (!Array.isArray(run?.epicReviews)) continue
-      for (const review of run.epicReviews) {
-        if (review?.councilId) links.set(review.councilId, { sessionId })
-      }
-    }
-  }
-  return links
-})
-
-const originFor = async session => {
-  if (session.sidebarOrigin) return session.sidebarOrigin
-  if (session.epicJob?.executionId) {
-    const origin = await epicOrigin(session.epicJob.executionId, session.workspaceId)
-    if (origin?.workspaceId === session.workspaceId) return origin
-  }
-  if (session.councilRunId && session.workspaceId && !session.visionModeRunId) {
-    const lookup = session.epicBlockerCouncil ? blockerCouncils : visionCouncils
-    return (await lookup(session.workspaceId))?.get(session.councilRunId)
-  }
-}
-
-const sidebarPath = async session => {
-  const summary = session.visionModeRole === 'summarizer' && await summarizerOrigin(session)
-  const origin = summary || await originFor(session)
-  const entries = []
+const sessionEntry = id => ({ kind: 'session', id })
+const sessionNode = id => ({ type: 'session', id })
+const fallback = (session, contains) => {
   const parent = session.childKind !== 'fork' && session.parentSessionId
-  const source = origin?.sessionId || (session.mode === 'token-waste' && session.sourceSessionId) || parent
-  if (source && source !== session.id) entries.push({ kind: 'session', id: source })
-  const visionId = session.visionModeRunId || origin?.visionId
-  if (visionId) entries.push({ kind: 'vision', id: visionId })
-  if (session.epicJob?.executionId) {
-    entries.push({ kind: 'epic', id: session.epicJob.executionId, ...(origin?.epicTitle ? { title: origin.epicTitle } : {}) })
-  }
-  const councilId = summary?.councilId || session.councilRunId
-  if (councilId) entries.push({ kind: 'council', id: councilId })
-  if (summary) entries.push({ kind: 'session', id: summary.memberSessionId })
-  return { sidebarPath: entries, ...(summary ? { sidebarSummarizerOf: summary.memberSessionId } : {}) }
+  const source = (session.mode === 'token-waste' && session.sourceSessionId) || parent
+  return source && source !== session.id && contains(source) ? [sessionEntry(source)] : []
 }
 
-module.exports = sidebarPath
+// A request owns the snapshot and all memoized associations. A missing group
+// can drop a branch but must never break the session list or a direct URL.
+const inWorkspace = (workspaceId, visit) => {
+  const known = new Map()
+  const contains = id => {
+    if (!matches(id, SESSION)) return false
+    if (!known.has(id)) known.set(id, sessionIndex.contains(workspaceId, id))
+    return known.get(id)
+  }
+  return createRelationshipIndex(workspaceId).navigation(contains, visit)
+}
+
+const describe = (graph, { parent, entry }) => {
+  const { role, memberId, cycle, attempt } = entry
+  const state = parent.type === 'epic' && graph.state(parent)
+  const title = state?.snapshot?.epic?.title
+  return {
+    kind: parent.type, id: state?.id || parent.id,
+    ...(role && { role }), ...(memberId && { memberId }),
+    ...(cycle != null && { cycle }), ...(attempt != null && { attempt }),
+    ...(entry.kind === 'prior' && { prior: true }),
+    ...(typeof title === 'string' && { title }),
+  }
+}
+
+const compare = (a, b) => a.rank - b.rank || b.path.length - a.path.length ||
+  (a.cycle || 0) - (b.cycle || 0) || (a.attempt || 0) - (b.attempt || 0) ||
+  a.key.localeCompare(b.key)
+
+const resolver = graph => {
+  const links = new Map()
+  const members = node => {
+    const key = node.type + ':' + node.id
+    if (!links.has(key)) links.set(key, graph.members(node).paths.map(([edge]) => edge))
+    return links.get(key)
+  }
+  const source = node => members(node).find(({ child, entry }) =>
+    child.type === 'session' && ['source', 'preparation'].includes(entry.role))?.child.id
+
+  const summarize = (vision, entry) => {
+    if (!entry.memberId || entry.cycle == null) return []
+    for (const edge of members(vision)) {
+      if (edge.child.type !== 'council' || edge.entry.role !== 'council' ||
+          edge.entry.cycle !== entry.cycle || edge.entry.attempt !== entry.attempt) continue
+      const member = members(edge.child).find(({ child, entry: item }) =>
+        child.type === 'session' && item.role === 'member' && item.memberId === entry.memberId)
+      if (member) return [{ kind: 'council', id: edge.child.id }, sessionEntry(member.child.id)]
+    }
+    return []
+  }
+
+  return session => {
+    const native = fallback(session, graph.contains)
+    const result = graph.ancestors(sessionNode(session.id))
+    const choices = new Map()
+    const add = (rank, path) => {
+      if (!path.length || path.some(item => item.kind === 'session' && item.id === session.id)) return
+      const key = JSON.stringify(path)
+      const vision = path.find(item => item.kind === 'vision')
+      if (!choices.has(key) || choices.get(key).rank > rank) {
+        choices.set(key, { key, path, rank, cycle: vision?.cycle, attempt: vision?.attempt })
+      }
+    }
+    if (native.length) add(5, native)
+    for (const trail of result.paths) {
+      const [{ parent, entry }] = trail
+      const outer = trail.at(-1).parent
+      const path = trail.map(edge => describe(graph, edge)).reverse()
+      const context = trail.some(({ entry }) => entry.kind === 'prior' ||
+        ['source', 'preparation'].includes(entry.role) || entry.childKind === 'fork' || entry.detached)
+      const origin = outer.type !== 'session' && source(outer)
+      if (origin && origin !== session.id) path.unshift(sessionEntry(origin))
+      // Sources and inherited attempts remain discoverable without making a
+      // preparation chat a child of its own execution.
+      if (context) {
+        add(10, path)
+        continue
+      }
+      if (parent.type === 'session') {
+        add(native[0]?.id === parent.id ? 5 : 10, path)
+        continue
+      }
+      if (parent.type === 'vision' && entry.role === 'summarizer') {
+        const association = summarize(parent, entry)
+        add(association.length ? 1 : 2, [...path, ...association])
+        continue
+      }
+      if (parent.type === 'council') {
+        const council = graph.state(parent)
+        const preferred = council?.sidebarOrigin?.visionId?.toLowerCase?.()
+        const nested = trail[1]
+        if (nested?.parent.type === 'vision') {
+          add(nested.parent.id === preferred ? 0 : 2, path)
+        } else if (nested?.entry.role === 'blocker_review') {
+          // A reused review stays under the original preparation chat.
+          const preparation = source(parent) || (nested.parent.type === 'session' ? nested.parent.id : source(nested.parent))
+          if (preparation) add(source(parent) ? 0 : 2, [sessionEntry(preparation), describe(graph, trail[0])])
+          add(10, path)
+        } else {
+          add(origin && !preferred ? 1 : 3, path)
+        }
+        continue
+      }
+      const worker = parent.type === 'epic' && entry.role === 'worker'
+      add(worker && session.epicJob?.executionId?.toLowerCase() === parent.id ? 0 : 2, path)
+    }
+    const sorted = [...choices.values()].sort(compare)
+    const sidebarPath = sorted.find(item => item.rank < 10)?.path || []
+    const summary = sidebarPath.find(item => item.kind === 'vision' && item.role === 'summarizer')
+    const last = sidebarPath.at(-1)
+    return {
+      sidebarPath, sidebarPaths: sorted.map(item => item.path),
+      ...(summary && last?.kind === 'session' && { sidebarSummarizerOf: last.id }),
+      ...(result.partial && { sidebarPartial: true }),
+    }
+  }
+}
+
+const forSessions = sessions => {
+  const workspaces = new Map()
+  const rows = new Map()
+  for (const session of sessions) {
+    if (!workspaces.has(session.workspaceId)) workspaces.set(session.workspaceId, [])
+    workspaces.get(session.workspaceId).push(session)
+  }
+  for (const [workspaceId, page] of workspaces) {
+    const ids = new Set(page.map(item => item.id))
+    try {
+      inWorkspace(workspaceId, graph => {
+        const resolve = resolver(graph)
+        for (const session of page) {
+          try { rows.set(session.id, resolve(session)) }
+          catch { /* Use native lineage below. */ }
+        }
+      })
+    } catch { /* Index or workspace unavailable. */ }
+    for (const session of page) {
+      if (rows.has(session.id)) continue
+      const sidebarPath = fallback(session, id => ids.has(id))
+      rows.set(session.id, { sidebarPath, sidebarPaths: sidebarPath.length ? [sidebarPath] : [], sidebarPartial: true })
+    }
+  }
+  return rows
+}
+
+const councilPaths = run => {
+  try {
+    return inWorkspace(run.workspaceId, graph => {
+      const node = { type: 'council', id: run.id }
+      const paths = graph.parents(node).paths
+        .filter(([edge]) => edge.parent.type === 'vision' && edge.entry.role === 'council')
+        .map(([edge]) => [describe(graph, edge), { kind: 'council', id: run.id }])
+      const preferred = run.sidebarOrigin?.visionId?.toLowerCase?.()
+      return paths.sort(([a], [b]) => Number(b.id === preferred) - Number(a.id === preferred) ||
+        a.id.localeCompare(b.id) || a.cycle - b.cycle || a.attempt - b.attempt)
+    })
+  } catch { return [] }
+}
+
+const sidebarPath = async session => forSessions([session]).get(session.id)
+module.exports = Object.assign(sidebarPath, { forSessions, councilPaths })

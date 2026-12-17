@@ -35,9 +35,10 @@ const CouncilRunView = ({ councilId, workspaceId, sessions, onOpenCouncil, onOpe
   const { machine } = splitId(workspaceId)
   const runId = tagId(councilId, machine)
   const { run, error } = useRunDetails(api.getCouncilRun, runId)
-  // Older runs can have a Vision parent only in the session hierarchy.
-  const visionId = run?.sidebarOrigin?.visionId || sessions
-    .find(session => session.councilRunId === councilId)?.sidebarPath
+  const paths = run?.sidebarPaths ?? sessions.flatMap(session =>
+    session.workspaceId === workspaceId ? session.sidebarPaths || [session.sidebarPath || []] : [])
+  const visionId = paths.find(path => path.some(entry => entry.kind === 'vision') &&
+    path.some(entry => entry.kind === 'council' && entry.id === councilId))
     ?.find(entry => entry.kind === 'vision')?.id
   const available = run && run.workspaceId === workspaceId
 

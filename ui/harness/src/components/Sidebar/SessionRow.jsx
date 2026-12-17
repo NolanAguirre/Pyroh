@@ -147,9 +147,10 @@ const SessionRow = memo(({
 
   const isLive = session.status === 'running' || session.status === 'awaiting_input'
   const isSubagent = Boolean(session.parentSessionId) && session.childKind !== 'fork'
-  const councilRole = session.sidebarSummarizerOf || session.visionModeRole === 'summarizer'
+  const role = session.sidebarPath?.at(-1)?.role
+  const councilRole = session.sidebarSummarizerOf || role === 'summarizer'
     ? 'summarizer'
-    : session.councilRunId ? 'council-member' : null
+    : role === 'member' ? 'council-member' : null
   const tokenTotal = session.totals?.tokens?.total ?? 0
   const durationMs = session.totals?.durationMs || 0
 

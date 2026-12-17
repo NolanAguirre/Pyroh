@@ -1,5 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import api from './api'
+import { splitId, tagId } from './common/serviceRoutes'
+
+const withScopedPaths = session => {
+  if (!session.sidebarPaths) return session
+  const { machine } = splitId(session.workspaceId)
+  if (!machine) return session
+  const sidebarPaths = session.sidebarPaths.map(path => path.map(entry =>
+    entry.kind === 'session' ? { ...entry, id: tagId(entry.id, machine) } : entry))
+  return { ...session, sidebarPaths }
+}
 
 const sameSessionRow = (a, b) => a.updatedAt === b.updatedAt
   && a.lastInteractionAt === b.lastInteractionAt
@@ -9,10 +19,9 @@ const sameSessionRow = (a, b) => a.updatedAt === b.updatedAt
   && a.childKind === b.childKind
   && a.parentSessionId === b.parentSessionId
   && a.sourceSessionId === b.sourceSessionId
-  && a.visionModeRunId === b.visionModeRunId
-  && a.councilRunId === b.councilRunId
   && a.sidebarSummarizerOf === b.sidebarSummarizerOf
-  && a.epicJob?.executionId === b.epicJob?.executionId
+  && a.sidebarPartial === b.sidebarPartial
+  && JSON.stringify(a.sidebarPaths) === JSON.stringify(b.sidebarPaths)
   && JSON.stringify(a.sidebarPath) === JSON.stringify(b.sidebarPath)
   && Boolean(a.pinned) === Boolean(b.pinned)
   && Boolean(a.archived) === Boolean(b.archived)
@@ -70,7 +79,8 @@ const useWorkspaceSessions = (activeWorkspaceId, activeId, leaveSession, searchi
         if (request !== sessionsRequest.current) return
         setSessions(prev => {
           const byId = new Map(prev.map(item => [item.id, item]))
-          return list.map(item => {
+          return list.map(row => {
+            const item = withScopedPaths(row)
             const old = byId.get(item.id)
             return old && sameSessionRow(old, item) ? old : item
           })
@@ -127,8 +137,8 @@ const useWorkspaceSessions = (activeWorkspaceId, activeId, leaveSession, searchi
           const byId = new Map(archived.map(session => [session.id, session]))
           setSessions(current => {
             const currentIds = descendantIds(current, archived.map(session => session.id))
-            return current.map(item => byId.get(item.id)
-              || (currentIds.has(item.id) ? { ...item, archived: true } : item))
+            return current.map(item => currentIds.has(item.id)
+              ? { ...item, ...byId.get(item.id), archived: true } : item)
           })
         }
         pending = sessions.filter(item => item.mode === 'token-waste'
@@ -149,7 +159,7 @@ const useWorkspaceSessions = (activeWorkspaceId, activeId, leaveSession, searchi
     setArchiveError(null)
     try {
       const { session } = await api.setSessionArchived(id, false)
-      setSessions(current => current.map(item => item.id === id ? session : item))
+      setSessions(current => current.map(item => item.id === id ? { ...item, ...session } : item))
     } catch (error) { setArchiveError(error.message) }
     finally { setArchiveBusy(false) }
   }
@@ -160,7 +170,7 @@ const useWorkspaceSessions = (activeWorkspaceId, activeId, leaveSession, searchi
     setPinError(null)
     try {
       const { session } = await api.setSessionPinned(id, pinned)
-      setSessions(current => current.map(item => item.id === id ? session : item))
+      setSessions(current => current.map(item => item.id === id ? { ...item, ...session } : item))
     } catch (error) { setPinError(error.message) }
     finally { setPinBusy(false) }
   }

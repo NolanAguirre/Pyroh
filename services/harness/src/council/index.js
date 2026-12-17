@@ -121,7 +121,7 @@ const createCouncil = () => {
         const session = Harness.createSession({ ...member, workspaceId: run.workspaceId })
         member.sessionId = session.id
         save(run)
-        sessions.updateSession(session.id, { name: `Council ${run.id.slice(0, 8)} / ${settings.memberName(member)}`, mode: 'ask', councilRunId: run.id, sidebarOrigin: run.sidebarOrigin,
+        sessions.updateSession(session.id, { name: `Council ${run.id.slice(0, 8)} / ${settings.memberName(member)}`, mode: 'ask',
           ...(run.epicBlocker ? { epicBlockerCouncil: true } : {}) }, config.writeDir)
       }
       const first = await Promise.allSettled(run.members.map(async member => {
@@ -186,7 +186,7 @@ const createCouncil = () => {
   }
   const abandoned = (run) => run.status === 'running' && (!ownerAlive(run.owner) ||
     (run.owner?.pid === owner.pid && (run.owner.token !== owner.token || !active.has(run.id))))
-  const get = (id, workspaceId) => {
+  const get = (id, workspaceId, navigation = !workspaceId) => {
     const records = workspaceId ? store.forWorkspace(workspaceId) : store
     let run = records.read(store.validId(id))
     if (run && abandoned(run)) run = store.withLock(id, () => {
@@ -194,10 +194,12 @@ const createCouncil = () => {
       if (latest && abandoned(latest)) finish(latest, 'human_required', 'Council coordinator was interrupted. Inspect member sessions before starting a new council.')
       return latest
     })
-    return store.publicRun(run)
+    const result = store.publicRun(run)
+    if (navigation && result) result.sidebarPaths = require('../harness/sidebarPath').councilPaths(run)
+    return result
   }
   const list = (workspaceId) => (workspaceId ? store.forWorkspace(workspaceId) : store).listIds()
-    .map(id => get(id, workspaceId)).filter(Boolean)
+    .map(id => get(id, workspaceId, false)).filter(Boolean)
     .sort((a, b) => b.createdAt - a.createdAt).slice(0, 50)
     .map(({ id, workspaceId, status, phase, reason, createdAt, endedAt, prompt }) => ({ id, workspaceId, status, phase, reason, createdAt, endedAt, prompt: prompt.slice(0, 200) }))
   const startRun = (body, epicBlocker = false, sidebarOrigin = {}) => {

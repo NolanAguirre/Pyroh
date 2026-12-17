@@ -49,6 +49,9 @@ const createSink = db => {
     insert.run(entry.key, parent.type, parent.id, parent.runId || '', child.type, child.id, child.runId || '', JSON.stringify(entry))
   }
   const clearLineage = node => {
+    const reviews = "DELETE FROM edge WHERE parent_type = 'session' AND parent_id = ? AND child_type = 'council'"
+    if (node.runId) db.prepare(`${reviews} AND parent_run = ?`).run(node.id, node.runId)
+    else db.prepare(reviews).run(node.id)
     const sql = "DELETE FROM edge WHERE child_type = 'session' AND child_id = ? AND parent_type = 'session'"
     if (node.runId) db.prepare(`${sql} AND child_run = ?`).run(node.id, node.runId)
     else db.prepare(sql).run(node.id)
@@ -91,7 +94,10 @@ const createCache = (workspaceId, writeDir) => {
     } finally { db.close() }
   }
 
-  const state = db => db.prepare('SELECT failures FROM index_state WHERE workspace_id = ?').get(workspaceId)
+  // Seed preparation review navigation and outstanding legacy links once
+  // for existing derived indexes. The on-disk group format is unchanged.
+  const state = db => db.prepare('PRAGMA user_version').get().user_version >= 1
+    && db.prepare('SELECT failures FROM index_state WHERE workspace_id = ?').get(workspaceId)
   const removeEmptyQueue = () => {
     try { fs.rmdirSync(pending()) } catch (error) {
       if (!['ENOENT', 'ENOTEMPTY', 'EEXIST'].includes(error.code)) throw error
@@ -134,6 +140,7 @@ const createCache = (workspaceId, writeDir) => {
         db.exec('DELETE FROM edge')
         db.exec('DELETE FROM index_state')
         sources.scan(sink)
+        db.exec('PRAGMA user_version = 1')
       } else {
         for (const source of repairs.values()) sink.attempt(() => sources.replace(sink, source))
       }

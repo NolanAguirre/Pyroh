@@ -1,7 +1,8 @@
 const path = require('node:path')
 const paths = require('../paths')
 const { readJson } = require('../jsonFile')
-const { RUN, matches, invalid, names, storagePath, targetIdentity } = require('./layout')
+const { legacyNavigation } = require('./legacyNavigation')
+const { UUID, RUN, matches, invalid, names, storagePath, targetIdentity } = require('./layout')
 const { referenceEntry } = require('./references')
 
 const identity = (workspaceId, value) => {
@@ -13,6 +14,7 @@ const identity = (workspaceId, value) => {
 
 const createSources = (workspaceId, writeDir) => {
   const root = paths.groupsDir(workspaceId, writeDir)
+  const legacy = legacyNavigation(workspaceId, writeDir)
   let store
   const groups = () => store ??= require('./index').createGroupStore(workspaceId, writeDir)
   const identify = value => identity(workspaceId, value)
@@ -53,6 +55,19 @@ const createSources = (workspaceId, writeDir) => {
     const started = run?.lifecycleEvents?.find(item => item.type === 'started')?.event
     if (started && (started.sessionId !== child.id || started.runId !== child.runId ||
         (started.workspaceId != null && started.workspaceId !== workspaceId))) throw invalid('Invalid lineage identity')
+    // A preparation may never produce an execution. Keep its review link
+    // scoped to that turn, separately from membership and delegation.
+    if (run?.mode === 'epic' && Array.isArray(run.epicReviews)) {
+      const seen = new Set()
+      for (const review of run.epicReviews) {
+        if (!matches(review?.councilId, UUID)) continue
+        const council = identify({ type: 'council', id: review.councilId })
+        if (seen.has(council.id)) continue
+        seen.add(council.id)
+        sink.add(child, council, { key: `review:${child.id}:${child.runId}:${council.id}`,
+          kind: 'navigation', role: 'blocker_review' })
+      }
+    }
     const record = run || owner
     const parentId = record.parentSessionId || started?.parentSessionId
     const parentRun = record.parentRunId || (started?.parentSessionId === parentId && started?.parentRunId) ||
@@ -104,7 +119,8 @@ const createSources = (workspaceId, writeDir) => {
     } else {
       const target = source.target && targetIdentity(workspaceId, source.target)
       sink.clearReferences(node, target)
-      loadGroup(sink, node, target)
+      if (source.legacyId && !groups().group(node.type, node.id).read()) legacy.load(sink, node, source.legacyId)
+      else loadGroup(sink, node, target)
     }
   }
 
@@ -116,6 +132,7 @@ const createSources = (workspaceId, writeDir) => {
         })
       }
     })
+    sink.attempt(() => legacy.scan(sink, node => groups().group(node.type, node.id).read()))
     sink.attempt(() => {
       for (const id of names(sessions())) sink.attempt(() => loadSession(sink, sessionNode(id)))
     })

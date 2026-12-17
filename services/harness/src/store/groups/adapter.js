@@ -1,4 +1,5 @@
 const { readJson, writeJson } = require('../jsonFile')
+const { withRelationshipWrite } = require('./relationships')
 const { createGroupStore } = require('./index')
 const { UUID, groupId, assertState, storagePath, names } = require('./layout')
 
@@ -37,7 +38,8 @@ const createRunAdapter = ({ type, writeDir, legacyDir, legacyFile, prepare = sta
         const old = legacy(id)
         if (old) {
           assertState(owner, old)
-          return writeJson(oldFile(id), next)
+          return withRelationshipWrite(workspaceId, writeDir, { node: { type, id }, legacyId: id },
+            () => writeJson(oldFile(id), next))
         }
       }
       // Publish identities before their references during execution. Finish
