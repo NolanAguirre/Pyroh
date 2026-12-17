@@ -387,6 +387,7 @@ export interface HarnessApi {
   sessions: {
     create(options?: SessionOptions): Session
     inspect(sessionId: string): Session
+    compact(sessionId: string, options?: RunOptions): MaybePromise<RunHandle>
     resolveTarget(sourceSessionId: string, options?: SessionOptions): SessionTarget
     continue(sourceSessionId: string, prompt: string, target?: SessionOptions, images?: ImageAttachment[], completion?: CompletionContinuationOptions): MaybePromise<SessionRun>
     fork(sourceSessionId: string, options?: Pick<RunOptions, 'prompt' | 'forkRetryKey' | 'promptProvenance' | 'images' | 'provider' | 'model' | 'codex' | 'grok' | 'claude'>): MaybePromise<RunHandle>

@@ -50,22 +50,24 @@ const evaluatePromptRoute = async (req, res) => {
     const continuation = selected.interaction === 'continuation'
     const fork = selected.interaction === 'fork'
     const spawning = !fork && (continuation || (selected.newSession && !Harness.repliesInPlace(session, selected)))
-    const provider = spawning ? body.provider || session.provider : session.provider
+    const keepSource = selected.id === 'new-chat'
+    const provider = spawning && !keepSource ? body.provider || session.provider : session.provider
     // A moved chat keeps replying in the source session's mode on its new provider.
     const entry = continuation
       ? registry.requireMode(workspace, body.targetMode || 'agent', { provider })
       : selected.interaction === 'transfer'
         ? registry.requireMode(workspace, Harness.replyMode(session), { provider })
         : selected
-    const first = !body.steering && !fork && (spawning || (!session.fork && !session.providerAgentId))
+    const compacting = require('../harness/compaction').due(session)
+    const first = !fork && (compacting || (!body.steering && (spawning || (!session.fork && !session.providerAgentId))))
     const context = {
       provider,
-      model: spawning ? body.model || (provider === session.provider ? sessionModel(session) : undefined) : sessionModel(session),
+      model: spawning && !keepSource ? body.model || (provider === session.provider ? sessionModel(session) : undefined) : sessionModel(session),
       mode: entry.id,
       first,
       terse: Boolean(entry.terse),
-      appliedPromptIds: spawning ? [] : appliedPromptIds(session, config.writeDir),
-      appliedKanbanReferences: spawning ? [] : appliedKanbanReferences(session, config.writeDir),
+      appliedPromptIds: spawning || compacting ? [] : appliedPromptIds(session, config.writeDir),
+      appliedKanbanReferences: spawning || compacting ? [] : appliedKanbanReferences(session, config.writeDir),
       textOnly: Array.isArray(entry.turnOverrides?.tools) && entry.turnOverrides.tools.length === 0,
       workspaceId: session.workspaceId,
       cwd: workspaceStore.resolveSessionCwd(session, config.writeDir),

@@ -388,6 +388,7 @@ const createDriver = ({ tools = {}, codex = {}, writeDir = config.writeDir, requ
     const policy = providerMode('codex', turn.mode)
     const readOnly = tools.restrictedChild || policy.tools.permissions === 'deny'
     if (method === 'item/commandExecution/requestApproval' || method === 'item/fileChange/requestApproval') {
+      if (tools.summaryOnly) return { decision: 'decline' }
       const command = method === 'item/commandExecution/requestApproval'
       const acceptable = !params.availableDecisions || params.availableDecisions.includes('accept')
       // Codex uses commandExecution for reads too, so restricted children may
@@ -568,8 +569,9 @@ const createDriver = ({ tools = {}, codex = {}, writeDir = config.writeDir, requ
       approvalPolicy: approvalFor(settings.mode, options.approvalPolicy),
       approvalsReviewer: 'user',
       config: {
-        web_search: options.webSearch,
-        ...(config.codexSystemPromptFile ? { model_instructions_file: config.codexSystemPromptFile } : {}),
+        web_search: tools.summaryOnly ? 'disabled' : options.webSearch,
+        ...(tools.summaryOnly ? { 'features.shell_tool': false, mcp_servers: {} }
+          : config.codexSystemPromptFile ? { model_instructions_file: config.codexSystemPromptFile } : {}),
         ...(options.reasoningEffort || settings.reasoningEffort ? { model_reasoning_effort: options.reasoningEffort || settings.reasoningEffort } : {}),
         ...(tools.disableNativeSpawning ? { 'features.multi_agent': false } : {}),
         // Set only Harness-owned keys so native MCP registrations remain intact.
@@ -668,7 +670,8 @@ const createDriver = ({ tools = {}, codex = {}, writeDir = config.writeDir, requ
     const policy = providerMode('codex', mode)
     const sandbox = tools.restrictedChild ? 'read-only' : policy.sandbox || options.sandbox
     // Ask keeps shell reads available and injects the provider's no-change prompt.
-    const composed = composePromptWithProvenance(prompt, { mode, logicalMode, model: selectedModel, instructions, provider: 'codex', promptProvenance, promptContext })
+    const composed = tools.summaryOnly ? require('../../prompt/provenance').supplied(prompt, promptProvenance)
+      : composePromptWithProvenance(prompt, { mode, logicalMode, model: selectedModel, instructions, provider: 'codex', promptProvenance, promptContext })
     const text = composed.text
     for (const message of diagnostics) emit({ type: 'status', status: `Codex diagnostic: ${message}` }, turn)
     try {

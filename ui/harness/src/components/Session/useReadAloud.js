@@ -1,17 +1,13 @@
 import { useMemo, useState } from 'react'
 import useSpeech from '../../common/useSpeech'
-import { hideRecordedPlanText, questionEvents, transcriptItems, userEvents, withProviderPrompts } from '../Transcript/items'
+import { hideRecordedPlanText, transcriptMessages } from '../Transcript/items'
 import { captureSpeechSource, promptSpeechSources, speechItemId } from '../Transcript/speechSources'
 
 const useReadAloud = ({ sessionId, events, runs, questions, speechRef }) => {
   const speech = useSpeech({ resetKey: sessionId })
   const [mode, setMode] = useState('latest')
   const { latest, firstUser, text, prompt } = useMemo(() => {
-    const items = hideRecordedPlanText(withProviderPrompts(transcriptItems([
-      ...events,
-      ...userEvents(runs),
-      ...questionEvents(questions),
-    ].sort((a, b) => (a.ts || 0) - (b.ts || 0)))))
+    const items = hideRecordedPlanText(transcriptMessages(events, runs, questions))
     const messages = items.filter((item) => ['text', 'user', 'question_message'].includes(item.type)
       && (!item.recipient || ['all', 'user'].includes(item.recipient))
       && item.channel !== 'analysis')

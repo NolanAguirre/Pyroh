@@ -25,10 +25,16 @@ const liveState = (state) => state === 'running' || state === 'starting' || stat
 
 const childLabel = (child) => {
   if (child.name) return child.name
+  if (child.childKind === 'compaction') return 'Chat summarizer'
   if (child.childKind !== 'workflow') return `Agent · ${child.runId || child.sessionId || 'Spawn failed'}`
   const step = child.workflow?.step
   const label = step ? step.charAt(0).toUpperCase() + step.slice(1) : 'Workflow step'
   return child.workflow?.phase ? `Phase ${child.workflow.phase}: ${label}` : label
+}
+
+const childKindLabel = child => {
+  if (child.childKind === 'compaction') return 'Chat summarizer'
+  return child.childKind === 'workflow' ? 'Workflow step' : 'Agent subagent'
 }
 
 const ChildRuns = ({ devId, session, runs, children, readAloud }) => {
@@ -87,7 +93,7 @@ const ChildRuns = ({ devId, session, runs, children, readAloud }) => {
             rows={children.map((child, index) => ({ ...child, id: child.runId || child.sessionId || `pending-${index}` }))}
             columns={[{ id: 'kind', title: 'Kind' }, { id: 'state', title: 'Status' }, { id: 'model', title: 'Provider / model' }, { id: 'durationMs', title: 'Duration' }, { id: 'tokens', title: 'Reported tokens' }]}
             renderRowHeader={child => child.sessionId ? <a href={link(child)} title="Open child transcript">{childLabel(child)}</a> : `${childLabel(child)} · Spawn failed`}
-            renderCell={(child, column) => column.id === 'kind' ? child.childKind === 'workflow' ? 'Workflow step' : 'Agent subagent'
+            renderCell={(child, column) => column.id === 'kind' ? childKindLabel(child)
               : column.id === 'model' ? `${child.provider || ''} / ${child.model || 'default'}`
               : column.id === 'durationMs' ? formatDuration(child.durationMs)
                 : column.id === 'tokens' ? child.normalizedUsage ? formatNumber(child.normalizedUsage.total) : 'Not reported' : child.state}

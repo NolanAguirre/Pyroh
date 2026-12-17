@@ -1,7 +1,8 @@
 import { useMemo } from 'react'
 import { DevScope } from 'component-library'
 import { errorText } from './Transcript/errorText'
-import { detectAutomaticPlans, hideRecordedPlanText, logParts, markFinalReplies, questionEvents, transcriptItems, userEvents, withProviderPrompts } from './Transcript/items'
+import { detectAutomaticPlans, hideRecordedPlanText, markFinalReplies, transcriptChats, transcriptMessages } from './Transcript/items'
+import ChatGroups from './Transcript/ChatGroups'
 import LogRun from './Transcript/LogRun'
 import StructuredBlock from './Transcript/StructuredBlock'
 import ToolCallBlock from './Transcript/ToolCallBlock'
@@ -44,7 +45,7 @@ const renderPart = (renderPlanActions, viewerSessionId, workspaceId, onOpenFile)
 }
 
 const Transcript = ({ devId, events, runs = [], questions = [], renderPlanActions, fontSize, queued = null, workspaceId, viewerSessionId, onOpenFile, speechRef }) => {
-  const visible = useMemo(() => {
+  const chats = useMemo(() => {
     const missing = runs.flatMap((run) => {
       const message = errorText(run.error || run.transcriptError)
         || (['error', 'interrupted', 'disconnected'].includes(run.status) ? `Run ${run.status}` : '')
@@ -53,8 +54,9 @@ const Transcript = ({ devId, events, runs = [], questions = [], renderPlanAction
         && errorText(event.error || event.message) === message)) return []
       return [{ type: 'result', runId: run.id, status: run.status, error: message, ts: run.endedAt || run.startedAt }]
     })
-    const items = transcriptItems([...events, ...missing, ...userEvents(runs), ...questionEvents(questions)].sort((a, b) => (a.ts || 0) - (b.ts || 0)))
-    return logParts(markQueued(detectAutomaticPlans(markFinalReplies(hideRecordedPlanText(withProviderPrompts(items)), runs), runs), queued, workspaceId, viewerSessionId))
+    const items = transcriptMessages(events, runs, questions, missing)
+    const replies = markFinalReplies(hideRecordedPlanText(items), runs)
+    return transcriptChats(markQueued(detectAutomaticPlans(replies, runs), queued, workspaceId, viewerSessionId))
   }, [events, runs, questions, queued, workspaceId, viewerSessionId])
 
   return (
@@ -65,14 +67,14 @@ const Transcript = ({ devId, events, runs = [], questions = [], renderPlanAction
           className="transcript"
           style={Number.isInteger(fontSize) ? { '--transcript-font-size': `${fontSize}px` } : undefined}
         >
-          {visible.length === 0 && (
+          {chats.length === 1 && !chats[0].parts.length && (
             <div className="transcript__empty">
               <div className="transcript__empty-icon">💬</div>
               <h3>No activity in this session yet</h3>
               <p className="hint">Choose a mode below and submit a prompt to begin working.</p>
             </div>
           )}
-          {visible.map(renderPart(renderPlanActions, viewerSessionId, workspaceId, onOpenFile))}
+          <ChatGroups chats={chats} workspaceId={workspaceId} renderPart={renderPart(renderPlanActions, viewerSessionId, workspaceId, onOpenFile)} />
         </div>
       </DevScope>
     </FileLinkProvider>

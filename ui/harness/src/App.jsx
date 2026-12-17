@@ -17,7 +17,6 @@ import CouncilRunView from './components/CouncilRunView'
 import ErrorBoundary from './components/ErrorBoundary'
 import { clearComposer } from './components/Session/composerDrafts'
 import { clearPromptSubmission } from './components/Session/usePromptSubmission'
-import { clearHandoff } from './components/Session/useSessionHandoff'
 import RunningJobsNav from './components/RunningJobsNav'
 import WorkspaceTerminal from './components/Terminal/WorkspaceTerminal'
 import AppPlaceholder from './components/AppPlaceholder'
@@ -54,7 +53,6 @@ const MOBILE_QUERY = '(max-width: 768px)'
 const resetSessionState = (sessionId) => {
   clearComposer(sessionId)
   clearPromptSubmission(sessionId)
-  clearHandoff(sessionId)
 }
 
 restoreStoredWorkspace()

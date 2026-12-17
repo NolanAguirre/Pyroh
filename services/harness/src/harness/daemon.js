@@ -260,12 +260,6 @@ const runDaemon = async ({ sessionId, runId, action, mode }) => {
         logLine(`warning: git snapshot failed; continuing run: ${formatError(err)}`)
       }
     }
-    const queuedMessage = sessionStore.loadRun(sessionId, runId, writeDir)?.queuedMessage
-    // Beyond this boundary provider delivery may be ambiguous after a crash.
-    // Keep the receipt and never automatically resend an attempted user turn.
-    if (queuedMessage) sessionStore.updateRun(sessionId, runId, {
-      queuedMessage: { ...queuedMessage, attemptStartedAt: Date.now() },
-    }, writeDir)
     const review = sourceRun?.mode === 'epic' && plugin?.id === 'epic'
       ? await require('./epicBlockers').createReview({
         session, run: sourceRun, writeDir, signal: abortController.signal,
@@ -315,6 +309,9 @@ const runDaemon = async ({ sessionId, runId, action, mode }) => {
         if (next) sessionStore.updateRun(sessionId, runId, { providerRunId: next.providerRunId || next.runId }, writeDir)
       },
       onCreated: (providerAgentId) => {
+        // A summary request does not deliver queued input to the receiving
+        // agent. Claim that input only once the destination is available.
+        const queuedMessage = !started && sourceRun?.queuedMessage
         started = true
         logLine(
           session.providerAgentId
@@ -331,7 +328,10 @@ const runDaemon = async ({ sessionId, runId, action, mode }) => {
           },
           writeDir,
         )
-        sessionStore.updateRun(sessionId, runId, { pid: process.pid, status: 'running', providerAgentId }, writeDir)
+        sessionStore.updateRun(sessionId, runId, {
+          pid: process.pid, status: 'running', providerAgentId,
+          ...(queuedMessage ? { queuedMessage: { ...queuedMessage, attemptStartedAt: Date.now() } } : {}),
+        }, writeDir)
         eventLog.append(sessionId, { type: 'status', status: 'running', runId }, writeDir)
       },
     })

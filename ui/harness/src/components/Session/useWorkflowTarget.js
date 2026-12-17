@@ -17,10 +17,11 @@ const describeTarget = (target, providers) => {
   return `${provider?.displayName || provider?.label || provider?.name || target.provider} · ${model?.displayName || target.model || 'Provider default'}`
 }
 
-const useWorkflowTarget = ({ active, session, providers, enabled, isFork, targetMode }) => {
+const useWorkflowTarget = ({ active, session, providers, enabled, isFork }) => {
   const settingId = enabled ? active?.modelSetting : null
+  const summarizing = settingId === 'new-chat:summary'
   const workspaceId = session?.workspaceId
-  const scope = JSON.stringify([session?.id, workspaceId, active?.id, settingId, targetMode])
+  const scope = JSON.stringify([session?.id, workspaceId, active?.id, settingId])
   const [selection, setSelection] = useState(null)
   const [loaded, setLoaded] = useState(null)
   const [revision, setRevision] = useState(0)
@@ -62,7 +63,7 @@ const useWorkflowTarget = ({ active, session, providers, enabled, isFork, target
   const resolvedDefault = configured?.model === 'inherit' ? inherited : configured
   const choice = selection?.scope === scope ? selection.choice : 'default'
   const selected = selection?.scope === scope ? selection : null
-  const restricted = [active?.base, descriptor?.mode, targetMode].some(mode => ['ask', 'plan'].includes(mode))
+  const restricted = [active?.base, descriptor?.mode].some(mode => ['ask', 'plan'].includes(mode))
   const allowedProviders = providers.filter(provider => (!isFork || provider.id === session?.provider)
     && (!descriptor?.supportedProviders || descriptor.supportedProviders.includes(provider.id))
     && !(restricted && provider.id === 'grok'))
@@ -78,10 +79,11 @@ const useWorkflowTarget = ({ active, session, providers, enabled, isFork, target
         : provider?.implemented === false || provider?.error ? provider.error || `${resolved.provider} is unavailable.` : ''
   const defaultLabel = resolvedDefault
     ? `${configured.model === 'inherit' ? 'Inherit parent: ' : ''}${describeTarget(resolvedDefault, providers)}` : ''
-  const notice = current?.loading || !current ? 'Loading workflow default…'
-    : current.error ? `Could not load workflow default: ${current.error} The server will still apply the saved setting.`
-      : !descriptor ? 'Workflow default is unavailable. The server will resolve it when you send.'
-        : `Workflow default: ${defaultLabel}`
+  const defaultName = summarizing ? 'Default summarizer' : 'Workflow default'
+  const notice = current?.loading || !current ? `Loading ${defaultName.toLowerCase()}…`
+    : current.error ? `Could not load ${defaultName.toLowerCase()}: ${current.error} The server will still apply the saved setting.`
+      : !descriptor ? `${defaultName} is unavailable. The server will resolve it when you send.`
+        : `${defaultName}: ${defaultLabel}`
 
   const choose = next => {
     const seed = resolvedDefault?.provider && allowedProviders.some(item => item.id === resolvedDefault.provider)
@@ -92,6 +94,7 @@ const useWorkflowTarget = ({ active, session, providers, enabled, isFork, target
 
   return {
     enabled: Boolean(settingId),
+    summarizing,
     choice,
     choose,
     allowInherit: Boolean(descriptor?.allowInherit),

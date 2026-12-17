@@ -20,6 +20,7 @@ const mcpSelection = require('./mcpSelection')
 const workspaceAccess = require('./workspaceAccess')
 const { discoverHarnessTools } = require('./mcpDiscovery')
 const internalReadOnly = require('./internalReadOnly')
+const { createCompaction, due, toolBoundary } = require('./compaction')
 
 const addUsage = (total, usage) => {
   if (!usage) return total
@@ -129,14 +130,31 @@ const runOneTurn = async ({
   mode = entry?.base || mode || session.mode
   internalReadOnly.assertMode(session, mode)
   const primitive = AGENT_MODES.includes(mode)
-  const nativeFork = session.fork?.kind === 'native'
+  // The daemon holds the session lease for the entire handoff. Do this before
+  // calculating first-message injections, opening MCP or resuming the old SDK.
+  const compaction = createCompaction({ session, runId, writeDir, signal, onEvent })
+  const run = runId && sessionStore.loadRun(session.id, runId, writeDir)
+  const manual = run?.handoff?.kind === 'compaction' ? run.handoff : null
+  const canCompact = !internalConversation && !fresh && session.childKind !== 'compaction'
+  const unseeded = session.compaction && session.compaction.delivery !== 'accepted'
+  let rotate = false
+  if (canCompact && (manual || due(session, model) || unseeded)) {
+    try {
+      rotate = await compaction.prepare({ manual, model })
+    } catch (error) {
+      if (!signal?.aborted) throw error
+    }
+  }
+  if (signal?.aborted) return { result: { status: 'cancelled' }, providerAgentId: session.providerAgentId }
+  fresh ||= Boolean(rotate)
+  let nativeFork = session.fork?.kind === 'native' && !session.compaction && !rotate
   if (nativeFork && (fresh || session.fork.state !== 'ready' || !session.providerAgentId || session.providerAgentId === session.fork.sourceProviderAgentId || session.provider !== session.fork.sourceConfiguration?.provider)) {
     throw new Error('Native forks require their saved child provider thread; fresh creation and transcript replay are unavailable')
   }
   // A moved chat starts a new provider conversation on another model, so it
   // gets that model's own first-message setup ahead of the copied transcript.
   const transferred = session.fork?.kind === 'transfer'
-  const first = (!session.fork || transferred) && (!session.providerAgentId || fresh)
+  const first = rotate || compaction.hasSeed() || ((!session.fork || transferred) && (!session.providerAgentId || fresh))
   terse = terse === undefined ? Boolean(entry?.terse) : terse
   if (instructions === undefined) instructions = nativeFork && session.fork.sourceConfiguration?.settings.mode === mode
     ? session.fork.sourceConfiguration.instructions ?? entry?.instructions : entry?.instructions
@@ -154,7 +172,7 @@ const runOneTurn = async ({
   const inheritedConfiguration = nativeFork ? session.fork.sourceConfiguration : null
   if (tools === undefined && inheritedConfiguration?.settings.tools !== undefined) tools = inheritedConfiguration.settings.tools
   const settings = { model: model || sessionModel(session) || inheritedConfiguration?.settings.model, cwd: workspaceStore.resolveSessionCwd(session, writeDir), mode, logicalMode, tools,
-    ...((promptFree || internalConversation) && session.providerAgentId ? { requireExisting: true } : {}),
+    ...((promptFree || internalConversation) && session.providerAgentId && !fresh ? { requireExisting: true } : {}),
     ...(nativeFork ? { requireExisting: true, reasoningEffort: inheritedConfiguration?.settings.reasoningEffort } : {}) }
   // Each daemon owns one session. Set its cwd before loading SDKs so shell
   // initialization and provider subprocesses inherit the workspace directory.
@@ -168,6 +186,10 @@ const runOneTurn = async ({
   // Each trigger declares whether it applies only to the first prompt or every message.
   const includedPromptIds = new Set(appliedPromptIds(session, writeDir, { fresh }))
   const includedKanbanReferences = new Set(appliedKanbanReferences(session, writeDir, { fresh }))
+  if (first && compaction.hasSeed()) {
+    includedPromptIds.clear()
+    includedKanbanReferences.clear()
+  }
   const triggerText = promptProvenance?.triggerText ?? promptProvenance?.originalText ?? prompt
   const triggerContext = { first, provider: session.provider, model: settings.model, mode: logicalMode,
     cwd: settings.cwd, workspaceId: session.workspaceId, messageType, triggerText }
@@ -195,7 +217,7 @@ const runOneTurn = async ({
   const previousTools = session.providerConfiguration?.tools
   const allowedTools = inheritedConfiguration?.tools.list && Array.isArray(harnessTools)
     ? inheritedConfiguration.tools.list.filter(id => harnessTools.includes(id)) : harnessTools
-  const requestedMcp = runId ? sessionStore.loadRun(session.id, runId, writeDir)?.queuedMessage?.mcpIncludes || [] : []
+  const requestedMcp = run?.queuedMessage?.mcpIncludes || []
   if (!isolatedPrompt && !textOnly) mcpSelection.initialize(session, writeDir)
   const selectMcp = (text, context) => {
     if (session.epicBlockerCouncil) return { servers: [], ids: [], evaluation: [], rejected: [] }
@@ -308,7 +330,7 @@ const runOneTurn = async ({
 
     try {
       if (signal?.aborted) return { result: { status: 'cancelled' }, providerAgentId: session.providerAgentId }
-      if (session.fork && fresh) sessionStore.updateSession(session.id, { forkHistorySeed: null }, writeDir)
+      if (session.fork && fresh && !rotate) sessionStore.updateSession(session.id, { forkHistorySeed: null }, writeDir)
       if (session.providerAgentId && !fresh) {
         await driver.resume(session.providerAgentId, settings)
       } else {
@@ -317,6 +339,7 @@ const runOneTurn = async ({
         await driver.create(named)
       }
       let providerAgentId = driver.providerAgentId()
+      if (rotate) compaction.commit(providerAgentId)
       if (session.providerAgentId && providerAgentId !== session.providerAgentId) includedKanbanReferences.clear()
       if ((nativeFork || internalConversation && session.providerAgentId) && providerAgentId !== session.providerAgentId) throw new Error('Persistent conversation resume returned a different provider thread')
       if (internalConversation) {
@@ -330,6 +353,7 @@ const runOneTurn = async ({
         model: driver.resolvedSettings?.().model || configuration.settings.model || settings.model, mode: logicalMode, messageType, appliedPromptIds: [...includedPromptIds], appliedKanbanReferences: [...includedKanbanReferences] })
       sessionStore.updateSession(session.id, { providerConfiguration: configuration }, writeDir)
       if (typeof onCreated === 'function') onCreated(providerAgentId)
+      session.providerAgentId = providerAgentId
       const saveInclusions = () => sessionStore.updateSession(session.id, {
         promptInclusions: { provider: session.provider, providerAgentId, ids: [...includedPromptIds], kanbanReferences: [...includedKanbanReferences] },
       }, writeDir)
@@ -337,7 +361,7 @@ const runOneTurn = async ({
 
       if (signal?.aborted) return { result: { status: 'cancelled' }, providerAgentId }
       const seed = session.fork ? sessionStore.loadSession(session.id, writeDir)?.forkHistorySeed : null
-      let needsHistory = Boolean(session.fork) && !nativeFork && (fresh || !seed
+      let needsHistory = Boolean(session.fork) && !session.compaction && !nativeFork && (fresh || !seed
         || seed.provider !== session.provider || seed.providerAgentId !== providerAgentId)
       let historySent = false
       let historyObserved = false
@@ -380,7 +404,10 @@ const runOneTurn = async ({
           providerAgentId = nextProviderAgentId
         }
         if (['text', 'thinking', 'tool_call', 'question'].includes(event.type)) commitInclusions()
-        if (['text', 'thinking', 'reasoning', 'tool_call', 'question'].includes(event.type)) acceptDelivery()
+        if (['text', 'thinking', 'reasoning', 'tool_call', 'question'].includes(event.type)) {
+          acceptDelivery()
+          compaction.delivery('accepted')
+        }
         if (['model_request', 'model_request_evidence'].includes(event.type) && collector) {
           if (!collector.observe(event)) return
           // The OTLP receiver also persists delayed batches after this daemon exits.
@@ -401,14 +428,24 @@ const runOneTurn = async ({
         }
         if (event.type === 'context' && event.context) {
           const { usedTokens, maxTokens, status } = event.context
+          const reportedModel = settings.model || configuration.settings.model
+          // Claude reports the window at turn completion. Reuse it only on
+          // the same thread and model when intermediate updates omit it.
+          const previous = session.context
+          const sameWindow = session.provider === 'claude' && previous && previous.providerAgentId === providerAgentId &&
+            previous?.model === reportedModel && (!status || status === 'reported')
           const context = {
+            provider: session.provider,
+            model: reportedModel,
             usedTokens: Number.isFinite(usedTokens) && usedTokens >= 0 ? usedTokens : null,
-            maxTokens: Number.isFinite(maxTokens) && maxTokens > 0 ? maxTokens : null,
+            maxTokens: Number.isFinite(maxTokens) && maxTokens > 0 ? maxTokens
+              : maxTokens == null && sameWindow ? previous.maxTokens : null,
             status: status || 'reported',
             updatedAt: Date.now(),
             runId,
             providerAgentId,
           }
+          session.context = context
           sessionStore.updateSession(session.id, { context }, writeDir)
           onEvent?.({ ...event, context })
           return
@@ -416,10 +453,11 @@ const runOneTurn = async ({
         onEvent?.(event)
       }
       if (session.context && session.context.providerAgentId !== providerAgentId) {
+        session.context = null
         sessionStore.updateSession(session.id, { context: null }, writeDir)
       }
 
-      const firstMessageInstructions = managed && first && logicalMode !== 'leader'
+      const firstMessageInstructions = () => managed && logicalMode !== 'leader'
         ? delegation.guidance(session.provider, child, {
           session: delegationSession, canDelegate: canDelegate && !textOnly, ...promptContext(),
         }) : undefined
@@ -455,7 +493,7 @@ const runOneTurn = async ({
       }
 
       let assembled = isolatedPrompt ? sourcePrompt : await rewritePromptWithProvenance(provenance.supplied(prompt, { ...promptProvenance, messageType }),
-        { cwd: settings.cwd, first, terse, triggerText, firstMessageInstructions, provider: session.provider,
+        { cwd: settings.cwd, first, terse, triggerText, firstMessageInstructions: first ? firstMessageInstructions() : undefined, provider: session.provider,
           workspaceId: session.workspaceId, textOnly, ...promptContext(), appliedPromptIds: initialPromptIds, rewriteSpeech: true, signal })
       if (runId) assembled.userItemId = `user:${runId}`
       assembled = isolatedPrompt ? assembled : await prependNotesWithProvenance(fired, { ...session, ...promptContext() }, assembled,
@@ -494,12 +532,34 @@ const runOneTurn = async ({
       let firstSend = true
       let segmentImages = require('../store/imageStore').resolveImages(session.id, images, writeDir)
       const pendingSteers = []
+      const compactFollowUp = async () => {
+        if (!canCompact || !due(session, settings.model)) return false
+        onInflight?.(null)
+        if (!await compaction.prepare({ followUp: true, model: settings.model })) return false
+        await driver.close()
+        signal?.throwIfAborted()
+        nativeFork = false
+        needsHistory = false
+        delete settings.requireExisting
+        settings.model ||= configuration.settings.model
+        driver = makeDriver()
+        await driver.create(settings)
+        providerAgentId = driver.providerAgentId()
+        compaction.commit(providerAgentId)
+        includedPromptIds.clear()
+        includedKanbanReferences.clear()
+        configuration.settings = { ...settings, ...driver.resolvedSettings?.() }
+        sessionStore.updateSession(session.id, { providerConfiguration: configuration }, writeDir)
+        onCreated?.(providerAgentId)
+        saveInclusions()
+        return true
+      }
       let result
       while (true) {
         pendingInclusions = []
         pendingKanbanReferences = []
         const segmentStart = Date.now()
-        let sendPrompt = assembled
+        let sendPrompt = compaction.seed(assembled)
         if (needsHistory) {
           const history = transferred
             ? require('./transfer').historyPrompt(session, writeDir, { model: settings.model, mode: logicalMode })
@@ -518,11 +578,15 @@ const runOneTurn = async ({
         requestMetricsOpen = true
         publishRequestMetrics()
         const collector = requestMetrics
+        const boundary = canCompact && steering && toolBoundary(() => due(session, settings.model), signal)
         const options = { ...sendOptions, evidenceSegmentId: collector.segmentId,
           promptContext: promptContext(),
           images: segmentImages,
           promptProvenance: sendPrompt,
-          onEvent: event => handleEvent(event, collector) }
+          onEvent: event => {
+            handleEvent(event, collector)
+            if (boundary) boundary.observe(event)
+          } }
         // Publish the final segment once, including notes and any fork history.
         // A follow-up transport retry retains the same segment and published prompt.
         await publishPrompt(provenance.capture(sendPrompt, {
@@ -537,11 +601,14 @@ const runOneTurn = async ({
         if (internalConversation && runId) sessionStore.updateRun(session.id, runId, {
           internalDelivery: { status: 'attempting', provider: session.provider, providerAgentId },
         }, writeDir)
-        const inflight = firstSend ? await driver.send(sendPrompt.text, options) : await sendFollowUp(sendPrompt.text, options)
+        if (signal?.aborted) return { result: { status: 'cancelled', usage, durationMs }, providerAgentId }
+        compaction.delivery('sending')
+        const inflight = firstSend || compaction.hasSeed() ? await driver.send(sendPrompt.text, options) : await sendFollowUp(sendPrompt.text, options)
         historySent = true
         if (historyObserved) markHistorySeeded()
         firstSend = false
         if (typeof onInflight === 'function') onInflight(inflight)
+        if (boundary) boundary.attach(inflight)
         if (signal?.aborted) await inflight.cancel()
 
         let steered = false
@@ -558,9 +625,11 @@ const runOneTurn = async ({
           segment = await inflight.wait()
         } finally {
           stopWatch?.()
+          if (boundary) boundary.attach(null)
         }
         if (segment.status === 'completed') {
           acceptDelivery()
+          compaction.delivery('accepted')
           commitInclusions()
           markHistorySeeded()
         }
@@ -583,6 +652,29 @@ const runOneTurn = async ({
           if (signal?.aborted) break
           pendingSteers.push(...steering.take())
         }
+        const interrupted = boundary && boundary.interrupted() && segment.status === 'cancelled'
+        if (!pendingSteers.length && !reviewReply && !interrupted) break
+        let newConversation
+        try {
+          newConversation = await compactFollowUp()
+        } catch (error) {
+          // A queued steer is already claimed. Keep the original input and
+          // attachments recoverable if summarization or thread creation fails.
+          if (runId && !signal?.aborted) {
+            pendingSteers.push(...steering.take())
+            if (pendingSteers.length) {
+              sessionStore.updateRun(session.id, runId, { undeliveredSteers: pendingSteers }, writeDir)
+              for (const steer of pendingSteers) onEvent?.({
+                type: 'user', steer: true, itemId: `steer:${steer.id}`, text: steer.text,
+                images: steer.images, messageType: steer.promptProvenance?.messageType || 'user',
+                interactionAt: steer.createdAt, undelivered: true,
+              })
+              throw new Error(`Could not deliver follow-up during compaction: ${error.message}`, { cause: error })
+            }
+          }
+          throw error
+        }
+        if (newConversation) pendingSteers.push(...steering.take())
         const steers = []
         let imageCount = 0
         while (pendingSteers.length) {
@@ -592,10 +684,17 @@ const runOneTurn = async ({
           steers.push(pendingSteers.shift())
         }
         if (!steers.length) {
-          if (!reviewReply) break
+          if (!reviewReply && !(interrupted && newConversation)) break
           messageType = 'agent'
           segmentImages = []
-          assembled = provenance.agentPrompt(reviewReply, 'Epic blocker review')
+          assembled = reviewReply ? provenance.agentPrompt(reviewReply, 'Epic blocker review')
+            : provenance.agentPrompt('Continue the interrupted turn from the last tool result. Preserve pending child work and do not repeat completed actions.', 'Continue after compaction')
+          if (newConversation && !isolatedPrompt) {
+            assembled = await rewritePromptWithProvenance(assembled, {
+              ...promptContext(), cwd: settings.cwd, first: true, firstMessageInstructions: firstMessageInstructions(),
+              provider: session.provider, workspaceId: session.workspaceId, textOnly, terse, signal,
+            })
+          }
           continue
         }
         segmentImages = steers.flatMap(steer => require('../store/imageStore').resolveImages(session.id, steer.images, writeDir))
@@ -616,23 +715,25 @@ const runOneTurn = async ({
           const source = automation.prompt
           require('../store/promptAutomations').replayStart(source.promptAutomationId, session.id, runId, writeDir)
           if (!source.text.trim() && !steer.images?.length) continue
-          const context = { ...promptContext(), terse, cwd: settings.cwd, messageType: source.messageType,
+          const firstSteer = newConversation && !sources.length
+          const context = { ...promptContext(), terse, cwd: settings.cwd, first: firstSteer, messageType: source.messageType,
             triggerText: source.triggerText ?? source.originalText ?? source.text, appliedPromptIds: [...pendingPromptIds],
             appliedKanbanReferences: [...pendingReferences] }
           mcpSources.push({ text: source.text, context })
           const rewritten = await rewritePromptWithProvenance(source,
-            { cwd: settings.cwd, first: false, provider: session.provider, workspaceId: session.workspaceId, textOnly, ...context, rewriteSpeech: true, signal })
-          const actions = actionsForPrompt(source.text, { ...context, first: false, textOnly,
+            { cwd: settings.cwd, firstMessageInstructions: firstSteer ? firstMessageInstructions() : undefined,
+              provider: session.provider, workspaceId: session.workspaceId, textOnly, ...context, rewriteSpeech: true, signal })
+          const actions = actionsForPrompt(source.text, { ...context, textOnly,
             provider: session.provider, workspaceId: session.workspaceId })
           const prepared = await prependNotesWithProvenance(actions, { ...session, ...context }, rewritten,
-            { context: { ...context, first: false, textOnly, provider: session.provider, signal } })
+            { context: { ...context, textOnly, provider: session.provider, signal } })
           sources.push(prepared)
           for (const id of promptIds(prepared)) pendingPromptIds.add(id)
           for (const reference of kanbanReferenceNumbers(prepared)) pendingReferences.add(reference)
         }
         if (!sources.length) break
         messageType = sources.some(source => source.messageType === 'user') ? 'user' : 'agent'
-        await refreshMcp(mcpSources.map(source => source.text).join('\n\n'), { ...promptContext(), first: false, promptInputs: mcpSources })
+        await refreshMcp(mcpSources.map(source => source.text).join('\n\n'), { ...promptContext(), first: newConversation, promptInputs: mcpSources })
         const sections = sources.flatMap((source, index) => source.sections.map((part, partIndex) => ({
           ...part, text: part.text + (index < sources.length - 1 && partIndex === source.sections.length - 1 ? '\n\n' : ''),
         })))

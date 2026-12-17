@@ -150,7 +150,7 @@ const SessionRow = memo(({
   const isSubagent = Boolean(session.parentSessionId) && session.childKind !== 'fork'
   const countLabel = `${runningSubagentCount} running subagent${runningSubagentCount === 1 ? '' : 's'}`
   const role = session.sidebarPath?.at(-1)?.role
-  const councilRole = session.sidebarSummarizerOf || role === 'summarizer'
+  const councilRole = session.childKind === 'compaction' || session.sidebarSummarizerOf || role === 'summarizer'
     ? 'summarizer'
     : role === 'member' ? 'council-member' : null
   const tokenTotal = session.totals?.tokens?.total ?? 0
@@ -228,7 +228,7 @@ const SessionRow = memo(({
                   className={`session-row__name${session.name ? '' : ' session-row__name--empty'}`}
                   title={session.name || session.id}
                 >
-                  {session.name || 'Untitled session'}
+                  {session.name || (session.childKind === 'compaction' ? 'Chat summarizer' : 'Untitled session')}
                 </ScrollingText>
               </DevScope>
               <DevScope id="i5a8p1o">

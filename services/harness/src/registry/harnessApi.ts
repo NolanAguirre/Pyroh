@@ -150,6 +150,7 @@ export const makeHarnessApi = (workspace: Workspace, source?: Session): HarnessA
     sessions: {
       create: createSession,
       inspect: loadSession,
+      compact: (sessionId, options) => harnessModule().compactSession(loadSession(sessionId), options),
       resolveTarget: (sessionId, target) => harnessModule().resolveNewChatTarget(loadSession(sessionId), target),
       continue: (sessionId, prompt, target, images, completion) => {
         loadSession(sessionId)

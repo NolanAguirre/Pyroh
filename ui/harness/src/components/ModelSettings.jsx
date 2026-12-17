@@ -62,7 +62,11 @@ const ModelSettings = ({ workspaceId: selectedId }) => {
     setError('')
   }
 
-  const settings = config?.settings || []
+  const settings = (config?.settings || []).map(setting => setting.id === 'new-chat:summary' ? {
+    ...setting,
+    label: 'New Chat summarizer',
+    description: 'Writes the handoff for manual New Chat and automatic compaction at 90% context usage. The next chat keeps the session’s provider and model.',
+  } : setting)
   const groups = [...new Set(settings.map(setting => setting.group || 'Other models'))]
   const changedIds = Object.keys(changes)
   const invalid = settings.some(setting => Object.hasOwn(changes, setting.id) && changes[setting.id] !== null && getModelSettingTargetError(changes[setting.id], setting))

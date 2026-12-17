@@ -220,6 +220,23 @@ const preparePluginSession = (sessionId, mode, options = {}) => {
   return preparePluginTurn(source, registry.requireMode(workspace, mode, { harness, provider: source.provider }), harness, options)
 }
 
+const compactSession = (source, input = {}) => {
+  const options = normalizeRunOptions(input)
+  const { mode } = resolveNewChatTarget(source, { mode: options.targetMode })
+  const workspace = registry.sessionWorkspace(source)
+  const target = require('./compaction').summaryTarget(source, config.writeDir, options)
+  registry.requireMode(workspace, 'new-chat', { provider: target.provider })
+  const focus = options.prompt?.trim() || ''
+  const prompt = focus || 'Continue from the handoff summary where the previous chat left off.'
+  return spawnRun(source.id, mode === 'plan' ? 'plan' : 'run', {
+    mode, prompt, images: options.images,
+    promptProvenance: focus ? options.promptProvenance : {
+      sections: [{ kind: 'system', label: 'Continue in new chat', text: prompt }],
+    },
+    handoff: { kind: 'compaction', target, focus, mode },
+  })
+}
+
 const continueInNewChat = (sourceSessionId, prompt, target, images, completion) => {
   if (completion) return require('./completionContinuation').continueOnce(sourceSessionId, prompt, target, images, completion)
   const source = sessionStore.loadSession(sourceSessionId, config.writeDir)
@@ -378,7 +395,7 @@ const preparePluginTurn = async (source, plugin, harness, options = {}) => {
 
 const runPlugin = async (source, plugin, harness, options) => {
   if (plugin.launch) {
-    const target = plugin.modelSetting ? resolveModelSetting(plugin.modelSetting, {
+    const target = plugin.modelSetting && plugin.id !== 'new-chat' ? resolveModelSetting(plugin.modelSetting, {
       workspace: harness.workspace, parent: source, explicit: options, mode: plugin.base,
     }) : targetOptions(options)
     if (target.provider) registry.requireMode(harness.workspace, plugin.id, { harness, provider: target.provider })
@@ -416,7 +433,7 @@ const run = async (sessionId, input = {}) => {
   const workspace = registry.sessionWorkspace(source)
   const harness = workspace ? registry.makeHarnessApi(workspace, source) : undefined
   const entry = registry.requireMode(workspace, mode, { harness, provider: source.provider })
-  if (images.length && (entry.pipeline || entry.workflow || entry.createRuntime || (entry.launch && !['fork', 'transfer'].includes(mode)))) {
+  if (images.length && (entry.pipeline || entry.workflow || entry.createRuntime || (entry.launch && !['fork', 'transfer', 'new-chat'].includes(mode)))) {
     throw Object.assign(new Error(`Image attachments are not supported in ${mode} mode`), { status: 400 })
   }
   if (entry.createRuntime) {
@@ -606,6 +623,7 @@ module.exports = {
   createMemorySession,
   resolveNewChatTarget,
   continueInNewChat,
+  compactSession,
   forkSession,
   transferSession,
   replyMode,

@@ -99,6 +99,46 @@ export const questionEvents = (questions) => questions.flatMap((question) => {
   return events
 })
 
+// The stream places a boundary immediately before the next input. Run start
+// times can predate that boundary, and a steer can split a single run.
+export const transcriptMessages = (events, runs, questions, missing = []) => {
+  let chat = { boundary: null, events: [] }
+  const chats = [chat]
+  const starts = new Map()
+  const ends = new Map()
+  for (const [index, event] of events.entries()) {
+    if (event.type === 'compaction') {
+      const input = events[index + 1]
+      // The opening prompt may exist only in the run snapshot.
+      if (input?.steer && !starts.has(event.runId)) starts.set(event.runId, chat)
+      chat = { boundary: event, events: [] }
+      chats.push(chat)
+    } else {
+      chat.events.push(event)
+    }
+    if (!event.runId) continue
+    const openingId = `user:${event.runId}`
+    if (!starts.has(event.runId) || (event.type === 'user' && !event.steer && event.itemId === openingId)
+      || (event.type === 'provider_prompt' && event.userItemId === openingId)) {
+      starts.set(event.runId, chat)
+    }
+    ends.set(event.runId, chat)
+  }
+
+  const atTime = ts => chats.findLast(item => !item.boundary || item.boundary.ts <= ts)
+  for (const event of [...missing, ...userEvents(runs), ...questionEvents(questions)]) {
+    const location = event.runPrompt ? starts.get(event.runId) : event.type === 'result' ? ends.get(event.runId) : null
+    const group = location || atTime(event.ts)
+    group.events.push(event)
+  }
+
+  // Provider item IDs can be reused in a fresh conversation.
+  return chats.flatMap(({ boundary, events }) => {
+    const items = withProviderPrompts(transcriptItems(events.sort((a, b) => (a.ts || 0) - (b.ts || 0))))
+    return boundary ? [boundary, ...items] : items
+  })
+}
+
 export const hideRecordedPlanText = (events) => {
   const runsWithPlan = new Set()
   for (const event of events) {
@@ -117,7 +157,7 @@ export const markFinalReplies = (events, runs) => {
   for (const event of events) {
     if (event.type === 'result' && event.status === 'completed') completed.add(event.runId)
     if (event.type === 'text' && event.text?.trim()) lastReply.set(event.runId, event)
-    if (event.type === 'tool_call' || event.type === 'user') lastReply.delete(event.runId)
+    if (event.type === 'tool_call' || event.type === 'user' || event.type === 'compaction') lastReply.delete(event.runId)
   }
   return events.map((event) => completed.has(event.runId) && lastReply.get(event.runId) === event
     && (!event.recipient || ['all', 'user'].includes(event.recipient))
@@ -134,7 +174,7 @@ export const detectAutomaticPlans = (events, runs) => {
     if (event.type === 'result' && event.status === 'completed') completed.add(event.runId)
     if (event.type === 'tool_call' && isPlanTool(event.name)) recorded.add(event.runId)
     if (event.type === 'text' && event.text?.trim()) lastReply.set(event.runId, event)
-    if (event.type === 'tool_call') lastReply.delete(event.runId)
+    if (event.type === 'tool_call' || event.type === 'compaction') lastReply.delete(event.runId)
   }
   return events.map((event) => {
     if (!completed.has(event.runId) || recorded.has(event.runId)
@@ -149,9 +189,15 @@ export const detectAutomaticPlans = (events, runs) => {
   })
 }
 
-export const logParts = (events) => {
-  const parts = []
+export const transcriptChats = (events) => {
+  let parts = []
+  const chats = [{ boundary: null, parts }]
   for (const event of events) {
+    if (event.type === 'compaction') {
+      parts = []
+      chats.push({ boundary: event, parts })
+      continue
+    }
     if (isBlock(event)) {
       parts.push({ kind: 'block', event })
       continue
@@ -160,5 +206,6 @@ export const logParts = (events) => {
     if (last && last.kind === 'log') last.events.push(event)
     else parts.push({ kind: 'log', events: [event] })
   }
-  return parts
+  // A turn link can start at the compaction itself, with no prior chat in view.
+  return chats.length > 1 && !chats[0].parts.length ? chats.slice(1) : chats
 }

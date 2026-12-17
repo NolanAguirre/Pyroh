@@ -12,7 +12,6 @@ import { Icon, ICONS } from './Session/icons'
 import { readDrafts, replyMode, loadComposer, saveComposer } from './Session/composerDrafts'
 import usePromptSubmission, { loadPromptSubmission } from './Session/usePromptSubmission'
 import useSessionImages from './Session/useSessionImages'
-import useSessionHandoff from './Session/useSessionHandoff'
 import useDictation from './Session/useDictation'
 import useReadAloud from './Session/useReadAloud'
 import SessionImagePreviews from './Session/SessionImagePreviews'
@@ -86,14 +85,13 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
   const speechRef = useRef(null)
   const savedScroll = useRef(sessionScroll.get(sessionId) || null)
   const scrollRestored = useRef(!savedScroll.current)
-  const [spawnMode, setSpawnMode] = useState('agent')
+  const [spawnMode, setSpawnMode] = useState(savedSubmission?.request.targetMode || 'agent')
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState('')
   const [commandNotice, setCommandNotice] = useState('')
   const [link] = useState(() => linkedSession(sessionId))
   const [linkedTurn, setLinkedTurn] = useState(link?.turn)
   const [sideOpen, setSideOpen] = useState(Boolean(link && !link.turn))
-  const followHandoff = useSessionHandoff({ sessionId, events, runs, onCreated })
   const [spawnProvider, setSpawnProvider] = useState(session?.provider || '')
   const [spawnModel, setSpawnModel] = useState(session?.model || '')
   const [filter, setFilter] = useState(null)
@@ -181,7 +179,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
       }
     : registryActive
   const isDecompose = ['workflow', 'decompose'].includes(active?.kind)
-  const isNewChat = active?.interaction === 'continuation' || active?.kind === 'new-chat'
+  const isNewChat = active?.id === 'new-chat' || active?.interaction === 'continuation' || active?.kind === 'new-chat'
   const isFork = active?.interaction === 'fork' || active?.kind === 'fork'
   // Move chat copies the transcript to a new session on another provider or model.
   const isTransfer = active?.interaction === 'transfer'
@@ -195,7 +193,6 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
     providers,
     enabled: !replyInPlace && !isDecompose,
     isFork,
-    targetMode: isNewChat ? spawnMode : undefined,
   })
   const picksSpawnTarget = !isDecompose && (workflowTarget.enabled || isNewChat || (Boolean(active?.newSession) && !isFork))
 
@@ -227,7 +224,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
   const hasFailure = Boolean(session?.lastError?.message || latestRun?.error || latestRun?.transcriptError)
   const promptRequired = isFork || !active?.promptOptional
   const spawnsSession = Boolean(active?.newSession)
-  const blocksWhileBusy = isFork || isTransfer || !spawnsSession
+  const blocksWhileBusy = isFork || isTransfer || isNewChat || !spawnsSession
   // One click from a failed turn moves the chat to the saved Move chat target.
   // When that target is this session's own, the button opens the mode instead.
   const transferMode = modes.find((item) => item.interaction === 'transfer') || null
@@ -236,7 +233,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
   const transferTo = transferTarget.error ? null : transferTarget.defaultTarget
   const transferElsewhere = Boolean(transferTo) && (transferTo.provider !== session?.provider
     || (transferTo.model || null) !== (session?.model && session.model !== 'default' ? session.model : null))
-  const steering = isBusy && active?.steerable !== false && !spawnsSession
+  const steering = isBusy && active?.steerable !== false && !spawnsSession && !isNewChat
   const canQueue = submitted && session?.childKind !== 'workflow' && !spawnsSession && !isNewChat && !isFork && !workflowTarget.enabled
     && ['turn', 'plugin'].includes(active?.kind)
   const hasImages = attachments.items.length > 0
@@ -321,14 +318,27 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
     if (onChanged) onChanged()
   }
 
+  const showAllTurns = () => {
+    setFilter(null)
+    if (!linkedTurn) return
+    setLinkedTurn(null)
+    const url = new URL(window.location.href)
+    url.hash = ''
+    window.history.replaceState(window.history.state, '', url)
+  }
+
   const submission = usePromptSubmission({
     sessionId,
     submissions,
     connected,
     onSuccess: (result, sent) => {
       const { mode: sentMode, defaultMode: sentDefault, isFork: sentFork, isNewChat: sentNewChat, isTransfer: sentTransfer } = sent.context
-      saveComposer(sessionId, sentFork || sentTransfer ? sentDefault : sentMode, '', sentDefault)
-      setPrompt('')
+      const nextMode = sentNewChat ? sent.request.targetMode || 'agent' : sentFork || sentTransfer ? sentDefault : sentMode
+      saveComposer(sessionId, nextMode, '', sentDefault)
+      promptRef.current = ''
+      speechToText.current = false
+      setPromptState('')
+      setMode(nextMode)
       attachments.clear()
       if (result.checkpoint) {
         setCommandNotice(`Checkpoint “${result.checkpoint.name}” created at ${new Date(result.checkpoint.at).toLocaleString()}. Available in analytics.`)
@@ -336,11 +346,9 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
       if (sentFork) {
         forkRetry.current.retry = null
         saveForkRetry(sessionId, null)
-        setMode(sentDefault)
       }
-      if (sentTransfer) setMode(sentDefault)
-      if (sentNewChat && result.run?.id) followHandoff(result.session?.id || sessionId, result.run.id)
-      if (result.session && (!sentFork || result.session.id === result.run?.sessionId)) onCreated?.(result.session)
+      if (sentNewChat) showAllTurns()
+      if (!sentNewChat && result.session && (!sentFork || result.session.id === result.run?.sessionId)) onCreated?.(result.session)
       refresh()
     },
   })
@@ -496,12 +504,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
                 <span role="status">
                   {connected && !shownRuns.length && !shownEvents.length ? 'Turn unavailable' : 'Showing turn'} {linkedTurn}
                 </span>{' '}
-                <Button type="button" variant="secondary" size="sm" onClick={() => {
-                  setLinkedTurn(null)
-                  const url = new URL(window.location.href)
-                  url.hash = ''
-                  window.history.replaceState(window.history.state, '', url)
-                }}>Show all turns</Button>
+                <Button type="button" variant="secondary" size="sm" onClick={showAllTurns}>Show all turns</Button>
               </div>
             )}
             {children.length > 0 && (
@@ -514,7 +517,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
               <p className="hint">
                 {session.childKind === 'workflow' && <>{session.name || `Workflow step${session.workflow?.phase ? ` · Phase ${session.workflow.phase}` : ''}${session.workflow?.step ? ` · ${session.workflow.step}` : ''}`} · </>}
                 <a href={urlWithSelection(new URL(window.location.href), session.workspaceId, session.parentSessionId, null, null, null).href}>
-                  {session.childKind === 'fork' ? 'Forked from' : session.childKind === 'workflow' ? 'Parent workflow' : 'Parent session'}{session.parentRunId ? ` · ${session.parentRunId}` : ''}
+                  {session.childKind === 'compaction' ? 'Summarized for session' : session.childKind === 'fork' ? 'Forked from' : session.childKind === 'workflow' ? 'Parent workflow' : 'Parent session'}{session.parentRunId ? ` · ${session.parentRunId}` : ''}
                 </a>
               </p>
             )}
@@ -663,7 +666,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
                 onProvider={workflowTarget.enabled ? workflowTarget.onProvider : chooseSpawnProvider}
                 onModel={workflowTarget.enabled ? workflowTarget.onModel : setSpawnModel}
                 workflow={workflowTarget}
-                modes={isNewChat ? modes : undefined}
+                modes={isNewChat ? modes.filter(item => session.provider !== 'grok' || !['ask', 'plan'].includes(item.id)) : undefined}
                 targetMode={isNewChat ? spawnMode : undefined}
                 onTargetMode={isNewChat ? (next) => {
                   if (next !== spawnMode) dictation.discard()
@@ -693,8 +696,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
                   className={`composer__input${isDecompose ? ' composer__input--plan' : ''}`}
                   sessionId={sessionId}
                   evaluationContext={{ mode, steering,
-                    ...spawnTarget,
-                    ...(isNewChat ? { targetMode: spawnMode } : {}),
+                    ...(isNewChat ? { targetMode: spawnMode } : spawnTarget),
                   }}
                   evaluationRevision={JSON.stringify([session?.providerAgentId, session?.model, session?.status, session?.promptInclusions])}
                   placeholder={

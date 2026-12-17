@@ -1,6 +1,10 @@
+const fs = require('fs/promises')
 const config = require('../config')
 const eventLog = require('../store/eventLog')
 const questionStore = require('../store/questionStore')
+const paths = require('../store/paths')
+const { readJsonAsync } = require('../store/jsonFile')
+const { readRecordPromptAsync } = require('../store/recordPrompt')
 
 const READ_BYTES = 128 * 1024
 const TEXT_CHARS = 48 * 1024
@@ -28,6 +32,7 @@ const promptParts = records => {
   for (const record of records) {
     if (!record.text?.trim()) continue
     const header = `[${record.type}${record.runId ? ` run=${record.runId}` : ''}${record.itemId ? ` item=${record.itemId}` : ''}${record.questionId ? ` question=${record.questionId}` : ''}${record.messageType ? ` message=${record.messageType}` : ''} ${record.ref}]\n`
+    if (header.length + 4 > TEXT_CHARS) throw new Error('Transcript record header exceeds the prompt limit')
     let remaining = record.text.trim()
     while (remaining) {
       if (part && part.length + header.length + Math.min(remaining.length, TEXT_CHARS - header.length - 2) + 2 > TEXT_CHARS) {
@@ -61,39 +66,63 @@ const containsResult = (texts, result) => texts.includes(result) || ['', '\n', '
     return joined === result
   }))
 
-// Scan the complete immutable idle boundary before sending anything. Tool-only
-// spans cost local reads, never model requests. Merging across read boundaries
-// keeps streamed replacements and final results from duplicating source text.
-const snapshot = async (source, previous, runs, end) => {
-  if (!previous || !Number.isFinite(previous.offset) || previous.offset < 0 ||
-    !previous.runs || !previous.answers) {
-    throw new Error(`Source transcript receipts are missing: ${source.id}. Restore the saved cursor before continuing; history replay is blocked.`)
+const printable = value => typeof value === 'string' ? value : JSON.stringify(value)
+
+const mergeTool = (record, event) => {
+  for (const key of ['name', 'input', 'status', 'output', 'error', 'exitCode']) {
+    if (event[key] != null) record[key] = event[key]
   }
-  if (end < previous.offset) throw new Error(`Source transcript was truncated: ${source.id}`)
-  const cursor = { offset: previous.offset, runs: { ...previous.runs }, answers: { ...previous.answers } }
+  if (event.outputDelta != null && event.output == null) record.output = (record.output || '') + event.outputDelta
+}
+
+const toolText = record => {
+  const { name, input, status, exitCode, output, error } = record
+  // Question tools can echo a secret response. Use the question store instead.
+  if (/ask_?user|request_?user_?input/i.test(name)) return ''
+  return [
+    [name, status, exitCode == null ? null : `exit=${exitCode}`].filter(Boolean).join(' '),
+    printable(input), printable(output), error !== output && printable(error),
+  ].filter(Boolean).join('\n')
+}
+
+// Merge across read boundaries so replacements and final results don't repeat
+// streamed text. Only compaction collects tool outcomes and prompt anchors.
+const readRecords = async (source, cursor, end, writeDir, range) => {
   const records = []
   const byId = new Map()
   let adjacent = null
   while (cursor.offset < end) {
     const start = cursor.offset
-    const chunk = await eventLog.readFromAsync(source.id, start, config.writeDir, { maxBytes: READ_BYTES, end })
+    range?.signal?.throwIfAborted()
+    const chunk = await eventLog.readFromAsync(source.id, start, writeDir, { maxBytes: READ_BYTES, end })
     if (chunk.offset <= start) throw new Error(`Source transcript has an incomplete boundary: ${source.id}`)
     for (const [index, event] of chunk.events.entries()) {
+      if (range) {
+        range.observe(event)
+        if (event.type === 'thinking' || event.type === 'reasoning' ||
+          (event.type === 'user' && (event.secret || (range.excludeRunId && event.runId === range.excludeRunId)))) {
+          adjacent = null
+          continue
+        }
+      }
+      const tool = range && event.type === 'tool_call'
       const text = eventText(event)
-      if (!text && !event.replace) {
+      if (!tool && !text && !event.replace) {
         adjacent = null
         continue
       }
-      if (!['text', 'thinking', 'reasoning', 'user', 'plan', 'question', 'error', 'result'].includes(event.type)) continue
+      if (!tool && !['text', 'thinking', 'reasoning', 'user', 'plan', 'question', 'error', 'result'].includes(event.type)) continue
       const from = index ? chunk.offsets[index - 1] : start
       const through = chunk.offsets[index]
-      const key = event.itemId ? `${event.runId}:${event.type}:${event.itemId}` : null
+      const itemId = event.itemId || (tool ? event.toolUseId : event.itemId)
+      const key = itemId ? `${event.runId}:${event.type}:${itemId}` : null
       const prior = key ? byId.get(key) : ['text', 'thinking', 'reasoning'].includes(event.type) &&
         adjacent?.type === event.type && adjacent.runId === event.runId ? adjacent : null
-      const record = prior || { type: event.type, runId: event.runId, itemId: event.itemId,
+      const record = prior || { type: event.type, runId: event.runId, itemId,
         questionId: event.type === 'question' ? event.id : undefined,
         messageType: event.messageType, steer: event.steer, ts: event.ts, from }
-      record.text = prior && !event.replace && (event.delta || !key)
+      if (tool) mergeTool(record, event)
+      else record.text = prior && !event.replace && (event.delta || !key)
         ? (prior.text || '') + text : text
       record.ref = `events.jsonl#bytes=${record.from}-${through}`
       if (!prior) records.push(record)
@@ -102,6 +131,22 @@ const snapshot = async (source, previous, runs, end) => {
     }
     cursor.offset = chunk.offset
   }
+  for (const record of records) {
+    if (record.type === 'tool_call') record.text = toolText(record)
+  }
+  return records
+}
+
+// Scan the complete immutable idle boundary before sending anything. Tool-only
+// spans cost local reads, never model requests.
+const snapshot = async (source, previous, runs, end) => {
+  if (!previous || !Number.isFinite(previous.offset) || previous.offset < 0 ||
+    !previous.runs || !previous.answers) {
+    throw new Error(`Source transcript receipts are missing: ${source.id}. Restore the saved cursor before continuing; history replay is blocked.`)
+  }
+  if (end < previous.offset) throw new Error(`Source transcript was truncated: ${source.id}`)
+  const cursor = { offset: previous.offset, runs: { ...previous.runs }, answers: { ...previous.answers } }
+  const records = await readRecords(source, cursor, end, config.writeDir)
   for (const run of runs) {
     const receipt = { ...cursor.runs[run.id] }
     if (!receipt.prompt) {
@@ -126,6 +171,10 @@ const snapshot = async (source, previous, runs, end) => {
       ref: `questions/${question.id}.json` })
     cursor.answers[question.id] = true
   }
+  return { cursor, parts: transcriptParts(records), end, index: 0 }
+}
+
+const transcriptParts = records => {
   records.sort((a, b) => (a.ts || 0) - (b.ts || 0))
   const textByRun = new Map()
   const prompts = new Set()
@@ -154,7 +203,82 @@ const snapshot = async (source, previous, runs, end) => {
     results.add(key)
     return true
   })
-  return { cursor, parts: promptParts(compact), end, index: 0 }
+  return promptParts(compact)
 }
 
-module.exports = { snapshot }
+// Ordinary opening messages live in run files. Anchor them to the provider
+// send in this interval, never to a later steer, telemetry event or result.
+const compactionParts = async ({ session, writeDir, signal, start, end, excludeRunId, previousSummary }) => {
+  if (!Number.isSafeInteger(start) || start < 0 || !Number.isSafeInteger(end) || end < start) {
+    throw new Error('Invalid compaction byte range')
+  }
+  const openings = new Map()
+  const runs = new Set()
+  const questions = new Set()
+  let firstTs
+  let lastTs
+  const observe = event => {
+    if (Number.isFinite(event.ts)) {
+      firstTs ??= event.ts
+      lastTs = event.ts
+    }
+    if (event.type === 'question') questions.add(event.id)
+    const id = event.runId
+    if (!id || id === excludeRunId) return
+    if (event.type === 'provider_prompt' && (!event.userItemId || event.userItemId === `user:${id}`)) {
+      openings.set(id, event)
+    } else if (!runs.has(id) && !['model_request', 'model_request_evidence'].includes(event.type)) {
+      openings.set(id, { ts: event.ts, unanchored: true })
+    }
+    runs.add(id)
+  }
+  const records = await readRecords(session, { offset: start }, end, writeDir, { signal, observe, excludeRunId })
+  for (const [id, opening] of openings) {
+    signal?.throwIfAborted()
+    if (!/^[a-zA-Z0-9_-]+$/.test(id)) continue
+    const file = paths.runFile(session.id, id, writeDir)
+    const run = await readJsonAsync(file)
+    if (start && opening.unanchored && !(run?.startedAt >= firstTs)) continue
+    const prompt = run?.promptProvenance?.originalText ?? opening.originalText ??
+      (run && await readRecordPromptAsync(run, file)) ??
+      opening.sections?.filter(part => ['user', 'rewritten'].includes(part.kind)).map(part => part.text).join('')
+    const text = (prompt || '') + imageText(run?.images || opening.images)
+    if (text.trim()) records.push({ type: 'source_prompt', runId: id, ts: run?.startedAt ?? opening.ts,
+      text, messageType: run?.promptProvenance?.messageType || opening.messageType || 'user', ref: `runs/${id}.prompt.txt` })
+  }
+  let atEnd
+  const secrets = new Set()
+  for (const question of await questionStore.listQuestionsAsync(session.id, writeDir)) {
+    signal?.throwIfAborted()
+    if (question.status !== 'answered') continue
+    if (question.secret) {
+      for (const value of [question.answer].flat()) {
+        if (typeof value === 'string' && value) {
+          secrets.add(value)
+          secrets.add(JSON.stringify(value).slice(1, -1))
+        }
+      }
+    }
+    if (excludeRunId && question.runId === excludeRunId) continue
+    if (!questions.has(question.id) && (!runs.has(question.runId) || question.answeredAt < firstTs)) continue
+    // Answers are committed separately, just before the daemon logs its
+    // return to running. At the live tail that status may still be missing.
+    if (question.answeredAt > lastTs) {
+      atEnd ??= (await fs.stat(paths.eventsFile(session.id, writeDir))).size === end
+      if (!atEnd) continue
+    }
+    records.push({ type: 'answer', runId: question.runId, questionId: question.id,
+      ts: question.answeredAt, text: `${question.question}\n${question.secret ? '[secret answer omitted]' : printable(question.answer)}`,
+      ref: `questions/${question.id}.json` })
+  }
+  // A provider can echo an answer in a later tool snapshot or message.
+  if (previousSummary) records.unshift({ type: 'previous_summary', text: previousSummary, ref: 'prior compaction' })
+  for (const secret of [...secrets].sort((a, b) => b.length - a.length)) {
+    for (const record of records) record.text = record.text.replaceAll(secret, '[secret answer omitted]')
+  }
+  return transcriptParts(records)
+}
+
+const handoffParts = text => promptParts([{ type: 'previous_summary', text, ref: 'rolling handoff' }])
+
+module.exports = { snapshot, compactionParts, handoffParts }

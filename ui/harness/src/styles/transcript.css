@@ -700,3 +700,60 @@
   gap: 8px;
   padding: 4px 0;
 }
+
+.transcript-chats {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  align-items: center;
+  gap: .75rem;
+  padding-block: .375rem;
+  background: var(--bg);
+  border-bottom: .0625rem solid var(--border);
+}
+
+.transcript-chats__select {
+  min-width: 0;
+  max-width: 16rem;
+  color: var(--text);
+  background: var(--bg-elev);
+  border: .0625rem solid var(--border);
+  border-radius: .375rem;
+  padding: .375rem;
+  font: inherit;
+}
+
+.transcript-chat {
+  gap: .75rem;
+  min-width: 0;
+  scroll-margin-block-start: 3.5rem;
+}
+
+.transcript-chat__header {
+  gap: .375rem;
+  background: var(--bg-elev);
+  border-inline-start: .1875rem solid var(--accent);
+  border-radius: .25rem;
+  padding: .625rem .875rem;
+}
+
+.transcript-chat__title {
+  margin: 0;
+  font-size: inherit;
+}
+
+.transcript-chat__info {
+  flex-wrap: wrap;
+  gap: .25rem 1rem;
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+
+.transcript-chat__handoff > summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+
+.transcript-chat__handoff[open] > summary {
+  margin-bottom: .5rem;
+}

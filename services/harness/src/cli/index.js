@@ -25,7 +25,7 @@ Commands:
   runs [--mode mode]                                      List indexed runs, metrics, and transcript paths
   token-waste-runs                                        Alias for runs --mode token-waste
   new-chat <sid> [--prompt <focus>] [--provider p] [--model m] [--target-mode agent|leader|ask|plan] [--detach]
-                                                          Summarize and continue in a new session
+                                                          Select a summarizer and continue on the original provider and model
   decompose <sid> --prompt <text> [--plan-file path] [--detach]
                                                           Decompose a top-level plan
   resume <sid> [--prompt <text>] [--detach]               Resume a paused session
