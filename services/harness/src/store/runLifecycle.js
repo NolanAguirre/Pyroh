@@ -4,6 +4,7 @@ const { randomUUID } = require('crypto')
 const config = require('../config')
 const { readJson, writeJson, ensureDir } = require('./jsonFile')
 const { loadSession } = require('./sessionRecord')
+const { writeLineage } = require('./groups/relationships')
 const locks = require('./sessionLock')
 const fileLock = require('./fileLock')
 const { natsConfig, retryDelay } = require('../harness/natsConfig')
@@ -65,7 +66,7 @@ const writeRun = (file, record, writeDir = config.writeDir) => withNativeRecordL
       file: path.resolve(file), event, queuedAt: Date.now(),
     })
   }
-  writeJson(file, next)
+  writeLineage(file, previous, next, writeDir)
   const automations = require('./promptAutomations')
   automations.bind(next.promptProvenance?.promptAutomationId, next.sessionId, next.id, writeDir)
   if (automationEvent) automations.enqueueEvent(automationEvent, 'run', writeDir)

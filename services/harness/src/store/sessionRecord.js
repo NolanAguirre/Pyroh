@@ -3,6 +3,7 @@ const crypto = require('crypto')
 const paths = require('./paths')
 const workspaceStore = require('./workspaceStore')
 const sessionIndex = require('./sessionIndex')
+const { writeLineage } = require('./groups/relationships')
 const { notifyIdle, notifyFinish, notifyWork } = require('../harness/agentEvents')
 const { readJson, readJsonAsync, writeJson, ensureDir } = require('./jsonFile')
 const { listProviders } = require('../agents/driver')
@@ -73,7 +74,7 @@ const writeSession = (next, writeDir, identityOptions = {}) => {
   } catch (err) {
     process.stderr.write(`idle notification capture: ${err.code || 'unavailable'}\n`)
   }
-  writeJson(file, next)
+  writeLineage(file, previous, next, writeDir)
   sessionIndex.upsert(next, fs.statSync(file).mtimeMs, writeDir)
   if (previous && previous.status !== 'idle' && next.status === 'idle') {
     // Let synchronous finalization release the session lease first.

@@ -6,6 +6,7 @@ const config = require('../config')
 const paths = require('./paths')
 const workspaceStore = require('./workspaceStore')
 const { readJsonAsync } = require('./jsonFile')
+const { createRelationshipIndex } = require('./groups/relationships')
 
 const BUSY = ['running', 'awaiting_input']
 
@@ -49,7 +50,7 @@ const prepare = (db) => ({
     WHERE excluded.source_mtime_ms >= s.source_mtime_ms
   `),
   remove: db.prepare('DELETE FROM main.session WHERE session_id = ?'),
-  mtimes: db.prepare('SELECT session_id, source_mtime_ms FROM main.session'),
+  mtimes: db.prepare('SELECT session_id, workspace_id, source_mtime_ms FROM main.session'),
 })
 
 // WAL and a busy timeout let the server, daemons, and CLI write concurrently.
@@ -260,13 +261,14 @@ const inBatches = async (items, visit, size = 32) => {
 // Rows are read before the directory walk so sessions created mid-walk are never deleted.
 const reconcileOnce = async (writeDir, force) => {
   const db = open()
-  const rows = new Map(data.statements.mtimes.all().map((row) => [row.session_id, row.source_mtime_ms]))
+  const rows = new Map(data.statements.mtimes.all().map(row => [row.session_id, row]))
   const workspaces = await workspaceStore.listWorkspacesAsync(writeDir)
   const sources = await listSources(writeDir, workspaces)
   const present = (await inBatches(sources, async (source) => ({ ...source, mtimeMs: await statMtime(source.file) })))
     .filter((source) => source.mtimeMs !== null)
   const changed = (await inBatches(present
-    .filter((source) => force || rows.get(source.id) !== source.mtimeMs), readChanged))
+    .filter(source => force || rows.get(source.id)?.source_mtime_ms !== source.mtimeMs ||
+      (source.workspaceId && rows.get(source.id)?.workspace_id !== source.workspaceId)), readChanged))
     .filter(Boolean)
   const keep = new Set(present.map((source) => source.id))
   const removed = [...rows.keys()].filter(id => !keep.has(id))
@@ -288,11 +290,38 @@ const reconcileOnce = async (writeDir, force) => {
     }
     await new Promise(resolve => setImmediate(resolve))
   }
-  return { indexed: changed.length, removed: removed.length, total: present.length }
+  // Reuse this sweep's deltas for moved, removed or externally restored
+  // sessions. Normal session writes have already advanced their mtimes.
+  const repairs = new Map()
+  const repair = (workspaceId, id) => {
+    if (!workspaceId) return
+    if (!repairs.has(workspaceId)) repairs.set(workspaceId, new Set())
+    repairs.get(workspaceId).add(id)
+  }
+  if (!force) {
+    for (const id of removed) repair(rows.get(id).workspace_id, id)
+    for (const { source } of changed) {
+      repair(rows.get(source.id)?.workspace_id, source.id)
+      repair(source.workspaceId, source.id)
+    }
+  }
+  const relationships = []
+  for (const workspace of workspaces) {
+    try {
+      const index = createRelationshipIndex(workspace.id, writeDir)
+      relationships.push(index.reconcile(force, repairs.get(workspace.id)))
+    } catch (error) {
+      relationships.push({ workspaceId: workspace.id, partial: true, error: error.code || 'invalid_workspace' })
+    }
+    await new Promise(resolve => setImmediate(resolve))
+  }
+  return { indexed: changed.length, removed: removed.length, total: present.length, relationships }
 }
 
 const reconcile = (writeDir = config.writeDir, { force = false } = {}) => {
-  if (data.reconciling) return data.reconciling
+  if (data.reconciling) return force
+    ? data.reconciling.then(() => reconcile(writeDir, { force }))
+    : data.reconciling
   const run = reconcileOnce(writeDir, force).finally(() => { data.reconciling = null })
   data.reconciling = run
   data.ready ??= run.catch(() => {})

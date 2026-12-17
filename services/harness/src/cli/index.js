@@ -34,7 +34,7 @@ Commands:
   answer <sid> <qid> <json>                                Answer a pending question
   status <sid>                                             Show session status
   list [--workspace wid]                                   List sessions
-  reindex                                                  Rebuild the SQLite session index from session.json files
+  reindex                                                  Rebuild SQLite session and workspace relationship indexes from disk
   models [--provider p]                                    List provider models
   providers                                                List providers
   help | --help | -h                                       Show this help

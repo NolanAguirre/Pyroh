@@ -3,11 +3,11 @@ const path = require('node:path')
 const { createHash } = require('node:crypto')
 const { readJson, writeJson } = require('../jsonFile')
 const { syncDirectorySync } = require('../storageFs')
-const { VERSION, UUID, invalid, matches, groupType, targetIdentity, names } = require('./layout')
+const { VERSION, UUID, RUN, invalid, matches, groupType, targetIdentity, names } = require('./layout')
 
 const missing = Symbol('missing')
 const dimensions = {
-  runId: /^r_[A-Za-z0-9_-]{1,126}$/,
+  runId: RUN,
   role: /^[A-Za-z0-9_-]{1,128}$/,
   phase: /^[A-Za-z0-9_-]{1,128}$/,
   cycle: Number,
@@ -42,7 +42,7 @@ const referenceEntry = (owner, target, input) => {
   return { key, ...entry }
 }
 
-const createReferences = (owner, locate) => {
+const createReferences = (owner, locate, change) => {
   const identify = target => targetIdentity(owner.workspaceId, target)
   const fileFor = target => locate(`${target.type}s`, `${target.id}.json`)
   const readReference = value => {
@@ -50,6 +50,7 @@ const createReferences = (owner, locate) => {
     const record = readJson(fileFor(target), missing)
     if (record === missing) return null
     if (record?.version !== VERSION || record.workspaceId !== owner.workspaceId || record.type !== owner.type ||
+        (record.target?.workspaceId !== undefined && record.target.workspaceId !== owner.workspaceId) ||
         record.id !== owner.id || record.target?.type !== target.type || record.target.id !== target.id ||
         !Array.isArray(record.entries)) throw new Error('Invalid group reference record')
     const keys = new Set()
@@ -60,14 +61,21 @@ const createReferences = (owner, locate) => {
     return record
   }
 
-  const listReferences = type => {
+  const listReferences = (type, onError) => {
     const types = type === undefined
       ? names(locate()).filter(name => name.endsWith('s')).map(name => name.slice(0, -1))
       : [type]
     return types.flatMap(type => {
       if (type !== 'session') groupType(type)
       return names(locate(`${type}s`)).filter(name => name.endsWith('.json'))
-        .map(name => readReference({ type, id: name.slice(0, -5) })).filter(Boolean)
+        .map(name => {
+          try { return readReference({ type, id: name.slice(0, -5) }) }
+          catch (error) {
+            if (!onError) throw error
+            onError(error)
+            return null
+          }
+        }).filter(Boolean)
     })
   }
 
@@ -77,7 +85,7 @@ const createReferences = (owner, locate) => {
     const record = readReference(target) || { version: VERSION, ...owner, target, entries: [] }
     if (!record.entries.some(item => item.key === entry.key)) {
       record.entries.push(entry)
-      writeJson(fileFor(target), record)
+      change(target, () => writeJson(fileFor(target), record))
     }
     return entry
   }
@@ -89,11 +97,13 @@ const createReferences = (owner, locate) => {
     const entries = key === undefined ? [] : record.entries.filter(item => item.key !== key)
     if (entries.length === record.entries.length) return false
     const file = fileFor(target)
-    if (entries.length) writeJson(file, { ...record, entries })
-    else {
-      fs.unlinkSync(file)
-      syncDirectorySync(path.dirname(file))
-    }
+    change(target, () => {
+      if (entries.length) writeJson(file, { ...record, entries })
+      else {
+        fs.unlinkSync(file)
+        syncDirectorySync(path.dirname(file))
+      }
+    })
     return true
   }
 

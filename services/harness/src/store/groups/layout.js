@@ -5,6 +5,7 @@ const { validStorageName } = require('../storageFs')
 const VERSION = 1
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const SESSION = /^s_[A-Za-z0-9_-]{1,126}$/
+const RUN = /^r_[A-Za-z0-9_-]{1,126}$/
 const TYPE = /^[a-z][a-z0-9_-]{0,63}$/
 const invalid = message => Object.assign(new Error(message), { status: 400 })
 const matches = (value, pattern) => typeof value === 'string' && pattern.test(value)
@@ -56,4 +57,4 @@ const names = dir => {
   }
 }
 
-module.exports = { VERSION, UUID, invalid, matches, groupType, groupId, targetIdentity, assertState, storagePath, names }
+module.exports = { VERSION, UUID, RUN, invalid, matches, groupType, groupId, targetIdentity, assertState, storagePath, names }
