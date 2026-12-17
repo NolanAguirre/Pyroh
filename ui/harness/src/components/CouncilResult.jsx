@@ -1,5 +1,6 @@
 import { Badge, Button, DevScope } from 'component-library'
 import { formatTime, statusLabel, targetLabel } from '../common/visionModeFormat'
+import RunReference, { getRunReference } from './RunReference'
 import './Council.css'
 
 const voteStatus = (ballot, pending) => {
@@ -31,6 +32,7 @@ const MemberVote = ({ name, member, ballot, pending, onOpen }) => {
 }
 
 const CouncilResult = ({ run, onOpenSession, busy, onStop }) => {
+  const reference = getRunReference('council', run.id)
   const running = run.status === 'running'
   const memberName = id => {
     const configured = run.configuration.members.find(member => member.id === id)
@@ -45,10 +47,10 @@ const CouncilResult = ({ run, onOpenSession, busy, onStop }) => {
           <h2>{statusLabel(run.status)}</h2>
           {running && onStop && <Button disabled={busy} onClick={onStop}>Stop council</Button>}
         </div>
-        <p className="hint" title={run.id}>
+        <p className="hint" title={reference ?? run.id}>
           {formatTime(run.createdAt)} · {running && `${statusLabel(run.phase)} · `}{run.rounds.length} / {run.configuration.maxRounds} rounds · {run.members.length} members
         </p>
-        {onStop && <p className="hint">Run {run.id}</p>}
+        {(onStop || reference) && <p className="hint">Run <RunReference kind="council" id={run.id} /></p>}
         {run.reason && <p role="status">{run.reason}</p>}
         <details><summary>Original prompt</summary><pre className="council__text">{run.prompt}</pre></details>
         {run.message && <details open={Boolean(onStop)}><summary>Agreed message</summary><pre className="council__text">{run.message}</pre></details>}

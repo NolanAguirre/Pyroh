@@ -49,7 +49,7 @@ const createVisionModeStore = (writeDir) => {
     return result
   }
 
-  return { runDir, stopFile, fail, validId, read, write, withLock, withWorkspaceLock, listIds, requestStop, stopRequested, clearStop, publicRun }
+  return { runDir, runFile, stopFile, fail, validId, read, write, withLock, withWorkspaceLock, listIds, requestStop, stopRequested, clearStop, publicRun }
 }
 
 module.exports = createVisionModeStore

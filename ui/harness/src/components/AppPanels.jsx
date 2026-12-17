@@ -23,6 +23,8 @@ export const createPanelComponents = ({
   workspaces,
   workspace,
   workspaceId,
+  visionId,
+  onSelectVision,
   providers,
   file,
   term,
@@ -42,7 +44,7 @@ export const createPanelComponents = ({
     return <CouncilView workspace={workspace} onOpenSession={onOpenSession} onBack={() => closePanel('council')} />
   },
   vision: () => {
-    return <VisionModeView workspace={workspace} onOpenSession={onOpenSession} onBack={() => closePanel('vision')} />
+    return <VisionModeView workspace={workspace} visionId={visionId} onSelectVision={onSelectVision} onOpenSession={onOpenSession} onBack={() => closePanel('vision')} />
   },
   usage: () => {
     return <UsageView onBack={() => closePanel('usage')} />

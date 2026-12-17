@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button, DevScope } from 'component-library'
+import { runReference } from 'prompt-triggers'
+import { splitId, tagId } from '../common/serviceRoutes'
 import api from '../api'
 import useProviders from '../useProviders'
 import { formatTime, hasText, statusLabel } from '../common/visionModeFormat'
@@ -27,18 +29,27 @@ const documentState = (documents, name) => {
   return hasText(item.revision) ? `found (revision ${item.revision})` : 'found'
 }
 
-const VisionMode = ({ devId, workspace, onOpenSession }) => {
+const VisionMode = ({ devId, workspace, visionId, onSelectVision, onOpenSession }) => {
   const providers = useProviders(workspace.id)
   const [settings, setSettings] = useState(null)
+  const ready = Boolean(settings)
   const [saved, setSaved] = useState(null)
   const [limits, setLimits] = useState(DEFAULT_LIMITS)
   const [documents, setDocuments] = useState([])
   const [runs, setRuns] = useState([])
-  const [selectedId, setSelectedId] = useState('')
+  const [defaultId, setDefaultId] = useState('')
+  const selectedId = visionId && runReference('vision', visionId)
+    ? tagId(visionId.toLowerCase(), splitId(workspace.id).machine)
+    : defaultId
+  const selectRun = id => {
+    setDefaultId(id)
+    onSelectVision?.(id)
+  }
   const [run, setRun] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [pollError, setPollError] = useState('')
+  const [runError, setRunError] = useState('')
   const [notice, setNotice] = useState('')
   const [loadRevision, setLoadRevision] = useState(0)
   const [pollRevision, setPollRevision] = useState(0)
@@ -65,7 +76,7 @@ const VisionMode = ({ devId, workspace, onOpenSession }) => {
       setLimits({ ...DEFAULT_LIMITS, ...stored.limits?.cycleCount })
       setRuns(history.runs)
       setDocuments(history.documents)
-      setSelectedId(history.runs.find(isActive)?.id || history.runs[0]?.id || '')
+      setDefaultId(history.runs.find(isActive)?.id || history.runs[0]?.id || '')
     }).catch(cause => {
       if (!controller.signal.aborted) setError(cause.message)
     })
@@ -76,13 +87,18 @@ const VisionMode = ({ devId, workspace, onOpenSession }) => {
     // Keep the shown run while it reloads; clear it only when another run is selected.
     setRun(previous => (previous?.id === selectedId ? previous : null))
     setPollError('')
-    if (!selectedId) return
+    setRunError('')
+    if (!selectedId || !ready) return
     const controller = new AbortController()
     let timer
     const load = async () => {
       try {
         const { run: current } = await api.getVisionModeRun(selectedId, { signal: controller.signal })
         if (controller.signal.aborted) return
+        if (current.workspaceId !== workspace.id) {
+          setRunError('This Vision mode run belongs to another workspace.')
+          return
+        }
         setRun(current)
         setPollError('')
         setRuns(previous => (previous.some(item => item.id === current.id)
@@ -91,6 +107,10 @@ const VisionMode = ({ devId, workspace, onOpenSession }) => {
         if (current.status === 'running') timer = setTimeout(load, 1500)
       } catch (cause) {
         if (controller.signal.aborted) return
+        if (cause.status === 404) {
+          setRunError(cause.message)
+          return
+        }
         setPollError(cause.message)
         timer = setTimeout(load, 5000)
       }
@@ -100,7 +120,7 @@ const VisionMode = ({ devId, workspace, onOpenSession }) => {
       controller.abort()
       clearTimeout(timer)
     }
-  }, [selectedId, pollRevision])
+  }, [selectedId, pollRevision, workspace.id, ready])
 
   // Runs one action at a time and resolves to whether it succeeded.
   const act = async (action, failure) => {
@@ -132,7 +152,7 @@ const VisionMode = ({ devId, workspace, onOpenSession }) => {
     if (!mounted.current) return
     setPending(null)
     setRuns(previous => [toSummary(created), ...previous.filter(item => item.id !== created.id)])
-    setSelectedId(created.id)
+    selectRun(created.id)
     setPollRevision(value => value + 1)
   }, 'Vision mode did not start')
   const save = () => act(async () => {
@@ -206,14 +226,15 @@ const VisionMode = ({ devId, workspace, onOpenSession }) => {
         <DevScope id="p8h4jwy" state={{ selected: selectedId || undefined }}>
           <label className="field">
             <span className="field__label">Saved runs for {workspace.name}</span>
-            <select className="vision-mode__input" value={selectedId} disabled={busy} onChange={event => setSelectedId(event.target.value)}>
+            <select className="vision-mode__input" value={selectedId} disabled={busy} onChange={event => selectRun(event.target.value)}>
               <option value="">Select a run</option>
               {runs.map(item => <option key={item.id} value={item.id}>{formatTime(item.createdAt)} · {statusLabel(item.status)} · cycle {item.cycle ?? 0} of {item.cycleCount ?? 'unknown'}</option>)}
             </select>
           </label>
         </DevScope>
         {pollError && <DevScope id="c7n1rgs"><p className="hint hint--error" role="alert">Status unavailable: {pollError}. Retrying.</p></DevScope>}
-        {run && <VisionModeRun key={run.id} devId="f4z9tqe" run={run} busy={busy} onStop={stop} onAnswer={answer} onOpenSession={onOpenSession} />}
+        {runError && <p className="hint hint--error" role="alert">{runError}</p>}
+        {run && run.id === selectedId && !runError && <VisionModeRun key={run.id} devId="f4z9tqe" run={run} busy={busy} onStop={stop} onAnswer={answer} onOpenSession={onOpenSession} />}
       </div>
     </DevScope>
   )

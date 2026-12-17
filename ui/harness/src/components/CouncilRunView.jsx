@@ -3,6 +3,7 @@ import api from '../api'
 import { splitId, tagId } from '../common/serviceRoutes'
 import { statusLabel } from '../common/visionModeFormat'
 import CouncilResult from './CouncilResult'
+import { getRunReference } from './RunReference'
 import useRunDetails from './useRunDetails'
 
 const CouncilCycles = ({ visionId, councilId, onOpenCouncil }) => {
@@ -44,7 +45,7 @@ const CouncilRunView = ({ councilId, workspaceId, sessions, onOpenCouncil, onOpe
     <DevScope id="j3khq92" state={{ council: councilId, workspace: workspaceId }}>
       <section className="council council--run column" aria-label="Council details">
         <div className="council__row row">
-          <h1 title={councilId}>Council {councilId.slice(0, 8)}</h1>
+          <h1 title={getRunReference('council', councilId) ?? councilId}>Council {councilId.slice(0, 8)}</h1>
           <Button size="sm" variant="ghost" onClick={onClose}>Close</Button>
         </div>
         <div className="council__content column">

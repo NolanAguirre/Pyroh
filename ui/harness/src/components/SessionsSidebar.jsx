@@ -13,6 +13,7 @@ import {
 } from 'component-library'
 import CopyButton from '../common/CopyButton'
 import NewSessionForm from './NewSessionForm'
+import { getRunReference } from './RunReference'
 import { sidebarHierarchy } from './Sidebar/sidebarHierarchy'
 import useSidebarEpics from './Sidebar/useSidebarEpics'
 import SessionRow from './Sidebar/SessionRow'
@@ -57,9 +58,9 @@ const useStoredIds = (key) => {
 
 const groupLabels = { vision: 'Vision', council: 'Council', epic: 'Implementing Epic' }
 
-const GroupHeading = ({ fold, kind, id, title, count, activeCouncilId, onOpenCouncil }) => {
+const GroupHeading = ({ fold, kind, id, reference, title, count, activeCouncilId, onOpenCouncil }) => {
   const heading = (
-    <span className="sidebar__group-heading" title={`${groupLabels[kind]} ${title} (${id})`}>
+    <span className="sidebar__group-heading" title={`${groupLabels[kind]} ${title} (${reference})`}>
       <span>{groupLabels[kind]}</span>
       <span className="sidebar__group-title">{title}</span>
       <Badge size="small" variant="neutral">{count}</Badge>
@@ -85,7 +86,7 @@ const GroupHeading = ({ fold, kind, id, title, count, activeCouncilId, onOpenCou
   )
 }
 
-const GroupActions = ({ kind, id, title, archiveIds, archiveBusy, onArchiveSessions }) => {
+const GroupActions = ({ kind, reference, title, archiveIds, archiveBusy, onArchiveSessions }) => {
   const count = archiveIds.length
   const label = count
     ? `Archive all sessions in ${groupLabels[kind]} ${title} (${count})`
@@ -93,7 +94,7 @@ const GroupActions = ({ kind, id, title, archiveIds, archiveBusy, onArchiveSessi
 
   return (
     <div className="sidebar__group-actions">
-      <CopyButton text={id} label={`Copy ${kind} id`} className="sidebar__group-action" />
+      <CopyButton text={reference} label={`Copy ${kind} id`} className="sidebar__group-action" />
       <button
         type="button"
         className="sidebar__group-action sidebar__group-action--delete"
@@ -205,6 +206,7 @@ const SessionsSidebar = ({
     return nodes.map(node => {
       if (node.session) return renderSession(node, parentId)
       const { collapseId, kind, id, children, count } = node
+      const reference = getRunReference(kind, id) ?? id
       const title = node.title || (kind === 'epic' && epics.get(id)?.title) || id.slice(0, 8)
       const collapsed = collapsedGroups.has(collapseId)
       const row = (
@@ -213,6 +215,7 @@ const SessionsSidebar = ({
             <GroupHeading
               kind={kind}
               id={id}
+              reference={reference}
               title={title}
               count={count}
               activeCouncilId={activeCouncilId}
@@ -220,7 +223,7 @@ const SessionsSidebar = ({
             />
             <GroupActions
               kind={kind}
-              id={id}
+              reference={reference}
               title={title}
               archiveIds={node.archiveIds}
               archiveBusy={archiveBusy}

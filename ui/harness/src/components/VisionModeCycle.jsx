@@ -1,5 +1,6 @@
 import { Button, DevScope } from 'component-library'
 import { asText, formatTime, hasText, statusLabel, targetLabel } from '../common/visionModeFormat'
+import RunReference from './RunReference'
 
 const ballotLabel = (ballot) => (!ballot.valid ? 'invalid ballot' : ballot.humanRequired ? 'human required' : ballot.approve ? 'approved' : 'rejected')
 const roundCount = (rounds) => (Array.isArray(rounds) ? rounds.length : rounds)
@@ -36,7 +37,7 @@ const VisionModeCycle = ({ devId, cycle, open, active, workspaceId, onOpenSessio
               <strong>{statusLabel(council.status)}</strong>
               <p className="hint">
                 {hasText(rounds) ? `${rounds} ${rounds === 1 ? 'round' : 'rounds'}` : 'No rounds yet'}
-                {council.runId ? ` · council run ${council.runId}` : ''}
+                {council.runId ? <> · council run <RunReference kind="council" id={council.runId} /></> : ''}
               </p>
               {hasText(council.reason) && <p className="vision-mode__text">{asText(council.reason)}</p>}
               {hasText(council.handoff) && (

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Button, DevScope } from 'component-library'
 import { asText, formatTime, hasText, statusLabel, targetLabel } from '../common/visionModeFormat'
+import RunReference from './RunReference'
 import VisionModeCycle from './VisionModeCycle'
 
 const ANSWER_LIMIT = 20000
@@ -29,7 +30,7 @@ const VisionModeRun = ({ devId, run, busy, onStop, onAnswer, onOpenSession }) =>
         </div>
         <p className="vision-mode__progress">Cycle {run.cycle ?? 0} of {run.cycleCount ?? 'unknown'} · {run.phase ? `Phase: ${statusLabel(run.phase)}` : 'No active phase'}</p>
         <p className="hint">
-          Run {run.id} · started {formatTime(run.createdAt)}{run.endedAt ? ` · ended ${formatTime(run.endedAt)}` : ''}
+          Run <RunReference kind="vision" id={run.id} /> · started {formatTime(run.createdAt)}{run.endedAt ? ` · ended ${formatTime(run.endedAt)}` : ''}
           {run.implementer ? ` · implementer ${targetLabel(run.implementer)}` : ''}
         </p>
         {stopReason && !(awaiting && !questions.length) && <p role="status">Stopping reason: {stopReason.message} ({stopReason.code})</p>}

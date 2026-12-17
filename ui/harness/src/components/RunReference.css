@@ -1,0 +1,21 @@
+.run-reference {
+  overflow-wrap: anywhere;
+}
+
+.run-reference__copy {
+  display: inline-flex;
+  vertical-align: middle;
+  margin-left: 0.125rem;
+  padding: 0.25rem;
+  border: 0;
+  border-radius: 0.25rem;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.run-reference__copy:hover,
+.run-reference__copy:focus-visible {
+  background: var(--bg-elev-2);
+  color: var(--text);
+}

@@ -247,6 +247,20 @@ Read the target file and at most one sibling view for patterns. Do not spawn a s
     template: '{{match}} {{path}}',
   },
   {
+    id: 'runIdPaths',
+    messageTypes: ['user'],
+    activation: { kind: 'Text trigger', condition: 'A bare vision_ or council_ ID for a saved run. Already expanded IDs and IDs inside paths are skipped.' },
+    name: 'Vision and council run paths',
+    group: 'rewrites',
+    description: 'Appends the saved run file path to each known Vision mode or council ID.',
+    usedBy: ['prompt/rewrite.js'],
+    vars: [
+      { name: 'match', description: 'The run ID as typed.' },
+      { name: 'path', description: 'The absolute path to the run JSON file.' },
+    ],
+    template: '{{match}} {{path}}',
+  },
+  {
     id: 'resume',
     activation: { kind: 'Fallback', condition: 'A run or resume has no prompt.' },
     name: 'Resume',

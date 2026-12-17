@@ -38,6 +38,17 @@
   word-break: break-word;
 }
 
+.transcript__run-links {
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-block: 0.375rem;
+}
+
+.transcript__run-link {
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+
 .transcript__message-files {
   margin: 6px 0 8px;
   padding: 8px 10px;

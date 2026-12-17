@@ -93,7 +93,7 @@ const buildConditions = (entries = TEMPLATES, triggers = TRIGGERS) => [
       && (entry.id !== 'terse' || context.terse),
   })),
   ...triggers.filter(trigger => !entries.some(entry => entry.id === trigger.id && entry.firstMessage)).map(trigger => {
-    const target = ['devIdPaths', 'sessionIdPaths'].includes(trigger.id) ? 'rewrite' : 'action'
+    const target = ['devIdPaths', 'sessionIdPaths', 'runIdPaths'].includes(trigger.id) ? 'rewrite' : 'action'
     return condition({
       ...trigger, target, defaultOn: false,
       eligible: context => inScope(trigger, context)

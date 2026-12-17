@@ -7,6 +7,7 @@ import StructuredBlock from './Transcript/StructuredBlock'
 import ToolCallBlock from './Transcript/ToolCallBlock'
 import UserMessage from './Transcript/UserMessage'
 import MessageFiles from './Transcript/MessageFiles'
+import { ReplyRunLinks } from './Transcript/RunLinks'
 import { FileLinkProvider } from '../common/TextWithLinks'
 import { speechItemId } from './Transcript/speechSources'
 
@@ -35,6 +36,7 @@ const renderPart = (renderPlanActions, viewerSessionId, workspaceId, onOpenFile)
   if (event.type === 'tool_call') return (
     <div key={key}>
       {event.finalReply && onOpenFile && <MessageFiles text={event.text} workspaceId={workspaceId} onOpenFile={onOpenFile} />}
+      {event.finalReply && <ReplyRunLinks text={event.text} workspaceId={workspaceId} />}
       <ToolCallBlock event={event} renderPlanActions={renderPlanActions} sessionId={viewerSessionId} workspaceId={workspaceId} />
     </div>
   )

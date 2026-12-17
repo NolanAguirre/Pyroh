@@ -3,6 +3,7 @@ import { Badge, DevScope } from 'component-library'
 import { errorText } from './errorText'
 import TextWithTables from './TextWithTables'
 import MessageFiles from './MessageFiles'
+import { ReplyRunLinks } from './RunLinks'
 import { speechItemId } from './speechSources'
 
 const LogChunk = ({ event, workspaceId, onOpenFile }) => {
@@ -18,6 +19,7 @@ const LogChunk = ({ event, workspaceId, onOpenFile }) => {
       return event.text ? (
         <div>
           {event.finalReply && onOpenFile && <MessageFiles text={event.text} workspaceId={workspaceId} onOpenFile={onOpenFile} />}
+          {event.finalReply && <ReplyRunLinks text={event.text} workspaceId={workspaceId} />}
           <TextWithTables text={event.text} sourceId={speechItemId(event)} />
         </div>
       ) : null

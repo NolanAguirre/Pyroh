@@ -1,6 +1,7 @@
 import { devIds } from './triggers/devIds.js'
 import { devIdPaths } from './triggers/devIdPaths.js'
 import { sessionIdPaths } from './triggers/sessionIdPaths.js'
+import { runIdPaths } from './triggers/runIdPaths.js'
 import { makefileRules } from './triggers/makefileRules.js'
 import { makefileConventions } from './triggers/makefileConventions.js'
 import { toolkitTerminology } from './triggers/toolkitTerminology.js'
@@ -66,7 +67,7 @@ export const parseInputCommand = (text) => {
 // scope: 'message' applies to every user message (prompts, follow-ups,
 // queued messages, steers, answers); 'first' only to the first prompt sent
 // to a new agent or subagent.
-export const TRIGGERS = [devIds, devIdPaths, sessionIdPaths, kanbanIds, kanbanReferences, makefileRules, makefileConventions, toolkitTerminology, bootstrapServices, newWorkspace]
+export const TRIGGERS = [devIds, devIdPaths, sessionIdPaths, runIdPaths, kanbanIds, kanbanReferences, makefileRules, makefileConventions, toolkitTerminology, bootstrapServices, newWorkspace]
 
 export const inScope = (trigger, { first = true } = {}) => first || trigger.scope !== 'first'
 
@@ -109,5 +110,6 @@ export const findTriggers = (text, options = {}) => {
 export const hasTrigger = (text, id, options) => findTriggers(text, options).some((match) => match.id === id)
 
 export { matchMcpKeywords } from './mcp.js'
+export { runReference, decodeRunReference, runReferencePattern } from './triggers/runIdPaths.js'
 export { findKanbanReferences, kanbanReferenceNumber } from './triggers/kanbanReferences.js'
 export { kanbanId, decodeKanbanId, findKanbanIds, epicHeader } from './triggers/kanbanIds.js'

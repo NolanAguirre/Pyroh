@@ -3,6 +3,7 @@ import { CodeDiff, DevScope, Fold, FoldContent, FoldDisplay, FoldTrigger } from 
 import CopyButton from '../../common/CopyButton'
 import { providerSections } from './speechSources'
 import { usePromptGrouping } from '../../common/promptGrouping'
+import { RunLinks } from './RunLinks'
 
 const kinds = {
   system: 'Harness instructions',
@@ -42,7 +43,7 @@ const ProviderPrompt = ({ prompt, devId, plain = false, sourceId }) => {
           <Fold defaultOpen={open}>
             <FoldTrigger>{section.label || kinds[section.kind] || 'Source unavailable'}</FoldTrigger>
             <FoldContent>
-              <div className="tx__user-body tx__prompt-text" data-speech-source-id={sourceId ? `${sourceId}:section:${index}` : undefined}>{section.text}</div>
+              <div className="tx__user-body tx__prompt-text" data-speech-source-id={sourceId ? `${sourceId}:section:${index}` : undefined}><RunLinks text={section.text} /></div>
             </FoldContent>
           </Fold>
         </div>
@@ -108,7 +109,7 @@ const ProviderPrompt = ({ prompt, devId, plain = false, sourceId }) => {
     <DevScope id={devId} state={{ provider: prompt.provider || '', sections: sections.length, rewrite: hasRewrite, compare, plain, grouped }}>
       <div className="tx__provider-prompt">
         {plain
-          ? <div className="tx__user-body tx__prompt-text" data-speech-source-id={sourceId ? `${sourceId}:provider` : undefined}>{prompt.text}</div>
+          ? <div className="tx__user-body tx__prompt-text" data-speech-source-id={sourceId ? `${sourceId}:provider` : undefined}><RunLinks text={prompt.text} /></div>
           : showGroup ? groupedView : sourcesView}
         <p className="tx__prompt-note">
           Exact text passed to {prompt.provider || 'the agent'} by Harness. Provider-managed system instructions and project files are separate.

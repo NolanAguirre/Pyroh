@@ -1,6 +1,7 @@
 const { execFile } = require('child_process')
+const fs = require('node:fs')
 const path = require('path')
-const { TRIGGERS, NEGATIVE_TRIGGERS } = require('./triggers')
+const { TRIGGERS, NEGATIVE_TRIGGERS, decodeRunReference } = require('./triggers')
 const { evaluateConditions, highlightsFor } = require('./conditions')
 const prompts = require('../prompts')
 const paths = require('../store/paths')
@@ -62,6 +63,19 @@ const sessionIdPaths = ([match], context) => {
   return location ? prompts.render('sessionIdPaths', { match, path: path.resolve(location.dir) }, context.provider, context) : match
 }
 
+const runIdPaths = ([match], context) => {
+  const run = decodeRunReference(match)
+  if (!run) return match
+  const store = run.kind === 'vision' ? require('../store/visionModeStore') : require('../store/councilStore')
+  const file = path.resolve(store.runFile(run.id))
+  try {
+    if (!fs.statSync(file).isFile()) return match
+  } catch {
+    return match
+  }
+  return prompts.render('runIdPaths', { match, path: file }, context.provider, context)
+}
+
 const trigger = (id) => TRIGGERS.find((item) => item.id === id)
 
 // Applied in order. Patterns need the `g` flag; rewrite(match, context)
@@ -70,6 +84,7 @@ const trigger = (id) => TRIGGERS.find((item) => item.id === id)
 const rules = [
   { name: 'devId', trigger: trigger('devIdPaths'), rewrite: devIdPaths },
   { name: 'sessionId', trigger: trigger('sessionIdPaths'), rewrite: sessionIdPaths },
+  { name: 'runId', trigger: trigger('runIdPaths'), rewrite: runIdPaths },
 ]
 const applicableRules = triggered => rules.filter(rule => triggered.some(entry =>
   entry.id === rule.trigger.id && entry.effect === 'applied'))

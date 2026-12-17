@@ -3,6 +3,7 @@ import { DevScope } from 'component-library'
 import api from '../../api'
 import { urlWithSelection } from '../../appUrl'
 import ProviderPrompt from './ProviderPrompt'
+import { RunLinks } from './RunLinks'
 import SessionImagePreviews from '../Session/SessionImagePreviews'
 import { speechItemId } from './speechSources'
 
@@ -84,7 +85,7 @@ const UserMessage = ({ event, sessionId }) => {
             </DevScope>
           </span>
         </div>
-        {captured ? <ProviderPrompt prompt={captured} sourceId={speechItemId(event)} devId="md9l4wi" plain={whole} /> : <div className="tx__user-body" data-speech-source-id={speechItemId(event)}>{text}</div>}
+        {captured ? <ProviderPrompt prompt={captured} sourceId={speechItemId(event)} devId="md9l4wi" plain={whole} /> : <div className="tx__user-body" data-speech-source-id={speechItemId(event)}><RunLinks text={text} /></div>}
         <SessionImagePreviews images={event.images || captured?.images || dependency?.images} sessionId={sessionId || event.viewerSessionId} />
         {!captured && !dependency && (event.runPrompt || event.steer) && (
           <DevScope id="8yxr6ek" state={{ runPrompt: Boolean(event.runPrompt) }}>
