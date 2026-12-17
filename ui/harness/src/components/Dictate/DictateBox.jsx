@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState } from 'react'
-import { AudioDictationRecovery, Button, DevScope, TextArea, readDictationDraft, useAudioSpeech, writeDictationDraft } from 'component-library'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { AudioDictationRecovery, Button, DevScope, TextArea, createSpeechSource, readDictationDraft, useAudioSpeech, writeDictationDraft } from 'component-library'
 import useAudioDictation from '../../common/useAudioDictation'
 import MarkdownPreview from '../../common/MarkdownPreview'
 import { ICONS, Icon } from '../Sidebar/icons'
@@ -23,8 +23,20 @@ const DictateBox = ({ machine }) => {
   const draftRef = useRef(draft)
   const [feedback, setFeedback] = useState('')
   const summary = notes.summary
+  const summarySection = useRef(null)
   // A replaced or removed summary stops any reading of the old text.
   const speech = useAudioSpeech({ synthesizeSpeech: api.synthesizeSpeech, resetKey: summary?.createdAt || '' })
+
+  useEffect(() => {
+    const section = summarySection.current
+    const popup = section.closest('.session-recording__popup')
+    const boundary = popup || section
+    if (boundary.hasAttribute('data-speech-scroll')) return
+    boundary.dataset.speechScroll = popup ? '' : 'document'
+    return () => {
+      delete boundary.dataset.speechScroll
+    }
+  }, [])
 
   const updateDraft = text => {
     writeDictationDraft(draftKey, text)
@@ -77,7 +89,10 @@ const DictateBox = ({ machine }) => {
       else speech.pause()
       return
     }
-    if (summary) void speech.toggle({ sources: [{ sourceId: 'dictate-summary', text: summary.text }] })
+    if (!summary) return
+    const preview = summarySection.current.querySelector('.dictate__summary')
+    const source = createSpeechSource(preview, 'dictate-summary', summary.text)
+    void speech.toggle({ sources: [source] })
   }
   const clearNotes = () => {
     if (!window.confirm(`Clear all ${list.length} notes and the summary?`)) return
@@ -112,7 +127,7 @@ const DictateBox = ({ machine }) => {
           {dictation.capture}
           <AudioDictationRecovery dictation={dictation} />
         </form>
-        <section className="dictate__section column card-section" aria-labelledby="dictate-summary-title">
+        <section ref={summarySection} className="dictate__section column card-section" aria-labelledby="dictate-summary-title">
           <header className="dictate__section-header row">
             <h2 id="dictate-summary-title" className="dictate__subtitle">Summary</h2>
             <div className="dictate__actions row">

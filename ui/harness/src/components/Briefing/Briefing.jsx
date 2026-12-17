@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef } from 'react'
 import { Button } from 'component-library'
 import MarkdownPreview from '../../common/MarkdownPreview'
+import { captureSpeechSource } from '../Transcript/speechSources'
 import useBriefingPlayback from './useBriefingPlayback'
 import SaveBriefNote from './SaveBriefNote'
 import { useWorkspaceApi } from '../../common/workspaceApi'
@@ -78,7 +79,7 @@ const Briefing = ({ briefing, onOpenSession }) => {
     blockedIds,
     complete,
     isOpen,
-    getText: id => briefs.find(brief => brief.id === id)?.brief || '',
+    getSource: (id, text) => captureSpeechSource(container.current, id, text),
   })
   const mark = (ids, kind) => {
     speech.stopFor(ids)
@@ -87,8 +88,11 @@ const Briefing = ({ briefing, onOpenSession }) => {
 
   useEffect(() => {
     const trigger = document.activeElement
+    const panel = container.current?.closest('.briefing__popup')
+    panel?.setAttribute('data-speech-scroll', '')
     container.current?.focus()
     return () => {
+      panel?.removeAttribute('data-speech-scroll')
       if (trigger?.isConnected) trigger.focus()
     }
   }, [])
@@ -198,7 +202,7 @@ const Briefing = ({ briefing, onOpenSession }) => {
                     </div>
                     {speech.activeId === brief.id && <span className="briefing__playing">{speech.paused ? 'Paused here' : 'Current brief'}</span>}
                   </div>
-                  <div><MarkdownPreview text={brief.brief} /></div>
+                  <div data-speech-source-id={brief.id}><MarkdownPreview text={brief.brief} /></div>
                   {brief.deliveryError && <p className="hint hint--error" role="alert">{brief.deliveryError}</p>}
                   <SaveBriefNote brief={brief} />
                   <Acknowledgements ids={[brief.id]} label={`brief from ${brief.title || brief.sessionId}`} disabled={savingIds.has(brief.id)} onAcknowledge={mark} />

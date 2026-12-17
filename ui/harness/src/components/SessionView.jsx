@@ -283,12 +283,14 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
     ? questions.filter((question) => shownRuns.some((run) => run.id === question.runId))
     : questions
   const readAloud = useReadAloud({ sessionId, events: shownEvents, runs: shownRuns, questions: shownQuestions, speechRef })
+  const readingTranscript = readAloud.active && (readAloud.mode === 'latest' || readAloud.mode === 'full'
+    || pendingQuestions.some(question => readAloud.isReadingQuestion(question.id)))
   const scrollReady = Boolean(session)
 
   useLayoutEffect(() => {
     const node = scrollRef.current
     const saved = savedScroll.current
-    if (!node || !saved || scrollRestored.current) return
+    if (!node || !saved || scrollRestored.current || readingTranscript) return
     const max = node.scrollHeight - node.clientHeight
     if (saved.pinned) {
       if (!connected) return
@@ -299,11 +301,11 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
       node.scrollTop = saved.top
     }
     scrollRestored.current = true
-  }, [connected, shownEvents, shownRuns, shownQuestions, pendingQuestions.length, children.length])
+  }, [connected, shownEvents, shownRuns, shownQuestions, pendingQuestions.length, children.length, readingTranscript])
 
   useEffect(() => {
     const node = scrollRef.current
-    if (!node) return undefined
+    if (!node || readingTranscript) return undefined
     const onScroll = () => {
       if (!scrollRestored.current) return
       sessionScroll.set(sessionId, readSessionScroll(node))
@@ -313,7 +315,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
       if (scrollRestored.current) sessionScroll.set(sessionId, readSessionScroll(node))
       node.removeEventListener('scroll', onScroll)
     }
-  }, [sessionId, scrollReady])
+  }, [sessionId, scrollReady, readingTranscript])
 
   const refresh = () => {
     if (onChanged) onChanged()
@@ -490,7 +492,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
         <div className={`session-view__body${sideOpen ? '' : ' session-view__body--side-collapsed'}`}>
           <div className="session-view__main">
             {linkedTurn && (
-              <div className="session-view__pinned">
+              <div className="session-view__pinned" data-speech-scroll="">
                 <span role="status">
                   {connected && !shownRuns.length && !shownEvents.length ? 'Turn unavailable' : 'Showing turn'} {linkedTurn}
                 </span>{' '}
@@ -503,11 +505,11 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
               </div>
             )}
             {children.length > 0 && (
-              <div className="session-view__pinned">
+              <div className="session-view__pinned" data-speech-scroll="">
                 <ChildRuns devId="dyrp8jw" session={session} runs={runs} children={children} readAloud={readAloud} />
               </div>
             )}
-            <div className="session-view__scroll" ref={scrollRef}>
+            <div className="session-view__scroll" data-speech-scroll="" ref={scrollRef}>
             {session.parentSessionId && (
               <p className="hint">
                 {session.childKind === 'workflow' && <>{session.name || `Workflow step${session.workflow?.phase ? ` · Phase ${session.workflow.phase}` : ''}${session.workflow?.step ? ` · ${session.workflow.step}` : ''}`} · </>}

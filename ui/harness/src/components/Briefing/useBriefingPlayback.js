@@ -1,6 +1,50 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createSpeechMusicSession, createSpeechQueue } from 'component-library'
+import createSpeechHighlight from '../../../../../component-library/src/lib/speechHighlight'
 import { apiFor } from '../../api'
+
+const followPage = (audio, source, { segments, highlightExclusions }) => {
+  if (!segments?.length || (!source.mappings?.length && !source.tables?.length)) return
+  let sentence = null
+  let word = null
+  let frame = null
+  const cancelFrame = () => {
+    if (frame !== null) globalThis.cancelAnimationFrame?.(frame)
+    frame = null
+  }
+  const stop = () => {
+    cancelFrame()
+    audio.onplaying = null
+    audio.onpause = null
+    audio.ontimeupdate = null
+    highlight.stop()
+  }
+  // A refresh can replace the preview. Drop stale ranges without interrupting audio.
+  const highlight = createSpeechHighlight({ onInvalid: stop })
+  const update = () => {
+    if (audio.paused) return
+    const time = audio.currentTime
+    const active = range => time >= range.startTime && time < range.endTime
+    const nextSentence = segments.find(active) ?? null
+    const nextWord = nextSentence?.words?.find(active) ?? null
+    if (sentence === nextSentence && word === nextWord) return
+    sentence = nextSentence
+    word = nextWord
+    highlight.update(source, sentence, word, highlightExclusions)
+  }
+  const tick = () => {
+    frame = null
+    if (audio.paused) return
+    frame = globalThis.requestAnimationFrame?.(tick) ?? null
+    update()
+  }
+  audio.onplaying = () => {
+    if (frame === null) tick()
+  }
+  audio.onpause = cancelFrame
+  audio.ontimeupdate = update
+  return stop
+}
 
 export const createPlayback = (onChange, onWarning, audio = new Audio()) => {
   const controller = new AbortController()
@@ -56,13 +100,15 @@ export const createPlayback = (onChange, onWarning, audio = new Audio()) => {
     state.resume?.()
     wake()
   }
-  const playPage = async result => {
+  const playPage = async ({ result, source }) => {
     await waitForResume()
     if (controller.signal.aborted) return false
     return new Promise((resolve, reject) => {
+      const stopHighlight = followPage(audio, source, result)
       const finish = (completed, error) => {
         if (state.finish !== finish) return
         state.finish = null
+        stopHighlight?.()
         release()
         if (error) reject(error)
         else resolve(completed)
@@ -99,9 +145,9 @@ export const createPlayback = (onChange, onWarning, audio = new Audio()) => {
       state.resume()
     })
   }
-  const play = async (text, sourceId) => {
+  const play = async (text, sourceId, source = { text }) => {
     const queue = createSpeechQueue({
-      sources: [{ text }], synthesizeSpeech: apiFor(sourceId).synthesizeSpeech, signal: controller.signal,
+      sources: [source], synthesizeSpeech: apiFor(sourceId).synthesizeSpeech, signal: controller.signal,
     })
     await waitForResume()
     if (controller.signal.aborted) return false
@@ -113,17 +159,16 @@ export const createPlayback = (onChange, onWarning, audio = new Audio()) => {
       await waitForResume()
       if (controller.signal.aborted) return false
       if (!prepared) break
-      const { result } = prepared
-      if (!await playPage(result) || controller.signal.aborted) return false
+      if (!await playPage(prepared) || controller.signal.aborted) return false
     }
     return true
   }
   return { play, stop, pause, resume, waitForResume, setStatus, signal: controller.signal }
 }
 
-const useBriefingPlayback = ({ briefs, blockedIds, complete, isOpen, getText }) => {
+const useBriefingPlayback = ({ briefs, blockedIds, complete, isOpen, getSource }) => {
   const latest = useRef(null)
-  latest.current = { briefs, blockedIds, complete, getText }
+  latest.current = { briefs, blockedIds, complete, getSource }
   const current = useRef(null)
   const available = useRef(false)
   const pageHidden = useRef(false)
@@ -182,10 +227,10 @@ const useBriefingPlayback = ({ briefs, blockedIds, complete, isOpen, getText }) 
         if (current.current !== run) return
         const brief = latest.current.briefs.find(item => item.id === id)
         if (!brief || latest.current.blockedIds.has(id)) continue
-        const text = latest.current.getText(id)
+        const text = brief.brief || ''
         if (!text.trim()) throw new Error('This brief has no readable text')
         run.activeId = id
-        const completed = await run.playback.play(text, brief.id)
+        const completed = await run.playback.play(text, id, latest.current.getSource(id, text))
         if (!completed || current.current !== run) return
         run.saving = true
         run.playback.setStatus('Saving listened progress…')

@@ -1,0 +1,84 @@
+#!/bin/sh
+set -e
+##<help>
+## Usage: sh service up|down|stop|bounce <app-name>
+## Control the registered start and optional consumer under the running s6.
+## Stop means down. Bounce waits for shutdown and observes startup for up to 10s.
+## Keep other services, the supervisor, and the terminal host running.
+##</help>
+cd "$(dirname "$0")"
+. ./s6-path
+if [ "$#" -ne 2 ]; then
+    echo 'usage: sh service up|down|stop|bounce <app-name>' >&2
+    exit 2
+fi
+case "$1" in
+    up|down|stop|bounce)
+        action=$1
+        ;;
+    *)
+        echo "service: unsupported action $1" >&2
+        exit 2
+        ;;
+esac
+app=$2
+case "$app" in
+    agent-spawn|analytics|categorizer|chat|editor|git|harness|kanban|kokoro|mcp-memory|mcpdevid|memory|nats|nginx|notepad|spellcheck|terminal|voice|wavenet)
+        ;;
+    credentials|fal|harness-mcp|scheduler)
+        if [ "$action" != bounce ]; then
+            echo "$action: unsupported service $app" >&2
+            exit 2
+        fi
+        ;;
+    *)
+        echo "$action: unsupported service $app" >&2
+        exit 2
+        ;;
+esac
+set -- "scan/services.$app.start"
+if [ ! -f "$1/run" ]; then
+    echo "$action: missing supervision entry services.$app.start, no registered run script" >&2
+    exit 1
+fi
+if [ -f "scan/services.$app.consumer/run" ]; then
+    set -- "$@" "scan/services.$app.consumer"
+fi
+if ! command -v s6-svscanctl >/dev/null 2>&1 ||
+    ! command -v s6-svok >/dev/null 2>&1 ||
+    ! command -v s6-svc >/dev/null 2>&1; then
+    echo "$action: s6-svscanctl, s6-svok, and s6-svc are required on PATH" >&2
+    exit 1
+fi
+# With no commands, check the scanner's control FIFO without requesting a scan.
+if ! s6-svscanctl scan 2>/dev/null; then
+    echo "$action: the local-stack supervisor is not running" >&2
+    exit 1
+fi
+for service in "$@"; do
+    if ! s6-svok "$service"; then
+        echo "$action: missing supervision for ${service#scan/}" >&2
+        exit 1
+    fi
+done
+if [ "$action" = up ]; then
+    exec s6-svc -u "$@"
+fi
+if ! s6-svc -wD -T 25000 -d "$@"; then
+    echo "$action: $app did not complete shutdown within 25 seconds or supervision failed" >&2
+    exit 1
+fi
+for service in "$@"; do
+    if [ -f "$service/.cleanup-failed" ]; then
+        echo "$action: ${service#scan/} left a process group running" >&2
+        exit 1
+    fi
+done
+if [ "$action" != bounce ]; then
+    exit 0
+fi
+if ! s6-svc -wu -T 10000 -u "$@"; then
+    echo "bounce: $app startup was not observed within 10 seconds or supervision failed; s6 may continue trying" >&2
+    exit 1
+fi
+printf 'bounce: %s startup observed; application readiness was not checked\n' "$app"
