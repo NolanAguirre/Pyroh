@@ -8,6 +8,7 @@ const store = require('../store/sessionStore')
 const locks = require('../store/sessionLock')
 const { readJson } = require('../store/jsonFile')
 const { withRecord } = require('./spawnRecord')
+const { started } = require('../store/groups/turns')
 
 const launchToken = Symbol('epic ticket launch')
 const sessionIdFor = (executionId, ticketId, attempt) => `s_${createHash('sha256')
@@ -105,6 +106,14 @@ const parseResult = (execution, ticket, job, run) => {
   return result
 }
 
+const recordRun = (attempt, run) => {
+  if (run.sessionId !== attempt.sessionId || (attempt.runId && attempt.runId !== run.id)) {
+    throw new Error('Epic worker run identity conflict')
+  }
+  attempt.runId = run.id
+  if (started(run) || run.receiptRecovered) attempt.launched = true
+}
+
 // Called only with the execution lock held. Intent and a deterministic session
 // identity are already durable before this function can create or launch work.
 const launch = (execution, ticket, job, save) => {
@@ -121,8 +130,7 @@ const launch = (execution, ticket, job, save) => {
   if (runs.length > 1) throw new Error('Epic ticket session has unexpected extra turns')
   const previous = runs[0]
   if (previous) {
-    if (attempt.runId && attempt.runId !== previous.id) throw new Error('Epic worker run identity conflict')
-    attempt.runId = previous.id
+    recordRun(attempt, previous)
     job.state = 'running'
     save()
     return
@@ -135,11 +143,11 @@ const launch = (execution, ticket, job, save) => {
   const run = Harness.spawnRun(created.id, 'run', { mode: 'agent', prompt: attempt.prompt, epicLaunchToken: launchToken,
     promptProvenance: { ...agentPrompt(attempt.prompt, 'Prepared epic ticket'), triggerText: '', promptAutomationsParsed: true },
     onPrepared: run => {
-      attempt.runId = run.id
+      recordRun(attempt, run)
       job.state = 'running'
       save()
     } })
-  attempt.runId = run.id
+  recordRun(attempt, run)
   job.state = 'running'
   save()
 }
@@ -182,4 +190,4 @@ const reconcileRun = attempt => {
   } finally { lock?.release() }
 }
 
-module.exports = { isPath, conflicts, overlaps, ownership, promptFor, parseResult, launch, reconcileRun, hasLiveOwner, sessionIdFor, launchToken }
+module.exports = { isPath, conflicts, overlaps, ownership, promptFor, parseResult, launch, recordRun, reconcileRun, hasLiveOwner, sessionIdFor, launchToken }

@@ -1,17 +1,18 @@
 const { createGroupStore, referenceEntry } = require('./index')
+const { UUID, SESSION, RUN, matches } = require('./layout')
 const { sessionTurns, started, turnChain, deliverySource } = require('./turns')
 
 // A scoped writer can be replayed under the group lock, including on a
 // staging group during conversion. Never remove a previously attributed turn.
 const writer = (locked, run, type, writeDir, sessionId) => {
-  const owner = { type, workspaceId: run.workspaceId, id: run.id }
+  const owner = { type, workspaceId: run.workspaceId, id: run.id.toLowerCase() }
   const records = new Map()
   const add = (target, entry) => {
     const key = target.type + ':' + target.id
     if (!records.has(key)) records.set(key, [...(locked.readReference(target)?.entries || [])])
     const entries = records.get(key)
     const next = referenceEntry(owner, target, entry)
-    const sameRole = prior => ['role', 'phase', 'memberId', 'cycle', 'attempt', 'round', 'continuationOf']
+    const sameRole = prior => ['role', 'phase', 'memberId', 'cycle', 'attempt', 'round', 'continuationOf', 'ticketId', 'executionId', 'epicId']
       .every(field => prior[field] === entry[field])
     if (entry.kind === 'reservation' && entries.some(prior => prior.kind === 'contribution' &&
         (!entry.runId || entry.runId === prior.runId) && sameRole(prior))) return
@@ -34,14 +35,16 @@ const writer = (locked, run, type, writeDir, sessionId) => {
     const target = { type: 'session', id }
     if (!runId) return add(target, { ...fields, kind: 'reservation' })
     if (!histories.has(id)) histories.set(id, sessionTurns(run.workspaceId, id, writeDir))
-    const chain = turnChain(histories.get(id), runId)
+    const turns = histories.get(id)
+    const chain = fields.role === 'worker' ? turns.filter(turn => turn.id === runId) : turnChain(turns, runId)
     if (!chain.length) return add(target, { ...fields, kind: 'reservation', runId })
     for (const turn of chain) {
       add(target, {
-        ...fields, kind: started(turn) ? 'contribution' : 'reservation', runId: turn.id,
+        ...fields, kind: started(turn) || (type === 'epic' && turn.receiptRecovered) ? 'contribution' : 'reservation', runId: turn.id,
         ...(turn.id !== runId ? { continuationOf: runId } : {}),
       })
     }
+    return chain[0]
   }
   return { source, session, add }
 }
@@ -104,10 +107,72 @@ const visionReferences = (locked, run, writeDir, { previous, sessionId } = {}) =
   }
 }
 
+// Keep only relationship and outcome data in execution state. A reused
+// question can point back to a different preparation than this execution's.
+const epicReviewLinks = (run, epicId) => (run?.epicReviews || [])
+  .filter(review => review.epicId === epicId)
+  .map(review => ({
+    ids: [...new Set(review.ids)].sort(), councilId: review.councilId || null, decision: review.decision,
+    sessionId: review.sessionId || run.sessionId, runId: review.runId || run.id,
+  }))
+
+const epicReferences = (locked, execution, writeDir, { previous, sessionId } = {}) => {
+  const refs = writer(locked, execution, 'epic', writeDir, sessionId)
+  const { epicId } = execution.ready
+  const scope = { executionId: execution.id, epicId }
+  // The preparation and inherited history are fixed once staging finishes.
+  // Omitting previous replays the full set for adoption or receipt recovery.
+  const full = !previous || previous.state === 'staged'
+  if (full && (!sessionId || sessionId === execution.sourceSessionId)) {
+    const preparation = refs.session(execution.sourceSessionId, execution.sourceRunId, { ...scope, role: 'preparation' })
+    if (!sessionId) {
+      const reviews = execution.blockerReviews || epicReviewLinks(preparation, epicId)
+      for (const review of reviews) {
+        if (!matches(review.councilId, UUID)) continue
+        for (const id of review.ids) {
+          if (!matches(id, UUID)) continue
+          refs.add({ type: 'council', id: review.councilId.toLowerCase() }, {
+            ...scope, kind: 'contribution', role: 'blocker_review', ...(id === epicId ? {} : { ticketId: id }),
+          })
+        }
+      }
+    }
+  }
+  for (const [ticketId, job] of Object.entries(execution.jobs)) {
+    for (const attempt of job.attempts) {
+      if (sessionId && attempt.sessionId !== sessionId) continue
+      const fields = { epicId, ticketId, attempt: attempt.number, role: 'worker' }
+      const hasSession = matches(attempt.sessionId, SESSION)
+      const hasRun = matches(attempt.runId, RUN)
+      if (attempt.prior || attempt.executionId !== execution.id) {
+        if (!full || sessionId || attempt.outsideWorkspace) continue
+        const prior = { ...fields, kind: 'prior' }
+        if (matches(attempt.executionId, UUID) && attempt.executionId !== execution.id) {
+          prior.executionId = attempt.executionId
+          refs.add({ type: 'epic', id: attempt.executionId.toLowerCase() }, prior)
+        }
+        if (hasSession) refs.add({ type: 'session', id: attempt.sessionId }, {
+          ...prior, ...(hasRun ? { runId: attempt.runId } : {}),
+        })
+        continue
+      }
+      if (!hasSession) continue
+      if (!full && attempt.settledAt && previous.jobs[ticketId]?.attempts.some(item =>
+        item.settledAt && item.sessionId === attempt.sessionId && item.runId === attempt.runId)) continue
+      fields.executionId = execution.id
+      if (hasRun && attempt.launched) {
+        refs.add({ type: 'session', id: attempt.sessionId }, { ...fields, kind: 'contribution', runId: attempt.runId })
+      } else {
+        refs.session(attempt.sessionId, hasRun ? attempt.runId : null, fields)
+      }
+    }
+  }
+}
+
 // The coordinator can be asleep or stopping while a daemon starts. Use the
 // index only to locate candidate groups, then replay the authoritative state.
 const recordTurn = (turn, writeDir) => {
-  if (!['ask', 'agent'].includes(turn.mode) || turn.inherited || turn.localCommand || turn.workflow) return
+  if (!['ask', 'agent', 'epic'].includes(turn.mode) || turn.inherited || turn.localCommand || turn.workflow) return
   const event = turn.lifecycleEvents?.find(item => item.type === 'started')?.event
   if (!event?.workspaceId || event.scope === 'step' || event.parentRunId ||
       event.sessionId !== turn.sessionId || event.runId !== turn.id) return
@@ -119,7 +184,8 @@ const recordTurn = (turn, writeDir) => {
   for (const [{ parent, entry }] of paths) {
     const key = parent.type + ':' + parent.id
     if (seen.has(key) || !['contribution', 'reservation'].includes(entry.kind)) continue
-    const reconcile = parent.type === 'vision' ? visionReferences : parent.type === 'council' ? councilReferences : null
+    const reconcile = parent.type === 'vision' ? visionReferences : parent.type === 'council' ? councilReferences
+      : parent.type === 'epic' ? epicReferences : null
     if (!reconcile) continue
     seen.add(key)
     groups.group(parent.type, parent.id).withLock(locked => {
@@ -129,4 +195,4 @@ const recordTurn = (turn, writeDir) => {
   }
 }
 
-module.exports = { councilReferences, visionReferences, recordTurn }
+module.exports = { councilReferences, visionReferences, epicReferences, epicReviewLinks, recordTurn }

@@ -26,9 +26,9 @@ const cached = (load, retain = () => true) => {
 const read = file => readJsonAsync(file).catch(() => null)
 const runIdPattern = /^[a-f0-9-]{36}$/i
 
-const epicOrigin = cached(async id => {
+const epicOrigin = cached(async (id, workspaceId) => {
   if (!runIdPattern.test(id)) return null
-  const execution = await read(path.join(config.writeDir, 'epic-executions', id + '.json'))
+  const execution = require('./epicExecutionStore').forWorkspace(workspaceId).get(id)
   if (!execution) return null
   return { workspaceId: execution.workspaceId, sessionId: execution.sourceSessionId, epicTitle: execution.snapshot?.epic?.title }
 })
@@ -108,7 +108,7 @@ const blockerCouncils = cached(async workspaceId => {
 const originFor = async session => {
   if (session.sidebarOrigin) return session.sidebarOrigin
   if (session.epicJob?.executionId) {
-    const origin = await epicOrigin(session.epicJob.executionId)
+    const origin = await epicOrigin(session.epicJob.executionId, session.workspaceId)
     if (origin?.workspaceId === session.workspaceId) return origin
   }
   if (session.councilRunId && session.workspaceId && !session.visionModeRunId) {

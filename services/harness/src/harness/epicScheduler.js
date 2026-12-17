@@ -2,6 +2,7 @@ const fs = require('node:fs')
 const config = require('../config')
 const sessions = require('../store/sessionStore')
 const sessionIndex = require('../store/sessionIndex')
+const { epicReviewLinks } = require('../store/groups/modeReferences')
 const executions = require('./epicExecutionStore')
 const plans = require('./epicPlan')
 const worker = require('./epicWorker')
@@ -28,6 +29,9 @@ const prepare = async (sessionId, runId, ready) => {
     const existing = executions.get(ready.preparationCommentId)
     if (existing) {
       if (existing.sourceSessionId !== sessionId || existing.sourceRunId !== runId || JSON.stringify(existing.ready) !== JSON.stringify(ready)) fail('Epic preparation receipt identity conflict')
+      executions.replay(existing)
+      const run = sessions.loadRun(sessionId, runId, config.writeDir)
+      if (run && !run.epicExecutionId) sessions.updateRun(sessionId, runId, { epicExecutionId: existing.id }, config.writeDir)
       return existing
     }
     const source = sessions.loadSession(sessionId, config.writeDir)
@@ -55,6 +59,7 @@ const prepare = async (sessionId, runId, ready) => {
       target: require('./Harness').resolveNewChatTarget(source, { mode: 'agent' }),
       state: 'staged', createdAt: Date.now(), acknowledgedPauses: [], boardReceipts: {},
       jobs: prepared.jobs, blockerCards: prepared.blockerCards,
+      blockerReviews: epicReviewLinks(run, ready.epicId),
     }
     save(execution)
     sessions.updateRun(sessionId, runId, { epicExecutionId: execution.id }, config.writeDir)
@@ -65,6 +70,7 @@ const prepare = async (sessionId, runId, ready) => {
 const settle = (execution, ticket, job, run, cancelled) => {
   const attempt = job.attempts.at(-1)
   if (attempt.settledAt) return
+  worker.recordRun(attempt, run)
   attempt.settledAt = Date.now()
   attempt.runStatus = run.status
   let result
@@ -122,7 +128,7 @@ const reconcile = execution => {
             save(execution)
             continue
           }
-          attempt.runId = run.id
+          worker.recordRun(attempt, run)
         }
         job.state = 'running'
         save(execution)
@@ -131,7 +137,7 @@ const reconcile = execution => {
         const attempt = job.attempts.at(-1)
         const run = attempt.sessionId && sessions.listRuns(attempt.sessionId, config.writeDir)[0]
         if (!run) continue
-        attempt.runId = run.id
+        worker.recordRun(attempt, run)
         job.state = 'running'
         save(execution)
       }
@@ -494,4 +500,4 @@ const view = execution => execution && { ...execution,
       transcriptLink: attempt.sessionCreatedAt ? `/?workspace=${execution.workspaceId}&session=${attempt.sessionId}` : null })) }])) }
 
 module.exports = { prepare, pump, wake, recover, listen, control, get: id => view(executions.get(id)),
-  list: workspaceId => executions.list().filter(item => !workspaceId || item.workspaceId === workspaceId).map(view) }
+  list: workspaceId => executions.list(workspaceId).map(view) }

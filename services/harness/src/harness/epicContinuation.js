@@ -1,24 +1,33 @@
 const executions = require('./epicExecutionStore')
+const { UUID, SESSION, RUN, matches } = require('../store/groups/layout')
 
 const inProgress = title => /^(in progress|doing|working)$/i.test(title.trim())
 const done = title => /^(done|complete|completed|finished)$/i.test(title.trim())
 const active = job => ['launching', 'running'].includes(job.state)
 const competing = execution => ['staged', 'running', 'paused'].includes(execution.state) || Object.values(execution.jobs).some(active)
-const historyFor = (epicId, workspaceId, boardId) => executions.list()
-  .filter(item => item.ready.epicId === epicId && (!workspaceId || item.workspaceId === workspaceId) &&
+const historyFor = (epicId, workspaceId, boardId) => executions.list(workspaceId)
+  .filter(item => item.ready.epicId === epicId &&
     (!boardId || item.ready.boardId === boardId))
   .sort((left, right) => right.createdAt - left.createdAt)
 
 // Jobs, not the original READY dispositions, record the outcome of launched work.
 // A later excluded or dependency-blocked plan cannot erase a worker's result.
-const priorWork = (history, id) => {
+const priorWork = (history, id, workspaceId) => {
   const records = history.filter(item => item.jobs[id] && item.state !== 'staged' &&
     !(item.state === 'cancelled' && !Object.keys(item.boardReceipts).length && !item.jobs[id].attempts.length))
   const outcomes = records.filter(item => item.jobs[id].state === 'completed')
   const completed = outcomes.find(item => item.jobs[id].handoff?.outcome === 'completed') ||
     outcomes.find(item => item.jobs[id].handoff) || outcomes[0]
   const longest = records.reduce((best, item) => !best || item.jobs[id].attempts.length > best.jobs[id].attempts.length ? item : best, null)
-  const attempts = longest?.jobs[id].attempts || []
+  const attempts = (longest?.jobs[id].attempts || []).map(attempt => {
+    if (!workspaceId) return attempt
+    // A shared board can carry a retry budget across workspaces. Do not
+    // reinterpret another workspace's identifiers as local memberships.
+    const owner = records.find(item => item.id === attempt.executionId)
+    if (!owner) return attempt
+    const { outsideWorkspace, ...original } = attempt
+    return owner.workspaceId === workspaceId ? original : { ...original, outsideWorkspace: true }
+  })
   const attempt = attempts.at(-1)
   const origin = records.find(item => item.id === attempt?.executionId) || longest
   const priorTicket = origin?.plan.tickets.find(ticket => ticket.id === id)
@@ -73,11 +82,19 @@ const retryBlocker = (ticket, work, attempts) => {
   return `Resolve the blocker from attempt ${last.number} before retrying. ${reason || 'Inspect the previous worker handoff.'}`
 }
 
+const priorAttempt = attempt => {
+  const missing = []
+  if (!matches(attempt.executionId, UUID)) missing.push('executionId')
+  if (!matches(attempt.sessionId, SESSION)) missing.push('sessionId')
+  if (!matches(attempt.runId, RUN)) missing.push('runId')
+  return { ...attempt, prior: true, ...(missing.length ? { missingIdentity: missing } : {}) }
+}
+
 const reconcileTicket = (ticket, column, work, legacy) => {
-  const attempts = [...work.attempts]
+  const attempts = work.attempts.map(priorAttempt)
   while (attempts.length < legacy.attempts) {
-    attempts.push({ number: attempts.length + 1, executionId: 'legacy', settledAt: Date.now(),
-      reason: 'Earlier worker attempt', handoff: { summary: legacy.partial } })
+    attempts.push(priorAttempt({ number: attempts.length + 1, executionId: 'legacy', settledAt: Date.now(),
+      reason: 'Earlier worker attempt', handoff: { summary: legacy.partial } }))
   }
   const prepared = ticket.disposition === 'completed'
   if (prepared || work.completed || done(column.title) || legacy.completed) {

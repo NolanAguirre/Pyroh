@@ -171,7 +171,7 @@ const readPreparation = async (source, ready, history) => {
     const comments = await commentsFor(ticket.id)
     if (comments.some(item => item.createdAt > comment.createdAt)) fail(`Ticket comments changed after READY: ${ticket.id}`)
     const column = await columnFor(item, columns)
-    const work = continuation.priorWork(history, ticket.id)
+    const work = continuation.priorWork(history, ticket.id, source.workspaceId)
     jobs[ticket.id] = continuation.reconcileTicket(ticket, column, work, checkWorkers(comments, item.id))
     snapshot.tickets[ticket.id] = snapshotItem(item, column)
     snapshot.comments[ticket.id] = commentSnapshot(comments)

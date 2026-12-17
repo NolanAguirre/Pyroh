@@ -3,7 +3,8 @@ const path = require('node:path')
 const config = require('../config')
 const fileLock = require('../store/fileLock')
 const { readJson, writeJson } = require('../store/jsonFile')
-const { createRunAdapter } = require('../store/groups/adapter')
+const { createModeRuns } = require('../store/groups/modeRuns')
+const { epicReferences } = require('../store/groups/modeReferences')
 const { UUID } = require('./epicPlan')
 
 const directory = () => path.join(config.writeDir, 'epic-executions')
@@ -46,26 +47,35 @@ const finishPreparation = (receipt, error) => {
   if (error) writeJson(preparationFile(receipt.sessionId, receipt.runId), { ...receipt, state: 'blocked', error })
   else fs.rmSync(preparationFile(receipt.sessionId, receipt.runId), { force: true })
 }
-const fileFor = id => {
+const validId = id => {
   if (typeof id !== 'string' || !UUID.test(id)) throw Object.assign(new Error('Invalid epic execution ID'), { status: 400 })
-  return path.join(directory(), `${id}.json`)
+  return id
 }
-const get = id => readJson(fileFor(id))
-const prepare = state => ({ ...state, updatedAt: Date.now() })
-const save = state => writeJson(fileFor(state.id), prepare(state))
-const scoped = createRunAdapter({ type: 'epic', writeDir: config.writeDir, legacyDir: directory, legacyFile: fileFor, prepare })
+const runs = createModeRuns({
+  type: 'epic', writeDir: config.writeDir, runDir: directory, validId,
+  locationDir: () => path.join(directory(), 'locations'),
+  prepare: state => ({ ...state, updatedAt: Date.now() }),
+  reconcile: epicReferences,
+})
+const get = runs.read
+const save = runs.write
 const forWorkspace = workspaceId => {
-  const adapter = scoped(workspaceId)
+  const adapter = runs.forWorkspace(workspaceId)
   return { ...adapter, get: adapter.read, save: adapter.write }
 }
-const list = () => {
-  try {
-    return fs.readdirSync(directory()).filter(name => UUID.test(name.slice(0, -5)) && name.endsWith('.json'))
-      .map(name => get(name.slice(0, -5)))
-  } catch (error) {
-    if (error.code === 'ENOENT') return []
-    throw error
-  }
+const list = workspaceId => {
+  if (workspaceId) return forWorkspace(workspaceId).list()
+  // Group directories canonicalize UUIDs, but a pending legacy filename
+  // retains the exact case of its preparation comment ID.
+  const ids = new Map(runs.listIds().map(id => [id.toLowerCase(), id]))
+  return [...ids.values()].map(get).filter(Boolean)
+}
+// A crash can leave the first data.json visible before all references were
+// published. Replay under the scheduler lease without rewriting the plan.
+const replay = execution => {
+  const group = forWorkspace(execution.workspaceId).group(execution.id)
+  if (!group.read()) return
+  group.withLock(locked => epicReferences(locked, locked.read(), config.writeDir))
 }
 // One scheduler lease fences launch decisions across epics sharing a checkout,
 // including separate workspace records that resolve to the same directory.
@@ -81,4 +91,4 @@ const withLock = async callback => {
   finally { lock.release() }
 }
 
-module.exports = { forWorkspace, get, save, list, withLock, startPreparation, preparations, finishPreparation }
+module.exports = { forWorkspace, get, save, list, replay, withLock, startPreparation, preparations, finishPreparation }

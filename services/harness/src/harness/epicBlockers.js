@@ -91,8 +91,8 @@ const createReview = async ({ session, run, writeDir, askUser, signal }) => {
   if (!epicId || !UUID.test(epicId) || session.epicJob || session.parentRunId) return null
   const { workspaceId } = session
   const initial = await readSources(epicId, workspaceId, run.startedAt)
-  const reviews = []
-  const asked = new Set()
+  const reviews = [...(run.epicReviews || [])]
+  const asked = new Set(reviews.map(review => review.questionKey).filter(Boolean))
   const save = () => sessions.updateRun(session.id, run.id, { epicReviews: reviews }, writeDir)
   const answerFor = (source, boardId) => path.join(writeDir, 'epic-executions', 'blocker-questions',
     digest([workspaceId, boardId, epicId, source.id, source.source]) + '.json')
@@ -114,6 +114,8 @@ const createReview = async ({ session, run, writeDir, askUser, signal }) => {
       if (saved?.status !== 'answered') continue
       if (saved.runId !== link.runId || link.identity !== identity) throw new Error('Overlapping blocker already has a user decision. Reconcile the original affected IDs.')
       asked.add(link.questionKey)
+      Object.assign(review, link)
+      save()
       return { decision: 'answered', ...link, question: saved.question, options: saved.options, answer: saved.answer }
     }
     const context = JSON.stringify({ blocker, history, patterns, scope, constraints })
@@ -127,7 +129,10 @@ const createReview = async ({ session, run, writeDir, askUser, signal }) => {
         excerpt(JSON.stringify({ id, title, source, attempt, reason, handoff, ...ticket }), perTicket)),
     ].join('\n')
     const result = await require('../council').deliberateBlocker({ workspaceId, sourceSessionId: session.id, prompt, signal: reviewSignal })
+    // Keep the Council on this exact turn even if escalation is interrupted
+    // before a question or a READY receipt exists.
     review.councilId = result.councilId
+    save()
     if (result.decision !== 'escalate') return result
     if (!askUser) throw new Error('Harness questions are unavailable for this preparation')
     reviewSignal.throwIfAborted()

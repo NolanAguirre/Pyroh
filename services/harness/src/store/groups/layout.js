@@ -57,4 +57,4 @@ const names = dir => {
   }
 }
 
-module.exports = { VERSION, UUID, RUN, invalid, matches, groupType, groupId, targetIdentity, assertState, storagePath, names }
+module.exports = { VERSION, UUID, SESSION, RUN, invalid, matches, groupType, groupId, targetIdentity, assertState, storagePath, names }

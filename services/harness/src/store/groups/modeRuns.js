@@ -10,9 +10,9 @@ const workspacePattern = /^w_[A-Za-z0-9]{1,126}$/
 
 // ID-only routes and coordinator watches predate workspace-scoped runs. A
 // disposable locator announces activation without mirroring any run state.
-const createModeRuns = ({ type, writeDir, runDir, validId, prepare, reconcile }) => {
+const createModeRuns = ({ type, writeDir, runDir, validId, prepare, reconcile, locationDir }) => {
   const legacyFile = id => path.join(runDir(), validId(id) + '.json')
-  const locations = () => storagePath(writeDir, path.join(runDir(), '..', 'locations'))
+  const locations = () => storagePath(writeDir, locationDir ? locationDir() : path.join(runDir(), '..', 'locations'))
   const location = id => storagePath(writeDir, path.join(locations(), validId(id) + '.json'))
   const workspaces = () => names(storagePath(writeDir, paths.workspacesDir(writeDir))).filter(id => workspacePattern.test(id))
   const forWorkspace = createRunAdapter({
