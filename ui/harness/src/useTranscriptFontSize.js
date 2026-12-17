@@ -14,6 +14,7 @@ const useTranscriptFontSize = () => {
   const [audioAutoSubmit, setAudioAutoSubmit] = useState(false)
   const [audioAutoSubmitSaving, setAudioAutoSubmitSaving] = useState(false)
   const [inPageTools, setInPageTools] = useState(true)
+  const [sidebarLayout, setSidebarLayout] = useState(null)
   const [inPageToolsSaving, setInPageToolsSaving] = useState(false)
   const inPageToolsTouched = useRef(false)
   const inPageToolsBusy = useRef(false)
@@ -33,6 +34,7 @@ const useTranscriptFontSize = () => {
       .getUiSettings()
       .then(({ settings }) => {
         if (cancelled || !settings) return
+        setSidebarLayout(settings.sidebarLayout ?? { header: [], more: [] })
         if (!inPageToolsTouched.current) setInPageTools(settings.inPageTools ?? true)
         if (!transcriptFontTouched.current && Number.isInteger(settings.transcriptFontSize)) {
           setTranscriptFontSize(settings.transcriptFontSize)
@@ -62,6 +64,11 @@ const useTranscriptFontSize = () => {
       cancelled = true
     }
   }, [])
+
+  const saveSidebarLayout = async next => {
+    const { settings } = await api.setUiSettings({ sidebarLayout: next })
+    setSidebarLayout(settings.sidebarLayout)
+  }
 
   const changeInPageTools = async (next) => {
     if (typeof next !== 'boolean' || inPageToolsBusy.current) return
@@ -179,7 +186,8 @@ const useTranscriptFontSize = () => {
     }
   }
 
-  return { toolSettings: { inPageTools, onInPageTools: changeInPageTools, inPageToolsSaving }, transcriptFontSize, changeTranscriptFontSize, maxSubagentDepth, changeMaxSubagentDepth, ttsSpeed, changeTtsSpeed, ttsMode, changeTtsMode, ttsVoice, ttsSpeakerId, changeTtsSelection, ttsSelectionSaving, audioAutoSubmit, changeAudioAutoSubmit, audioAutoSubmitSaving, settingsError }
+  const toolSettings = { inPageTools, onInPageTools: changeInPageTools, inPageToolsSaving, sidebarLayout, saveSidebarLayout }
+  return { toolSettings, transcriptFontSize, changeTranscriptFontSize, maxSubagentDepth, changeMaxSubagentDepth, ttsSpeed, changeTtsSpeed, ttsMode, changeTtsMode, ttsVoice, ttsSpeakerId, changeTtsSelection, ttsSelectionSaving, audioAutoSubmit, changeAudioAutoSubmit, audioAutoSubmitSaving, settingsError }
 }
 
 export default useTranscriptFontSize

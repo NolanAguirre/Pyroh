@@ -1,12 +1,15 @@
 .DEFAULT_GOAL := help
-.PHONY: install build start bounce help
+.PHONY: install build start help
 
 help:
 	@echo "Available commands:"
 	@echo "  install   Install dependencies"
 	@echo "  build     Run the build script, if configured"
-	@echo "  start     Start the service in the foreground"
-	@echo "  bounce    Restart the supervised service and reread its environment"
+	@echo "  start     Record the UTC launch time in .start and run in the foreground"
+	@echo "  up        Start WaveNet under the running supervisor"
+	@echo "  down      Stop WaveNet and leave the supervisor running"
+	@echo "  stop      Same as down"
+	@echo "  bounce    Restart supervised WaveNet and reread its environment"
 	@echo "  help      Show this help message"
 	@printf '%s\n' '  Requires Node.js 20 or newer and Google Cloud Text-to-Speech access with billing enabled.'
 	@printf '%s\n' '  Enable the API: gcloud services enable texttospeech.googleapis.com --project=PROJECT_ID'
@@ -42,7 +45,8 @@ build:
 	npm run build --if-present
 
 start:
-	./scripts/run-with-env-dir ./env-dir ./run
+	@exec ./scripts/start-local
 
-bounce:
-	@sh ../../infrastructure/local-stack/bounce wavenet
+.PHONY: up down stop bounce
+up down stop bounce:
+	@exec sh ../../infrastructure/local-stack/service $@ wavenet

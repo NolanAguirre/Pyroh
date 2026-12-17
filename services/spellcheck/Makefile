@@ -4,7 +4,7 @@ REMOTE_TARGET ?= workstation
 RELEASE_DIR := $(abspath ../../tmp/spellcheck-release)
 SERVICE_ENV = s6-envdir ./env-dir/default s6-envdir -I "./env-dir/$${ENV_USER:-$$USER}"
 
-.PHONY: bounce
+.PHONY: up down stop bounce
 
 help:
 	@echo "Available commands:"
@@ -13,9 +13,12 @@ help:
 	@echo "  install.python  Install Python dependencies in self-hosted mode only"
 	@echo "  install.model   Prefetch LLM_MODEL weights in self-hosted mode only"
 	@echo "  build           Run the build script, if configured"
-	@echo "  start           Start the generation API in the background"
+	@echo "  start           Run the generation API in the foreground and log to start.log"
 	@echo "  consumer        Process queued generation jobs in self-hosted mode only"
-	@echo "  bounce          Restart supervised app processes in the running stack"
+	@echo "  up              Start supervised spellcheck processes"
+	@echo "  down, stop      Stop spellcheck processes and keep the supervisor running"
+	@echo "  bounce          Restart supervised spellcheck processes"
+	@echo "  up, down, stop and bounce require supervision. Spellcheck has no local scan entry."
 	@echo "  package         Package the generation API and GPU worker under tmp/spellcheck-release"
 	@echo "  deploy          Package and deploy both services (REMOTE_TARGET=workstation)"
 	@echo "  help            Show this help message"
@@ -23,8 +26,8 @@ help:
 	@echo "  LLM_REMOTE_PROVIDER and LLM_REMOTE_MODEL in the generation API environment."
 	@echo "  Set LLM_REMOTE_ENABLED=true for installs and any separately supervised consumer."
 
-bounce: ## Restart supervised app processes; fails while absent from the stack
-	@sh ../../infrastructure/local-stack/bounce spellcheck
+up down stop bounce:
+	@exec sh ../../infrastructure/local-stack/service $@ spellcheck
 
 install: install.js install.python
 
@@ -41,7 +44,7 @@ build:
 	npm run build --if-present
 
 start:
-	nohup $(SERVICE_ENV) npm start >start.log 2>&1 </dev/null & echo "started in background, pid $$! (logs: start.log)"
+	@exec $(SERVICE_ENV) ../../scripts/start-service npm start >start.log 2>&1
 
 consumer:
 	$(SERVICE_ENV) sh ./run-consumer

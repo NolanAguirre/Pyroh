@@ -45,6 +45,50 @@
   display: inline-flex;
 }
 
+.sidebar__header-actions .button.sidebar__text-action {
+  width: auto;
+  padding-inline: 0.5rem;
+}
+
+.sidebar-layout {
+  align-self: start;
+  min-width: 0;
+}
+
+.sidebar-layout__heading {
+  font-size: 1rem;
+  margin: 0 0 0.5rem;
+}
+
+.sidebar-layout__row,
+.sidebar-layout__footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.625rem;
+}
+
+.sidebar-layout__row {
+  border-top: 0.0625rem solid var(--border);
+  padding-block: 0.5rem;
+}
+
+.sidebar-layout__position.text-input {
+  width: 3.75rem;
+  padding: 0.375rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.sidebar-layout__label {
+  flex: 1 1 6rem;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.sidebar-layout__footer {
+  justify-content: space-between;
+}
+
 .popup__panel.sidebar__more-panel {
   min-width: 0;
   width: max-content;
@@ -156,6 +200,8 @@
   background: var(--bg-elev);
   border: 0.0625rem solid var(--border);
   border-radius: 0.625rem;
+  text-decoration: none;
+  box-sizing: border-box;
 }
 
 .sidebar__more-menu-grid .button:hover:not(:disabled) {
@@ -189,7 +235,8 @@
   font-size: 0.875rem;
   font-weight: 600;
   color: var(--text);
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .sidebar__more-menu-desc {

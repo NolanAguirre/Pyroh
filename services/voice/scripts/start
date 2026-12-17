@@ -1,0 +1,7 @@
+#!/bin/sh
+##<help>
+## Usage: ./scripts/start command [args...]
+## Load the voice environment and record the primary start time before launch.
+##</help>
+
+exec ./scripts/run-with-env-dir ./env-dir ../../scripts/start-service "$@"

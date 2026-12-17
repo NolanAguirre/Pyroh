@@ -1,5 +1,10 @@
 #!/bin/sh
 set -e
+##<help>
+## Usage: make start
+## Validate the loaded environment, configure JetStream and launch NATS in the foreground.
+##</help>
+
 cd -- "$(dirname "$0")"
 case "${PORT:-}" in
     ''|*[!0-9]*)
@@ -51,4 +56,4 @@ jetstream {
 EOF_CONFIG
 mv -f -- "$temporary_config" "$server_config"
 trap - 0 HUP INT TERM
-exec nats-server --addr "$HOST" --port "$PORT" --jetstream --store_dir "$store_dir" --config "$server_config"
+exec ../../scripts/start-service nats-server --addr "$HOST" --port "$PORT" --jetstream --store_dir "$store_dir" --config "$server_config"

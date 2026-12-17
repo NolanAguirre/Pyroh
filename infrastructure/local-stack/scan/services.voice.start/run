@@ -5,4 +5,4 @@ cd "$(dirname "$0")"
 printf '%s\n' "$$" > .run-pid
 cd "../../../../services/voice"
 exec >>start.log 2>&1
-exec ./scripts/run-with-env-dir ./env-dir node index.js
+exec ./scripts/start node index.js

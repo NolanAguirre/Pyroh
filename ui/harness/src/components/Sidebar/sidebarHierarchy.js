@@ -60,6 +60,14 @@ export const sidebarHierarchy = sessions => {
 
   const rootId = session => paths.get(session.id).root
   const isRoot = session => rootId(session) === session.id
+  const runningByRoot = new Map()
+  for (const session of sessions) {
+    if (session.status !== 'running' || session.archived || !session.parentSessionId) continue
+    if (session.childKind === 'fork' || session.childKind === 'workflow' || isRoot(session)) continue
+    const id = rootId(session)
+    runningByRoot.set(id, (runningByRoot.get(id) || 0) + 1)
+  }
+  const runningSubagentCount = session => isRoot(session) ? (runningByRoot.get(session.id) || 0) : null
 
   const tree = shown => {
     const rows = new Map(shown.map(session => [session.id, { session, children: [] }]))
@@ -121,5 +129,5 @@ export const sidebarHierarchy = sessions => {
     return roots
   }
 
-  return { rootId, isRoot, tree }
+  return { rootId, isRoot, runningSubagentCount, tree }
 }

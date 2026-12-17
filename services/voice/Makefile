@@ -1,14 +1,17 @@
 .DEFAULT_GOAL := help
 .PHONY: install build start help
 
-.PHONY: bounce
+.PHONY: up down stop bounce
 
 help:
-	@printf '%s\n' '  bounce    Restart supervised app processes; reread configured env'
 	@echo "Available commands:"
 	@echo "  install   Install dependencies"
 	@echo "  build     Run the build script, if configured"
-	@echo "  start     Start the voice API in the foreground"
+	@echo "  start     Record the UTC start time in .start and run voice in the foreground"
+	@echo "  up        Start voice under the running supervisor"
+	@echo "  down      Stop supervised voice processes and leave the supervisor running"
+	@echo "  stop      Alias for down"
+	@echo "  bounce    Restart supervised voice processes and reload the environment"
 	@echo "  help      Show this help message"
 	@printf '%s\n' '  Dictation: set env-dir/$${ENV_USER:-$$USER}/VOICE_ENABLED to true and configure OPENAI_API_KEY, then restart.'
 	@printf '%s\n' '  VOICE_ENABLED defaults to false. Set OPENAI_API_KEY in the environment or env-dir/$${ENV_USER:-$$USER}/OPENAI_API_KEY.'
@@ -50,8 +53,8 @@ help:
 	@printf '%s\n' '  Dictation records usage metadata in VOICE_USAGE_DIR (default: ~/.harness/voice-usage), without audio or transcripts.'
 	@printf '%s\n' '  Set the same VOICE_USAGE_DIR for services/harness to show local activity in Usage. Billing uses its separate OPENAI_ADMIN_KEY.'
 
-bounce: ## Restart supervised app processes; reread configured env
-	@sh ../../infrastructure/local-stack/bounce voice
+up down stop bounce:
+	@exec sh ../../infrastructure/local-stack/service $@ voice
 
 install:
 	npm install
@@ -60,4 +63,4 @@ build:
 	npm run build --if-present
 
 start:
-	./scripts/run-with-env-dir ./env-dir npm start
+	@exec ./scripts/start npm start

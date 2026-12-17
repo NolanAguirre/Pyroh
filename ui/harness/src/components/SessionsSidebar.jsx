@@ -267,6 +267,7 @@ const SessionsSidebar = ({
           archiveBusy={archiveBusy}
           onPin={rowHandlers.onPin}
           pinBusy={pinBusy}
+          runningSubagentCount={hierarchy.runningSubagentCount(session)}
           hasChildren={collapsible}
           collapsed={collapsed}
           onToggleCollapsed={toggleSession}

@@ -23,7 +23,7 @@ stack_services := agent-spawn analytics categorizer chat editor git harness kanb
 	mcp-memory mcpdevid memory nats nginx notepad spellcheck terminal voice wavenet
 service_controls := $(addprefix services.,$(addsuffix .up,$(stack_services)) \
 	$(addsuffix .down,$(stack_services)) $(addsuffix .stop,$(stack_services))) \
-	services.nats.bounce services.nginx.bounce
+	services.nats.bounce services.nginx.bounce services.nginx.stop-local
 .PHONY: $(service_controls)
 
 .PHONY: services.agent-spawn.bounce
@@ -178,6 +178,7 @@ help: ## Show this help
 	@printf '%s\n' '  ui.harness.preview               Preview the harness UI build'
 	@printf '%s\n' '  services.nginx.start             Start nginx in front of the harness stack'
 	@printf '%s\n' '  services.nginx.stop              Bring down supervised nginx and keep the stack running'
+	@printf '%s\n' '  services.nginx.stop-local        Gracefully shut down a standalone nginx process'
 	@printf '%s\n' '  services.nginx.reload            Reload the nginx config'
 	@printf '%s\n' '  infrastructure.nginx.https       Set up trusted local HTTPS (HTTPS_PORT=6443; no reload)'
 	@printf '%s\n' '  infrastructure.nginx.https.disable Remove generated HTTPS listener (no reload)'

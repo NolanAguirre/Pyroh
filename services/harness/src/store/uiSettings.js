@@ -69,6 +69,18 @@ const parseSpellcheckDictionary = value => {
   return [...entries.values()]
 }
 
+const parseSidebarLayout = value => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const { header, more } = value
+  if (!Array.isArray(header) || !Array.isArray(more) || more.includes('more')) return null
+  const ids = new Set()
+  for (const id of [...header, ...more]) {
+    if (typeof id !== 'string' || !/^[a-z0-9-]+$/.test(id) || ids.has(id)) return null
+    ids.add(id)
+  }
+  return { header: [...header], more: [...more] }
+}
+
 const parseModelFavorites = (value) => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   const entries = Object.entries(value)
@@ -135,6 +147,7 @@ const normalize = (stored) => {
     ttsVoice: ttsMode ? parseTtsVoice(stored && stored.ttsVoice) ?? '' : '',
     ttsSpeakerId: ttsMode ? parseTtsSpeakerId(stored && stored.ttsSpeakerId) ?? '' : '',
     hotkeys: parseHotkeys(stored && stored.hotkeys) || { newChat: { ...DEFAULT_NEW_CHAT_HOTKEY } },
+    sidebarLayout: parseSidebarLayout(stored?.sidebarLayout) ?? { header: [], more: [] },
     modelFavorites: parseModelFavorites(stored?.modelFavorites) || {},
   }
 }
@@ -165,6 +178,7 @@ const saveUiSettings = (patch, writeDir) => normalize(updateSection('ui', (store
     ['ttsVoice', parseTtsVoice],
     ['ttsSpeakerId', parseTtsSpeakerId],
     ['hotkeys', parseHotkeys],
+    ['sidebarLayout', parseSidebarLayout],
     ['modelFavorites', parseModelFavorites],
   ]
   if (!fields.some(([key]) => Object.prototype.hasOwnProperty.call(patch || {}, key))) {
@@ -186,6 +200,8 @@ const saveUiSettings = (patch, writeDir) => normalize(updateSection('ui', (store
         ? 'ttsVoice must be an installed voice ID or an empty string'
         : key === 'ttsSpeakerId'
         ? 'ttsSpeakerId must be a nonnegative integer or an empty string'
+        : key === 'sidebarLayout'
+        ? 'sidebarLayout must have header and more arrays with unique IDs using lowercase letters, digits and hyphens. The "more" ID is allowed only in header.'
         : key === 'modelFavorites'
         ? 'modelFavorites must map provider IDs to arrays of nonempty model IDs'
         : key === 'hotkeys'

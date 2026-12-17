@@ -1,0 +1,8 @@
+#!/bin/sh
+set -e
+##<help>
+## Usage: ./scripts/start-local
+## From services/wavenet, load the environment, record the UTC start time and run WaveNet.
+##</help>
+
+exec ./scripts/run-with-env-dir ./env-dir ../../scripts/start-service ./run

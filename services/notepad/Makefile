@@ -1,18 +1,21 @@
 .DEFAULT_GOAL := help
 .PHONY: install build start help
 
-.PHONY: bounce
+.PHONY: up down stop bounce
 
 help:
-	@printf '%s\n' '  bounce    Restart supervised app processes; reread configured env'
 	@echo "Available commands:"
 	@echo "  install   Install dependencies"
 	@echo "  build     Run the build script, if configured"
 	@echo "  start     Start the service in the foreground"
+	@echo "  up        Start the supervised notepad service"
+	@echo "  down      Stop notepad and keep the supervisor running"
+	@echo "  stop      Same as down"
+	@echo "  bounce    Restart supervised notepad processes and reload the environment"
 	@echo "  help      Show this help message"
 
-bounce: ## Restart supervised app processes; reread configured env
-	@sh ../../infrastructure/local-stack/bounce notepad
+up down stop bounce:
+	@exec sh ../../infrastructure/local-stack/service $@ notepad
 
 install:
 	npm install
@@ -21,4 +24,4 @@ build:
 	npm run build --if-present
 
 start:
-	s6-envdir ./env-dir/default s6-envdir -I "./env-dir/$${ENV_USER:-$$USER}" npm start
+	exec s6-envdir ./env-dir/default s6-envdir -I "./env-dir/$${ENV_USER:-$$USER}" ../../scripts/start-service npm start
