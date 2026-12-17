@@ -79,14 +79,14 @@ const createCache = (workspaceId, writeDir) => {
     if (readJson(locate('workspace.json'))?.id !== workspaceId) throw invalid('Relationship workspace not found')
   }
 
-  const connect = action => {
+  const connect = (action, readOnly = false) => {
     authorize()
     const file = database()
     for (const suffix of ['-journal', '-wal', '-shm']) storagePath(writeDir, file + suffix)
-    const db = new DatabaseSync(file)
+    const db = new DatabaseSync(file, { readOnly })
     try {
       db.exec('PRAGMA busy_timeout = 50')
-      if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'index_state'").get()) {
+      if (!readOnly && !db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'index_state'").get()) {
         db.exec('PRAGMA journal_mode = WAL')
         transaction(db, 'BEGIN IMMEDIATE', () => initialize(db))
       }
@@ -193,7 +193,14 @@ const createCache = (workspaceId, writeDir) => {
       }
     }
   }
-  return { begin, read, refresh, reconcile }
+  // Reports must never seed or repair the index on a read.
+  const snapshot = action => connect(db => transaction(db, 'BEGIN', () => {
+    const current = state(db)
+    if (!current) throw new Error('Missing relationship snapshot')
+    return action(db, { failures: current.failures, active: fs.existsSync(pending()) })
+  }), true)
+
+  return { begin, read, snapshot, refresh, reconcile }
 }
 
 module.exports = { createCache }

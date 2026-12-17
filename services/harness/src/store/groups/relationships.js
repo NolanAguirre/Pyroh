@@ -152,6 +152,22 @@ const createRelationshipIndex = (workspaceId, writeDir = config.writeDir) => {
       contains,
     })
   })
+  const readLineage = visit => cache.snapshot((db, status) => {
+    const children = adjacent(db, false)
+    const members = target => {
+      const node = identity(workspaceId, target)
+      if (node.type !== 'session' || !node.runId) throw invalid('Expected a parent turn')
+      const rows = children(node, false, MAX_EDGES + 1)
+      return {
+        truncated: rows.length > MAX_EDGES,
+        edges: rows.slice(0, MAX_EDGES).map(row => ({
+          child: identity(workspaceId, { type: row.child_type, id: row.child_id, runId: row.child_run || null }),
+          entry: JSON.parse(row.entry),
+        })),
+      }
+    }
+    return visit({ ...status, members })
+  })
   const reconcile = (force = false, sessions = []) => {
     try {
       const result = cache.reconcile(force, [...sessions].map(id => ({ node: { type: 'session', id } })))
@@ -162,6 +178,7 @@ const createRelationshipIndex = (workspaceId, writeDir = config.writeDir) => {
   }
   return {
     navigation,
+    readLineage,
     members: query(false, false),
     parents: query(true, false),
     ancestors: query(true, true),

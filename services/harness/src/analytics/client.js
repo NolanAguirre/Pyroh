@@ -72,4 +72,15 @@ const sync = (body = {}) => request('POST', '/sync', { body })
 const analyzeSubagents = (sessionId, assumptions = '') => request('POST',
   `/sessions/${encodeURIComponent(sessionId)}/analyze-subagent`, { body: { assumptions } })
 
-module.exports = { notifySession, toolStats, sync, analyzeSubagents }
+const runUsage = async (workspaceId, pairs) => {
+  const facts = []
+  for (let offset = 0; offset < pairs.length; offset += 1000) {
+    const batch = pairs.slice(offset, offset + 1000).map(({ sessionId, runId }) => ({ sessionId, runId }))
+    const response = await request('POST', '/run-usage', { body: { workspaceId, pairs: batch } })
+    if (response?.workspaceId !== workspaceId || !Array.isArray(response.facts)) throw httpError('Invalid usage response', 502)
+    facts.push(...response.facts)
+  }
+  return facts
+}
+
+module.exports = { notifySession, toolStats, sync, analyzeSubagents, runUsage }

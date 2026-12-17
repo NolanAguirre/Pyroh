@@ -11,6 +11,7 @@ const createComputeRouter = require('./routes/compute')
 const jobsRouter = require('./routes/jobs')
 const resultsRouter = require('./routes/results')
 const aggregateRouter = require('./routes/aggregate')
+const runUsageRouter = require('./routes/runUsage')
 const analyzeSubagentRouter = require('./routes/analyzeSubagent')
 const subagentReplayRouter = require('./routes/subagentReplay')
 const subagentSessionsRouter = require('./routes/subagentSessions')
@@ -32,6 +33,7 @@ app.use('/compute', createComputeRouter({ queue }))
 app.use('/jobs', jobsRouter)
 app.use('/results', resultsRouter)
 app.use('/aggregate', aggregateRouter)
+app.use('/run-usage', runUsageRouter)
 
 app.use((err, _req, res, _next) => {
   const status = err.httpStatus || err.status || 500
