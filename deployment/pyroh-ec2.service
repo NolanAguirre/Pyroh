@@ -1,0 +1,17 @@
+[Unit]
+Description=Pyroh Harness on EC2
+
+[Service]
+WorkingDirectory=%h/.local/share/pyroh-ec2/Pyroh
+Environment=ENV_USER=pyroh-ec2
+Environment=PYROH_JS_ONLY=1
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/usr/local/sbin:/usr/sbin:/bin:/sbin
+UMask=0077
+ExecStart=/usr/bin/make start
+ExecStop=/usr/bin/make stop
+TimeoutStopSec=60
+Restart=on-failure
+RestartSec=15
+
+[Install]
+WantedBy=default.target

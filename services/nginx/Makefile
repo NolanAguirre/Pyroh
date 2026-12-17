@@ -3,9 +3,10 @@
 
 # Prefix nginx uses for relative paths (logs, tmp, pid) in nginx.conf.
 PREFIX := $(CURDIR)
-NGINX := nginx -p "$(PREFIX)" -c nginx.conf
+NGINX_CONFIG := $(if $(wildcard nginx-loopback.local),nginx-loopback.local,nginx.conf)
+NGINX := nginx -p "$(PREFIX)" -c $(NGINX_CONFIG)
 # Fedora opens /var/log/nginx/error.log before reading our rootless config.
-ifneq ($(wildcard /etc/fedora-release),)
+ifneq ($(wildcard /etc/fedora-release nginx-loopback.local),)
 NGINX += -e stderr
 endif
 

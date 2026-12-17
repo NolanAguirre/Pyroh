@@ -1,0 +1,89 @@
+#!/bin/sh
+set -eu
+
+usage() {
+    cat <<'EOF'
+Usage: deployment/ec2 deploy [ssh-host]
+       deployment/ec2 tunnel [ssh-host] [local-port]
+
+Default SSH alias: HOST_REMOTE=enclave (configure ProxyJump in ~/.ssh/config).
+Use your human login on a bootstrapped Amazon Linux 2023 host with git,
+Node 24, npm, passwordless sudo and GitHub read access to NolanAguirre/Pyroh
+and NolanAguirre/component-library over HTTPS. Git credentials and provider
+logins belong to that account; no local files or credentials are uploaded.
+
+deploy  Fast-forward both default branches under ~/.local/share/pyroh-ec2.
+        Install system and JS dependencies, set up local PostgreSQL and
+        Sqitch, and enable the pyroh-ec2.service user unit with lingering.
+        Redeploying stops this unit and its terminals during installation.
+        User settings: Pyroh/services/<name>/env-dir/pyroh-ec2/.
+tunnel  Keep an SSH forward open on 127.0.0.1 (LOCAL_PORT=16060).
+        Local Harness discovers it via lsof. Ctrl+C closes only the tunnel.
+EOF
+}
+
+case ${1:-} in
+    -h|--help) usage; exit 0 ;;
+    deploy) [ "$#" -le 2 ] || { usage >&2; exit 2; } ;;
+    tunnel) [ "$#" -le 3 ] || { usage >&2; exit 2; } ;;
+    *) usage >&2; exit 2 ;;
+esac
+
+host=${2:-${HOST_REMOTE:-enclave}}
+case "$host" in
+    -*|*[!a-zA-Z0-9_@.:-]*) echo 'Expected an SSH host or alias.' >&2; exit 2 ;;
+esac
+
+if [ "$1" = tunnel ]; then
+    port=${3:-${LOCAL_PORT:-16060}}
+    case "$port" in
+        *[!0-9]*|0*|??????*) echo 'Invalid local port.' >&2; exit 2 ;;
+    esac
+    [ "$port" -le 65535 ] || { echo 'Invalid local port.' >&2; exit 2; }
+    printf 'Forwarding http://127.0.0.1:%s/harness/ to %s. Ctrl+C to close.\n' "$port" "$host"
+    exec ssh -NT -S none -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 \
+        -L "127.0.0.1:$port:127.0.0.1:6060" "$host"
+fi
+
+exec ssh -T -a "$host" sh -s <<'REMOTE'
+set -eu
+umask 077
+die() { echo "$*" >&2; exit 1; }
+
+case "$(id -un)" in
+    root|enclave) die 'Use your human SSH login, not root or the Enclave service account.' ;;
+esac
+. /etc/os-release
+[ "$ID" = amzn ] && [ "$VERSION_ID" = 2023 ] || die 'Expected Amazon Linux 2023.'
+base=$HOME/.local/share/pyroh-ec2
+mkdir -p "$base"
+cd "$base"
+exec 9>deploy.lock
+flock -n 9 || die 'Another Pyroh deployment is in progress.'
+
+export GIT_TERMINAL_PROMPT=0
+for repo in Pyroh component-library; do
+    url=https://github.com/NolanAguirre/$repo.git
+    if [ ! -e "$repo" ]; then
+        git clone "$url" "$repo"
+    fi
+    [ ! -L "$repo" ] && [ -d "$repo/.git" ] &&
+        [ "$(git -C "$repo" config --get remote.origin.url)" = "$url" ] ||
+        die "Unexpected checkout: $base/$repo"
+    git -C "$repo" diff --quiet HEAD -- || die "Tracked changes in $repo; refusing to update."
+    git -C "$repo" fetch origin HEAD
+    git -C "$repo" merge-base --is-ancestor HEAD FETCH_HEAD ||
+        die "$repo has local commits or diverged; refusing to overwrite."
+done
+git -C Pyroh cat-file -e FETCH_HEAD:deployment/ec2-install ||
+    die 'Push the deployment scripts to the GitHub default branch first.'
+
+if [ -f "$HOME/.config/systemd/user/pyroh-ec2.service" ]; then
+    systemctl --user stop pyroh-ec2.service
+fi
+for repo in Pyroh component-library; do
+    git -C "$repo" merge --ff-only FETCH_HEAD
+done
+cd Pyroh
+exec sh deployment/ec2-install
+REMOTE

@@ -1,0 +1,53 @@
+#!/bin/sh
+set -eu
+umask 077
+cd "$(dirname "$0")/.."
+if [ "$PWD" != "$HOME/.local/share/pyroh-ec2/Pyroh" ]; then
+    echo 'Use deployment/ec2 deploy for the dedicated remote checkout.' >&2
+    exit 1
+fi
+
+export ENV_USER=pyroh-ec2
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/usr/local/sbin:/usr/sbin:/bin:/sbin"
+sh scripts/install-system-deps --start-postgres
+if ! command -v envsubst >/dev/null 2>&1; then
+    sudo -n dnf install -y gettext
+fi
+sudo -n loginctl enable-linger "$(id -un)"
+
+for component in services/harness ui/harness; do
+    mkdir -p "$component/env-dir/$ENV_USER"
+    printf '%s\n' 127.0.0.1 > "$component/env-dir/$ENV_USER/HOST"
+done
+awk '
+    $1 == "listen" {
+        if ($2 == "0.0.0.0:6060") $2 = "127.0.0.1:6060"
+        else if ($2 == "[::]:6060") $2 = "[::1]:6060"
+        else exit 1
+        listeners++
+    }
+    $1 == "include" && /\.https\// { next }
+    { print }
+    END { if (listeners != 2) exit 1 }
+' services/nginx/nginx.conf > services/nginx/nginx-next.local
+mv services/nginx/nginx-next.local services/nginx/nginx-loopback.local
+for service in harness terminal editor git; do
+    overlay=services/$service/env-dir/$ENV_USER
+    mkdir -p "$overlay"
+    if [ -x /home/enclave/src/mono ] && [ ! -e "$overlay/HARNESS_BASE_PATH" ]; then
+        printf '%s\n' /home/enclave/src/mono > "$overlay/HARNESS_BASE_PATH"
+    fi
+done
+for service in harness terminal; do
+    : > "services/$service/env-dir/$ENV_USER/HARNESS_CATEGORIZER_URL"
+done
+
+sh scripts/setup-local-postgres
+npm_config_save=false make install.js
+make db.harness.deploy db.mcpdevid.deploy
+
+mkdir -p "$HOME/.config/systemd/user"
+install -m 600 deployment/pyroh-ec2.service "$HOME/.config/systemd/user/pyroh-ec2.service"
+systemctl --user daemon-reload
+systemctl --user enable --now pyroh-ec2.service
+printf 'Requested pyroh-ec2.service startup at %s. Logs: journalctl --user -u pyroh-ec2.service\n' "$(git rev-parse --short HEAD)"
