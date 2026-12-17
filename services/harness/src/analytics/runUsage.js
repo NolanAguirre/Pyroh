@@ -41,8 +41,7 @@ const resolveFact = (item, fact, warn) => {
 
 // Use one instance per request, after workspace authorization. Concurrent
 // sections share a batch and a single promise per exact pair.
-const createRunUsage = (workspaceId, writeDir = config.writeDir) => {
-  const source = createUsageSource(workspaceId, writeDir)
+const bindUsage = (workspaceId, source) => {
   const cache = new Map()
   const pending = new Map()
   const flush = async () => {
@@ -94,4 +93,18 @@ const createRunUsage = (workspaceId, writeDir = config.writeDir) => {
   }
 }
 
-module.exports = { createRunUsage, aggregateUsage }
+const createRunUsage = (workspaceId, writeDir = config.writeDir) =>
+  bindUsage(workspaceId, createUsageSource(workspaceId, writeDir))
+
+// The host needs the same state and turn identities used by the usage reader.
+// Neither raw group state nor saved descriptors enter a usage response.
+const createReportUsage = (workspaceId, writeDir = config.writeDir) => {
+  const source = createUsageSource(workspaceId, writeDir)
+  return {
+    usage: bindUsage(workspaceId, source),
+    snapshot: source.snapshot,
+    savedTurn: (sessionId, runId) => source.member(sessionId)?.load(runId),
+  }
+}
+
+module.exports = { createRunUsage, createReportUsage, aggregateUsage }

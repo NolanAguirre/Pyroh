@@ -1,3 +1,6 @@
+import type { ModeAnalytics } from './analytics'
+export type * from './analytics'
+
 export type CoreMode = 'agent' | 'ask' | 'plan'
 // Where a mode is offered: the composer mode list, the action on a Kanban epic
 // card, or the mode's own panel.
@@ -225,6 +228,7 @@ export interface PluginMode extends ModeBehavior {
   launch?: ((ctx: PluginContext, api: HarnessApi) => MaybePromise<RunHandle>) | null
   workflow?: PluginWorkflow
   createRuntime?: (host: PluginRuntimeHost) => PluginRuntime
+  analytics?: ModeAnalytics
   pipeline?: PhasePipeline
 }
 export interface PluginManifest { id: string; version: string; sdkVersion: 1 }

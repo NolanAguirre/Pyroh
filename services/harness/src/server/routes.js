@@ -213,6 +213,8 @@ const listQuery = (req) => ({
 
 const sendError = (res, err) => res.status(err.status || 400).json({ error: err && err.message ? err.message : String(err) })
 
+router.get('/workspaces/:id/modes/:mode/reports/:groupId', require('../routes/getModeReport'))
+
 // Allowed modes for the workspace, built-ins included.
 router.get('/workspaces/:id/modes', async (req, res) => {
   const workspace = await Harness.getWorkspace(req.params.id)

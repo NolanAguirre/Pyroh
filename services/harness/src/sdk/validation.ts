@@ -196,6 +196,18 @@ export const validateMode = (value: unknown): PluginMode => {
   for (const key of ['buildPrompt', 'onComplete', 'launch', 'createRuntime']) {
     if (input[key] != null && typeof input[key] !== 'function') throw validationError(`${input.id}: ${key} must be a function`)
   }
+  if (input.analytics !== undefined) {
+    const analytics = record(input.analytics, 'analytics')
+    if (!/^[a-z][a-z0-9-]{0,63}$/.test(String(input.id)) || input.id === 'session') {
+      throw validationError('An analytics mode id must be a group type')
+    }
+    for (const key of Object.keys(analytics)) {
+      if (!['version', 'report'].includes(key)) throw validationError(`unknown analytics field: ${key}`)
+    }
+    if (analytics.version !== 1 || typeof analytics.report !== 'function') {
+      throw validationError('analytics requires version 1 and a report callback')
+    }
+  }
   if (input.workflow !== undefined) {
     const workflow = record(input.workflow, 'workflow')
     for (const key of Object.keys(workflow)) if (!['prepare', 'execute'].includes(key)) throw validationError(`unknown workflow field: ${key}`)

@@ -38,7 +38,7 @@ const createUsageSource = (workspaceId, writeDir) => {
   const sessions = new Map()
   const contributions = new Set()
 
-  const group = target => {
+  const snapshot = target => {
     const owner = targetIdentity(workspaceId, target)
     if (owner.type === 'session' || target.runId != null) throw invalid('Expected a group')
     const handle = store.group(owner.type, owner.id)
@@ -64,12 +64,13 @@ const createUsageSource = (workspaceId, writeDir) => {
         for (const gap of receipt.gaps) warnings.push({ code: label(gap.code) || 'conversion_gap' })
       }
     } catch { warnings.push({ code: 'invalid_conversion_receipt' }) }
-    return {
+    const group = {
       workspaceId, ...owner, mode: label(state.mode) || owner.type,
       plugin: state.plugin ? { id: label(state.plugin.id), version: label(state.plugin.version), sdkVersion: count(state.plugin.sdkVersion) } : null,
       status: label(state.status || state.state), startedAt: time(state.startedAt ?? state.createdAt),
       endedAt: time(state.endedAt ?? state.finishedAt), references, pairs, warnings,
     }
+    return { group, state }
   }
 
   const member = sessionId => {
@@ -101,6 +102,9 @@ const createUsageSource = (workspaceId, writeDir) => {
         parentRunId: matches(parentRunId, RUN) ? parentRunId : null,
         provider: label(event?.provider || run.provider || session.provider),
         model: label(event?.model || run.model || session.model), mode: label(run.mode), status: label(run.status),
+        plugin: run.plugin == null ? null : {
+          id: run.plugin.id, base: run.plugin.base, manifest: run.plugin.manifest,
+        },
         startedAt: time(run.startedAt), endedAt: time(run.endedAt), durationMs: time(run.durationMs),
         childKind: label(event?.childKind || run.childKind || session.childKind),
         workflow: Boolean(run.workflow || session.childKind === 'workflow' || event?.childKind === 'workflow'),
@@ -167,7 +171,7 @@ const createUsageSource = (workspaceId, writeDir) => {
     if (!source) throw unavailable()
     return { ...source.metadata }
   }
-  return { group, session, member, contributions, relationships: store.relationships }
+  return { group: target => snapshot(target).group, snapshot, session, member, contributions, relationships: store.relationships }
 }
 
 module.exports = { createUsageSource, measuredUsage, unavailable }
