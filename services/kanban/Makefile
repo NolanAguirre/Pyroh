@@ -4,15 +4,18 @@
 ENV_DIR ?= ./env-dir
 RUN_WITH_ENV = ./scripts/run-with-env-dir "$(ENV_DIR)"
 
-.PHONY: bounce
+.PHONY: up down stop bounce
 
 help:
-	@printf '%s\n' '  bounce    Restart supervised app processes; reread configured env'
 	@echo 'install  Install locked API dependencies'
 	@echo 'prepare  Install locked API dependencies when missing or outdated'
 	@echo 'build    Run the build script, if configured'
 	@echo 'dev      Start the API on loopback (PORT defaults to 6011)'
-	@echo 'start    Start the API on loopback (PORT defaults to 6011)'
+	@echo 'start    Record UTC launch time in .start and run the API on loopback (PORT defaults to 6011)'
+	@echo 'up       Start supervised Kanban processes'
+	@echo 'down     Stop Kanban processes and leave the supervisor running'
+	@echo 'stop     Alias for down'
+	@echo 'bounce   Restart supervised Kanban processes and reload the configured environment'
 	@echo 'Loads ENV_DIR/default then ENV_DIR/$$ENV_USER (defaults to $$USER).'
 	@echo 'DATABASE_URL must point at the database configured in db/kanban/env-dir; deploy it before starting.'
 	@echo 'dev and start prepare dependencies before launching the API.'
@@ -26,8 +29,8 @@ help:
 	@echo 'Each plugin replays the baseline and journal in order; failures retry with backoff capped at 60 seconds.'
 	@echo 'Handlers must honor their AbortSignal for shutdown; pending events replay after restart.'
 
-bounce: ## Restart supervised app processes; reread configured env
-	@sh ../../infrastructure/local-stack/bounce kanban
+up down stop bounce:
+	@exec sh ../../infrastructure/local-stack/service $@ kanban
 
 install:
 	npm ci
@@ -44,4 +47,4 @@ dev: prepare
 	$(RUN_WITH_ENV) npm run dev
 
 start: prepare
-	exec $(RUN_WITH_ENV) node index.js
+	exec $(RUN_WITH_ENV) ../../scripts/start-service node index.js

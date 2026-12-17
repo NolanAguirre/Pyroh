@@ -1,10 +1,13 @@
-.PHONY: help install install.local start bounce cli models models.refresh tool-stats index.rebuild
+.PHONY: help install install.local start cli models models.refresh tool-stats index.rebuild
 
 help: ## Show this help
 	@printf '%s\n' '  help             Show this help'
 	@printf '%s\n' '  install          Install Harness and shared spellcheck dependencies'
-	@printf '%s\n' '  start            Start the Express API server and its maintenance worker'
-	@printf '%s\n' '  bounce           Restart supervised app processes; reread configured env'
+	@printf '%s\n' '  start            Run the Express API server and maintenance worker in the foreground'
+	@printf '%s\n' '  up               Start supervised Harness processes'
+	@printf '%s\n' '  down             Stop Harness processes and leave the supervisor running'
+	@printf '%s\n' '  stop             Alias for down'
+	@printf '%s\n' '  bounce           Restart supervised Harness processes and reload the environment'
 	@printf '%s\n' '  cli              Run the harness CLI (ARGS="...")'
 	@printf '%s\n' '  models           List available cursor models'
 	@printf '%s\n' '  models.refresh   Query providers and rewrite src/agents/models.json'
@@ -39,8 +42,9 @@ help: ## Show this help
 	@printf '%s\n' '  Its implementer and cycle count live in db/harness (make db.harness.deploy); members come from Council settings.'
 	@printf '%s\n' '  HARNESS_VISION_IMPLEMENT_TIMEOUT_MS defaults to 21600000, the longest one Vision mode implementation step may run.'
 
-bounce: ## Restart supervised app processes; reread configured env
-	@sh ../../infrastructure/local-stack/bounce harness
+.PHONY: up down stop bounce
+up down stop bounce:
+	@exec sh ../../infrastructure/local-stack/service $@ harness
 
 install: install.local
 	$(MAKE) -C ../../packages/spellcheck install
@@ -49,7 +53,7 @@ install.local:
 	npm install
 
 start: ## Start the Express API server and its maintenance worker
-	HARNESS_SETUP_INHERITED_ENV="$$(node -p 'JSON.stringify(require("./src/setup/inheritance").summarize(process.env))')" ./scripts/run-with-env-dir ./env-dir npm start
+	@exec sh ./scripts/start
 
 cli: ## Run the harness CLI (pass args via ARGS="...")
 	./scripts/run-with-env-dir ./env-dir node bin/harness $(ARGS)

@@ -1,0 +1,10 @@
+#!/bin/sh
+set -e
+##<help>
+## Usage: sh ./scripts/start
+## Capture inherited settings, load env-dir and record the API launch time.
+##</help>
+
+HARNESS_SETUP_INHERITED_ENV=$(node -p 'JSON.stringify(require("./src/setup/inheritance").summarize(process.env))')
+export HARNESS_SETUP_INHERITED_ENV
+exec ./scripts/run-with-env-dir ./env-dir ../../scripts/start-service npm start
