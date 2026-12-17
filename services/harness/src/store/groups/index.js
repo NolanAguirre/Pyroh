@@ -68,7 +68,7 @@ const createGroupStore = (workspaceId, writeDir = config.writeDir) => {
       }
       const removeReference = (target, key) => Boolean(current()) && refs.removeReference(target, key)
       try {
-        const result = action({ read: current, write, addReference, removeReference })
+        const result = action({ read: current, write, readReference: target => current() && refs.readReference(target), addReference, removeReference })
         if (result?.then) throw new Error('Group updates must be synchronous')
         return result
       } finally {

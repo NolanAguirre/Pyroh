@@ -34,8 +34,9 @@ const createVisionRuntime = (host, definition) => {
   const documents = require('../../store/visionStore')
   const visionAccess = require('../../harness/visionAccess')
   const { resolveSessionDefaults } = require('../../store/sessionDefaults')
-  const { waitForChange, watchRuns } = require('../../harness/lifecycleWait')
-  const { awaitTurn, awaitSettled, delegatedTurn } = require('../../harness/sessionTurn')
+  const { waitForChange } = require('../../harness/lifecycleWait')
+  const { awaitTurn, awaitSettled } = require('../../harness/sessionTurn')
+  const { turnChain, started: turnStarted } = require('../../store/groups/turns')
   const store = require('./store')(host.writeDir)
   const settings = require('./settings')(config.dbPath)
   const { savedMode } = require('./savedMode')
@@ -57,14 +58,24 @@ const createVisionRuntime = (host, definition) => {
     if (run.status !== 'running') throw halt(run.status, run.stopReason?.code || 'stopped', run.stopReason?.message || 'Vision mode stopped')
     if (store.stopRequested(run.id)) throw halt('stopped', 'stopped', 'Stopped by the user')
   }
-  // Only a busy session is stopped. With runId, a session a human has since
-  // continued is left alone.
+  const ownsLatest = (sessionId, runId, result) => {
+    if (!sessionId || !runId) return false
+    const runs = sessions.listRuns(sessionId, host.writeDir)
+    const latest = runs.at(-1)
+    if (!latest || (result && result.id !== latest.id)) return false
+    return turnChain(runs, runId).some(turn => turn.id === latest.id)
+  }
+  const requireLatest = (sessionId, runId, result) => {
+    if (!ownsLatest(sessionId, runId, result) || (result && !turnStarted(result))) {
+      throw new Error('Session no longer belongs to this Vision turn')
+    }
+  }
   const stopSession = (sessionId, runId) => {
-    if (!sessionId) return
+    if (!sessionId || !runId) return
     try {
       const session = sessions.loadSession(sessionId, host.writeDir)
       if (!session || !['running', 'awaiting_input', 'subagent', 'queued'].includes(session.status)) return
-      if (runId && !delegatedTurn(sessions.listRuns(sessionId, host.writeDir), runId)) return
+      if (!ownsLatest(sessionId, runId)) return
       Harness.stop(sessionId)
     } catch (error) { process.stderr.write(`Vision mode stop ${sessionId}: ${errorText(error)}\n`) }
   }
@@ -124,7 +135,7 @@ const createVisionRuntime = (host, definition) => {
     earlier: run.cycles.filter(item => item.outcome === 'implemented').map(item => ({ cycle: item.number, step: item.council.title || '' })),
   })
   const assertIdle = (workspaceId, exceptId) => {
-    const busy = store.listIds().map(store.read).find(run => run && run.id !== exceptId && run.workspaceId === workspaceId && run.status === 'running')
+    const busy = store.forWorkspace(workspaceId).list().find(run => run.id !== exceptId && run.status === 'running')
     if (busy) throw store.fail(`Vision mode run ${busy.id} is already active in this workspace`, 409)
   }
 
@@ -155,7 +166,7 @@ const createVisionRuntime = (host, definition) => {
       summary.error = 'Interrupted before the council agreed'
     }
     if (cycle.council?.status === 'running') {
-      try { council.stop(cycle.council.runId) }
+      try { council.stop(cycle.council.runId, run.workspaceId) }
       catch (error) { process.stderr.write(`Vision mode council stop ${cycle.council.runId}: ${errorText(error)}\n`) }
       cycle.council.status = 'failed'
       cycle.council.reason = 'Interrupted before the council agreed'
@@ -201,6 +212,7 @@ const createVisionRuntime = (host, definition) => {
         followDelegation: true,
         deadline: summary.startedAt + SUMMARY_TIMEOUT_MS, ...waitOptions(run), fail: turnError, maxAnswer: MAX_BRIEF,
       })
+      requireLatest(session.id, summary.runId)
       try { verifyBrief(run, cycle, brief) }
       catch (error) { throw new Error(`${label}: ${errorText(error)}`) }
       summary.brief = brief
@@ -246,17 +258,19 @@ const createVisionRuntime = (host, definition) => {
       // ballot stops deliberation.
       const request = hook('deliberate', () => definition.deliberate(contextFor(run, cycle)))
       if (!request || typeof request.prompt !== 'string' || !request.prompt.trim()) throw halt('failed', 'configuration', "The mode's deliberate hook returned no prompt")
-      council.start({
+      const deliberation = council.start({
         id: decision.runId, workspaceId: run.workspaceId, members: cycle.members, prompt: request.prompt,
         ...(typeof request.guidance === 'string' && request.guidance.trim() ? { guidance: request.guidance } : {}),
         briefs: Object.fromEntries(cycle.summaries.map(summary => [summary.memberId, summary.brief])),
       }, { visionId: run.id, sessionId: run.sourceSessionId || null })
+      decision.startedAt = deliberation.createdAt
+      save(run)
       result = await waitForChange({
         signal: active.get(run.id).signal,
-        files: [councilStore.runFile(decision.runId), store.stopFile(run.id)],
+        files: [councilStore.forWorkspace(run.workspaceId).runFile(decision.runId), store.stopFile(run.id)],
       }, () => {
         check(run)
-        const current = council.get(decision.runId)
+        const current = council.get(decision.runId, run.workspaceId)
         if (!current) throw new Error('Council run disappeared')
         if (decision.rounds !== current.rounds.length) {
           decision.rounds = current.rounds.length
@@ -267,7 +281,7 @@ const createVisionRuntime = (host, definition) => {
       check(run)
     } catch (error) {
       if (error.shutdown) throw error
-      try { council.stop(decision.runId) }
+      try { council.stop(decision.runId, run.workspaceId) }
       catch (stopError) { if (stopError.status !== 404) process.stderr.write(`Vision mode council stop ${decision.runId}: ${errorText(stopError)}\n`) }
       decision.status = error.halt?.status === 'stopped' ? 'stopped' : 'failed'
       decision.reason = errorText(error)
@@ -345,11 +359,6 @@ const createVisionRuntime = (host, definition) => {
         }
         const api = host.api(run.workspaceId)
         const session = api.sessions.create({ ...target, mode: 'agent' })
-        api.storage.updateSession(session.id, {
-          name: `Vision ${run.id.slice(0, 8)} cycle ${cycle.number} / implementer`, mode: 'agent',
-          sidebarOrigin: { sessionId: run.sourceSessionId || null }, visionModeRunId: run.id, visionModeRole: 'implementer',
-        })
-        cycle.revisions.beforeImplementation = revisions(run.workspaceId)
         implementation = {
           sessionId: session.id, provider: target.provider, model: target.model, runId: null,
           status: 'running', result: null, error: null, startedAt: Date.now(), endedAt: null,
@@ -359,21 +368,27 @@ const createVisionRuntime = (host, definition) => {
       }
       assertImplementer(run, implementation.sessionId)
       if (!implementation.runId) {
-        // After a coordinator restart, adopt a turn that was already started.
-        const existing = sessions.listRuns(implementation.sessionId, host.writeDir).at(-1)
-        if (existing) implementation.runId = existing.id
-        else {
-          Harness.spawnRun(implementation.sessionId, 'run', {
-            mode: 'agent',
-            prompt: promptFrom('implement', () => definition.implement({ ...contextFor(run, cycle), handoff: cycle.council.handoff })),
-            onPrepared: (record) => {
-              implementation.runId = record.id
-              save(run)
-            },
-          })
+        // onPrepared persists the exact ID before dispatch. An unidentified
+        // turn in the session is not evidence that Vision launched it.
+        if (sessions.listRuns(implementation.sessionId, host.writeDir).length) {
+          throw new Error('Cannot identify the implementation turn after interruption')
         }
+        host.api(run.workspaceId).storage.updateSession(implementation.sessionId, {
+          name: `Vision ${run.id.slice(0, 8)} cycle ${cycle.number} / implementer`, mode: 'agent',
+          sidebarOrigin: { sessionId: run.sourceSessionId || null }, visionModeRunId: run.id, visionModeRole: 'implementer',
+        })
+        cycle.revisions.beforeImplementation = revisions(run.workspaceId)
         save(run)
+        Harness.spawnRun(implementation.sessionId, 'run', {
+          mode: 'agent',
+          prompt: promptFrom('implement', () => definition.implement({ ...contextFor(run, cycle), handoff: cycle.council.handoff })),
+          onPrepared: (record) => {
+            implementation.runId = record.id
+            save(run)
+          },
+        })
       }
+      requireLatest(implementation.sessionId, implementation.runId)
       const latest = await awaitSettled({
         sessionId: implementation.sessionId, label: 'implementer', deadline: implementation.startedAt + IMPLEMENT_TIMEOUT_MS,
         ...waitOptions(run), fail: turnError,
@@ -383,6 +398,7 @@ const createVisionRuntime = (host, definition) => {
           save(run)
         },
       })
+      requireLatest(implementation.sessionId, implementation.runId, latest)
       implementation.status = 'completed'
       implementation.result = clip(latest.result)
       implementation.endedAt = Date.now()
@@ -390,7 +406,7 @@ const createVisionRuntime = (host, definition) => {
     } catch (error) {
       if (error.shutdown) throw error
       if (implementation) {
-        stopSession(implementation.sessionId)
+        stopSession(implementation.sessionId, implementation.runId)
         implementation.status = error.halt?.status === 'stopped' ? 'stopped' : 'failed'
         implementation.error = errorText(error)
         implementation.endedAt = Date.now()
@@ -417,6 +433,7 @@ const createVisionRuntime = (host, definition) => {
     save(run)
     try {
       assertImplementer(run, sessionId)
+      requireLatest(sessionId, refresh.runId || cycle.implementation.runId)
       if (!refresh.runId) {
         Harness.spawnRun(sessionId, 'run', {
           mode: 'agent', prompt: promptFrom('refresh', () => definition.refresh({ ...contextFor(run, cycle), handoff: cycle.council.handoff })),
@@ -430,6 +447,7 @@ const createVisionRuntime = (host, definition) => {
         sessionId, label: 'status refresh', deadline: refresh.startedAt + STATUS_TIMEOUT_MS,
         ...waitOptions(run), fail: turnError,
       })
+      requireLatest(sessionId, refresh.runId, latest)
       const before = cycle.revisions.beforeImplementation
       const end = revisions(run.workspaceId)
       cycle.revisions.end = end
@@ -443,7 +461,7 @@ const createVisionRuntime = (host, definition) => {
       save(run)
     } catch (error) {
       if (error.shutdown) throw error
-      stopSession(sessionId)
+      stopSession(sessionId, refresh.runId)
       refresh.status = error.halt?.status === 'stopped' ? 'stopped' : 'failed'
       refresh.error = errorText(error)
       refresh.endedAt = Date.now()
@@ -460,11 +478,11 @@ const createVisionRuntime = (host, definition) => {
       if (['running', 'pending'].includes(summary.status)) stopSession(summary.sessionId, summary.runId)
     }
     if (cycle.council?.status === 'running') {
-      try { council.stop(cycle.council.runId) }
+      try { council.stop(cycle.council.runId, run.workspaceId) }
       catch (error) { host.log(`Council stop ${cycle.council.runId}: ${errorText(error)}`) }
     }
     if (cycle.implementation && (cycle.implementation.status !== 'completed' || cycle.statusRefresh?.status === 'running')) {
-      stopSession(cycle.implementation.sessionId)
+      stopSession(cycle.implementation.sessionId, cycle.statusRefresh ? cycle.statusRefresh.runId : cycle.implementation.runId)
     }
   }
 
@@ -522,8 +540,8 @@ const createVisionRuntime = (host, definition) => {
     (run.owner?.pid === owner.pid && (run.owner.token !== owner.token || !active.has(run.id))))
   // A restarted API server continues its runs: before agreement the attempt is
   // retried, after agreement the same implementer session is awaited again.
-  const adopt = (id) => store.withLock(id, () => {
-    const run = store.read(id)
+  const adopt = (id, workspaceId) => store.withLock(id, () => {
+    const run = store.forWorkspace(workspaceId).read(id)
     if (!run || (run.mode || DEFAULT_MODE) !== host.mode || !abandoned(run)) return
     try { definitionFor(run) }
     catch (error) {
@@ -544,8 +562,8 @@ const createVisionRuntime = (host, definition) => {
   const recover = run => {
     if (closing || (run.mode || DEFAULT_MODE) !== host.mode) return false
     if (!abandoned(run)) return true
-    adopt(run.id)
-    return !active.has(run.id) && store.read(run.id)?.status === 'running'
+    adopt(run.id, run.workspaceId)
+    return !active.has(run.id) && store.forWorkspace(run.workspaceId).read(run.id)?.status === 'running'
   }
 
   const plain = (value, allowed, name) => {
@@ -553,13 +571,13 @@ const createVisionRuntime = (host, definition) => {
     for (const key of Object.keys(value)) if (!allowed.includes(key)) throw store.fail(`Unknown ${name} field: ${key}`)
   }
   const ownedRun = (id, workspaceId) => {
-    const run = store.read(id)
+    const run = store.forWorkspace(workspaceId).read(store.validId(id))
     if (!run || run.workspaceId !== workspaceId || (run.mode || DEFAULT_MODE) !== host.mode) return null
     authorize(run)
     return run
   }
   const get = (id, workspaceId) => store.publicRun(ownedRun(id, workspaceId))
-  const list = (workspaceId) => store.listIds().map(id => get(id, workspaceId)).filter(run => run && (!workspaceId || run.workspaceId === workspaceId))
+  const list = (workspaceId) => store.forWorkspace(workspaceId).listIds().map(id => get(id, workspaceId)).filter(Boolean)
     .sort((a, b) => b.createdAt - a.createdAt).slice(0, 50)
     .map(({ id, workspaceId: workspace, mode, status, phase, cycle, cycleCount, stopReason, createdAt, endedAt }) => ({
       id, workspaceId: workspace, mode, status, phase, cycle, cycleCount, stopReason, createdAt, endedAt,
@@ -618,7 +636,7 @@ const createVisionRuntime = (host, definition) => {
       active.get(current.id)?.abort()
     }
     if (current.status === 'awaiting_user') store.withLock(id, () => {
-      const run = store.read(id)
+      const run = store.forWorkspace(workspaceId).read(id)
       if (run?.status !== 'awaiting_user') return
       run.status = 'stopped'
       run.stopReason = { code: 'stopped', message: 'Stopped by the user while waiting for answers' }
@@ -656,7 +674,7 @@ const createVisionRuntime = (host, definition) => {
   const startLifecycle = () => {
     if (stopLifecycle) return stopLifecycle
     closing = false
-    const stopRecovery = watchRuns({ store, active, recover, label: 'Vision mode' })
+    const stopRecovery = store.watch({ active, recover, label: 'Vision mode' })
     stopLifecycle = async () => {
       closing = true
       stopRecovery()

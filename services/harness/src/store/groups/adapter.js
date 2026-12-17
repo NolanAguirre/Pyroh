@@ -6,7 +6,7 @@ const missing = Symbol('missing')
 
 // Opt in per writer. A published group always wins, including when an old file
 // remains after conversion. Only an existing, unconverted run stays in place.
-const createRunAdapter = ({ type, writeDir, legacyDir, legacyFile, prepare = state => state }) => workspaceId => {
+const createRunAdapter = ({ type, writeDir, legacyDir, legacyFile, prepare = state => state, onGroupWrite }) => workspaceId => {
   const groups = createGroupStore(workspaceId, writeDir)
   const group = id => groups.group(type, id)
   const oldFile = id => storagePath(writeDir, legacyFile(id))
@@ -32,14 +32,21 @@ const createRunAdapter = ({ type, writeDir, legacyDir, legacyFile, prepare = sta
     const owner = { workspaceId, id: groupId(id) }
     const next = prepare(assertState(owner, state))
     return group(id).withLock(locked => {
-      if (!locked.read()) {
+      const previous = locked.read()
+      if (!previous) {
         const old = legacy(id)
         if (old) {
           assertState(owner, old)
           return writeJson(oldFile(id), next)
         }
       }
-      return locked.write(next)
+      // Publish identities before their references during execution. Finish
+      // references before closing a run so recovery can retry interrupted work.
+      if (!onGroupWrite) return locked.write(next)
+      const closing = previous && next.status !== 'running'
+      if (!closing) locked.write(next)
+      onGroupWrite(locked, next, previous)
+      return closing ? locked.write(next) : next
     })
   }
   const listIds = () => {

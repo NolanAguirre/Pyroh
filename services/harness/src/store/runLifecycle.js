@@ -5,6 +5,7 @@ const config = require('../config')
 const { readJson, writeJson, ensureDir } = require('./jsonFile')
 const { loadSession } = require('./sessionRecord')
 const { writeLineage } = require('./groups/relationships')
+const { started } = require('./groups/turns')
 const locks = require('./sessionLock')
 const fileLock = require('./fileLock')
 const { natsConfig, retryDelay } = require('../harness/natsConfig')
@@ -67,6 +68,12 @@ const writeRun = (file, record, writeDir = config.writeDir) => withNativeRecordL
     })
   }
   writeLineage(file, previous, next, writeDir)
+  if ((!sameRun && next.delegationDelivery) || (started(next) && !started(previous))) {
+    // Membership is derived from the committed turn. It must never prevent a
+    // standalone daemon from starting or delivering a child result.
+    try { require('./groups/modeReferences').recordTurn(next, writeDir) }
+    catch (error) { report(error) }
+  }
   const automations = require('./promptAutomations')
   automations.bind(next.promptProvenance?.promptAutomationId, next.sessionId, next.id, writeDir)
   if (automationEvent) automations.enqueueEvent(automationEvent, 'run', writeDir)

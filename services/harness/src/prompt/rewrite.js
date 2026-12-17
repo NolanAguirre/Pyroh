@@ -67,8 +67,10 @@ const runIdPaths = ([match], context) => {
   const run = decodeRunReference(match)
   if (!run) return match
   const store = run.kind === 'vision' ? require('../store/visionModeStore') : require('../store/councilStore')
-  const file = path.resolve(store.runFile(run.id))
+  let file
   try {
+    const records = context.workspaceId ? store.forWorkspace(context.workspaceId) : store
+    file = path.resolve(records.runFile(run.id))
     if (!fs.statSync(file).isFile()) return match
   } catch {
     return match

@@ -2,7 +2,8 @@ const fs = require('fs')
 const path = require('path')
 const { readJson, writeJson, ensureDir } = require('../../store/jsonFile')
 const fileLock = require('../../store/fileLock')
-const { createRunAdapter } = require('../../store/groups/adapter')
+const { createModeRuns } = require('../../store/groups/modeRuns')
+const { visionReferences } = require('../../store/groups/modeReferences')
 
 // Run records for the recursive Vision mode. The documents themselves belong
 // to visionStore and are only reached through the Vision MCP or its store.
@@ -15,11 +16,8 @@ const createVisionModeStore = (writeDir) => {
     }
     return id.toLowerCase()
   }
-  const runFile = (id) => path.join(runDir(), `${validId(id)}.json`)
-  const forWorkspace = createRunAdapter({ type: 'vision', writeDir, legacyDir: runDir, legacyFile: runFile })
+  const runs = createModeRuns({ type: 'vision', writeDir, runDir, validId, reconcile: visionReferences })
   const stopFile = (id) => path.join(runDir(), `${validId(id)}.stop`)
-  const read = (id) => readJson(runFile(id), null)
-  const write = (run) => writeJson(runFile(run.id), run)
   const withLock = (id, action) => {
     ensureDir(runDir())
     let lock
@@ -35,13 +33,6 @@ const createVisionModeStore = (writeDir) => {
     catch (error) { throw fail(`Vision mode workspace is busy: ${error.message}`, 503) }
     try { return action() } finally { lock.release() }
   }
-  const listIds = () => {
-    try { return fs.readdirSync(runDir()).filter(name => /^[0-9a-f-]{36}\.json$/.test(name)).map(name => name.slice(0, -5)) }
-    catch (error) {
-      if (error.code === 'ENOENT') return []
-      throw error
-    }
-  }
   const requestStop = (id) => writeJson(stopFile(id), { at: Date.now() })
   const stopRequested = (id) => readJson(stopFile(id), null)
   const clearStop = (id) => fs.rmSync(stopFile(id), { force: true })
@@ -51,7 +42,7 @@ const createVisionModeStore = (writeDir) => {
     return result
   }
 
-  return { forWorkspace, runDir, runFile, stopFile, fail, validId, read, write, withLock, withWorkspaceLock, listIds, requestStop, stopRequested, clearStop, publicRun }
+  return { ...runs, runDir, stopFile, fail, validId, withLock, withWorkspaceLock, requestStop, stopRequested, clearStop, publicRun }
 }
 
 module.exports = createVisionModeStore

@@ -8,6 +8,7 @@ const { VERSION, UUID, RUN, invalid, matches, groupType, targetIdentity, names }
 const missing = Symbol('missing')
 const dimensions = {
   runId: RUN,
+  continuationOf: RUN,
   role: /^[A-Za-z0-9_-]{1,128}$/,
   phase: /^[A-Za-z0-9_-]{1,128}$/,
   cycle: Number,

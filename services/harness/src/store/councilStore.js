@@ -1,9 +1,9 @@
-const fs = require('fs')
 const path = require('path')
 const config = require('../config')
 const { readJson, writeJson, ensureDir } = require('./jsonFile')
 const fileLock = require('./fileLock')
-const { createRunAdapter } = require('./groups/adapter')
+const { createModeRuns } = require('./groups/modeRuns')
+const { councilReferences } = require('./groups/modeReferences')
 const settings = require('../council/config')
 
 const root = () => path.join(config.writeDir, 'council')
@@ -14,24 +14,14 @@ const validId = (id) => {
   }
   return id.toLowerCase()
 }
-const runFile = (id) => path.join(runDir(), `${validId(id)}.json`)
-const read = (id) => readJson(runFile(id), null)
 const prepare = run => ({ ...run, updatedAt: Date.now() })
-const write = (run) => writeJson(runFile(run.id), prepare(run))
-const forWorkspace = createRunAdapter({ type: 'council', writeDir: config.writeDir, legacyDir: runDir, legacyFile: runFile, prepare })
+const runs = createModeRuns({ type: 'council', writeDir: config.writeDir, runDir, validId, prepare, reconcile: councilReferences })
 const withLock = (id, action) => {
   ensureDir(runDir())
   let lock
   try { lock = fileLock.acquire(path.join(runDir(), `${validId(id)}.lock`)) }
   catch (error) { throw settings.fail(`Council run is busy: ${error.message}`, 503) }
   try { return action() } finally { lock.release() }
-}
-const listIds = () => {
-  try { return fs.readdirSync(runDir()).filter(name => name.endsWith('.json')).map(name => name.slice(0, -5)) }
-  catch (error) {
-    if (error.code === 'ENOENT') return []
-    throw error
-  }
 }
 const readConfig = () => readJson(path.join(root(), 'config.json'), settings.defaults())
 const saveConfig = (value) => {
@@ -55,4 +45,4 @@ const publicRun = (run) => {
   return result
 }
 
-module.exports = { forWorkspace, runDir, runFile, stopFile, validId, read, write, withLock, listIds, readConfig, saveConfig, requestStop, stopRequested, canonical, publicRun }
+module.exports = { ...runs, runDir, stopFile, validId, withLock, readConfig, saveConfig, requestStop, stopRequested, canonical, publicRun }

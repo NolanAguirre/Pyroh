@@ -9,7 +9,6 @@ const registry = require('../registry')
 const store = require('../store/councilStore')
 const settings = require('./config')
 const blocker = require('./epicBlocker')
-const { watchRuns } = require('../harness/lifecycleWait')
 const { awaitTurn } = require('../harness/sessionTurn')
 
 const MAX_ANSWER = 50000
@@ -138,8 +137,8 @@ const createCouncil = () => {
       let proposalText = run.members[0].answer
       for (const roundNumber of Array.from({ length: run.configuration.maxRounds }, (_, index) => index + 1)) {
         check(run)
+        const proposer = run.members[(roundNumber - 1) % run.members.length]
         if (roundNumber > 1) {
-          const proposer = run.members[(roundNumber - 1) % run.members.length]
           const revision = run.epicBlocker
             ? 'Reconcile the independent recommendations and last votes against the evidence. Address objections and return one revised resolve or escalate proposal in the required JSON format. Disagreement alone does not justify escalation.'
             : 'Write one revised final answer to the original request, addressing the last ballots. Return only the exact proposed message, with no voting JSON or preamble.'
@@ -149,7 +148,8 @@ const createCouncil = () => {
           id: crypto.randomUUID(), text: proposalText,
           ...(run.epicBlocker ? { decision: blocker.parseDecision(proposalText).decision } : {}),
           sha256: crypto.createHash('sha256').update(proposalText, 'utf8').digest('hex'),
-          proposerId: run.members[(roundNumber - 1) % run.members.length].id,
+          // Round one reuses the independent answer, with no new turn.
+          proposerId: proposer.id, runId: proposer.turns.at(-1).runId,
         }
         const round = { number: roundNumber, proposal, ballots: [], startedAt: Date.now() }
         run.rounds.push(round)
@@ -186,16 +186,18 @@ const createCouncil = () => {
   }
   const abandoned = (run) => run.status === 'running' && (!ownerAlive(run.owner) ||
     (run.owner?.pid === owner.pid && (run.owner.token !== owner.token || !active.has(run.id))))
-  const get = (id) => {
-    let run = store.read(id)
+  const get = (id, workspaceId) => {
+    const records = workspaceId ? store.forWorkspace(workspaceId) : store
+    let run = records.read(store.validId(id))
     if (run && abandoned(run)) run = store.withLock(id, () => {
-      const latest = store.read(id)
+      const latest = records.read(id)
       if (latest && abandoned(latest)) finish(latest, 'human_required', 'Council coordinator was interrupted. Inspect member sessions before starting a new council.')
       return latest
     })
     return store.publicRun(run)
   }
-  const list = (workspaceId) => store.listIds().map(get).filter(run => run && (!workspaceId || run.workspaceId === workspaceId))
+  const list = (workspaceId) => (workspaceId ? store.forWorkspace(workspaceId) : store).listIds()
+    .map(id => get(id, workspaceId)).filter(Boolean)
     .sort((a, b) => b.createdAt - a.createdAt).slice(0, 50)
     .map(({ id, workspaceId, status, phase, reason, createdAt, endedAt, prompt }) => ({ id, workspaceId, status, phase, reason, createdAt, endedAt, prompt: prompt.slice(0, 200) }))
   const startRun = (body, epicBlocker = false, sidebarOrigin = {}) => {
@@ -262,8 +264,8 @@ const createCouncil = () => {
       signal.removeEventListener('abort', cancel)
     }
   }
-  const stop = (id) => {
-    const run = get(id)
+  const stop = (id, workspaceId) => {
+    const run = get(id, workspaceId)
     if (!run) throw settings.fail('Council run not found', 404)
     if (run.status === 'running') {
       store.requestStop(id)
@@ -275,9 +277,9 @@ const createCouncil = () => {
   const startLifecycle = () => {
     if (stopLifecycle) return stopLifecycle
     closing = false
-    const stopRecovery = watchRuns({
-      store, active, label: 'Council',
-      recover: run => !abandoned(run) || get(run.id)?.status === 'running',
+    const stopRecovery = store.watch({
+      active, label: 'Council',
+      recover: run => !abandoned(run) || get(run.id, run.workspaceId)?.status === 'running',
     })
     stopLifecycle = () => {
       if (closing) return

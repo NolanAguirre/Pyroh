@@ -33,7 +33,7 @@ const epicOrigin = cached(async id => {
 })
 
 const visionLinks = cached(async visionId => {
-  const run = await read(path.join(config.writeDir, 'vision-mode', 'runs', visionId + '.json'))
+  const run = require('../store/visionModeStore').read(visionId)
   if (!Array.isArray(run?.cycles)) return null
   const councils = new Set()
   const summaries = new Map()
@@ -52,7 +52,7 @@ const visionLinks = cached(async visionId => {
 }, links => links?.endedAt)
 
 const councilMembers = cached(async councilId => {
-  const run = await read(path.join(config.writeDir, 'council', 'runs', councilId + '.json'))
+  const run = require('../store/councilStore').read(councilId)
   if (!Array.isArray(run?.members)) return null
   const members = new Map()
   for (const member of run.members) {
