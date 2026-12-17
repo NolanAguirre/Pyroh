@@ -36,7 +36,6 @@ const start = async () => {
   sessionIndex.waitForInitialSeed(new Promise(resolve => { reconciled = resolve }))
   const app = createApp()
   const stopLifecycle = require('./sse').startLifecycle()
-  const stopCouncil = require('../council').startLifecycle()
   const stopPluginRuntimes = require('../harness/pluginRuntime').startLifecycle()
   let stopMaintenance = () => {}
   let stopConversion = () => {}
@@ -58,7 +57,6 @@ const start = async () => {
     stopConversion()
     stopDiscovery()
     stopPluginRuntimes().catch(err => process.stderr.write(`Plugin runtime shutdown: ${err.message}\n`))
-    stopCouncil()
     stopLifecycle().catch(err => process.stderr.write(`SSE lifecycle shutdown: ${err.message}\n`))
     stopMaintenance()
     server.close()
@@ -71,7 +69,6 @@ const start = async () => {
     stopConversion()
     stopDiscovery()
     stopPluginRuntimes().catch(err => process.stderr.write(`Plugin runtime shutdown: ${err.message}\n`))
-    stopCouncil()
     stopLifecycle().catch(err => process.stderr.write(`SSE lifecycle shutdown: ${err.message}\n`))
     stopMaintenance()
     process.removeListener('SIGINT', stop)

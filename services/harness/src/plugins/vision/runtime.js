@@ -18,6 +18,7 @@ const clip = (value) => typeof value === 'string' ? value.slice(0, MAX_RESULT) :
 const halt = (status, code, message) => Object.assign(new Error(message), { halt: { status, code } })
 const shutdown = () => Object.assign(new Error('API server is shutting down'), { shutdown: true })
 const turnError = (message) => new Error(message)
+const memberName = member => member.name || member.id
 
 // Vision owns coordination and document gates. Sessions, councils and storage
 // use the existing host infrastructure. All coordinator state belongs to this factory.
@@ -28,9 +29,9 @@ const createVisionRuntime = (host, definition) => {
   const sessions = require('../../store/sessionStore')
   const { identity, ownerAlive } = require('../../store/sessionLock')
   const registry = require('../../registry')
-  const council = require('../../council')
-  const councilSettings = require('../../council/config')
-  const councilStore = require('../../store/councilStore')
+  const { invokeInWorkspace } = require('../../harness/pluginRuntime')
+  const canonical = require('../../registry/requestKey')
+  const council = (workspaceId, operation, input) => invokeInWorkspace(workspaceId, 'council', operation, input)
   const documents = require('../../store/visionStore')
   const visionAccess = require('../../harness/visionAccess')
   const { resolveSessionDefaults } = require('../../store/sessionDefaults')
@@ -102,13 +103,7 @@ const createVisionRuntime = (host, definition) => {
   }
   // The configured council roster is reused as is. Each member is later paired
   // with one summarizer on the same provider, model, and provider options.
-  const resolveMembers = (workspace) => {
-    let members
-    try { members = councilSettings.normalize(councilStore.readConfig()).members }
-    catch (error) { throw store.fail(`Vision mode needs a saved council: ${errorText(error)}. Save the members in Council settings first.`, 409) }
-    for (const member of members) registry.requireMode(workspace, 'ask', { provider: member.provider })
-    return members
-  }
+  const resolveMembers = workspace => council(workspace.id, 'members')
   const authorize = (run) => {
     if ((run.mode || DEFAULT_MODE) !== host.mode) throw store.fail('Vision mode run belongs to another mode', 409)
     return host.assertMode(run.workspaceId, savedMode(run), run.implementer?.provider)
@@ -166,8 +161,14 @@ const createVisionRuntime = (host, definition) => {
       summary.error = 'Interrupted before the council agreed'
     }
     if (cycle.council?.status === 'running') {
-      try { council.stop(cycle.council.runId, run.workspaceId) }
-      catch (error) { process.stderr.write(`Vision mode council stop ${cycle.council.runId}: ${errorText(error)}\n`) }
+      try { council(run.workspaceId, 'stop', { id: cycle.council.runId }) }
+      catch (error) {
+        // A reserved ID may have no run. Otherwise a failed stop must not
+        // lead to a second deliberation during recovery.
+        if (error.status !== 404 || cycle.council.startedAt) {
+          throw halt('failed', 'council_failed', `Could not stop Council ${cycle.council.runId}: ${errorText(error)}`)
+        }
+      }
       cycle.council.status = 'failed'
       cycle.council.reason = 'Interrupted before the council agreed'
     }
@@ -184,7 +185,7 @@ const createVisionRuntime = (host, definition) => {
     }
   }
   const summarizeFor = async (run, cycle, definition, member, summary) => {
-    const label = `${councilSettings.memberName(member)} summarizer`
+    const label = `${memberName(member)} summarizer`
     try {
       check(run)
       const api = host.api(run.workspaceId)
@@ -257,19 +258,20 @@ const createVisionRuntime = (host, definition) => {
       // ballot stops deliberation.
       const request = hook('deliberate', () => definition.deliberate(contextFor(run, cycle)))
       if (!request || typeof request.prompt !== 'string' || !request.prompt.trim()) throw halt('failed', 'configuration', "The mode's deliberate hook returned no prompt")
-      const deliberation = council.start({
-        id: decision.runId, workspaceId: run.workspaceId, members: cycle.members, prompt: request.prompt,
+      const deliberation = council(run.workspaceId, 'startVision', {
+        id: decision.runId, visionId: run.id, sourceSessionId: run.sourceSessionId,
+        members: cycle.members, prompt: request.prompt,
         ...(typeof request.guidance === 'string' && request.guidance.trim() ? { guidance: request.guidance } : {}),
         briefs: Object.fromEntries(cycle.summaries.map(summary => [summary.memberId, summary.brief])),
-      }, { visionId: run.id, sessionId: run.sourceSessionId || null })
+      })
       decision.startedAt = deliberation.createdAt
       save(run)
       result = await waitForChange({
         signal: active.get(run.id).signal,
-        files: [councilStore.forWorkspace(run.workspaceId).runFile(decision.runId), store.stopFile(run.id)],
+        files: [council(run.workspaceId, 'runFile', { id: decision.runId }), store.stopFile(run.id)],
       }, () => {
         check(run)
-        const current = council.get(decision.runId, run.workspaceId)
+        const current = council(run.workspaceId, 'get', { id: decision.runId })
         if (!current) throw new Error('Council run disappeared')
         if (decision.rounds !== current.rounds.length) {
           decision.rounds = current.rounds.length
@@ -280,7 +282,7 @@ const createVisionRuntime = (host, definition) => {
       check(run)
     } catch (error) {
       if (error.shutdown) throw error
-      try { council.stop(decision.runId, run.workspaceId) }
+      try { council(run.workspaceId, 'stop', { id: decision.runId }) }
       catch (stopError) { if (stopError.status !== 404) process.stderr.write(`Vision mode council stop ${decision.runId}: ${errorText(stopError)}\n`) }
       decision.status = error.halt?.status === 'stopped' ? 'stopped' : 'failed'
       decision.reason = errorText(error)
@@ -319,7 +321,7 @@ const createVisionRuntime = (host, definition) => {
         }
       })
       save(run)
-      const names = asked.map(ballot => councilSettings.memberName(cycle.members.find(member => member.id === ballot.memberId) || { id: ballot.memberId }))
+      const names = asked.map(ballot => memberName(cycle.members.find(member => member.id === ballot.memberId) || { id: ballot.memberId }))
       throw halt('awaiting_user', 'user_input', `${names.join(', ')} asked for user input before a next step is chosen`)
     }
     save(run)
@@ -476,7 +478,7 @@ const createVisionRuntime = (host, definition) => {
       if (['running', 'pending'].includes(summary.status)) stopSession(summary.sessionId, summary.runId)
     }
     if (cycle.council?.status === 'running') {
-      try { council.stop(cycle.council.runId, run.workspaceId) }
+      try { council(run.workspaceId, 'stop', { id: cycle.council.runId }) }
       catch (error) { host.log(`Council stop ${cycle.council.runId}: ${errorText(error)}`) }
     }
     if (cycle.implementation && (cycle.implementation.status !== 'completed' || cycle.statusRefresh?.status === 'running')) {
@@ -586,7 +588,7 @@ const createVisionRuntime = (host, definition) => {
     if (body.workspaceId !== workspaceId) throw store.fail('workspaceId does not match the runtime workspace')
     const id = store.validId(body.id === undefined ? crypto.randomUUID() : body.id)
     const { id: suppliedId, ...request } = body
-    const requestKey = councilStore.canonical(request)
+    const requestKey = canonical(request)
     return store.withWorkspaceLock(workspaceId, () => store.withLock(id, () => {
       const existing = store.read(id)
       if (existing) {

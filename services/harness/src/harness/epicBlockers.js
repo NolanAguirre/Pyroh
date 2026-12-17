@@ -128,7 +128,9 @@ const createReview = async ({ session, run, writeDir, askUser, signal }) => {
       ...sources.map(({ id, title, source, attempt, reason, handoff, ...ticket }) =>
         excerpt(JSON.stringify({ id, title, source, attempt, reason, handoff, ...ticket }), perTicket)),
     ].join('\n')
-    const result = await require('../council').deliberateBlocker({ workspaceId, sourceSessionId: session.id, prompt, signal: reviewSignal })
+    const result = await require('./pluginRuntime').invokeInWorkspace(workspaceId, 'council', 'deliberateBlocker', {
+      sourceSessionId: session.id, sourceRunId: run.id, prompt, signal: reviewSignal,
+    })
     // Keep the Council on this exact turn even if escalation is interrupted
     // before a question or a READY receipt exists.
     review.councilId = result.councilId

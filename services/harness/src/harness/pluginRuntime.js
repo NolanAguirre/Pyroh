@@ -110,6 +110,16 @@ const invoke = (workspace, mode, operation, input, options = {}) => {
   return handler({ workspace, mode, api: registry().makeHarnessApi(workspace) }, input)
 }
 
+// Resolve the workspace independently of any operation payload.
+const invokeInWorkspace = (workspaceId, mode, operation, input, options) => {
+  if (typeof workspaceId !== 'string' || !/^w_[a-zA-Z0-9]+$/.test(workspaceId)) {
+    throw Object.assign(new Error('workspaceId must be an existing workspace id'), { status: 400 })
+  }
+  const workspace = inspectWorkspace(workspaceId)
+  if (workspace.deleted || workspace.id !== workspaceId) throw Object.assign(new Error('Workspace not found'), { status: 404 })
+  return invoke(workspace, mode, operation, input, options)
+}
+
 const startLifecycle = () => {
   if (lifecycleActive) throw new Error('plugin runtime lifecycle is already started')
   lifecycleActive = true
@@ -143,4 +153,4 @@ const startLifecycle = () => {
   }
 }
 
-module.exports = { resolveRuntime, invoke, startLifecycle }
+module.exports = { resolveRuntime, invoke, invokeInWorkspace, startLifecycle }

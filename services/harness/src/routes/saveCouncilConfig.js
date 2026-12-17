@@ -1,7 +1,7 @@
-const store = require('../store/councilStore')
+const council = require('../council')
 
 const saveCouncilConfig = (req, res) => {
-  res.json({ config: store.saveConfig(req.body) })
+  res.json({ config: council.saveConfig(req.body) })
 }
 
 module.exports = saveCouncilConfig

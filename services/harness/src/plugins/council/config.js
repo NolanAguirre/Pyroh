@@ -1,7 +1,7 @@
-const { listProviders } = require('../agents/driver')
-const { normalizeCodexOptions } = require('../agents/providers/codexOptions')
-const { normalizeGrokOptions } = require('../agents/providers/grokOptions')
-const { normalizeClaudeOptions } = require('../agents/providers/claudeOptions')
+const { listProviders } = require('../../agents/driver')
+const { normalizeCodexOptions } = require('../../agents/providers/codexOptions')
+const { normalizeGrokOptions } = require('../../agents/providers/grokOptions')
+const { normalizeClaudeOptions } = require('../../agents/providers/claudeOptions')
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status })
 const memberName = (member) => member.name || member.id
@@ -38,7 +38,7 @@ const normalizeMember = (value, index) => {
     optional[field] = field === 'name' ? value[field].trim() : value[field]
   }
   if (!listProviders().includes(value.provider)) throw fail(`Unknown provider: ${value.provider}`)
-  if (require(`../agents/providers/${value.provider}`).implemented === false) throw fail(`Provider unavailable: ${value.provider}`)
+  if (require(`../../agents/providers/${value.provider}`).implemented === false) throw fail(`Provider unavailable: ${value.provider}`)
   const model = text(value.model, 'model', 200).trim()
   for (const name of ['codex', 'grok', 'claude']) {
     if (value[name] !== undefined && name !== value.provider) throw fail(`${name} options require the ${name} provider`)

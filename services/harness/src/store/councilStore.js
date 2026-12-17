@@ -4,7 +4,8 @@ const { readJson, writeJson, ensureDir } = require('./jsonFile')
 const fileLock = require('./fileLock')
 const { createModeRuns } = require('./groups/modeRuns')
 const { councilReferences } = require('./groups/modeReferences')
-const settings = require('../council/config')
+const settings = require('../plugins/council/config')
+const canonical = require('../registry/requestKey')
 
 const root = () => path.join(config.writeDir, 'council')
 const runDir = () => path.join(root(), 'runs')
@@ -34,11 +35,6 @@ const saveConfig = (value) => {
 const stopFile = id => path.join(runDir(), `${validId(id)}.stop`)
 const requestStop = (id) => writeJson(stopFile(id), { at: Date.now() })
 const stopRequested = (id) => readJson(stopFile(id), null)
-const canonical = (value) => {
-  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`
-  if (value && typeof value === 'object') return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${canonical(value[key])}`).join(',')}}`
-  return JSON.stringify(value)
-}
 const publicRun = (run) => {
   if (!run) return null
   const { owner, request, ...result } = run
