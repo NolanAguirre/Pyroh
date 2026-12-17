@@ -233,7 +233,7 @@
     {
       "id": "default",
       "displayName": "Default (recommended)",
-      "description": "Opus 5.5 · Best for everyday, complex tasks",
+      "description": "Use the default model (currently Opus 5.5) · $4/$20 per Mtok",
       "isDefault": true,
       "defaultReasoningEffort": null,
       "supportedReasoningEfforts": [
@@ -256,32 +256,8 @@
     },
     {
       "id": "opus",
-      "displayName": "Opus 5.5",
-      "description": "For complex work and everyday tasks",
-      "isDefault": false,
-      "defaultReasoningEffort": null,
-      "supportedReasoningEfforts": [
-        {
-          "reasoningEffort": "low"
-        },
-        {
-          "reasoningEffort": "medium"
-        },
-        {
-          "reasoningEffort": "high"
-        },
-        {
-          "reasoningEffort": "xhigh"
-        },
-        {
-          "reasoningEffort": "max"
-        }
-      ]
-    },
-    {
-      "id": "sonnet",
-      "displayName": "Sonnet 5.5",
-      "description": "Most efficient for simpler tasks",
+      "displayName": "Opus",
+      "description": "Opus 5.5 · Best for everyday, complex tasks · $4/$20 per Mtok",
       "isDefault": false,
       "defaultReasoningEffort": null,
       "supportedReasoningEfforts": [
@@ -304,8 +280,32 @@
     },
     {
       "id": "fable",
-      "displayName": "Fable 5.2",
-      "description": "For your toughest challenges",
+      "displayName": "Fable",
+      "description": "Fable 5.2 · Most capable for your hardest and longest-running tasks · $8/$40 per Mtok",
+      "isDefault": false,
+      "defaultReasoningEffort": null,
+      "supportedReasoningEfforts": [
+        {
+          "reasoningEffort": "low"
+        },
+        {
+          "reasoningEffort": "medium"
+        },
+        {
+          "reasoningEffort": "high"
+        },
+        {
+          "reasoningEffort": "xhigh"
+        },
+        {
+          "reasoningEffort": "max"
+        }
+      ]
+    },
+    {
+      "id": "sonnet",
+      "displayName": "Sonnet",
+      "description": "Sonnet 5.5 · Efficient for routine tasks · $2/$10 per Mtok",
       "isDefault": false,
       "defaultReasoningEffort": null,
       "supportedReasoningEfforts": [
@@ -328,8 +328,8 @@
     },
     {
       "id": "haiku",
-      "displayName": "Haiku 5.5",
-      "description": "Fastest for quick answers",
+      "displayName": "Haiku",
+      "description": "Haiku 5.5 · Fastest for quick answers · $0.10/$0.50 per Mtok ($0.50/$2.50 for prompts over 100k)",
       "isDefault": false,
       "defaultReasoningEffort": null,
       "supportedReasoningEfforts": [

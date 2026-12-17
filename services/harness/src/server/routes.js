@@ -402,6 +402,7 @@ router.patch('/sessions/:id', (req, res) => {
       return res.status(400).json({ error: 'name must be at most 120 characters' })
     }
     patch.name = name || null
+    patch.autoNamePending = false
   }
   const current = sessionStore.loadSession(req.params.id, config.writeDir)
   if (!current) {
@@ -418,7 +419,7 @@ router.patch('/sessions/:id', (req, res) => {
   res.json({ session })
 })
 
-// Categorizer callback. Only fills a still-null name so manual renames win.
+// Replace a provisional title or fill a legacy unnamed session.
 router.post('/sessions/:id/auto-name', (req, res) => {
   const { result } = req.body || {}
   if (typeof result !== 'string') return res.status(400).json({ error: 'result must be a string' })
@@ -427,8 +428,8 @@ router.post('/sessions/:id/auto-name', (req, res) => {
   if (name.length > 120) return res.status(400).json({ error: 'result must be at most 120 characters' })
   const session = sessionStore.loadSession(req.params.id, config.writeDir)
   if (!session) return res.status(404).json({ error: 'session not found' })
-  if (session.name != null) return res.json({ session, applied: false })
-  res.json({ session: sessionStore.updateSession(req.params.id, { name }, config.writeDir), applied: true })
+  if (!(session.autoNamePending ?? (session.name == null))) return res.json({ session, applied: false })
+  res.json({ session: sessionStore.updateSession(req.params.id, { name, autoNamePending: false }, config.writeDir), applied: true })
 })
 
 router.post('/sessions/:id/recover-usage', async (req, res) => {

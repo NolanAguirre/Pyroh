@@ -14,7 +14,7 @@ const { listProviders } = require('../agents/driver')
 const sessionLock = require('../store/sessionLock')
 const { normalizeRunOptions, validatePromptDocument, validateSavedDescriptor } = require('../sdk')
 const registry = require('../registry')
-const { requestChatName } = require('../categorizer')
+const { prepareChatName, requestChatName } = require('../categorizer')
 const prompts = require('../prompts')
 const { sessionModel, sessionContext } = require('../prompt/context')
 const { isDelegatedChild, detachDelegation } = require('../store/delegationBoundary')
@@ -134,10 +134,14 @@ const spawnRun = (sessionId, action, { mode, prompt, images, promptProvenance, a
     if (promptProvenance.promptAutomationId && !prompt.trim() && !images.length) {
       return sessionStore.updateRun(sessionId, run.id, { status: 'completed', endedAt: Date.now(), result: '' }, config.writeDir)
     }
-    sessionStore.updateSession(sessionId, { status: 'running' }, config.writeDir)
+    const naming = autoName && firstUnnamedRun && prepareChatName(prompt)
+    sessionStore.updateSession(sessionId, {
+      status: 'running',
+      ...(naming ? { name: naming.name, autoNamePending: true } : {}),
+    }, config.writeDir)
     if (allowQueued && runAfter.cancelled(sessionId)) throw stopped()
     const pid = requestSpawn([action, sessionId, '--run-id', run.id], lock)
-    if (autoName && firstUnnamedRun) requestChatName(sessionId, prompt)
+    if (naming) requestChatName(sessionId, naming.input)
     return { ...run, daemonPid: pid }
   } catch (err) {
     sessionStore.recoverSession(sessionId, config.writeDir)
