@@ -35,6 +35,7 @@ Commands:
   status <sid>                                             Show session status
   list [--workspace wid]                                   List sessions
   reindex                                                  Rebuild SQLite session and workspace relationship indexes from disk
+  convert-groups                                           Resume historical Council, Vision and Epic conversion
   models [--provider p]                                    List provider models
   providers                                                List providers
   help | --help | -h                                       Show this help
@@ -442,6 +443,11 @@ const main = async (argv) => {
       return print(await listSessions(flags.workspace || flags.wid))
     case 'reindex':
       return print(await require('../store/sessionIndex').reconcile(config.writeDir, { force: true }))
+    case 'convert-groups': {
+      const report = await require('../store/groups/conversion').convertGroups()
+      if (report.failed.length) process.exitCode = 1
+      return print(report)
+    }
     case 'tool-stats':
       return handleToolStats(flags)
     default:

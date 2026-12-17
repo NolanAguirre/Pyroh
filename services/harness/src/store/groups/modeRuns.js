@@ -55,7 +55,11 @@ const createModeRuns = ({ type, writeDir, runDir, validId, prepare, reconcile, l
   const legacyIds = () => names(storagePath(writeDir, runDir()))
     .filter(name => name.endsWith('.json') && UUID.test(name.slice(0, -5))).map(name => name.slice(0, -5))
   const groupIds = () => workspaces().flatMap(id => createGroupStore(id, writeDir).listIds(type))
-  const listIds = () => [...new Set([...legacyIds(), ...groupIds()])].sort()
+  const listIds = () => {
+    const ids = new Map()
+    for (const id of [...legacyIds(), ...groupIds()]) ids.set(id.toLowerCase(), id)
+    return [...ids.values()].sort()
+  }
   const watch = options => {
     const stopGroups = watchRuns({ ...options, store: { read, listIds: groupIds, runDir: locations } })
     const stopLegacy = watchRuns({ ...options, store: { read, listIds: legacyIds, runDir } })
@@ -65,7 +69,17 @@ const createModeRuns = ({ type, writeDir, runDir, validId, prepare, reconcile, l
     }
   }
 
-  return { forWorkspace, read, write, runFile, listIds, watch }
+  // Conversion enumerates the flat store directly, including archived runs.
+  // Retain the actual filename even for mixed-case historical UUIDs.
+  const legacy = {
+    type, ids: legacyIds, reconcile,
+    file: id => {
+      validId(id)
+      return storagePath(writeDir, path.join(runDir(), id + '.json'))
+    },
+    location,
+  }
+  return { forWorkspace, read, write, runFile, listIds, watch, legacy }
 }
 
 module.exports = { createModeRuns }

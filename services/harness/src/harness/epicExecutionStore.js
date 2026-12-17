@@ -91,4 +91,4 @@ const withLock = async callback => {
   finally { lock.release() }
 }
 
-module.exports = { forWorkspace, get, save, list, replay, withLock, startPreparation, preparations, finishPreparation }
+module.exports = { forWorkspace, get, save, list, replay, withLock, startPreparation, preparations, finishPreparation, legacy: runs.legacy }

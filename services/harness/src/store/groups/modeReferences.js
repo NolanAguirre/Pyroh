@@ -4,7 +4,7 @@ const { sessionTurns, started, turnChain, deliverySource } = require('./turns')
 
 // A scoped writer can be replayed under the group lock, including on a
 // staging group during conversion. Never remove a previously attributed turn.
-const writer = (locked, run, type, writeDir, sessionId) => {
+const writer = (locked, run, type, writeDir, sessionId, gap) => {
   const owner = { type, workspaceId: run.workspaceId, id: run.id.toLowerCase() }
   const records = new Map()
   const add = (target, entry) => {
@@ -27,20 +27,34 @@ const writer = (locked, run, type, writeDir, sessionId) => {
     }
   }
   const source = id => {
+    if (gap && id && !matches(id, SESSION)) return gap('invalid_source_session', { role: 'source' })
     if (id && !sessionId) add({ type: 'session', id }, { kind: 'navigation', role: 'source' })
   }
   const histories = new Map()
   const session = (id, runId, fields) => {
+    if (gap && !matches(id, SESSION)) {
+      gap('missing_session_id', fields)
+      return
+    }
     if (!id || (sessionId && id !== sessionId)) return
     const target = { type: 'session', id }
+    if (gap && !matches(runId, RUN)) {
+      gap('missing_turn_id', { ...fields, sessionId: id })
+      return add(target, { ...fields, kind: 'reservation' })
+    }
     if (!runId) return add(target, { ...fields, kind: 'reservation' })
     if (!histories.has(id)) histories.set(id, sessionTurns(run.workspaceId, id, writeDir))
     const turns = histories.get(id)
     const chain = fields.role === 'worker' ? turns.filter(turn => turn.id === runId) : turnChain(turns, runId)
-    if (!chain.length) return add(target, { ...fields, kind: 'reservation', runId })
+    if (!chain.length) {
+      gap?.('missing_turn', { ...fields, sessionId: id, runId })
+      return add(target, { ...fields, kind: 'reservation', runId })
+    }
     for (const turn of chain) {
+      const launched = started(turn) || (type === 'epic' && turn.receiptRecovered)
+      if (!launched) gap?.('unconfirmed_start', { ...fields, sessionId: id, runId: turn.id })
       add(target, {
-        ...fields, kind: started(turn) || (type === 'epic' && turn.receiptRecovered) ? 'contribution' : 'reservation', runId: turn.id,
+        ...fields, kind: launched ? 'contribution' : 'reservation', runId: turn.id,
         ...(turn.id !== runId ? { continuationOf: runId } : {}),
       })
     }
@@ -49,10 +63,11 @@ const writer = (locked, run, type, writeDir, sessionId) => {
   return { source, session, add }
 }
 
-const councilReferences = (locked, run, writeDir, { sessionId } = {}) => {
-  const refs = writer(locked, run, 'council', writeDir, sessionId)
+const councilReferences = (locked, run, writeDir, { sessionId, gap } = {}) => {
+  const refs = writer(locked, run, 'council', writeDir, sessionId, gap)
   refs.source(run.sidebarOrigin?.sessionId)
   for (const member of run.members || []) {
+    if (!member.sessionId) gap?.('missing_session_id', { role: 'member', memberId: member.id })
     if (!member.sessionId || (sessionId && member.sessionId !== sessionId)) continue
     const seen = new Set()
     const record = (runId, phase, round) => {
@@ -78,8 +93,8 @@ const councilReferences = (locked, run, writeDir, { sessionId } = {}) => {
   }
 }
 
-const visionReferences = (locked, run, writeDir, { previous, sessionId } = {}) => {
-  const refs = writer(locked, run, 'vision', writeDir, sessionId)
+const visionReferences = (locked, run, writeDir, { previous, sessionId, gap } = {}) => {
+  const refs = writer(locked, run, 'vision', writeDir, sessionId, gap)
   refs.source(run.sourceSessionId)
   // Completed cycles are immutable. Replay every attempt on adoption and
   // conversion, and the open attempt on routine coordinator saves.
@@ -92,14 +107,19 @@ const visionReferences = (locked, run, writeDir, { previous, sessionId } = {}) =
       refs.session(summary.sessionId, summary.runId, { ...scope, role: 'summarizer', phase: 'summary', memberId: summary.memberId })
     }
     const id = cycle.council?.runId
-    if (id && !sessionId) {
+    if (gap && cycle.council && !matches(id, UUID)) {
+      gap('missing_council_id', scope)
+    } else if (id && !sessionId) {
       const launched = cycle.council.startedAt || cycle.council.rounds > 0 ||
         ['agreed', 'cannot_agree', 'human_required'].includes(cycle.council.status) ||
         createGroupStore(run.workspaceId, writeDir).group('council', id).read()
-      refs.add({ type: 'council', id }, { ...scope, role: 'council', phase: 'deliberation', kind: launched ? 'contribution' : 'reservation' })
+      refs.add({ type: 'council', id: id.toLowerCase() }, { ...scope, role: 'council', phase: 'deliberation', kind: launched ? 'contribution' : 'reservation' })
     }
     const implementation = cycle.implementation
-    if (!implementation) continue
+    if (!implementation) {
+      if (cycle.statusRefresh) gap?.('missing_session_id', { ...scope, role: 'status_refresh' })
+      continue
+    }
     refs.session(implementation.sessionId, implementation.runId, { ...scope, role: 'implementer', phase: 'implementation' })
     if (cycle.statusRefresh) {
       refs.session(implementation.sessionId, cycle.statusRefresh.runId, { ...scope, role: 'status_refresh', phase: 'status' })
@@ -116,8 +136,8 @@ const epicReviewLinks = (run, epicId) => (run?.epicReviews || [])
     sessionId: review.sessionId || run.sessionId, runId: review.runId || run.id,
   }))
 
-const epicReferences = (locked, execution, writeDir, { previous, sessionId } = {}) => {
-  const refs = writer(locked, execution, 'epic', writeDir, sessionId)
+const epicReferences = (locked, execution, writeDir, { previous, sessionId, gap, outsideWorkspace } = {}) => {
+  const refs = writer(locked, execution, 'epic', writeDir, sessionId, gap)
   const { epicId } = execution.ready
   const scope = { executionId: execution.id, epicId }
   // The preparation and inherited history are fixed once staging finishes.
@@ -128,9 +148,15 @@ const epicReferences = (locked, execution, writeDir, { previous, sessionId } = {
     if (!sessionId) {
       const reviews = execution.blockerReviews || epicReviewLinks(preparation, epicId)
       for (const review of reviews) {
-        if (!matches(review.councilId, UUID)) continue
+        if (!matches(review.councilId, UUID)) {
+          gap?.('missing_council_id', { role: 'blocker_review', ids: review.ids })
+          continue
+        }
         for (const id of review.ids) {
-          if (!matches(id, UUID)) continue
+          if (!matches(id, UUID)) {
+            gap?.('invalid_review_target', { councilId: review.councilId })
+            continue
+          }
           refs.add({ type: 'council', id: review.councilId.toLowerCase() }, {
             ...scope, kind: 'contribution', role: 'blocker_review', ...(id === epicId ? {} : { ticketId: id }),
           })
@@ -145,7 +171,8 @@ const epicReferences = (locked, execution, writeDir, { previous, sessionId } = {
       const hasSession = matches(attempt.sessionId, SESSION)
       const hasRun = matches(attempt.runId, RUN)
       if (attempt.prior || attempt.executionId !== execution.id) {
-        if (!full || sessionId || attempt.outsideWorkspace) continue
+        if (!full || sessionId || attempt.outsideWorkspace || outsideWorkspace?.(attempt.executionId)) continue
+        if (!hasSession || !hasRun || !matches(attempt.executionId, UUID)) gap?.('missing_prior_identity', fields)
         const prior = { ...fields, kind: 'prior' }
         if (matches(attempt.executionId, UUID) && attempt.executionId !== execution.id) {
           prior.executionId = attempt.executionId
@@ -156,7 +183,10 @@ const epicReferences = (locked, execution, writeDir, { previous, sessionId } = {
         })
         continue
       }
-      if (!hasSession) continue
+      if (!hasSession) {
+        gap?.('missing_session_id', fields)
+        continue
+      }
       if (!full && attempt.settledAt && previous.jobs[ticketId]?.attempts.some(item =>
         item.settledAt && item.sessionId === attempt.sessionId && item.runId === attempt.runId)) continue
       fields.executionId = execution.id

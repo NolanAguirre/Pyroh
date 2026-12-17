@@ -39,12 +39,14 @@ const start = async () => {
   const stopCouncil = require('../council').startLifecycle()
   const stopPluginRuntimes = require('../harness/pluginRuntime').startLifecycle()
   let stopMaintenance = () => {}
+  let stopConversion = () => {}
   let stopDiscovery = () => {}
   const server = app.listen(config.port, config.host, (err) => {
     if (err) throw err
     process.stdout.write(`harness API listening on http://${config.host}:${config.port}\n`)
     process.stdout.write(`write-dir: ${config.writeDir}\n`)
     stopMaintenance = startMaintenance({ onReconciled: reconciled })
+    stopConversion = require('../store/groups/conversion').startConversion()
     stopDiscovery = startDiscovery()
     // Serve cached models immediately; provider discovery must not keep the
     // proxy's upstream port closed while external CLIs or APIs respond.
@@ -53,6 +55,7 @@ const start = async () => {
     })
   })
   const stop = () => {
+    stopConversion()
     stopDiscovery()
     stopPluginRuntimes().catch(err => process.stderr.write(`Plugin runtime shutdown: ${err.message}\n`))
     stopCouncil()
@@ -65,6 +68,7 @@ const start = async () => {
   process.once('SIGTERM', stop)
   process.once('exit', () => stopMaintenance())
   server.once('close', () => {
+    stopConversion()
     stopDiscovery()
     stopPluginRuntimes().catch(err => process.stderr.write(`Plugin runtime shutdown: ${err.message}\n`))
     stopCouncil()
