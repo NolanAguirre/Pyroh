@@ -344,6 +344,19 @@ const createApi = scope => ({
     fetch(at(workspaceId ? splitId(workspaceId).machine : scope, '/api/session-defaults'), { cache: 'no-store' }).then(json),
   saveSessionDefaults: (config, workspaceId) =>
     send('PUT', at(workspaceId ? splitId(workspaceId).machine : scope, '/api/session-defaults'), config).then(json),
+  getModeReport: async (workspaceId, mode, groupId, { signal } = {}) => {
+    const workspace = splitId(workspaceId)
+    const group = splitId(groupId)
+    if ((group.machine && group.machine !== workspace.machine) || !/^[a-z][a-z0-9_-]{0,63}$/.test(mode)
+      || !/^[0-9a-f-]{36}$/i.test(group.id)) throw new Error('Invalid report target')
+    const path = `/api/workspaces/${encodeURIComponent(workspace.id)}/modes/${encodeURIComponent(mode)}/reports/${encodeURIComponent(group.id)}`
+    const { report } = await fetch(at(workspace.machine, path), { signal, cache: 'no-store' }).then(json)
+    if (report && (report.version !== 1 || report.workspaceId !== workspace.id
+      || report.mode !== mode || report.groupId !== group.id.toLowerCase())) {
+      throw Object.assign(new Error('Incompatible report'), { status: 409 })
+    }
+    return { report }
+  },
   getCouncilConfig: (workspaceId, { signal } = {}) =>
     fetch(at(splitId(workspaceId).machine, '/api/council/config'), { signal, cache: 'no-store' }).then(json),
   saveCouncilConfig: (workspaceId, config) =>

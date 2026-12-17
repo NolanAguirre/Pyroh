@@ -22,6 +22,7 @@ import ModeToggle from './Session/ModeToggle'
 import RunAfterControl, { eligibleRunAfterSessions } from './Session/RunAfterControl'
 import SessionHeader from './Session/SessionHeader'
 import SessionInspector from './Session/SessionInspector'
+import { linkedSession } from './RunAnalytics/sessionLink'
 import ChildRuns from './Session/ChildRuns'
 import { urlWithSelection } from '../appUrl'
 import MODE_PANELS from './Session/modePanels'
@@ -89,7 +90,9 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState('')
   const [commandNotice, setCommandNotice] = useState('')
-  const [sideOpen, setSideOpen] = useState(false)
+  const [link] = useState(() => linkedSession(sessionId))
+  const [linkedTurn, setLinkedTurn] = useState(link?.turn)
+  const [sideOpen, setSideOpen] = useState(Boolean(link && !link.turn))
   const followHandoff = useSessionHandoff({ sessionId, events, runs, onCreated })
   const [spawnProvider, setSpawnProvider] = useState(session?.provider || '')
   const [spawnModel, setSpawnModel] = useState(session?.model || '')
@@ -272,9 +275,11 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
 
   const ModePanel = MODE_PANELS[session?.mode] || null
   const inFilter = (item) => (item.phase || 0) === filter.phase && item.step === filter.step
-  const shownEvents = ModePanel && filter ? events.filter(inFilter) : events
-  const shownRuns = ModePanel && filter ? runs.filter(inFilter) : runs
-  const shownQuestions = ModePanel && filter
+  const shownEvents = linkedTurn ? events.filter(event => event.runId === linkedTurn)
+    : ModePanel && filter ? events.filter(inFilter) : events
+  const shownRuns = linkedTurn ? runs.filter(run => run.id === linkedTurn)
+    : ModePanel && filter ? runs.filter(inFilter) : runs
+  const shownQuestions = linkedTurn || (ModePanel && filter)
     ? questions.filter((question) => shownRuns.some((run) => run.id === question.runId))
     : questions
   const readAloud = useReadAloud({ sessionId, events: shownEvents, runs: shownRuns, questions: shownQuestions, speechRef })
@@ -484,6 +489,19 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
         >
         <div className={`session-view__body${sideOpen ? '' : ' session-view__body--side-collapsed'}`}>
           <div className="session-view__main">
+            {linkedTurn && (
+              <div className="session-view__pinned">
+                <span role="status">
+                  {connected && !shownRuns.length && !shownEvents.length ? 'Turn unavailable' : 'Showing turn'} {linkedTurn}
+                </span>{' '}
+                <Button type="button" variant="secondary" size="sm" onClick={() => {
+                  setLinkedTurn(null)
+                  const url = new URL(window.location.href)
+                  url.hash = ''
+                  window.history.replaceState(window.history.state, '', url)
+                }}>Show all turns</Button>
+              </div>
+            )}
             {children.length > 0 && (
               <div className="session-view__pinned">
                 <ChildRuns devId="dyrp8jw" session={session} runs={runs} children={children} readAloud={readAloud} />
@@ -505,7 +523,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
                 </a>
               </p>
             )}
-            {ModePanel && (
+            {ModePanel && !linkedTurn && (
               <ModePanel session={session} runs={runs} events={events} filter={filter} setFilter={setFilter} />
             )}
             {!isBusy && session.lastError?.message && (
@@ -539,7 +557,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
               questions={shownQuestions}
               renderPlanActions={renderPlanActions}
               fontSize={transcriptFontSize}
-              queued={queued ? (session.runAfter || QUEUED_RUN_AFTER) : null}
+              queued={!linkedTurn && queued ? (session.runAfter || QUEUED_RUN_AFTER) : null}
               workspaceId={session.workspaceId}
               viewerSessionId={sessionId}
               onOpenFile={['delegation', 'workflow'].includes(session.childKind) ? undefined : onOpenFile}

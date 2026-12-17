@@ -1,0 +1,216 @@
+.run-analytics {
+  width: min(64rem, 96vw);
+  max-width: none;
+  height: min(54rem, 92dvh);
+  max-height: none;
+  padding: 0;
+  border: .0625rem solid var(--border);
+  border-radius: .75rem;
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: 0 1rem 4rem #0008;
+  font-size: .875rem;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.run-analytics::backdrop {
+  background: #060810bf;
+}
+
+.run-analytics[open],
+.run-analytics__page:not([hidden]),
+.run-analytics__column {
+  display: flex;
+  flex-direction: column;
+}
+
+.run-analytics__page {
+  min-height: 0;
+  flex: 1;
+}
+
+.run-analytics__column {
+  gap: .75rem;
+}
+
+.run-analytics__toolbar,
+.run-analytics__row,
+.run-analytics__branch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .375rem .875rem;
+  min-width: 0;
+}
+
+.run-analytics__toolbar {
+  justify-content: space-between;
+  padding: .625rem 1.25rem;
+  background: var(--bg-elev);
+  border-bottom: .0625rem solid var(--border);
+}
+
+.run-analytics__identity {
+  flex: 1 1 8rem;
+  min-width: 0;
+  color: var(--text-dim);
+  font-size: .8125rem;
+}
+
+.run-analytics__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding: 1.25rem;
+}
+
+.run-analytics :is(h2, h3, p, dl, dd, ul) {
+  margin: 0;
+}
+
+.run-analytics h2 { font-size: 1rem; }
+.run-analytics h3 { font-size: 1.25rem; }
+.run-analytics a { color: var(--accent); }
+.run-analytics .button { max-width: 100%; white-space: normal; }
+.run-analytics .button__label { min-width: 0; }
+.run-analytics :focus-visible {
+  outline: .125rem solid var(--accent);
+  outline-offset: -.125rem;
+}
+
+.run-analytics .card {
+  background: var(--bg-elev);
+  border-color: var(--border);
+}
+
+.run-analytics .card__header {
+  padding: .75rem;
+  background: var(--bg-elev-2);
+  border-color: var(--border);
+}
+
+.run-analytics .card__header:hover {
+  background: var(--accent-subtle);
+}
+
+.run-analytics .card__section {
+  padding: .875rem;
+  color: var(--text);
+}
+
+.run-analytics__branch {
+  flex: 1;
+  justify-content: space-between;
+}
+
+.run-analytics__body {
+  padding: .75rem;
+}
+
+.run-analytics__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr));
+  gap: .625rem;
+}
+
+.run-analytics__grid dt,
+.run-analytics__muted,
+.run-analytics__sources a {
+  font-size: .8125rem;
+}
+
+.run-analytics__grid dt,
+.run-analytics__muted {
+  color: var(--text-dim);
+}
+
+.run-analytics__grid dd {
+  font-weight: 600;
+}
+
+.run-analytics__grid--summary dd {
+  font-size: 1rem;
+}
+
+.run-analytics__grid--metrics {
+  padding: .5rem .875rem;
+  border-left: .1875rem solid var(--border-focus);
+}
+
+.run-analytics__detail {
+  white-space: pre-wrap;
+  max-height: 16rem;
+  overflow: auto;
+}
+
+.run-analytics__warning,
+.run-analytics [role="alert"] {
+  color: var(--warning);
+}
+
+.run-analytics__notice {
+  background: var(--accent-subtle);
+  padding: .625rem .875rem;
+  border-radius: .375rem;
+}
+
+.run-analytics__details > summary {
+  cursor: pointer;
+  color: var(--accent);
+  padding: .375rem 0;
+}
+
+.run-analytics__details ul {
+  padding-left: 1.25rem;
+}
+
+.run-analytics__details .run-analytics__sources {
+  list-style: none;
+  padding: 0;
+}
+
+.run-analytics__breakdown,
+.run-analytics__sources li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .375rem;
+  border-top: .0625rem solid var(--border);
+  padding: .625rem 0;
+}
+
+.run-analytics__scroll > p,
+.run-analytics__details > p {
+  margin-bottom: .625rem;
+}
+
+.run-analytics .card__section p {
+  margin-top: .5rem;
+}
+
+@media (max-width: 40rem) {
+  .run-analytics {
+    width: 100vw;
+    height: 100dvh;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .run-analytics__toolbar,
+  .run-analytics__scroll,
+  .run-analytics .card__section,
+  .run-analytics .card__header {
+    padding: .625rem;
+  }
+
+  .run-analytics__body {
+    padding: .5rem .25rem;
+  }
+
+  .run-analytics__grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.5rem), 1fr));
+  }
+}
