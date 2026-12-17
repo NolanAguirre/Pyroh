@@ -11,6 +11,7 @@ export default definePlugin({
     delegationEligible: false,
     steerable: false,
     snapshot: false,
+    analytics: { version: 1, report: context => require('./report')(context) },
     createRuntime: host => require('./runtime')(host),
   }],
 } satisfies PluginDefinition)
