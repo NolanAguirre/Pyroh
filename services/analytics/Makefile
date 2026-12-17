@@ -2,20 +2,23 @@
 
 URL ?= http://localhost:6006
 
-.PHONY: bounce
+.PHONY: up down stop bounce
 
 help:
-	@printf '%s\n' '  bounce    Restart supervised app processes; reread configured env'
 	@echo "Available commands:"
 	@echo "  install   Install dependencies"
 	@echo "  build     Run the build script, if configured"
-	@echo "  start     Start the service in the foreground"
+	@echo "  start     Record the UTC start time in .start and run in the foreground"
+	@echo "  up        Start analytics under the running supervisor"
+	@echo "  down      Stop analytics and leave the supervisor running"
+	@echo "  stop      Same as down"
+	@echo "  bounce    Restart supervised analytics with the configured environment"
 	@echo "  sync      Rescan sessions and compute stale metrics (SESSION=<id> for one)"
 	@echo "  backfill  Recompute stale results for a metric (METRIC=<name>, FORCE=1 for all)"
 	@echo "  help      Show this help message"
 
-bounce: ## Restart supervised app processes; reread configured env
-	@sh ../../infrastructure/local-stack/bounce analytics
+up down stop bounce:
+	@exec sh ../../infrastructure/local-stack/service $@ analytics
 
 install:
 	npm install
@@ -24,7 +27,7 @@ build:
 	npm run build --if-present
 
 start:
-	./scripts/run-with-env-dir ./env-dir npm start
+	@exec ./scripts/run-with-env-dir ./env-dir ../../scripts/start-service npm start
 
 sync:
 	curl -fsS -X POST -H 'Content-Type: application/json' \

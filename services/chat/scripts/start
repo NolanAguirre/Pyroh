@@ -1,0 +1,8 @@
+#!/bin/sh
+##<help>
+## Usage: sh ./scripts/start
+## Load the Chat environment, record the launch time and run in the foreground.
+##</help>
+exec s6-envdir ./env-dir/default \
+    s6-envdir -I "./env-dir/${ENV_USER:-$USER}" \
+    sh ../../scripts/start-service npm start

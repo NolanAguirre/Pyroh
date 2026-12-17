@@ -17,7 +17,14 @@ endif
 	services.voice.install services.voice.build services.voice.start services.voice.help infrastructure.voice.reload infrastructure.voice.open-http \
 	services.mcpdevid.install services.mcpdevid.build services.mcpdevid.start services.mcpdevid.import services.mcpdevid.reclaim services.mcpdevid.help \
 	ui.harness.setup ui.harness.install ui.harness.dev ui.harness.build ui.harness.lint ui.harness.preview \
-	services.nginx.start services.nginx.stop services.nginx.reload services.nginx.status services.nginx.test services.nginx.render
+	services.nginx.start services.nginx.reload services.nginx.status services.nginx.test services.nginx.render
+
+stack_services := agent-spawn analytics categorizer chat editor git harness kanban kokoro \
+	mcp-memory mcpdevid memory nats nginx notepad spellcheck terminal voice wavenet
+service_controls := $(addprefix services.,$(addsuffix .up,$(stack_services)) \
+	$(addsuffix .down,$(stack_services)) $(addsuffix .stop,$(stack_services))) \
+	services.nats.bounce services.nginx.bounce
+.PHONY: $(service_controls)
 
 .PHONY: services.agent-spawn.bounce
 .PHONY: services.analytics.bounce
@@ -40,6 +47,12 @@ endif
 .PHONY: services.voice.bounce
 
 help: ## Show this help
+	@printf '%s\n' '  services.<name>.up               Start the supervised primary and any registered consumer' \
+		'  services.<name>.down             Stop both and leave the supervisor running' \
+		'  services.<name>.stop             Same as services.<name>.down' \
+		'  services.<name>.bounce           Restart only those processes under the running supervisor' \
+		'  services.<name>.start            Run in the foreground and record UTC launch time in services/<name>/.start' \
+		'  Service names                    $(stack_services)'
 	@printf '%s\n' '  services.credentials.help       Show credential service configuration'
 	@printf '%s\n' '  services.credentials.install    Install credential service dependencies'
 	@printf '%s\n' '  services.credentials.start      Run the credential service in the foreground'
@@ -69,7 +82,7 @@ help: ## Show this help
 	@printf '%s\n' '  services.mcpdevid.bounce         Restart supervised mcpdevid app processes; reread configured env'
 	@printf '%s\n' '  services.memory.bounce           Restart supervised memory app processes; reread configured env'
 	@printf '%s\n' '  services.notepad.bounce          Restart supervised notepad app processes; reread configured env'
-	@printf '%s\n' '  services.spellcheck.bounce       Restart supervised spellcheck app processes; reread configured env'
+	@printf '%s\n' '  services.spellcheck.bounce       Requires supervision. Spellcheck has no local scan entry.'
 	@printf '%s\n' '  services.terminal.bounce         Restart supervised terminal app processes; reread configured env'
 	@printf '%s\n' '  services.voice.bounce            Restart supervised voice app processes; reread configured env'
 	@printf '%s\n' '  help                             Show this help'
@@ -164,7 +177,7 @@ help: ## Show this help
 	@printf '%s\n' '  ui.harness.lint                  Lint the harness UI'
 	@printf '%s\n' '  ui.harness.preview               Preview the harness UI build'
 	@printf '%s\n' '  services.nginx.start             Start nginx in front of the harness stack'
-	@printf '%s\n' '  services.nginx.stop              Stop the harness nginx'
+	@printf '%s\n' '  services.nginx.stop              Bring down supervised nginx and keep the stack running'
 	@printf '%s\n' '  services.nginx.reload            Reload the nginx config'
 	@printf '%s\n' '  infrastructure.nginx.https       Set up trusted local HTTPS (HTTPS_PORT=6443; no reload)'
 	@printf '%s\n' '  infrastructure.nginx.https.disable Remove generated HTTPS listener (no reload)'
@@ -510,8 +523,8 @@ infrastructure.nginx.https.disable: ## Remove generated HTTPS settings without r
 infrastructure.nginx.help: ## Show local HTTPS setup help
 	$(MAKE) -C infrastructure/nginx help
 
-services.nginx.stop: ## Stop the harness nginx
-	$(MAKE) -C services/nginx stop
+$(service_controls):
+	$(MAKE) -C services/$(word 2,$(subst ., ,$@)) $(lastword $(subst ., ,$@))
 
 services.nginx.reload: ## Reload the nginx config
 	$(MAKE) -C services/nginx reload

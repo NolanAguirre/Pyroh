@@ -1,12 +1,15 @@
 .DEFAULT_GOAL := help
-.PHONY: install install.local build start bounce help read-reference
+.PHONY: install install.local build start help read-reference
 
 help:
 	@echo "Available Chat commands:"
 	@echo "  install   Install Chat and shared spellcheck dependencies"
 	@echo "  build     Run the build script, if configured"
-	@echo "  start     Start the service in the foreground"
-	@echo "  bounce    Restart supervised Chat app processes; reread configured env"
+	@echo "  start     Record the UTC launch time in .start and run Chat in the foreground"
+	@echo "  up        Start Chat under the running supervisor"
+	@echo "  down      Stop Chat and leave the supervisor running"
+	@echo "  stop      Same as down"
+	@echo "  bounce    Restart supervised Chat and reload its environment"
 	@echo "  read-reference REFS='chatgpt_c_... chatgpt_m_...'  Read visible records as JSON"
 	@echo "  help      Show this help message"
 	@echo "Requires Node.js 22+, installed dependencies, PostgreSQL 14, and deployed db/chatgpt Sqitch changes."
@@ -39,8 +42,9 @@ help:
 	@echo "Set CHATGPT_COOKIE_SECURE=true when the UI is served over HTTPS."
 	@echo "Run one service instance per database. OAuth uses ChatGPT consent; no API key or client secret."
 
-bounce: ## Restart supervised Chat app processes; reread configured env
-	@sh ../../infrastructure/local-stack/bounce chat
+.PHONY: up down stop bounce
+up down stop bounce:
+	@exec sh ../../infrastructure/local-stack/service $@ chat
 
 install: install.local
 	$(MAKE) -C ../../packages/spellcheck install
@@ -54,5 +58,5 @@ read-reference:
 build:
 	npm run build --if-present
 
-start: 
-	s6-envdir ./env-dir/default s6-envdir -I "./env-dir/$${ENV_USER:-$$USER}" npm start
+start:
+	@exec sh ./scripts/start
