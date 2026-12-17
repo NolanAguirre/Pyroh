@@ -132,6 +132,7 @@ export default definePlugin({
     placeholder: 'Optional direction for this run…',
     // Started from the Vision mode panel, which also shows cycles and questions.
     surfaces: ['panel'],
+    analytics: { version: 1, report: context => require('./report')(context) },
     createRuntime: (host) => createVisionRuntime(host, { summarize, deliberate, actionable, title, implement, refresh }),
   }],
 } satisfies PluginDefinition)
