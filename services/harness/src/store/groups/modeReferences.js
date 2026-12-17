@@ -90,7 +90,9 @@ const visionReferences = (locked, run, writeDir, { previous, sessionId } = {}) =
     }
     const id = cycle.council?.runId
     if (id && !sessionId) {
-      const launched = cycle.council.startedAt || createGroupStore(run.workspaceId, writeDir).group('council', id).read()
+      const launched = cycle.council.startedAt || cycle.council.rounds > 0 ||
+        ['agreed', 'cannot_agree', 'human_required'].includes(cycle.council.status) ||
+        createGroupStore(run.workspaceId, writeDir).group('council', id).read()
       refs.add({ type: 'council', id }, { ...scope, role: 'council', phase: 'deliberation', kind: launched ? 'contribution' : 'reservation' })
     }
     const implementation = cycle.implementation
@@ -105,8 +107,10 @@ const visionReferences = (locked, run, writeDir, { previous, sessionId } = {}) =
 // The coordinator can be asleep or stopping while a daemon starts. Use the
 // index only to locate candidate groups, then replay the authoritative state.
 const recordTurn = (turn, writeDir) => {
+  if (!['ask', 'agent'].includes(turn.mode) || turn.inherited || turn.localCommand || turn.workflow) return
   const event = turn.lifecycleEvents?.find(item => item.type === 'started')?.event
-  if (!event?.workspaceId || event.scope === 'step' || event.sessionId !== turn.sessionId || event.runId !== turn.id) return
+  if (!event?.workspaceId || event.scope === 'step' || event.parentRunId ||
+      event.sessionId !== turn.sessionId || event.runId !== turn.id) return
   const groups = createGroupStore(event.workspaceId, writeDir)
   const sessionId = turn.sessionId
   const runId = deliverySource(turn) || turn.id

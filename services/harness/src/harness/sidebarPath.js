@@ -8,9 +8,10 @@ const { readJsonAsync } = require('../store/jsonFile')
 // Share concurrent lookups and retain only stable links, never full runs.
 const cached = (load, retain = () => true) => {
   const entries = new Map()
-  return key => {
+  return (id, workspaceId) => {
+    const key = workspaceId ? `${workspaceId}:${id}` : id
     if (!entries.has(key)) {
-      entries.set(key, load(key).then(value => {
+      entries.set(key, load(id, workspaceId).then(value => {
         if (!retain(value)) entries.delete(key)
         return value
       }).catch(() => {
@@ -32,8 +33,8 @@ const epicOrigin = cached(async id => {
   return { workspaceId: execution.workspaceId, sessionId: execution.sourceSessionId, epicTitle: execution.snapshot?.epic?.title }
 })
 
-const visionLinks = cached(async visionId => {
-  const run = require('../store/visionModeStore').read(visionId)
+const visionLinks = cached(async (visionId, workspaceId) => {
+  const run = require('../store/visionModeStore').forWorkspace(workspaceId).read(visionId)
   if (!Array.isArray(run?.cycles)) return null
   const councils = new Set()
   const summaries = new Map()
@@ -51,8 +52,8 @@ const visionLinks = cached(async visionId => {
   return { workspaceId: run.workspaceId, sessionId: run.sourceSessionId, councils, summaries, endedAt: run.endedAt }
 }, links => links?.endedAt)
 
-const councilMembers = cached(async councilId => {
-  const run = require('../store/councilStore').read(councilId)
+const councilMembers = cached(async (councilId, workspaceId) => {
+  const run = require('../store/councilStore').forWorkspace(workspaceId).read(councilId)
   if (!Array.isArray(run?.members)) return null
   const members = new Map()
   for (const member of run.members) {
@@ -64,11 +65,11 @@ const councilMembers = cached(async councilId => {
 const summarizerOrigin = async session => {
   const visionId = session.visionModeRunId
   if (!session.workspaceId || !runIdPattern.test(visionId)) return
-  const vision = await visionLinks(visionId)
+  const vision = await visionLinks(visionId, session.workspaceId)
   if (vision?.workspaceId !== session.workspaceId) return
   const summary = vision.summaries.get(session.id)
   if (!summary || !runIdPattern.test(summary.councilId)) return
-  const council = await councilMembers(summary.councilId)
+  const council = await councilMembers(summary.councilId, session.workspaceId)
   if (council?.workspaceId !== session.workspaceId) return
   const memberSessionId = council.members.get(summary.memberId)
   if (memberSessionId && memberSessionId !== session.id) {
@@ -80,7 +81,7 @@ const visionCouncils = cached(async workspaceId => {
   const links = new Map()
   for (const visionId of sessionIndex.sidebarSources(workspaceId, false)) {
     if (!runIdPattern.test(visionId)) continue
-    const vision = await visionLinks(visionId)
+    const vision = await visionLinks(visionId, workspaceId)
     if (vision?.workspaceId !== workspaceId) continue
     for (const id of vision.councils) links.set(id, { visionId, sessionId: vision.sessionId })
   }
