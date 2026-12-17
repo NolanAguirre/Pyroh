@@ -116,7 +116,7 @@ const Transcript = ({ devId, messages, busy, modelName, filesEnabled, onSuggesti
   const selection = useSpeechSelection({ speechRef, messages, conversationId, accountId, workspaceId })
 
   useEffect(() => {
-    if (follow.current) end.current?.scrollIntoView({ block: 'nearest' })
+    if (follow.current && !speech.readingTranscript) end.current?.scrollIntoView({ block: 'nearest' })
   }, [messages])
 
   const trackScroll = event => {
@@ -200,7 +200,7 @@ const Transcript = ({ devId, messages, busy, modelName, filesEnabled, onSuggesti
           <div ref={end} />
         </div>
         {selection.target && (
-          <div ref={selection.toolbarRef} className="transcript__speech-selection row card-section" role="group" aria-label="Read selected text">
+          <div ref={selection.toolbarRef} className="transcript__speech-selection row card-section" data-speech-scroll-inset="" role="group" aria-label="Read selected text">
             <span className="transcript__speech-preview" title={selection.target.preview}>{selection.target.preview}</span>
             <Button type="button" variant="secondary" size="sm" onPointerDown={event => event.preventDefault()} onClick={() => {
               speech.readFrom(selection.target)

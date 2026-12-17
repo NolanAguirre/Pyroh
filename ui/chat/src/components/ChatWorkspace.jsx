@@ -1151,6 +1151,7 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
         <DevScope id="dozi20a" state={{ conversationId: conversation?.id || null, sending, loading }}>
           <section
             className="chatgpt__conversation column"
+            data-speech-scroll=""
             aria-label="Conversation"
             style={Number.isInteger(transcriptFontSize) ? { '--chatgpt-font-size': `${transcriptFontSize}px` } : undefined}
           >

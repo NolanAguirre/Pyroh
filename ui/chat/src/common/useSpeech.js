@@ -32,10 +32,12 @@ const useSpeech = ({ conversationId, accountId, workspaceId, messages = emptyMes
   const newestSourceId = lastSource?.sourceId
   const saved = bookmarks.latest(scope, sources, newestSourceId)
 
+  const matchesTranscript = run => run?.scope === scope && run.newestSourceId === newestSourceId
+    && sources.get(run.sourceId)?.text === run.text
+
   const syncBookmarks = () => {
     const run = runRef.current
-    if (run && (run.scope !== scope || run.newestSourceId !== newestSourceId
-      || sources.get(run.sourceId)?.text !== run.text)) {
+    if (run && !matchesTranscript(run)) {
       const changed = run.scope === scope && sources.has(run.sourceId)
         && !sources.get(run.sourceId)?.text.startsWith(run.text)
       if (changed) run.invalid = true
@@ -112,7 +114,8 @@ const useSpeech = ({ conversationId, accountId, workspaceId, messages = emptyMes
     return false
   }
 
-  return { ...speech, toggle, restart, readFrom, canResume: Boolean(saved), disabled: !speech.active && !saved && !lastSource?.text.trim() }
+  const readingTranscript = speech.active && matchesTranscript(runRef.current)
+  return { ...speech, toggle, restart, readFrom, readingTranscript, canResume: Boolean(saved), disabled: !speech.active && !saved && !lastSource?.text.trim() }
 }
 
 export default useSpeech
