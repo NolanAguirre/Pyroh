@@ -3,6 +3,8 @@
 .epic-execution h3 { font-size: 1rem; }
 .epic-execution__heading, .epic-execution__actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; }
 .epic-execution__heading { justify-content: space-between; }
+.epic-execution__history { display: flex; flex-direction: column; gap: .375rem; min-width: 0; }
+.epic-execution__history select { width: 100%; min-width: 0; text-overflow: ellipsis; }
 .epic-execution__progress { width: 100%; height: .75rem; accent-color: #8ec0ff; }
 .epic-execution__hint { color: #c5ccd6; font-size: .8125rem; }
 .epic-execution__controls, .epic-execution__jobs, .epic-execution__job, .epic-execution__attempt, .epic-execution__handoff { display: flex; flex-direction: column; gap: .5rem; min-width: 0; }

@@ -1,12 +1,15 @@
 import { useState } from 'react'
 import { Button, DevScope } from 'component-library'
 import { asText, formatTime, hasText, statusLabel, targetLabel } from '../common/visionModeFormat'
+import useRegistry from '../useRegistry'
+import RunAnalyticsAction from './RunAnalytics/RunAnalyticsAction'
 import RunReference from './RunReference'
 import VisionModeCycle from './VisionModeCycle'
 
 const ANSWER_LIMIT = 20000
 
 const VisionModeRun = ({ devId, run, busy, onStop, onAnswer, onOpenSession }) => {
+  const { modes } = useRegistry(run.workspaceId)
   const [answer, setAnswer] = useState('')
   const awaiting = run.status === 'awaiting_user'
   const active = run.status === 'running' || awaiting
@@ -26,6 +29,7 @@ const VisionModeRun = ({ devId, run, busy, onStop, onAnswer, onOpenSession }) =>
       <section className="vision-mode__result card-section column">
         <div className="vision-mode__row row">
           <h2>{statusLabel(run.status)}</h2>
+          <RunAnalyticsAction workspaceId={run.workspaceId} modes={modes} mode="vision" groupId={run.id} />
           {active && <Button disabled={busy} onClick={onStop} devId="a8f2lmi">Stop Vision mode</Button>}
         </div>
         <p className="vision-mode__progress">Cycle {run.cycle ?? 0} of {run.cycleCount ?? 'unknown'} · {run.phase ? `Phase: ${statusLabel(run.phase)}` : 'No active phase'}</p>

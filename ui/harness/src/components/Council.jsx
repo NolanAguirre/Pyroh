@@ -189,7 +189,8 @@ const Council = ({ devId, workspace, onOpenSession }) => {
           </label>
         </DevScope>
         {pollError && <DevScope id="c6gjgpv"><p className="hint hint--error" role="alert">Status unavailable: {pollError}. Retrying.</p></DevScope>}
-        {run && <CouncilResult run={run} onOpenSession={onOpenSession} busy={busy} onStop={stop} />}
+        {run && run.workspaceId !== workspace.id && <p className="hint hint--error" role="alert">This council belongs to another workspace.</p>}
+        {run && run.workspaceId === workspace.id && <CouncilResult workspaceId={workspace.id} run={run} onOpenSession={onOpenSession} busy={busy} onStop={stop} />}
       </div>
     </DevScope>
   )

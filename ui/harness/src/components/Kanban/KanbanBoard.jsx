@@ -90,7 +90,7 @@ const Editor = ({ devId, user, editor, boards, hierarchy, busy, error, onSave, o
         <label className={editor.kind === 'card' ? 'kanban__editor-title' : undefined}>Title<DevScope id="ox3tq2n"><input autoFocus required maxLength={200} value={title} onChange={(event) => setTitle(event.target.value)} /></DevScope></label>
         {editor.kind === 'card' && <>
           {editor.item.id && <CardBlockers card={editor.item} busy={busy} onChange={onCommentChange} onOpenCard={onOpenCard} />}
-          {savedEpic && epicWorkspace?.id && <EpicExecution key={`${epicWorkspace.id}:${editor.boardId}:${editor.item.id}`} workspaceId={epicWorkspace.id} epicId={editor.item.id} boardId={editor.boardId} onOpenSession={onOpenSession} />}
+          {savedEpic && epicWorkspace?.id && <EpicExecution key={`${epicWorkspace.id}:${editor.boardId}:${editor.item.id}`} workspaceId={epicWorkspace.id} modes={epicModes} epicId={editor.item.id} boardId={editor.boardId} onOpenSession={onOpenSession} />}
           <DevScope id="dw8r404"><label>Description<textarea rows={7} maxLength={20000} placeholder="Add a little more detail…" value={description} onChange={(event) => setDescription(event.target.value)} /></label></DevScope>
           <div className="kanban__description-actions row">
             <Button type="button" size="sm" variant={dictation.recording ? 'danger' : 'secondary'}

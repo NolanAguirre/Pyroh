@@ -54,7 +54,7 @@ const CouncilRunView = ({ councilId, workspaceId, sessions, onOpenCouncil, onOpe
           {!run && !error && <p className="hint" role="status">Loading council…</p>}
           {run && !available && <p className="hint hint--error" role="alert">This council belongs to another workspace.</p>}
           {available && visionId && <CouncilCycles visionId={tagId(visionId, machine)} councilId={runId} onOpenCouncil={onOpenCouncil} />}
-          {available && <CouncilResult run={run} onOpenSession={onOpenSession} />}
+          {available && <CouncilResult workspaceId={workspaceId} run={run} onOpenSession={onOpenSession} />}
         </div>
       </section>
     </DevScope>

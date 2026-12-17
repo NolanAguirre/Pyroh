@@ -3,6 +3,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from 'component-library'
 import api from '../../api'
 import { urlWithSelection } from '../../appUrl'
+import { splitId } from '../../common/serviceRoutes'
+import RunAnalyticsAction from '../RunAnalytics/RunAnalyticsAction'
 import { controlEpicExecution, getEpicExecution, listEpicExecutions } from './epicExecutionApi'
 import './EpicExecution.css'
 
@@ -38,25 +40,49 @@ const Handoff = ({ handoff }) => {
   </div>
 }
 
-const EpicExecution = ({ workspaceId, epicId, boardId, onOpenSession }) => {
+const EpicExecution = ({ workspaceId, epicId, boardId, modes, onOpenSession }) => {
   const { client } = useKanbanApi()
+  const [choices, setChoices] = useState([])
+  const [selectedId, setSelectedId] = useState('')
   const [execution, setExecution] = useState(null)
   const [busy, setBusy] = useState('refresh')
   const [error, setError] = useState('')
   const request = useRef(null)
 
-  const refresh = useCallback(async () => {
+  const load = useCallback(async (requestedId, knownChoices) => {
     if (request.current) return
     const controller = new AbortController()
     request.current = controller
     setBusy('refresh')
     setError('')
+    const owner = splitId(workspaceId).id
+    const belongs = item => item?.workspaceId === owner && item.ready?.epicId === epicId && item.ready?.boardId === boardId
     try {
-      const { executions } = await listEpicExecutions(workspaceId, controller.signal)
-      const latest = executions.filter(item => item.ready?.epicId === epicId && item.ready?.boardId === boardId)
-        .sort((left, right) => createdAt(right) - createdAt(left) || right.id.localeCompare(left.id))[0]
-      const result = latest ? await getEpicExecution(workspaceId, latest.id, controller.signal) : null
-      if (!controller.signal.aborted) setExecution(result?.execution || null)
+      let options = knownChoices
+      if (!options) {
+        const { executions } = await listEpicExecutions(workspaceId, controller.signal)
+        if (controller.signal.aborted) return
+        options = executions.filter(belongs)
+          .map(item => ({ id: item.id, time: createdAt(item) }))
+          .sort((left, right) => right.time - left.time || right.id.localeCompare(left.id))
+        setChoices(options)
+      }
+      // Only default to the newest execution before a selection has been made.
+      const id = requestedId || options[0]?.id
+      if (!id) return
+      setSelectedId(id)
+      setExecution(current => current?.id === id ? current : null)
+      if (!options.some(item => item.id === id)) {
+        setExecution(null)
+        throw new Error('The selected execution is no longer available for this epic.')
+      }
+      const result = await getEpicExecution(workspaceId, id, controller.signal)
+      if (controller.signal.aborted) return
+      if (!belongs(result.execution) || result.execution.id !== id) {
+        setExecution(null)
+        throw new Error('The returned execution does not match the selected epic and execution.')
+      }
+      setExecution(result.execution)
     } catch (failure) {
       if (!controller.signal.aborted) setError(failure.message)
     } finally {
@@ -68,12 +94,12 @@ const EpicExecution = ({ workspaceId, epicId, boardId, onOpenSession }) => {
   }, [workspaceId, epicId, boardId])
 
   useEffect(() => {
-    refresh()
+    load()
     return () => {
       request.current?.abort()
       request.current = null
     }
-  }, [refresh])
+  }, [load])
 
   const control = async action => {
     if (request.current || !execution) return
@@ -110,12 +136,30 @@ const EpicExecution = ({ workspaceId, epicId, boardId, onOpenSession }) => {
 
   return <section className="epic-execution card-section column" aria-label="Epic execution" aria-busy={Boolean(busy)}>
     <div className="epic-execution__heading row">
-      <h3>Latest execution</h3>
-      <Button type="button" variant="secondary" size="sm" disabled={Boolean(busy)} onClick={() => {
-        refresh()
-        client.refresh().catch(() => {})
-      }} devId="kbexecutionrefresh">{busy === 'refresh' ? 'Refreshing…' : 'Refresh'}</Button>
+      <h3>Epic execution</h3>
+      <div className="epic-execution__actions row">
+        {execution && execution.id === selectedId && (
+          <RunAnalyticsAction key={selectedId} workspaceId={workspaceId} modes={modes} mode="epic" groupId={selectedId} />
+        )}
+        <Button type="button" variant="secondary" size="sm" disabled={Boolean(busy)} onClick={() => {
+          load(selectedId)
+          client.refresh().catch(() => {})
+        }} devId="kbexecutionrefresh">{busy === 'refresh' ? 'Refreshing…' : 'Refresh'}</Button>
+      </div>
     </div>
+    {selectedId && (
+      <label className="epic-execution__history column">
+        Execution history
+        <select value={selectedId} disabled={Boolean(busy)} onChange={event => load(event.target.value, choices)}>
+          {!choices.some(item => item.id === selectedId) && <option value={selectedId}>Unavailable · {selectedId}</option>}
+          {choices.map(({ id, time }, index) => (
+            <option key={id} value={id}>
+              {index === 0 && 'Latest · '}{time ? new Date(time).toLocaleString() : 'Unknown date'} · {id}
+            </option>
+          ))}
+        </select>
+      </label>
+    )}
     {error && <p className="kanban__error" role="alert">{error}{execution && ' Displayed status may be out of date.'}</p>}
     {!execution && !busy && !error && <p>No execution recorded for this epic.</p>}
     {execution && <>

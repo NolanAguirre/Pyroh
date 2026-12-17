@@ -1,5 +1,7 @@
 import { Badge, Button, DevScope } from 'component-library'
 import { formatTime, statusLabel, targetLabel } from '../common/visionModeFormat'
+import useRegistry from '../useRegistry'
+import RunAnalyticsAction from './RunAnalytics/RunAnalyticsAction'
 import RunReference, { getRunReference } from './RunReference'
 import './Council.css'
 
@@ -31,7 +33,8 @@ const MemberVote = ({ name, member, ballot, pending, onOpen }) => {
   )
 }
 
-const CouncilResult = ({ run, onOpenSession, busy, onStop }) => {
+const CouncilResult = ({ workspaceId, run, onOpenSession, busy, onStop }) => {
+  const { modes } = useRegistry(workspaceId)
   const reference = getRunReference('council', run.id)
   const running = run.status === 'running'
   const memberName = id => {
@@ -45,6 +48,7 @@ const CouncilResult = ({ run, onOpenSession, busy, onStop }) => {
       <section className="council__result card-section column">
         <div className="council__vote-heading row">
           <h2>{statusLabel(run.status)}</h2>
+          <RunAnalyticsAction key={run.id} workspaceId={workspaceId} modes={modes} mode="council" groupId={run.id} />
           {running && onStop && <Button disabled={busy} onClick={onStop}>Stop council</Button>}
         </div>
         <p className="hint" title={reference ?? run.id}>
