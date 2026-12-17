@@ -49,10 +49,10 @@ const useReadAloud = ({ sessionId, events, runs, questions, speechRef }) => {
     ] : [] })
   }
 
-  const readQuestion = (id, questionText) => {
+  const readQuestion = (source) => {
     if (speech.active) return
-    setMode(`question:${id}`)
-    return speech.toggle(questionText)
+    setMode(source.sourceId)
+    return speech.toggle({ sources: [source] })
   }
 
   return {

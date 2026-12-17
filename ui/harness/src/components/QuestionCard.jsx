@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
-import { Badge, Button, CheckboxDisplay, DevScope, Fold, FoldTrigger, FoldContent, IconButton } from 'component-library'
+import { Badge, Button, CheckboxDisplay, createSpeechSource, DevScope, Fold, FoldTrigger, FoldContent, IconButton } from 'component-library'
 import { Icon, ICONS } from './Session/icons'
 
 const draftKey = (questionId) => `harness.question.${questionId}.text`
@@ -41,14 +41,28 @@ const QuestionCard = ({ devId, question, onAnswer, readAloud }) => {
   const [other, setOther] = useState(() => draft ? readDraft(question.id) : '')
   const [busy, setBusy] = useState(false)
   const submitted = useRef(false)
+  const cardRef = useRef(null)
   const [error, setError] = useState('')
   const options = question.options.map(optionView)
   const reading = readAloud.isReadingQuestion(question.id)
   const readLabel = reading ? 'Stop reading' : options.length ? 'Read question and options aloud' : 'Read question aloud'
 
   const readQuestion = () => {
-    const choices = options.map((option, index) => `Option ${index + 1}. ${option.label}`)
-    return readAloud.readQuestion(question.id, [question.question, ...choices].join('\n\n'))
+    const card = cardRef.current
+    const source = createSpeechSource(card.querySelector('.question-card__q'), `question:${question.id}`, question.question ?? '')
+    const rows = card.querySelectorAll('.question-card__option-row')
+    options.forEach(({ label }, index) => {
+      source.text += `\n\nOption ${index + 1}. `
+      const offset = source.text.length
+      source.text += label
+      // Only checkbox rows have visible text outside a button.
+      if (!rows[index]) return
+      const option = createSpeechSource(rows[index], `${source.sourceId}:option:${index}`, label)
+      for (const mapping of option.mappings) {
+        source.mappings.push({ ...mapping, start: offset + mapping.start, end: offset + mapping.end })
+      }
+    })
+    return readAloud.readQuestion(source)
   }
 
   const stopOnRemoval = useEffectEvent(() => {
@@ -98,7 +112,7 @@ const QuestionCard = ({ devId, question, onAnswer, readAloud }) => {
 
   return (
     <DevScope id={devId} state={{ id: question.id, multi: question.allowMultiple }}>
-      <div className="question-card">
+      <div className="question-card" ref={cardRef}>
         <div className="question-card__header">
           <Badge variant="warning" size="small">Input Required</Badge>
           <span className="question-card__badge-sub">{question.allowMultiple ? 'Multiple choice' : 'Select an option'}</span>
