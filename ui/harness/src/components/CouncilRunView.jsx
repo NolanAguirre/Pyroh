@@ -1,0 +1,62 @@
+import { Button, DevScope } from 'component-library'
+import api from '../api'
+import { splitId, tagId } from '../common/serviceRoutes'
+import { statusLabel } from '../common/visionModeFormat'
+import CouncilResult from './CouncilResult'
+import useRunDetails from './useRunDetails'
+
+const CouncilCycles = ({ visionId, councilId, onOpenCouncil }) => {
+  const { run, error } = useRunDetails(api.getVisionModeRun, visionId)
+  const cycles = run?.cycles?.filter(cycle => cycle.council?.runId) || []
+  const current = cycles.find(cycle => cycle.council.runId === councilId)
+
+  return (
+    <>
+      {error && <p className="hint hint--error" role="alert">Could not load Vision cycles. {error} Retrying.</p>}
+      {current && (
+        <label className="field">
+          <span className="field__label">Vision cycles</span>
+          <select className="council__input" value={councilId} onChange={event => onOpenCouncil(splitId(event.target.value).id)}>
+            {cycles.map(cycle => (
+              <option key={cycle.council.runId} value={cycle.council.runId}>
+                Cycle {cycle.number}{cycle.attempt > 1 && ` · attempt ${cycle.attempt}`} · {statusLabel(cycle.council.status)}
+                {cycle.council.title && ` · ${cycle.council.title}`}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+    </>
+  )
+}
+
+const CouncilRunView = ({ councilId, workspaceId, sessions, onOpenCouncil, onOpenSession, onClose }) => {
+  const { machine } = splitId(workspaceId)
+  const runId = tagId(councilId, machine)
+  const { run, error } = useRunDetails(api.getCouncilRun, runId)
+  // Older runs can have a Vision parent only in the session hierarchy.
+  const visionId = run?.sidebarOrigin?.visionId || sessions
+    .find(session => session.councilRunId === councilId)?.sidebarPath
+    ?.find(entry => entry.kind === 'vision')?.id
+  const available = run && run.workspaceId === workspaceId
+
+  return (
+    <DevScope id="j3khq92" state={{ council: councilId, workspace: workspaceId }}>
+      <section className="council council--run column" aria-label="Council details">
+        <div className="council__row row">
+          <h1 title={councilId}>Council {councilId.slice(0, 8)}</h1>
+          <Button size="sm" variant="ghost" onClick={onClose}>Close</Button>
+        </div>
+        <div className="council__content column">
+          {error && <p className="hint hint--error" role="alert">Could not load council. {error} Retrying.</p>}
+          {!run && !error && <p className="hint" role="status">Loading council…</p>}
+          {run && !available && <p className="hint hint--error" role="alert">This council belongs to another workspace.</p>}
+          {available && visionId && <CouncilCycles visionId={tagId(visionId, machine)} councilId={runId} onOpenCouncil={onOpenCouncil} />}
+          {available && <CouncilResult run={run} onOpenSession={onOpenSession} />}
+        </div>
+      </section>
+    </DevScope>
+  )
+}
+
+export default CouncilRunView

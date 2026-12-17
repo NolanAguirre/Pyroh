@@ -90,3 +90,79 @@
   padding-left: 0.75rem;
   border-left: 0.125rem solid var(--border);
 }
+
+.council--run {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+.council--run > .council__row {
+  justify-content: space-between;
+  border-bottom: 0.0625rem solid var(--border);
+}
+
+.council--run > .council__content {
+  min-height: 0;
+  overflow: auto;
+  padding: 1rem;
+}
+
+.council__result {
+  overflow-wrap: anywhere;
+}
+
+.council__result h2,
+.council__result h3,
+.council__result > p {
+  margin: 0;
+}
+
+.council__result h2,
+.council__result h3 {
+  font-size: 1rem;
+}
+
+.council__result h2::first-letter {
+  text-transform: uppercase;
+}
+
+.council__result summary {
+  cursor: pointer;
+}
+
+.council__round {
+  border-top: 0.0625rem solid var(--border);
+  padding-top: 0.875rem;
+}
+
+.council__round > summary {
+  font-weight: 600;
+}
+
+.council__proposal {
+  margin-top: 0.75rem;
+}
+
+.council__vote-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.council__vote-heading > button {
+  margin-left: auto;
+}
+
+.council__ballot:last-child {
+  margin-bottom: 0;
+}
+
+.council__ballot summary {
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}

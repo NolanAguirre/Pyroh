@@ -13,6 +13,7 @@ import {
 } from 'component-library'
 import SessionsSidebar from './components/SessionsSidebar'
 import SessionView from './components/SessionView'
+import CouncilRunView from './components/CouncilRunView'
 import ErrorBoundary from './components/ErrorBoundary'
 import { clearComposer } from './components/Session/composerDrafts'
 import { clearPromptSubmission } from './components/Session/usePromptSubmission'
@@ -250,6 +251,10 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
     if (go(workspaceId, sessionId, { view: null })) showChat()
   }
 
+  const openCouncil = id => {
+    if (go(activeWorkspaceId, activeId, { view: null, councilId: id })) showChat()
+  }
+
   const onSelectJob = (job) => openSession(job.workspaceId || activeWorkspaceId, job.id)
 
   const workspace = workspaces.find((item) => item.id === activeWorkspaceId) || null
@@ -362,9 +367,7 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
       providers={providers}
       activeId={councilId ? null : activeId}
       activeCouncilId={councilId}
-      onOpenCouncil={(id) => {
-        if (go(activeWorkspaceId, activeId, { view: null, councilId: id })) showChat()
-      }}
+      onOpenCouncil={openCouncil}
       onSelectWorkspace={onSelectWorkspace}
       onSelect={(id) => openSession(activeWorkspaceId, id)}
       onRename={renameSession}
@@ -405,6 +408,19 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
     <main className="app__main">
       {activePanel?.placement === 'main' ? (
         PANEL_COMPONENTS[activePanel.id]()
+      ) : councilId && activeWorkspaceId ? (
+        <CouncilRunView
+          key={`${activeWorkspaceId}:${councilId}`}
+          councilId={councilId}
+          workspaceId={activeWorkspaceId}
+          sessions={workspaceSessions}
+          onOpenCouncil={openCouncil}
+          onOpenSession={openSession}
+          onClose={() => {
+            go(activeWorkspaceId, activeId, { view: null })
+            if (!activeId) setMobilePane(MOBILE_SESSIONS)
+          }}
+        />
       ) : activeId ? (
         <ErrorBoundary
           key={activeId}
@@ -475,7 +491,7 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
 
   return (
     <DevInspector enabled={import.meta.env.DEV} forms={harnessPlugin.forms} views={harnessPlugin.views}>
-      <DevScope id="hr7k2m9" state={{ workspace: activeWorkspaceId, session: activeId, view: activePanel ? view : 'sessions', file, term, running: runningCount, mobile }}>
+      <DevScope id="hr7k2m9" state={{ workspace: activeWorkspaceId, session: activeId, view: activePanel ? view : councilId ? 'council-run' : 'sessions', file, term, running: runningCount, mobile }}>
         <div className="app__alerts">
           {hotkeyError && <p className="hint hint--error" role="alert">{hotkeyError}</p>}
           {registry.pluginErrors.map((plugin) => (

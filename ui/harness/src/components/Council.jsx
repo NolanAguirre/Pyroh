@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button, DevScope } from 'component-library'
 import api from '../api'
 import useProviders, { loadProviders } from '../useProviders'
 import CouncilMemberSettings from './CouncilMemberSettings'
+import CouncilResult from './CouncilResult'
+import useRunDetails from './useRunDetails'
 import './Council.css'
 
 const makeMember = (provider, id) => ({
@@ -17,10 +19,8 @@ const Council = ({ devId, workspace, onOpenSession }) => {
   const [prompt, setPrompt] = useState('')
   const [runs, setRuns] = useState([])
   const [selectedId, setSelectedId] = useState('')
-  const [run, setRun] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [pollError, setPollError] = useState('')
   const [notice, setNotice] = useState('')
   const [loadRevision, setLoadRevision] = useState(0)
   const [pollRevision, setPollRevision] = useState(0)
@@ -54,32 +54,10 @@ const Council = ({ devId, workspace, onOpenSession }) => {
     return () => controller.abort()
   }, [workspace.id, loadRevision])
 
-  useEffect(() => {
-    setRun(null)
-    setPollError('')
-    if (!selectedId) return
-    const controller = new AbortController()
-    let timer
-    const load = async () => {
-      try {
-        const { run: current } = await api.getCouncilRun(selectedId, { signal: controller.signal })
-        if (controller.signal.aborted) return
-        setRun(current)
-        setPollError('')
-        setRuns(previous => [{ ...current, prompt: current.prompt.slice(0, 200) }, ...previous.filter(item => item.id !== current.id)])
-        if (current.status === 'running') timer = setTimeout(load, 1500)
-      } catch (cause) {
-        if (controller.signal.aborted) return
-        setPollError(cause.message)
-        timer = setTimeout(load, 5000)
-      }
-    }
-    load()
-    return () => {
-      controller.abort()
-      clearTimeout(timer)
-    }
-  }, [selectedId, pollRevision])
+  const updateHistory = useCallback(current => {
+    setRuns(previous => [{ ...current, prompt: current.prompt.slice(0, 200) }, ...previous.filter(item => item.id !== current.id)])
+  }, [])
+  const { run, error: pollError } = useRunDetails(api.getCouncilRun, selectedId, { revision: pollRevision, onLoad: updateHistory })
 
   const act = async (action) => {
     if (actionLock.current) return
@@ -138,11 +116,6 @@ const Council = ({ devId, workspace, onOpenSession }) => {
   const running = runs.some(item => item.status === 'running')
   const frozen = busy || Boolean(pending)
   const valid = configuration?.members.length >= 2 && configuration.members.every(member => member.model.trim() && providers.some(provider => provider.id === member.provider && provider.implemented))
-  const runMemberName = id => {
-    const configured = run?.configuration?.members?.find(member => member.id === id)
-    const member = run?.members.find(item => item.id === id)
-    return configured?.name?.trim() || member?.name?.trim() || id
-  }
 
   return (
     <DevScope id={devId} state={{ selected: selectedId || undefined, busy: busy || undefined }}>
@@ -216,45 +189,7 @@ const Council = ({ devId, workspace, onOpenSession }) => {
           </label>
         </DevScope>
         {pollError && <DevScope id="c6gjgpv"><p className="hint hint--error" role="alert">Status unavailable: {pollError}. Retrying.</p></DevScope>}
-        {run && (
-          <DevScope id="ut43nr3" state={{ run: run.id, status: run.status }}>
-            <section className="council__result card-section column">
-              <div className="council__row row">
-                <h2>{statusLabel(run.status)}</h2>
-                {run.status === 'running' && <Button disabled={busy} onClick={stop}>Stop council</Button>}
-              </div>
-              <p className="hint">Run {run.id} · {run.phase} · {run.rounds.length} / {run.configuration.maxRounds} rounds</p>
-              {run.reason && <p role="status">{run.reason}</p>}
-              <details><summary>Original prompt</summary><pre className="council__text">{run.prompt}</pre></details>
-              {run.message !== null && <><h3>Agreed message</h3><pre className="council__text">{run.message}</pre></>}
-              <h3>Independent answers</h3>
-              {run.members.map(member => (
-                <details key={member.id}>
-                  <summary className="council__member-name" title={member.id}>{runMemberName(member.id)} · {member.provider} / {member.model}{member.error ? ' · failed' : ''}</summary>
-                  {member.sessionId && <Button variant="ghost" size="sm" onClick={() => onOpenSession(run.workspaceId, member.sessionId)}>Open session {member.sessionId}</Button>}
-                  {member.error && <p className="hint hint--error">{member.error}</p>}
-                  {member.stopError && <p className="hint hint--error">Could not stop member: {member.stopError}</p>}
-                  <pre className="council__text">{member.answer || 'No answer yet'}</pre>
-                </details>
-              ))}
-              <h3>Proposals and ballots</h3>
-              {run.rounds.map(round => (
-                <details key={round.proposal.id}>
-                  <summary>Round {round.number} · {round.ballots.filter(ballot => ballot.valid && ballot.approve).length} / {run.members.length} approvals</summary>
-                  <p className="hint council__hash">Proposal {round.proposal.id} · SHA-256 {round.proposal.sha256}</p>
-                  <pre className="council__text">{round.proposal.text}</pre>
-                  {round.ballots.map(ballot => (
-                    <div key={ballot.memberId} className="council__ballot">
-                      <strong className="council__member-name" title={ballot.memberId}>{runMemberName(ballot.memberId)}: {!ballot.valid ? 'invalid ballot' : ballot.humanRequired ? 'human required' : ballot.approve ? 'approved' : 'rejected'}</strong>
-                      <p className="council__text">{ballot.reason}</p>
-                      <details><summary>Raw ballot</summary><pre className="council__text">{ballot.raw}</pre></details>
-                    </div>
-                  ))}
-                </details>
-              ))}
-            </section>
-          </DevScope>
-        )}
+        {run && <CouncilResult run={run} onOpenSession={onOpenSession} busy={busy} onStop={stop} />}
       </div>
     </DevScope>
   )
