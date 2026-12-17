@@ -1,0 +1,8 @@
+#!/bin/sh
+##<help>
+# Start the memory API in the foreground from services/memory.
+##</help>
+
+exec s6-envdir ./env-dir/default \
+    s6-envdir -I "./env-dir/${ENV_USER:-$USER}" \
+    ../../scripts/start-service npm start

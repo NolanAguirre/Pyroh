@@ -1,19 +1,22 @@
 .PHONY: install build start import reclaim help
 
-.PHONY: bounce
+.PHONY: up down stop bounce
 
 help:
-	@printf '%s\n' '  bounce    Restart supervised app processes; reread configured env'
 	@echo "Available commands:"
 	@echo "  install   Install dependencies"
 	@echo "  build     Run the build script, if configured"
-	@echo "  start     Start the service in the foreground"
+	@echo "  start     Record the UTC start time in .start and run in the foreground"
+	@echo "  up        Start supervised app processes"
+	@echo "  down      Stop app processes and leave the supervisor running"
+	@echo "  stop      Alias for down"
+	@echo "  bounce    Restart supervised app processes and reload configured env"
 	@echo "  import    Import dev ids from repos (REPOS=\"~/a ~/b\")"
 	@echo "  reclaim   Free unused prefetched ids older than 24h (REPOS=\"~/a ~/b\")"
 	@echo "  help      Show this help message"
 
-bounce: ## Restart supervised app processes; reread configured env
-	@sh ../../infrastructure/local-stack/bounce mcpdevid
+up down stop bounce:
+	@exec sh ../../infrastructure/local-stack/service $@ mcpdevid
 
 install:
 	npm install
@@ -22,7 +25,7 @@ build:
 	npm run build --if-present
 
 start:
-	s6-envdir ./env-dir/default s6-envdir -I "./env-dir/$${ENV_USER:-$$USER}" npm start
+	exec s6-envdir ./env-dir/default s6-envdir -I "./env-dir/$${ENV_USER:-$$USER}" ../../scripts/start-service npm start
 
 import:
 	@if [ -z "$(REPOS)" ]; then echo 'usage: make import REPOS="~/a ~/b"' >&2; exit 1; fi

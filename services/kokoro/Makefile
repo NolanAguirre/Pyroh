@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: install build start help bounce install.model package deploy
+.PHONY: install build start help install.model package deploy
 PYTHON ?= python3
 TORCH_BACKEND ?= cpu
 REMOTE_TARGET ?=
@@ -9,12 +9,15 @@ help:
 	@echo "Available commands:"
 	@echo "  install   Install dependencies"
 	@echo "  build     Run the build script, if configured"
-	@echo "  start     Start only the Node API in the foreground"
+	@echo "  start           Start only the Node API in the foreground and record UTC in .start"
 	@echo "  install.js      Install node dependencies only"
 	@echo "  install.python  Create cli/.venv and install pinned Python dependencies"
 	@echo "  install.model   Cache Kokoro weights and bundled English voices without starting a server"
 	@echo "  consumer        Drain the filesystem queue in a separate Python process"
-	@echo "  bounce          Restart the separately supervised API and consumer"
+	@echo "  up              Start the supervised API and consumer"
+	@echo "  down            Stop the API and consumer, leaving the supervisor running"
+	@echo "  stop            Same as down"
+	@echo "  bounce          Restart the supervised API and consumer"
 	@echo "  package         Package separate API and consumer releases"
 	@echo "  deploy          Deploy both to an explicit REMOTE_TARGET on one host"
 	@echo "  help      Show this help message"
@@ -52,10 +55,11 @@ build:
 	npm run build --if-present
 
 start:
-	./scripts/run-with-env-dir ./env-dir ./run
+	@exec ./scripts/start
 
-bounce:
-	@sh ../../infrastructure/local-stack/bounce kokoro
+.PHONY: up down stop bounce
+up down stop bounce:
+	@exec sh ../../infrastructure/local-stack/service $@ kokoro
 
 .PHONY: install.js install.python consumer
 
