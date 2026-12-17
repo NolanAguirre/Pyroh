@@ -61,7 +61,7 @@ const fromDirectory = (scope: Scope, name: string, directory: string): PluginSou
 }
 export const bundledPlugins = (): PluginSource[] => BUNDLED_PLUGINS.map(name =>
   requirePlugin('bundled', name, path.join(__dirname, '..', 'plugins', name, 'harness.plugin.ts')))
-const globalPlugins = (workspaceId?: string): PluginSource[] => {
+const globalPlugins = (workspace?: Workspace | null): PluginSource[] => {
   let entries: fs.Dirent[]
   try { entries = fs.readdirSync(globalPluginsDir(), { withFileTypes: true }) }
   catch (error) {
@@ -69,13 +69,28 @@ const globalPlugins = (workspaceId?: string): PluginSource[] => {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') log(`failed to read ${globalPluginsDir()}: ${formatError(error)}`)
     return []
   }
+  let nameMatches: Workspace[] | undefined
   return entries.filter(entry => entry.isDirectory()).sort((a, b) => a.name.localeCompare(b.name))
     .map(entry => fromDirectory('global', entry.name, path.join(globalPluginsDir(), entry.name)))
     .filter((entry): entry is PluginSource => entry !== null)
-    .filter(entry => entry.exports?.workspaceId === undefined || entry.exports.workspaceId === workspaceId)
+    .flatMap(entry => {
+      const { workspaceId, workspaceName } = entry.exports || {}
+      if (workspaceId !== undefined) return workspaceId === workspace?.id ? [entry] : []
+      if (workspaceName === undefined) return [entry]
+      if (!workspace || workspace.deleted || workspaceName !== workspace.name) return []
+      try {
+        // Only scan the workspace store once, and only for a matching name.
+        if (!nameMatches) {
+          const workspaces: Workspace[] = require('../store/workspaceStore').listWorkspaces(config.writeDir)
+          nameMatches = workspaces.filter(candidate => !candidate.deleted && candidate.name === workspaceName)
+        }
+        if (nameMatches.length > 1) throw new Error(`Multiple workspaces named "${workspaceName}". Set plugin.workspaceId instead.`)
+        return nameMatches[0]?.id === workspace.id ? [entry] : []
+      } catch (error) { return [failure(entry.scope, entry.name, entry.file, error)] }
+    })
 }
 export const loadPlugins = (workspace?: Workspace | null): PluginSource[] => {
-  const plugins = [...bundledPlugins(), ...globalPlugins(workspace?.id)]
+  const plugins = [...bundledPlugins(), ...globalPlugins(workspace)]
   if (workspace) {
     const plugin = fromDirectory('workspace', workspace.name || workspace.id, workspace.cwd)
     if (plugin) plugins.push(plugin)

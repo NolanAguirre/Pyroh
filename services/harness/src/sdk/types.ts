@@ -350,8 +350,9 @@ export type GitHandler<E extends GitEvent = GitEvent> =
 export type GitHandlers = { [E in GitEvent]?: GitHandler<E> }
 export interface PluginDefinition {
   manifest?: PluginManifest
-  // Restrict a globally installed plugin to one local Harness workspace.
+  // Global plugins can target one local workspace by ID or exact, unique name.
   workspaceId?: string
+  workspaceName?: string
   git?: GitHandlers
   modelSettings?: ModelSettingDefinition[]
   mcpServices?: McpServiceDefinition[]

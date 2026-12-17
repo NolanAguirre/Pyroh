@@ -234,6 +234,12 @@ export const validatePlugin = (value: unknown): PluginDefinition => {
   if (Object.hasOwn(input, 'workspaceId') && (typeof input.workspaceId !== 'string' || !/^w_[a-zA-Z0-9_]+$/.test(input.workspaceId))) {
     throw validationError('plugin.workspaceId must be a local Harness workspace ID')
   }
+  if (Object.hasOwn(input, 'workspaceName')) {
+    if (Object.hasOwn(input, 'workspaceId')) throw validationError('Specify only one of plugin.workspaceId and plugin.workspaceName')
+    if (typeof input.workspaceName !== 'string' || !input.workspaceName.trim() || input.workspaceName !== input.workspaceName.trim()) {
+      throw validationError('plugin.workspaceName must be a nonempty name without leading or trailing whitespace')
+    }
+  }
   if (input.manifest !== undefined) validateManifest(input.manifest)
   if (input.git !== undefined) validateGitHandlers(input.git)
   if (input.modelSettings !== undefined) {
