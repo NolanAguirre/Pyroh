@@ -61,7 +61,7 @@ const fromDirectory = (scope: Scope, name: string, directory: string): PluginSou
 }
 export const bundledPlugins = (): PluginSource[] => BUNDLED_PLUGINS.map(name =>
   requirePlugin('bundled', name, path.join(__dirname, '..', 'plugins', name, 'harness.plugin.ts')))
-const globalPlugins = (): PluginSource[] => {
+const globalPlugins = (workspaceId?: string): PluginSource[] => {
   let entries: fs.Dirent[]
   try { entries = fs.readdirSync(globalPluginsDir(), { withFileTypes: true }) }
   catch (error) {
@@ -72,9 +72,10 @@ const globalPlugins = (): PluginSource[] => {
   return entries.filter(entry => entry.isDirectory()).sort((a, b) => a.name.localeCompare(b.name))
     .map(entry => fromDirectory('global', entry.name, path.join(globalPluginsDir(), entry.name)))
     .filter((entry): entry is PluginSource => entry !== null)
+    .filter(entry => entry.exports?.workspaceId === undefined || entry.exports.workspaceId === workspaceId)
 }
 export const loadPlugins = (workspace?: Workspace | null): PluginSource[] => {
-  const plugins = [...bundledPlugins(), ...globalPlugins()]
+  const plugins = [...bundledPlugins(), ...globalPlugins(workspace?.id)]
   if (workspace) {
     const plugin = fromDirectory('workspace', workspace.name || workspace.id, workspace.cwd)
     if (plugin) plugins.push(plugin)

@@ -231,6 +231,9 @@ export const validateGitHandlers = (value: unknown): GitHandlers => {
 }
 export const validatePlugin = (value: unknown): PluginDefinition => {
   const input = record(value, 'plugin')
+  if (Object.hasOwn(input, 'workspaceId') && (typeof input.workspaceId !== 'string' || !/^w_[a-zA-Z0-9_]+$/.test(input.workspaceId))) {
+    throw validationError('plugin.workspaceId must be a local Harness workspace ID')
+  }
   if (input.manifest !== undefined) validateManifest(input.manifest)
   if (input.git !== undefined) validateGitHandlers(input.git)
   if (input.modelSettings !== undefined) {
