@@ -375,8 +375,9 @@ router.patch('/sessions/:id', (req, res) => {
   const hasArchived = Object.prototype.hasOwnProperty.call(body, 'archived')
   const hasName = Object.prototype.hasOwnProperty.call(body, 'name')
   const hasPinned = Object.prototype.hasOwnProperty.call(body, 'pinned')
-  if (!hasArchived && !hasName && !hasPinned) {
-    return res.status(400).json({ error: 'archived, name, or pinned is required' })
+  const composerStarted = body.composerStarted === true
+  if (!hasArchived && !hasName && !hasPinned && !composerStarted) {
+    return res.status(400).json({ error: 'archived, name, pinned, or composerStarted is required' })
   }
   const patch = {}
   if (hasArchived) {
@@ -384,6 +385,7 @@ router.patch('/sessions/:id', (req, res) => {
       return res.status(400).json({ error: 'archived must be a boolean' })
     }
     patch.archived = body.archived
+    patch.archivedAsEmpty = false
   }
   if (hasPinned) {
     if (typeof body.pinned !== 'boolean') {
@@ -401,8 +403,16 @@ router.patch('/sessions/:id', (req, res) => {
     }
     patch.name = name || null
   }
-  if (!sessionStore.loadSession(req.params.id, config.writeDir)) {
+  const current = sessionStore.loadSession(req.params.id, config.writeDir)
+  if (!current) {
     return res.status(404).json({ error: 'session not found' })
+  }
+  if (composerStarted) {
+    patch.composerStarted = true
+    if (!hasArchived && current.archivedAsEmpty) {
+      patch.archived = false
+      patch.archivedAsEmpty = false
+    }
   }
   const session = sessionStore.updateSession(req.params.id, patch, config.writeDir)
   res.json({ session })

@@ -246,7 +246,7 @@ const SessionsSidebar = ({
     })
   }
 
-  const renderSession = ({ session, children }, parentId) => {
+  const renderSession = ({ session, children, subagentCount }, parentId) => {
     const waste = session.mode === 'token-waste' && session.sourceSessionId
     const childClasses = ['sidebar__child-session']
     if (session.sidebarSummarizerOf === parentId) childClasses.push('sidebar__child-session--summarizer')
@@ -267,7 +267,7 @@ const SessionsSidebar = ({
           archiveBusy={archiveBusy}
           onPin={rowHandlers.onPin}
           pinBusy={pinBusy}
-          runningSubagentCount={hierarchy.runningSubagentCount(session)}
+          subagentCount={subagentCount}
           hasChildren={collapsible}
           collapsed={collapsed}
           onToggleCollapsed={toggleSession}

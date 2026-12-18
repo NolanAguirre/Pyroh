@@ -6,6 +6,7 @@ const { createLifecycleJobs } = require('./lifecycleJobs')
 const { createAgentEvents } = require('../harness/agentEvents')
 const epicScheduler = require('../harness/epicScheduler')
 const transport = require('../harness/spawnConfig')
+const { archiveEmptyChats, FIVE_MINUTES } = require('../store/emptyChats')
 
 // Internal worker, not another service: it shares configuration and dies when
 // the API's IPC channel closes. Agent daemons retain their existing lifecycle.
@@ -205,6 +206,10 @@ const runMaintenance = () => {
       seeded = true
       await epicScheduler.pump()
     }
+  })
+  schedule('archive empty chats', FIVE_MINUTES, async () => {
+    await initiallyReconciled
+    if (!stopping) await archiveEmptyChats(writeDir)
   })
   schedule('Cursor usage recovery', 60000, async () => {
     await initiallyReconciled

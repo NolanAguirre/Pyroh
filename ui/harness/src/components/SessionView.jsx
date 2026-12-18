@@ -75,6 +75,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
   const [mode, setMode] = useState(() => savedSubmission?.context.mode || loadComposer(sessionId, defaultMode).mode)
   const [prompt, setPromptState] = useState(() => savedSubmission?.request.prompt ?? loadComposer(sessionId, defaultMode).prompt)
   const promptRef = useRef(prompt)
+  const composerMarked = useRef(false)
   const speechToText = useRef(savedSubmission?.request.speechToText ?? loadComposer(sessionId, defaultMode).speechToText)
   const [initialImages] = useState(() => savedSubmission ? {
     attachments: (savedSubmission.request.images || []).map((image) => ({ key: image.id, name: image.name, image })),
@@ -150,6 +151,14 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
   useEffect(() => {
     saveComposer(sessionId, mode, prompt, defaultMode, attachments.draftItems, attachments.error, speechToText.current)
   }, [sessionId, mode, prompt, defaultMode, attachments.draftItems, attachments.error])
+
+  // Keep the draft in this tab. Only signal the first edit of an unused chat.
+  useEffect(() => {
+    if (!prompt || composerMarked.current || session?.composerStarted || session?.status !== 'idle' ||
+      session.totals?.tokens?.total !== 0 || runs.length) return
+    composerMarked.current = true
+    api.markComposerStarted(sessionId).catch(() => { composerMarked.current = false })
+  }, [sessionId, session, prompt, runs.length])
 
   useEffect(() => {
     if (forkRetry.current.sessionId !== sessionId) {

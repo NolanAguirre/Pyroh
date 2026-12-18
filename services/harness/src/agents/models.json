@@ -522,27 +522,6 @@
           "reasoningEffort": "max"
         }
       ]
-    },
-    {
-      "id": "claude-sonnet-4-6",
-      "displayName": "Sonnet 4.6",
-      "description": "Efficient for routine tasks",
-      "isDefault": false,
-      "defaultReasoningEffort": null,
-      "supportedReasoningEfforts": [
-        {
-          "reasoningEffort": "low"
-        },
-        {
-          "reasoningEffort": "medium"
-        },
-        {
-          "reasoningEffort": "high"
-        },
-        {
-          "reasoningEffort": "max"
-        }
-      ]
     }
   ],
   "codex": [

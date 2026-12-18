@@ -81,7 +81,7 @@ const SessionRow = memo(({
   archiveBusy,
   onPin,
   pinBusy,
-  runningSubagentCount = null,
+  subagentCount = 0,
   hasChildren = false,
   collapsed = true,
   onToggleCollapsed,
@@ -148,7 +148,7 @@ const SessionRow = memo(({
 
   const isLive = session.status === 'running' || session.status === 'awaiting_input'
   const isSubagent = Boolean(session.parentSessionId) && session.childKind !== 'fork'
-  const countLabel = `${runningSubagentCount} running subagent${runningSubagentCount === 1 ? '' : 's'}`
+  const countLabel = `${subagentCount} total subagent${subagentCount === 1 ? '' : 's'}`
   const role = session.sidebarPath?.at(-1)?.role
   const councilRole = session.childKind === 'compaction' || session.sidebarSummarizerOf || role === 'summarizer'
     ? 'summarizer'
@@ -260,10 +260,10 @@ const SessionRow = memo(({
           )}
           <DevScope id="l9d2h6e" state={{ status: session.status, live: isLive }}>
             <div className="session-row__top-right">
-              {!isSubagent && runningSubagentCount > 0 && (
+              {hasChildren && subagentCount > 0 && (
                 <span title={countLabel} aria-label={countLabel}>
                   <Badge size="small" variant="primary">
-                    {runningSubagentCount}
+                    {subagentCount}
                   </Badge>
                 </span>
               )}

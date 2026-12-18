@@ -15,7 +15,7 @@ import SessionsSidebar from './components/SessionsSidebar'
 import SessionView from './components/SessionView'
 import CouncilRunView from './components/CouncilRunView'
 import ErrorBoundary from './components/ErrorBoundary'
-import { clearComposer } from './components/Session/composerDrafts'
+import { clearComposer, loadComposer } from './components/Session/composerDrafts'
 import { clearPromptSubmission } from './components/Session/usePromptSubmission'
 import RunningJobsNav from './components/RunningJobsNav'
 import WorkspaceTerminal from './components/Terminal/WorkspaceTerminal'
@@ -216,9 +216,26 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
     go(next, null, { replace: true })
   }, [workspacesLoaded, workspaces, available, activeWorkspaceId, go, api])
 
+  const emptySelection = useRef(null)
   useEffect(() => {
-    if (!activeId || sessionsReadyFor !== activeWorkspaceId) return
-    if (sessions.some((item) => item.id === activeId)) return
+    if (!activeId || sessionsReadyFor !== activeWorkspaceId) {
+      emptySelection.current = null
+      return
+    }
+    const selected = sessions.find(item => item.id === activeId)
+    if (selected) {
+      emptySelection.current = selected.status === 'idle' && !selected.archived && !selected.composerStarted &&
+        selected.totals?.tokens?.total === 0 ? activeId : null
+      return
+    }
+    // A sweep can remove the selected blank chat. Keep the archive toggle off.
+    if (emptySelection.current === activeId && !sessionsHaveArchived) {
+      const draft = loadComposer(activeId, 'agent')
+      if (!draft.prompt && !draft.attachments.length) {
+        go(activeWorkspaceId, null, { replace: true })
+        return
+      }
+    }
     // The list skips archived rows while the toggle is off; look there before leaving.
     if (!sessionsHaveArchived) {
       setShowArchived(true)

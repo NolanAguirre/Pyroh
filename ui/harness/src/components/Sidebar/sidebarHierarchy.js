@@ -60,17 +60,9 @@ export const sidebarHierarchy = sessions => {
 
   const rootId = session => paths.get(session.id).root
   const isRoot = session => rootId(session) === session.id
-  const runningByRoot = new Map()
-  for (const session of sessions) {
-    if (session.status !== 'running' || session.archived || !session.parentSessionId) continue
-    if (session.childKind === 'fork' || session.childKind === 'workflow' || isRoot(session)) continue
-    const id = rootId(session)
-    runningByRoot.set(id, (runningByRoot.get(id) || 0) + 1)
-  }
-  const runningSubagentCount = session => isRoot(session) ? (runningByRoot.get(session.id) || 0) : null
 
   const tree = shown => {
-    const rows = new Map(shown.map(session => [session.id, { session, children: [] }]))
+    const rows = new Map(shown.map(session => [session.id, { session, children: [], subagentCount: 0 }]))
     const roots = []
     const groups = new Map()
     // Build visible groups first, then include search-hidden members in their archive actions.
@@ -84,6 +76,7 @@ export const sidebarHierarchy = sessions => {
         if (entry.kind === 'session') {
           const row = rows.get(entry.id)
           if (row) {
+            if (sessionRow && isRoot(row.session)) row.subagentCount += 1
             children = row.children
             scope = `session:${entry.id}/`
           }
@@ -129,5 +122,5 @@ export const sidebarHierarchy = sessions => {
     return roots
   }
 
-  return { rootId, isRoot, runningSubagentCount, tree }
+  return { rootId, isRoot, tree }
 }

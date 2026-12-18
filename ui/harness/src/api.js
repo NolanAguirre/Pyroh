@@ -534,6 +534,7 @@ const createApi = scope => ({
       .then((data) => ({ ...data, session: tagSession(data.session, machine) }))
   },
   setSessionArchived: (id, archived) => patchSession(id, { archived }),
+  markComposerStarted: id => patchSession(id, { composerStarted: true }),
   setSessionName: (id, name) => patchSession(id, { name }),
   setSessionPinned: (id, pinned) => patchSession(id, { pinned }),
   getSession: (id, { signal } = {}) => {
