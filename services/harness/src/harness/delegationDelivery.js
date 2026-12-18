@@ -225,8 +225,7 @@ const recoverParent = (sessionId, { withLock, statesFor, describe, retryableDeli
       // batch against pending results before committing the receipt.
       const ticket = require('./delegation').isEpicTicket(parent)
       require('./Harness').spawnRun(sessionId, mode === 'plan' ? 'plan' : 'run', {
-        mode, prompt, plugin: source?.plugin,
-        promptProvenance: ticket ? { ...promptProvenance, triggerText: '', promptAutomationsParsed: true } : promptProvenance,
+        mode, prompt, promptProvenance, plugin: source?.plugin,
         ...(ticket ? { epicLaunchToken: require('./epicWorker').launchToken } : {}),
         delegationDelivery: { batchId, spawnBatchId: pending[0].spawnBatchId, returnMode, resultIds },
         onPrepared: source?.outputSchema

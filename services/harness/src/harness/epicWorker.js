@@ -200,7 +200,10 @@ const reconcileRun = attempt => {
     // acquiring the lease. Never settle its predecessor or recover it blindly.
     if (latestTurn(attempt).id !== run.id) return { run: null }
     const current = store.recoverSession(session.id, config.writeDir)
-    if (require('./delegation').hasPendingChildren(session.id)) return { run: null, delegating: true }
+    // Suppressing a reply does not release the child's ownership of files.
+    if (require('./delegation').hasPendingChildren(session.id, { includeSilent: true })) {
+      return { run: null, delegating: true }
+    }
     const recovered = store.loadRun(session.id, run.id, config.writeDir)
     return { run: recovered?.endedAt ? recovered : null, cancelled: Boolean(current.stopRequestedAt) }
   } catch (error) {

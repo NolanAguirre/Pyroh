@@ -508,9 +508,10 @@ const spawn = (context, args) => withLock(context.sessionId, context.runId, (fil
       }
       assertSpawnDepth(store.loadSession(parent.id, config.writeDir))
       const task = provenance.agentPrompt(agent.task, topLevel ? 'Independent agent task' : 'Task from parent agent')
-      const promptProvenance = scope ? {
-        ...provenance.prepend(scope, task), triggerText: agent.task, promptAutomationsParsed: true,
-      } : task
+      const promptProvenance = scope ? provenance.assemble([
+        ...task.sections,
+        ...scope.map(part => ({ ...part, epicTicket: true, text: `\n\n${part.text}` })),
+      ], { ...task, triggerText: agent.task, promptAutomationsParsed: true }) : task
       require('./Harness').spawnRun(session.id, target.mode === 'plan' ? 'plan' : 'run', {
         mode: target.mode, prompt: promptProvenance.text, autoName: true, promptProvenance,
         ...(root ? { epicLaunchToken: require('./epicWorker').launchToken } : {}),
