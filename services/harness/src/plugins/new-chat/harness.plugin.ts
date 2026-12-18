@@ -9,7 +9,7 @@ export default definePlugin({
     group: 'New chat',
     allowInherit: true,
     mode: 'plan',
-    default: { provider: 'cursor', model: 'gpt-6.1-terra' },
+    default: { provider: 'codex', model: 'gpt-6.2-sol' },
   }],
   getModes: () => [{
     id: 'new-chat',
