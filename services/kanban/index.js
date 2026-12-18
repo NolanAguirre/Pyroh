@@ -82,9 +82,14 @@ const start = async () => {
 
   process.on('SIGINT', () => stop())
   process.on('SIGTERM', () => stop())
+  return server
 }
 
-start().catch((error) => {
-  console.error(error.message)
-  process.exit(1)
-})
+if (require.main === module) {
+  start().catch((error) => {
+    console.error(error.message)
+    process.exit(1)
+  })
+}
+
+module.exports = { start }

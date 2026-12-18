@@ -10,12 +10,12 @@ const start = async ports => {
     (!headers.origin || headers.origin === 'http://' + headers.host)
 
   // Vite matches the original URL (including the query) before stripping its base.
-  const route = (name, pattern) => ({
+  const route = (name, pattern, prefix = /^\/harness\//) => ({
     ['^(?:/harness)?/' + pattern + '(?=/|[?]|$)']: {
       target: 'http://127.0.0.1:' + ports[name],
       ws: name === 'terminal',
       bypass: req => local(req) ? undefined : false,
-      rewrite: url => url.replace(/^\/harness\//, '/'),
+      rewrite: url => url.replace(prefix, '/'),
     },
   })
 
@@ -28,6 +28,7 @@ const start = async ports => {
         ...route('terminal', 'api/terminal'),
         ...route('editor', 'api/editor'),
         ...route('git', 'api/git'),
+        ...route('kanban', 'kanban-api', /^(?:\/harness)?\/kanban-api\/?/),
         ...route('harness-mcp', 'mcp'),
         ...route('harness', 'api'),
       },
@@ -44,7 +45,7 @@ const start = async ports => {
           if (/^(?:\/harness)?\/machines\.json$/.test(pathname)) {
             return res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"self":null,"machines":[]}')
           }
-          if (/^(?:\/harness)?\/(?:kanban-api|m|spellcheck)(?:\/|$)/.test(pathname)) {
+          if (/^(?:\/harness)?\/(?:m|spellcheck)(?:\/|$)/.test(pathname)) {
             return res.writeHead(404, { 'Content-Type': 'application/json' }).end('{"error":"Unavailable locally"}')
           }
           next()

@@ -6,7 +6,7 @@ const { once } = require('node:events')
 const run = async () => {
   const [, , name, ports] = process.argv
   const ui = name === 'ui'
-  const entry = name === 'harness-mcp' ? 'index.js' : 'src/server/index.js'
+  const entry = ['harness-mcp', 'kanban'].includes(name) ? 'index.js' : 'src/server/index.js'
   const started = ui ? require('./ui').start(JSON.parse(ports)) : require(path.resolve(entry)).start()
   const server = started.then ? await started : started
   const stop = () => {

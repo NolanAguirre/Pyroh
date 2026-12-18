@@ -12,7 +12,7 @@ const { setup } = require('./setup')
 const ENV = process.env
 const root = path.resolve(__dirname, '../..')
 const ui = path.join(root, 'dist/windows/ui/harness')
-const services = ['harness', 'harness-mcp', 'editor', 'git', 'terminal']
+const services = ['kanban', 'harness', 'harness-mcp', 'editor', 'git', 'terminal']
 const origin = port => 'http://127.0.0.1:' + port
 const expandHome = value => /^~(?:[\\/]|$)/.test(value) ? path.join(homedir(), value.slice(2)) : value
 
@@ -43,8 +43,19 @@ const environment = async (component, profile) => {
   return { env, overrides: files.overrides }
 }
 
-const configure = async () => {
-  const profile = ENV.ENV_USER === 'default' ? 'default' : profileName()
+const kanbanDatabase = async profile => {
+  const { env } = await environment('db/kanban', profile)
+  const { PGHOST, PGPORT, PGUSER, PGDATABASE } = env
+  if (!PGUSER || !PGDATABASE || !PGHOST || !/^[\w.-]+$|^[a-f\d:]*:[a-f\d:]+$/i.test(PGHOST) ||
+      !/^\d+$/.test(PGPORT) || Number(PGPORT) < 1 || Number(PGPORT) > 65535) {
+    throw new Error('Set a TCP PGHOST, PGPORT, PGUSER and PGDATABASE in db/kanban/env-dir.')
+  }
+  const host = PGHOST.includes(':') ? '[' + PGHOST + ']' : PGHOST
+  const target = encodeURIComponent(PGUSER) + '@' + host + ':' + PGPORT + '/' + encodeURIComponent(PGDATABASE)
+  return { env, target }
+}
+
+const configure = async (profile, kanban) => {
   const apps = {}
   const ports = {}
   for (const name of ['ui', ...services, 'nats']) {
@@ -65,6 +76,14 @@ const configure = async () => {
   link('harness', 'HARNESS_MCP_URL', 'harness-mcp')
   link('harness-mcp', 'HARNESS_URL', 'harness')
   link('terminal', 'HARNESS_PUBLIC_URL', 'terminal')
+  // The shared service default (also copied by Setup) uses a Unix socket.
+  const api = apps.kanban.env
+  if (!api.DATABASE_URL || api.DATABASE_URL === 'postgres:///kanban?host=/var/run/postgresql') {
+    api.DATABASE_URL = 'postgres://' + kanban.target
+    for (const key of ['PGPASSWORD', 'PGPASSFILE']) {
+      if (kanban.env[key] && !apps.kanban.overrides.has(key)) api[key] = kanban.env[key]
+    }
+  }
   const { env, cwd } = apps.harness
   const database = path.resolve(cwd, expandHome(env.HARNESS_DB_PATH || '../../db/harness/harness.sqlite'))
   if (!existsSync(database)) {
@@ -98,9 +117,9 @@ const requireFreeHost = ({ cwd, env }) => new Promise((resolve, reject) => {
   })
 })
 
-const start = async () => {
+const start = async (profile, kanban) => {
   if (!existsSync(path.join(ui, 'dist/index.html'))) throw new Error('Run node scripts/windows setup first.')
-  const { apps, ports } = await configure()
+  const { apps, ports } = await configure(profile, kanban)
   const children = new Set()
   let stopping = false
   const stop = error => {
@@ -164,9 +183,11 @@ const start = async () => {
 const main = async () => {
   if (process.platform !== 'win32') throw new Error('This launcher requires native Windows Node.js.')
   const command = process.argv[2] || 'start'
-  if (command === 'setup') return setup(root, services, ui)
-  if (command === 'start') return start()
-  throw new Error('Usage: node scripts/windows [setup|start]')
+  if (!['setup', 'start'].includes(command)) throw new Error('Usage: node scripts/windows [setup|start]')
+  const profile = ENV.ENV_USER === 'default' ? 'default' : profileName()
+  const kanban = await kanbanDatabase(profile)
+  if (command === 'setup') return setup(root, services, ui, kanban)
+  return start(profile, kanban)
 }
 
 main().catch(error => {
