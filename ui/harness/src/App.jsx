@@ -34,6 +34,9 @@ import useTranscriptFontSize from './useTranscriptFontSize'
 import useHotkeys from './useHotkeys'
 import useNewChatHotkey from './useNewChatHotkey'
 import useNavigationHotkeys from './useNavigationHotkeys'
+import { DEFAULT_NEW_SESSION_HOTKEYS, HOTKEY_ACTIONS } from './hotkeys'
+import useKeypad from './useKeypad'
+import KeypadSettings from './components/KeypadSettings'
 import Notepad from './components/Notepad/Notepad'
 import Briefing from './components/Briefing/Briefing'
 import CompletionDelivery from './components/CompletionDelivery'
@@ -118,6 +121,7 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
   const [sessionSearchQuery, setSessionSearchQuery] = useState('')
   const [kanbanOpen, setKanbanOpen] = useState(false)
   const [notesOpen, setNotesOpen] = useState(false)
+  const [keypadOpen, setKeypadOpen] = useState(false)
   const [recordingOpen, setRecordingOpen] = useState(false)
   const briefing = useBriefing()
   const [workspaceShortcutRequest, setWorkspaceShortcutRequest] = useState(0)
@@ -339,7 +343,7 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
     setMobilePane(MOBILE_JOBS)
   }, [sidebarTool, view])
 
-  const hotkeyError = useNewChatHotkey({
+  const { error: hotkeyError, createChat } = useNewChatHotkey({
     enabled: hotkeySettings.ready,
     binding: hotkeySettings.hotkeys.newChat,
     workspace,
@@ -347,23 +351,42 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
     onCreated,
   })
 
-  const navigationActions = Object.fromEntries(['editor', 'terminal', 'kanban', 'git', 'analytics']
-    .filter((id) => registry.panels.some((panel) => panel.id === id && (!panel.needsWorkspace || workspace)))
-    .map((id) => [id, () => openPanel(id)]))
+  const navigationActions = {
+    ...Object.fromEntries(registry.panels.filter(panel => !panel.needsWorkspace || workspace)
+      .map(({ id }) => [id, () => openPanel(id)])),
+    notes: () => setNotesOpen(true),
+    workspace: workspaces.length ? () => {
+      if (activePanel?.placement === 'page' && !go(activeWorkspaceId, activeId, { view: null })) return
+      setMobilePane(MOBILE_SESSIONS)
+      setWorkspaceShortcutRequest(request => request + 1)
+    } : undefined,
+  }
 
   useNavigationHotkeys({
     enabled: hotkeySettings.ready,
     hotkeys: hotkeySettings.hotkeys,
-    actions: {
-      ...navigationActions,
-      notes: () => setNotesOpen(true),
-      workspace: workspaces.length ? () => {
-        if (activePanel?.placement === 'page' && !go(activeWorkspaceId, activeId, { view: null })) return
-        setMobilePane(MOBILE_SESSIONS)
-        setWorkspaceShortcutRequest((request) => request + 1)
-      } : undefined,
-    },
+    actions: navigationActions,
   })
+
+  const openKeypad = () => setKeypadOpen(true)
+  const keypad = useKeypad([
+    { id: 'keypad', label: 'Keypad', run: openKeypad },
+    { id: 'newChat', label: 'New chat', run: workspace && (() => createChat()) },
+    ...Object.values(DEFAULT_NEW_SESSION_HOTKEYS).map(providerId => {
+      const provider = providers.find(item => item.id === providerId)
+      return {
+        id: `chat-${providerId}`,
+        label: `New ${providerId[0].toUpperCase() + providerId.slice(1)}`,
+        run: workspace && provider?.implemented && !provider.error && (() => createChat(providerId)),
+      }
+    }),
+    ...HOTKEY_ACTIONS.filter(action => action.scope === 'nonInput')
+      .map(({ id, label }) => ({ id, label, run: navigationActions[id] })),
+    { id: 'briefing', label: 'Briefing', run: briefing.open },
+    { id: 'dictate', label: 'Dictate', run: () => setRecordingOpen(true) },
+    ...registry.panels.filter(panel => !HOTKEY_ACTIONS.some(action => action.id === panel.id))
+      .map(({ id, label }) => ({ id: `panel-${id}`, label, run: navigationActions[id] })),
+  ])
 
   const sidebar = (
     <SessionsSidebar
@@ -417,6 +440,7 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
       settingsError={settingsError}
       toolSettings={toolSettings}
       hotkeySettings={hotkeySettings}
+      onOpenKeypad={openKeypad}
       workspaceShortcutRequest={workspaceShortcutRequest}
       onWorkspaceShortcutOpened={() => setWorkspaceShortcutRequest(0)}
       onOpenNotes={() => setNotesOpen(true)}
@@ -539,6 +563,9 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
           <DesktopLayout sidebar={sidebar} main={mainPane} jobs={jobsNav} jobsCollapsed={!sidebarTool && jobsCollapsed} />
         )}
         {activeTool && createPortal(PANEL_COMPONENTS[activeTool.id](), toolHost)}
+        <PopupDisplay devId="kp9v3az" isOpen={keypadOpen} close={() => setKeypadOpen(false)} lockScroll panelClassName="keypad-panel sidebar__toolbar-popup">
+          <KeypadSettings {...keypad} hotkeys={hotkeySettings.hotkeys} />
+        </PopupDisplay>
         <PopupDisplay devId="yxkyepe" isOpen={notesOpen} close={() => setNotesOpen(false)} panelClassName="notepad-panel sidebar__toolbar-popup">
           <Notepad devId="x72v4pe" />
         </PopupDisplay>

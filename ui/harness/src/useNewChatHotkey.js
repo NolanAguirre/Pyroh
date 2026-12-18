@@ -1,10 +1,29 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import api from './api'
 import { DEFAULT_NEW_SESSION_HOTKEYS, hasInputFocus, hotkeyBlocked, matchesHotkey } from './hotkeys'
 
 const useNewChatHotkey = ({ enabled, binding, workspace, providers, onCreated }) => {
   const busy = useRef(false)
   const [error, setError] = useState('')
+
+  const createChat = useCallback(async (providerId) => {
+    if (!workspace || busy.current) return
+    setError('')
+    const provider = providers.find(item => item.id === providerId)
+    if (providerId && (!provider?.implemented || provider.error)) {
+      setError(provider?.error || `${providerId} is unavailable. Try again when it is ready.`)
+      return
+    }
+    busy.current = true
+    try {
+      const { session } = await api.createSession({ workspaceId: workspace.id, ...(providerId ? { provider: providerId } : {}) })
+      onCreated(session)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      busy.current = false
+    }
+  }, [workspace, providers, onCreated])
 
   useEffect(() => {
     if (!enabled || !binding || !workspace) return
@@ -13,7 +32,7 @@ const useNewChatHotkey = ({ enabled, binding, workspace, providers, onCreated })
     const onKeyUp = (event) => {
       if (event.key === 'Tab') clearTab()
     }
-    const onKeyDown = async (event) => {
+    const onKeyDown = (event) => {
       if (hotkeyBlocked(event)) {
         clearTab()
         return
@@ -28,22 +47,7 @@ const useNewChatHotkey = ({ enabled, binding, workspace, providers, onCreated })
       if (!shortcutProvider && !matchesHotkey(event, binding)) return
       event.preventDefault()
       event.stopPropagation()
-      if (event.repeat || busy.current) return
-      setError('')
-      const provider = providers.find((item) => item.id === shortcutProvider)
-      if (shortcutProvider && (!provider || !provider.implemented || provider.error)) {
-        setError(provider?.error || `${shortcutProvider || 'The default provider'} is unavailable. Try again when it is ready.`)
-        return
-      }
-      busy.current = true
-      try {
-        const { session } = await api.createSession({ workspaceId: workspace.id, ...(shortcutProvider ? { provider: shortcutProvider } : {}) })
-        onCreated(session)
-      } catch (err) {
-        setError(err.message)
-      } finally {
-        busy.current = false
-      }
+      if (!event.repeat) createChat(shortcutProvider)
     }
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('keyup', onKeyUp, true)
@@ -53,9 +57,9 @@ const useNewChatHotkey = ({ enabled, binding, workspace, providers, onCreated })
       window.removeEventListener('keyup', onKeyUp, true)
       window.removeEventListener('blur', clearTab)
     }
-  }, [enabled, binding, workspace, providers, onCreated])
+  }, [enabled, binding, workspace, createChat])
 
-  return error
+  return { error, createChat }
 }
 
 export default useNewChatHotkey

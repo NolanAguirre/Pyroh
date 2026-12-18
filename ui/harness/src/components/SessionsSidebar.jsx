@@ -157,6 +157,7 @@ const SessionsSidebar = ({
   toolSettings,
   settingsError = '',
   hotkeySettings,
+  onOpenKeypad,
   workspaceShortcutRequest,
   onWorkspaceShortcutOpened,
   onOpenNotes,
@@ -325,6 +326,7 @@ const SessionsSidebar = ({
             toolSettings={toolSettings}
           settingsError={settingsError}
           hotkeySettings={hotkeySettings}
+          onOpenKeypad={onOpenKeypad}
           onOpenNotes={onOpenNotes}
           onOpenBriefing={onOpenBriefing}
           onOpenRecording={onOpenRecording}

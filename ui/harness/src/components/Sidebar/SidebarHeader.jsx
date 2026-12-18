@@ -174,6 +174,7 @@ const SidebarHeader = ({
   onWorkspaceCreated,
   onCreated,
   hotkeySettings,
+  onOpenKeypad,
   onOpenNotes,
   onOpenBriefing,
   onOpenRecording,
@@ -256,6 +257,11 @@ const SidebarHeader = ({
           <HotkeySettings devId="wbt9ktk" {...hotkeySettings} />
         </SettingsPanel>
       ),
+    },
+    {
+      id: 'keypad', label: 'Keypad', description: 'Bind Keychron Q0 Max keys and dial to Harness actions',
+      icon: 'M2 1.5h12v13H2zM5 4.5h.5M8 4.5h.5M11 4.5h.5M5 8h.5M8 8h.5M11 8v3.5M5 11.5h3.5',
+      buttonId: 'kp4y5tx', dialog: true, run: onOpenKeypad,
     },
     {
       id: 'remotes', label: 'Remotes', description: 'Other Pyroh instances this one can reach', icon: ICONS.remotes,
