@@ -28,6 +28,7 @@ const pendingQuestion = questions => {
 
 const questionSpeech = question => {
   if (question.secret) return 'Private input requested. Please answer in the session.'
+  if (question.kind !== 'question') return 'Please review the request in the session.'
   const choices = question.options.map((label, index) => `${index + 1}. ${label}`).join('. ')
   return spoken(`${question.text} ${choices}`)
 }
@@ -125,7 +126,7 @@ export const createConversationFeed = () => {
           id, rawId: row.id, workspaceId: row.workspaceId, name: row.name || 'Untitled session',
           status: row.status, updatedAt, completion: row.pushCompletionRunId,
           pending: previous?.pending,
-          since: previous?.since ?? (inspect ? previous?.updatedAt ?? startedAt : null),
+          since: previous?.since ?? (inspect ? Math.max(previous?.updatedAt || 0, startedAt) : null),
         })
       }
       state.latest = index.latest ?? index.sessions[0]?.updatedAt ?? state.latest ?? startedAt

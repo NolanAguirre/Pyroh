@@ -1,0 +1,63 @@
+.conversation-bar.row,
+.conversation-bar__label.row,
+.conversation-bar__error.row {
+  display: flex;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  overflow: visible;
+}
+
+.conversation-bar.row {
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.875rem;
+  padding: 0.375rem 0.875rem;
+  background: var(--bg-elev);
+  border-bottom: 0.0625rem solid var(--border);
+}
+
+.conversation-bar__label {
+  align-items: center;
+  gap: 0.5rem;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.8125rem;
+}
+
+.conversation-bar__status,
+.conversation-bar__label:has([aria-checked="true"]) {
+  color: var(--accent);
+}
+
+.conversation-bar__message {
+  flex: 1 1 12rem;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-dim);
+}
+
+.conversation-bar__warning {
+  color: var(--warning);
+  overflow-wrap: anywhere;
+}
+
+.conversation-bar__error {
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--danger);
+}
+
+@media (max-width: 48rem) {
+  .conversation-bar {
+    padding: 0.5rem 0.75rem;
+  }
+
+  .conversation-bar__message {
+    flex-basis: 100%;
+  }
+}

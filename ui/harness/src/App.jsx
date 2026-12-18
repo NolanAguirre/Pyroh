@@ -37,6 +37,8 @@ import useNavigationHotkeys from './useNavigationHotkeys'
 import Notepad from './components/Notepad/Notepad'
 import Briefing from './components/Briefing/Briefing'
 import CompletionDelivery from './components/CompletionDelivery'
+import ConversationBar from './components/Conversation/ConversationBar'
+import { ConversationContext } from './common/conversationContext'
 import SpeechCommandPage from '../../chat/src/pages/SpeechCommandPage.jsx'
 import useBriefing from './components/Briefing/useBriefing'
 import { getModelSettings, patchModelSettings } from './api/index.js'
@@ -58,6 +60,7 @@ const resetSessionState = (sessionId) => {
 restoreStoredWorkspace()
 
 const App = () => {
+  const [conversation, setConversation] = useState(false)
   const { url, navigate } = useBrowserLocation()
   const catalog = useWorkspaces()
   const { workspaceId, sessionId, term } = selectionFromUrl(url)
@@ -75,12 +78,13 @@ const App = () => {
 
   if (!catalog.routesReady) return null
   return (
-    <>
-      <CompletionDelivery />
+    <ConversationContext.Provider value={conversation}>
+      <ConversationBar activeId={activeId} enabled={conversation} setEnabled={setConversation} />
+      {!conversation && <CompletionDelivery />}
       <WorkspaceContext.Provider key={machine || ''} value={scope}>
         <WorkspaceApp catalog={catalog} url={url} navigate={navigate} activeWorkspaceId={activeWorkspaceId} activeId={activeId} term={activeTerm} />
       </WorkspaceContext.Provider>
-    </>
+    </ConversationContext.Provider>
   )
 }
 

@@ -14,6 +14,7 @@ import usePromptSubmission, { loadPromptSubmission } from './Session/usePromptSu
 import useSessionImages from './Session/useSessionImages'
 import useDictation from './Session/useDictation'
 import useReadAloud from './Session/useReadAloud'
+import { useConversationActive } from '../common/conversationContext'
 import SessionImagePreviews from './Session/SessionImagePreviews'
 import NewChatTarget from './Session/NewChatTarget'
 import useWorkflowTarget from './Session/useWorkflowTarget'
@@ -280,6 +281,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
     ? questions.filter((question) => shownRuns.some((run) => run.id === question.runId))
     : questions
   const readAloud = useReadAloud({ sessionId, events: shownEvents, runs: shownRuns, questions: shownQuestions, speechRef })
+  const conversation = useConversationActive()
   const readingTranscript = readAloud.active && (readAloud.mode === 'latest' || readAloud.mode === 'full'
     || pendingQuestions.some(question => readAloud.isReadingQuestion(question.id)))
   const scrollReady = Boolean(session)
@@ -356,8 +358,8 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
   const composerBusy = busy || Boolean(submission.pending) || submission.requestBusy
 
   useEffect(() => {
-    if (composerBusy) dictation.interrupt()
-  }, [composerBusy, dictation.interrupt])
+    if (composerBusy || conversation) dictation.interrupt()
+  }, [composerBusy, conversation, dictation.interrupt])
 
   const submitMessage = (delivery, prompt = promptRef.current, transcribed = false) => {
     if (composerBusy || promptLocked.current) return
@@ -398,7 +400,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
   const send = () => submitMessage('send')
   const queueMessage = () => submitMessage('queue')
   const dictationLabel = dictation.recording ? 'Stop dictation' : 'Record and save'
-  const dictationDisabled = composerBusy || dictation.pending || dictation.recoverable || !dictation.supported
+  const dictationDisabled = conversation || composerBusy || dictation.pending || dictation.recoverable || !dictation.supported
   useSubmitShortcut(send, { enabled: dictation.recording || dictation.pending })
 
   const act = (fn) => async () => {

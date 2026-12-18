@@ -25,14 +25,15 @@ const empty = async (res) => {
   return null
 }
 
-const send = (method, url, body) =>
+const send = (method, url, body, signal) =>
   fetch(url, {
     method,
+    signal,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body || {}),
   })
 
-const post = (url, body) => send('POST', url, body).then(json)
+const post = (url, body, signal) => send('POST', url, body, signal).then(json)
 
 // Multi-machine: ids from a remote machine carry an `@<machine>` suffix and
 // their requests go through nginx at /m/<machine>/. No machines = local only.
@@ -170,9 +171,9 @@ const patchSession = (sessionId, body) => {
   return send('PATCH', url, body).then(json).then((data) => ({ ...data, session: tagSession(data.session, machine) }))
 }
 
-const sessionPost = (sessionId, suffix, body) => {
+const sessionPost = (sessionId, suffix, body, signal) => {
   const { machine, url } = sessionUrl(sessionId, suffix)
-  return post(url, body).then((data) => data ? {
+  return post(url, body, signal).then((data) => data ? {
     ...data,
     ...(data.session ? { session: tagSession(data.session, machine) } : {}),
     ...(data.run ? { run: { ...data.run, sessionId: tagId(data.run.sessionId, machine) } } : {}),
@@ -535,9 +536,9 @@ const createApi = scope => ({
   setSessionArchived: (id, archived) => patchSession(id, { archived }),
   setSessionName: (id, name) => patchSession(id, { name }),
   setSessionPinned: (id, pinned) => patchSession(id, { pinned }),
-  getSession: (id) => {
+  getSession: (id, { signal } = {}) => {
     const { machine, url } = sessionUrl(id)
-    return fetch(url).then(json).then((data) => ({ ...data, session: tagSession(data.session, machine) }))
+    return fetch(url, { signal }).then(json).then((data) => ({ ...data, session: tagSession(data.session, machine) }))
   },
   plan: (id, prompt) => sessionPost(id, '/plan', { prompt }),
   inputCommand: (id, prompt) => sessionPost(id, '/commands', { prompt }),
@@ -547,13 +548,17 @@ const createApi = scope => ({
     const owner = tagId(image.sessionId || splitId(sessionId).id, machine)
     return sessionUrl(owner, `/images/${encodeURIComponent(image.id)}`).url
   },
-  submitPrompt: (sessionId, request) => {
+  getSubmission: (sessionId, id, { signal } = {}) => {
+    const { machine, url } = sessionUrl(sessionId, `/submissions/${encodeURIComponent(id)}`)
+    return fetch(url, { signal, cache: 'no-store' }).then(json).then(({ submission }) => tagSubmission(submission, machine))
+  },
+  submitPrompt: (sessionId, request, { signal } = {}) => {
     const { machine, url } = sessionUrl(sessionId, '/submissions')
     const body = {
       ...request,
       ...(request.runAfterSessionId ? { runAfterSessionId: splitId(request.runAfterSessionId).id } : {}),
     }
-    return post(url, body).then(({ submission }) => ({ submission: tagSubmission(submission, machine) }))
+    return post(url, body, signal).then(({ submission }) => ({ submission: tagSubmission(submission, machine) }))
   },
   run: (id, { prompt, images, mode, provider, model, codex, grok, claude, runAfterSessionId }) => sessionPost(id, '/run', {
     prompt,
@@ -576,7 +581,7 @@ const createApi = scope => ({
   removeQueuedMessage: (id, messageId) => fetch(sessionUrl(id, `/queue/${encodeURIComponent(messageId)}`).url, {
     method: 'DELETE',
   }).then(empty),
-  answerQuestion: (id, qid, answer) => sessionPost(id, `/questions/${qid}/answer`, { answer }),
+  answerQuestion: (id, qid, answer, { signal } = {}) => sessionPost(id, `/questions/${qid}/answer`, { answer }, signal),
   getLog: (id, { signal } = {}) =>
     fetch(sessionUrl(id, '/log').url, { signal }).then((res) => res.ok ? res.text() : json(res)),
   eventsUrl: (id) => sessionUrl(id, '/events').url,

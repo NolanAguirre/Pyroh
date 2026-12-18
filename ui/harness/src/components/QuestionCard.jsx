@@ -123,7 +123,7 @@ const QuestionCard = ({ devId, question, onAnswer, readAloud }) => {
             size="sm"
             title={readLabel}
             aria-label={readLabel}
-            disabled={busy || (readAloud.active && !reading)}
+            disabled={busy || readAloud.disabled || (readAloud.active && !reading)}
             onClick={reading ? readAloud.stop : readQuestion}
             devId="hr4q7m2"
           >

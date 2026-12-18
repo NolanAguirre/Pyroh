@@ -91,6 +91,8 @@ const playClip = async (session, output, buffer, text) => {
   output.cancel = cancel
   session.audible = true
   session.playedText = text
+  output.onPlayback?.()
+  output.onPlayback = null
   try {
     const done = new Promise((resolve, reject) => {
       if (buffer) {
@@ -282,11 +284,8 @@ export const createConversationAudio = ({ onStart, onText, onError, onState }) =
 
   const start = async () => {
     stop()
-    if (!window.isSecureContext) throw new Error('Hands-free conversation requires HTTPS or localhost.')
     const AudioContext = window.AudioContext || window.webkitAudioContext
-    if (!AudioContext || !navigator.mediaDevices?.getUserMedia) {
-      throw new Error('This browser does not support hands-free microphone access.')
-    }
+    if (!AudioContext) throw new Error('This browser does not support conversation audio.')
 
     const session = { context: new AudioContext(), controller: new AbortController(), echoUntil: 0 }
     active = session
@@ -302,6 +301,14 @@ export const createConversationAudio = ({ onStart, onText, onError, onState }) =
 
     try {
       window.addEventListener('pagehide', stop)
+      if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+        await waitFor(context.resume(), signal, 5000, 'Allow audio for this site and try again.')
+        signal.throwIfAborted()
+        session.ready = true
+        session.playbackOnly = true
+        onState('Playback only')
+        return { playbackOnly: true }
+      }
       // Both operations must begin in the toggle gesture, before the first await.
       const ready = Promise.all([
         microphone(session),
@@ -327,17 +334,18 @@ export const createConversationAudio = ({ onStart, onText, onError, onState }) =
       session.processor.connect(context.destination)
       session.ready = true
       onState('Listening…')
+      return { playbackOnly: false }
     } catch (error) {
       if (active === session) stop()
       throw error
     }
   }
 
-  const speak = async text => {
+  const speak = async (text, onPlayback) => {
     const session = active
     if (!session?.ready || session.busy || session.output) return 'interrupted'
     if (!text?.trim()) return 'ended'
-    const output = { controller: new AbortController() }
+    const output = { controller: new AbortController(), onPlayback }
     session.output = output
     let failed = false
     try {
@@ -348,8 +356,8 @@ export const createConversationAudio = ({ onStart, onText, onError, onState }) =
     }
     if (session.output !== output) return 'interrupted'
     session.output = null
-    onState(failed ? 'Playback failed. Listening…' : 'Listening…')
-    return failed ? 'interrupted' : 'ended'
+    onState(session.playbackOnly ? 'Playback only' : 'Listening…')
+    return failed ? 'failed' : 'ended'
   }
 
   return { start, speak, stop }
