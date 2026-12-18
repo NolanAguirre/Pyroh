@@ -260,9 +260,9 @@ const SessionRow = memo(({
           )}
           <DevScope id="l9d2h6e" state={{ status: session.status, live: isLive }}>
             <div className="session-row__top-right">
-              {!isSubagent && runningSubagentCount !== null && (
+              {!isSubagent && runningSubagentCount > 0 && (
                 <span title={countLabel} aria-label={countLabel}>
-                  <Badge size="small" variant={runningSubagentCount ? 'primary' : 'neutral'}>
+                  <Badge size="small" variant="primary">
                     {runningSubagentCount}
                   </Badge>
                 </span>
