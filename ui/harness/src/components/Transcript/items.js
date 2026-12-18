@@ -8,6 +8,7 @@ export const transcriptItems = (events) => {
   const rows = []
   const byId = new Map()
   for (const source of events) {
+    if (source.type === 'compaction') byId.clear()
     // Provider payloads are persisted as received. Normalize before merging so
     // structured text remains readable and never reaches string-only rendering.
     const event = source.text == null || typeof source.text === 'string'
@@ -110,8 +111,9 @@ export const transcriptMessages = (events, runs, questions, missing = []) => {
     if (event.type === 'compaction') {
       const input = events[index + 1]
       // The opening prompt may exist only in the run snapshot.
-      if (input?.steer && !starts.has(event.runId)) starts.set(event.runId, chat)
+      if ((event.followUp || input?.steer) && !starts.has(event.runId)) starts.set(event.runId, chat)
       chat = { boundary: event, events: [] }
+      if (event.followUp === false) starts.set(event.runId, chat)
       chats.push(chat)
     } else {
       chat.events.push(event)

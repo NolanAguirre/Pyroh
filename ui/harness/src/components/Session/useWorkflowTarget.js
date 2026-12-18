@@ -60,7 +60,8 @@ const useWorkflowTarget = ({ active, session, providers, enabled, isFork }) => {
   const descriptor = current?.data?.settings?.find(item => item.id === settingId)
   const inherited = parentTarget(session)
   const configured = descriptor?.value || descriptor?.default
-  const resolvedDefault = configured?.model === 'inherit' ? inherited : configured
+  const inheritDefault = configured?.model === 'inherit' && !(summarizing && inherited.provider === 'grok')
+  const resolvedDefault = inheritDefault ? inherited : configured?.model === 'inherit' ? descriptor.default : configured
   const choice = selection?.scope === scope ? selection.choice : 'default'
   const selected = selection?.scope === scope ? selection : null
   const restricted = [active?.base, descriptor?.mode].some(mode => ['ask', 'plan'].includes(mode))
@@ -78,7 +79,7 @@ const useWorkflowTarget = ({ active, session, providers, enabled, isFork }) => {
       : !allowed ? `${resolved.provider || 'This provider'} is unavailable for this mode. Choose another target.`
         : provider?.implemented === false || provider?.error ? provider.error || `${resolved.provider} is unavailable.` : ''
   const defaultLabel = resolvedDefault
-    ? `${configured.model === 'inherit' ? 'Inherit parent: ' : ''}${describeTarget(resolvedDefault, providers)}` : ''
+    ? `${inheritDefault ? 'Inherit parent · ' : ''}${describeTarget(resolvedDefault, providers)}` : ''
   const defaultName = summarizing ? 'Default summarizer' : 'Workflow default'
   const notice = current?.loading || !current ? `Loading ${defaultName.toLowerCase()}…`
     : current.error ? `Could not load ${defaultName.toLowerCase()}: ${current.error} The server will still apply the saved setting.`
@@ -97,7 +98,7 @@ const useWorkflowTarget = ({ active, session, providers, enabled, isFork }) => {
     summarizing,
     choice,
     choose,
-    allowInherit: Boolean(descriptor?.allowInherit),
+    allowInherit: Boolean(descriptor?.allowInherit) && !(summarizing && inherited.provider === 'grok'),
     providers: allowedProviders,
     provider: selected?.provider || '',
     model: selected?.model || '',

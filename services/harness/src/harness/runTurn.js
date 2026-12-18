@@ -147,6 +147,9 @@ const runOneTurn = async ({
   }
   if (signal?.aborted) return { result: { status: 'cancelled' }, providerAgentId: session.providerAgentId }
   fresh ||= Boolean(rotate)
+  // Native fork restrictions follow the logical session. The provider's
+  // original fork ID and cache comparison apply only to its first thread.
+  const inheritedConfiguration = session.fork?.kind === 'native' ? session.fork.sourceConfiguration : null
   let nativeFork = session.fork?.kind === 'native' && !session.compaction && !rotate
   if (nativeFork && (fresh || session.fork.state !== 'ready' || !session.providerAgentId || session.providerAgentId === session.fork.sourceProviderAgentId || session.provider !== session.fork.sourceConfiguration?.provider)) {
     throw new Error('Native forks require their saved child provider thread; fresh creation and transcript replay are unavailable')
@@ -156,10 +159,10 @@ const runOneTurn = async ({
   const transferred = session.fork?.kind === 'transfer'
   const first = rotate || compaction.hasSeed() || ((!session.fork || transferred) && (!session.providerAgentId || fresh))
   terse = terse === undefined ? Boolean(entry?.terse) : terse
-  if (instructions === undefined) instructions = nativeFork && session.fork.sourceConfiguration?.settings.mode === mode
-    ? session.fork.sourceConfiguration.instructions ?? entry?.instructions : entry?.instructions
-  if (outputSchema === undefined && nativeFork && session.fork.sourceConfiguration?.settings.mode === mode) {
-    outputSchema = session.fork.sourceConfiguration.outputSchema
+  if (instructions === undefined) instructions = inheritedConfiguration?.settings.mode === mode
+    ? inheritedConfiguration.instructions ?? entry?.instructions : entry?.instructions
+  if (outputSchema === undefined && inheritedConfiguration?.settings.mode === mode) {
+    outputSchema = inheritedConfiguration.outputSchema
   }
   const child = Boolean(session.parentRunId) && session.childKind !== 'workflow' && !session.delegationDetached
   const managed = !promptFree && (primitive || child)
@@ -169,11 +172,11 @@ const runOneTurn = async ({
   const eligible = primitive && (delegationEligible ?? entry?.delegationEligible ?? true)
   const canDelegate = eligible && delegation.canSpawn(delegationSession)
   const canManageChildren = eligible && delegation.canDelegate(delegationSession) && delegation.hasPendingChildren(session.id)
-  const inheritedConfiguration = nativeFork ? session.fork.sourceConfiguration : null
   if (tools === undefined && inheritedConfiguration?.settings.tools !== undefined) tools = inheritedConfiguration.settings.tools
   const settings = { model: model || sessionModel(session) || inheritedConfiguration?.settings.model, cwd: workspaceStore.resolveSessionCwd(session, writeDir), mode, logicalMode, tools,
     ...((promptFree || internalConversation) && session.providerAgentId && !fresh ? { requireExisting: true } : {}),
-    ...(nativeFork ? { requireExisting: true, reasoningEffort: inheritedConfiguration?.settings.reasoningEffort } : {}) }
+    ...(inheritedConfiguration ? { reasoningEffort: inheritedConfiguration.settings.reasoningEffort } : {}),
+    ...(nativeFork ? { requireExisting: true } : {}) }
   // Each daemon owns one session. Set its cwd before loading SDKs so shell
   // initialization and provider subprocesses inherit the workspace directory.
   process.chdir(settings.cwd)

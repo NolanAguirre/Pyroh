@@ -16,7 +16,7 @@ export default definePlugin({
     modelSetting: 'summary',
     interaction: 'continuation',
     label: 'New chat',
-    hint: 'Summarize the conversation and continue in a fresh chat with the same provider and model.',
+    hint: 'Continue in a fresh chat with the same provider and model. This also happens automatically at 90% of the reported context window.',
     base: 'plan',
     steerable: false,
     promptOptional: true,
