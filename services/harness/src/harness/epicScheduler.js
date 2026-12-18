@@ -16,6 +16,11 @@ const sharedCwd = (left, right) => left === right || left.startsWith(`${right}/`
 const board = () => require('./epicBoard')
 const busyStatuses = ['running', 'awaiting_input', 'subagent']
 const waitingForCheckout = 'Waiting for other active sessions in this shared working directory.'
+const workerSessionId = session => {
+  if (session.epicJob) return session.id
+  if (session.childKind !== 'delegation' || session.delegationDetached) return null
+  return session.rootSessionId
+}
 let pumping = null
 let pending = false
 let retry = null
@@ -70,7 +75,9 @@ const prepare = async (sessionId, runId, ready) => {
 const settle = (execution, ticket, job, run, cancelled) => {
   const attempt = job.attempts.at(-1)
   if (attempt.settledAt) return
-  worker.recordRun(attempt, run)
+  attempt.finalRunId = run.id
+  if (run.id === attempt.runId) worker.recordRun(attempt, run)
+  else attempt.launched = true
   attempt.settledAt = Date.now()
   attempt.runStatus = run.status
   let result
@@ -145,7 +152,8 @@ const reconcile = execution => {
       if (observation.run) settle(execution, ticket, job, observation.run, observation.cancelled)
       else {
         const reason = observation.uncertain ? 'Launch outcome is uncertain. Ownership remains reserved. Inspect the linked session and launch receipt.'
-          : observation.waiting ? 'Waiting for a user answer in the ticket session.' : null
+          : observation.waiting ? 'Waiting for a user answer in the ticket session.'
+          : observation.delegating ? 'Waiting for ticket subagents.' : null
         if (job.reason !== reason) {
           job.reason = reason
           save(execution)
@@ -290,7 +298,8 @@ const tick = async (execution, all) => {
         if (item.id === execution.sourceSessionId) return false
         const session = sessions.loadSession(item.id, config.writeDir)
         if (!session || !busyStatuses.includes(session.status)) return false
-        if (session.epicJob && occupied.some(entry => entry.execution.jobs[entry.ticket.id].attempts.at(-1).sessionId === session.id)) return false
+        const owner = workerSessionId(session)
+        if (owner && occupied.some(entry => entry.execution.jobs[entry.ticket.id].attempts.at(-1).sessionId === owner)) return false
         return sharedCwd(canonicalCwd(session.cwd), execution.cwd)
       })
     if (foreign) {
@@ -443,11 +452,13 @@ const recover = async () => {
 }
 
 const wake = async ({ sessionId }) => {
+  const session = sessions.loadSession(sessionId, config.writeDir)
+  const owner = session && workerSessionId(session)
   if (pumping || executions.preparations().some(item => item.state === 'pending' && item.sessionId === sessionId) ||
       executions.list().some(execution => {
         if (execution.state === 'staged') return execution.sourceSessionId === sessionId
         if (execution.state === 'running' && execution.waitingForSessionId === sessionId) return true
-        return Object.values(execution.jobs).some(job => active(job) && job.attempts.at(-1)?.sessionId === sessionId)
+        return Object.values(execution.jobs).some(job => active(job) && job.attempts.at(-1)?.sessionId === (owner || sessionId))
       })) await pump()
 }
 

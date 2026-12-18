@@ -281,7 +281,7 @@ const runDaemon = async ({ sessionId, runId, action, mode }) => {
       images: sourceRun?.images,
       promptProvenance: sourceRun?.promptProvenance,
       outputSchema: sourceRun?.outputSchema,
-      ...(session.epicJob || session.epicBlockerCouncil ? { delegationEligible: false } : {}),
+      ...(session.epicBlockerCouncil ? { delegationEligible: false } : {}),
       ...(['session-summarizer', 'harness-briefing'].includes(session.internalRole) ? {
         tools: [],
         delegationEligible: false,

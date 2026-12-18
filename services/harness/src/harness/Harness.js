@@ -88,6 +88,12 @@ const resolveNewChatTarget = (source, target = {}) => {
   return { ...spawnSessionFields(source, { ...target, provider, model }), mode }
 }
 
+const assertManualTurn = session => {
+  if (require('./delegation').isEpicTicket(session)) {
+    throw Object.assign(new Error('Epic ticket sessions are managed by their durable execution'), { status: 409 })
+  }
+}
+
 const spawnRun = (sessionId, action, { mode, prompt, images, promptProvenance, autoName = false, handoff, plugin, onPrepared, allowQueued = false, delegationDelivery, queuedMessage, forkStart = false, userSentAt, epicLaunchToken }) => {
   const prepared = require('../store/promptAutomations').prepare(sessionId, require('../prompt/provenance').supplied(prompt, promptProvenance), config.writeDir)
   prompt = prepared.prompt.text
@@ -101,7 +107,9 @@ const spawnRun = (sessionId, action, { mode, prompt, images, promptProvenance, a
   try {
     sessionStore.recoverSession(sessionId, config.writeDir)
     const session = sessionStore.loadSession(sessionId, config.writeDir)
-    if (session?.epicJob && epicLaunchToken !== require('./epicWorker').launchToken) {
+    if (require('./delegation').isEpicTicket(session) && (epicLaunchToken !== require('./epicWorker').launchToken ||
+        session.stopRequestedAt || session.status === 'stopped' || plugin || queuedMessage || handoff ||
+        action !== (mode === 'plan' ? 'plan' : 'run'))) {
       throw Object.assign(new Error('Epic ticket sessions can only be launched by their durable execution'), { status: 409 })
     }
     if (session?.fork?.kind === 'native' && (session.fork.state !== 'ready' || !session.providerAgentId)) {
@@ -138,9 +146,7 @@ const spawnRun = (sessionId, action, { mode, prompt, images, promptProvenance, a
 }
 
 const spawnWorkflow = (sessionId, { mode, resume = false, prompt, promptProvenance, images, ...target } = {}) => {
-  if (sessionStore.loadSession(sessionId, config.writeDir)?.epicJob) {
-    throw Object.assign(new Error('Epic ticket sessions cannot become workflow coordinators'), { status: 409 })
-  }
+  assertManualTurn(sessionStore.loadSession(sessionId, config.writeDir))
   if (images?.length) throw Object.assign(new Error('Image attachments are not supported in workflow mode'), { status: 400 })
   const lock = sessionLock.acquire(sessionId, config.writeDir)
   try {
@@ -419,13 +425,14 @@ const resumeInput = (session, mode, prompt, promptProvenance) => {
 
 // Every mode is looked up in the registry, which also enforces deny rules.
 const run = async (sessionId, input = {}) => {
+  const source = sessionStore.loadSession(sessionId, config.writeDir)
+  if (!source) throw Object.assign(new Error(`session not found: ${sessionId}`), { status: 404 })
+  assertManualTurn(source)
   const options = normalizeRunOptions(input)
   const incoming = require('../store/promptAutomations').prepare(sessionId, require('../prompt/provenance').supplied(options.prompt, options.promptProvenance), config.writeDir)
   if (options.prompt != null) options.prompt = incoming.prompt.text
   if (options.promptProvenance || incoming.stripped) options.promptProvenance = incoming.prompt
   const { prompt, runAfterSessionId, promptProvenance } = options
-  const source = sessionStore.loadSession(sessionId, config.writeDir)
-  if (!source) throw Object.assign(new Error(`session not found: ${sessionId}`), { status: 404 })
   const images = imageStore.normalizeImages(sessionId, options.images, config.writeDir)
   options.images = images
   if (source.status === 'queued') throw Object.assign(new Error('session is queued'), { status: 409 })
@@ -478,6 +485,7 @@ const undeliveredRun = (sessionId, session) => {
 
 const resume = (sessionId, { prompt, mode: requested, promptProvenance, images } = {}) => {
   const session = sessionStore.loadSession(sessionId, config.writeDir)
+  assertManualTurn(session)
   if (session?.status === 'queued') {
     throw Object.assign(new Error('queued session cannot be resumed'), { status: 409 })
   }
@@ -551,6 +559,7 @@ const answer = (sessionId, qid, value) =>
 const steer = (sessionId, text, options = {}) => {
   const session = sessionStore.loadSession(sessionId, config.writeDir)
   if (!session) throw Object.assign(new Error(`session not found: ${sessionId}`), { status: 404 })
+  assertManualTurn(session)
   if (session.status === 'queued') throw Object.assign(new Error('session is queued'), { status: 409 })
   if (registry.findMode(registry.sessionWorkspace(session), session.mode)?.steerable === false) {
     throw Object.assign(new Error(`${session.mode} sessions cannot be steered`), { status: 409 })
@@ -636,9 +645,15 @@ module.exports = {
   stop,
   answer,
   steer,
-  queue: (sessionId, options) => require('./queuedMessages').enqueue(sessionId, options),
+  queue: (sessionId, options) => {
+    assertManualTurn(sessionStore.loadSession(sessionId, config.writeDir))
+    return require('./queuedMessages').enqueue(sessionId, options)
+  },
   cancelQueuedMessage: (sessionId, messageId) => require('./queuedMessages').cancel(sessionId, messageId),
-  sendQueuedMessage: (sessionId, messageId) => require('./queuedMessages').send(sessionId, messageId),
+  sendQueuedMessage: (sessionId, messageId) => {
+    assertManualTurn(sessionStore.loadSession(sessionId, config.writeDir))
+    return require('./queuedMessages').send(sessionId, messageId)
+  },
   status,
   list,
   recoverDeadDaemon,

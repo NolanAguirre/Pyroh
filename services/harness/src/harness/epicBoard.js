@@ -311,7 +311,7 @@ const project = async execution => {
     if (attempt?.settledAt && attempt.executionId === execution.id) {
       await commentOnce(execution, ticket.id, `result:${attempt.number}`, job.state === 'completed' ? 'EPIC DONE' : 'EPIC BLOCKED', {
         ticketId: ticket.id, attempt: attempt.number, state: job.state, reason: job.reason,
-        sessionId: attempt.sessionId, runId: attempt.runId, transcriptLink: link, statusUrl, handoff: attempt.handoff,
+        sessionId: attempt.sessionId, runId: attempt.finalRunId || attempt.runId, transcriptLink: link, statusUrl, handoff: attempt.handoff,
       })
     }
     if (['blocked', 'failed', 'paused'].includes(job.state)) await commentOnce(execution, ticket.id, `blocked:${digest(job.reason || '')}`, 'EPIC BLOCKED', {

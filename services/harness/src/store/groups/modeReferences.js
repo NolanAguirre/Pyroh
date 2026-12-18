@@ -31,7 +31,7 @@ const writer = (locked, run, type, writeDir, sessionId, gap) => {
     if (id && !sessionId) add({ type: 'session', id }, { kind: 'navigation', role: 'source' })
   }
   const histories = new Map()
-  const session = (id, runId, fields) => {
+  const session = (id, runId, fields, rootLaunched = false) => {
     if (gap && !matches(id, SESSION)) {
       gap('missing_session_id', fields)
       return
@@ -45,13 +45,15 @@ const writer = (locked, run, type, writeDir, sessionId, gap) => {
     if (!runId) return add(target, { ...fields, kind: 'reservation' })
     if (!histories.has(id)) histories.set(id, sessionTurns(run.workspaceId, id, writeDir))
     const turns = histories.get(id)
-    const chain = fields.role === 'worker' ? turns.filter(turn => turn.id === runId) : turnChain(turns, runId)
+    const chain = turnChain(turns, runId)
     if (!chain.length) {
+      // A saved worker launch still identifies the original turn if its history is gone.
+      if (rootLaunched) return add(target, { ...fields, kind: 'contribution', runId })
       gap?.('missing_turn', { ...fields, sessionId: id, runId })
       return add(target, { ...fields, kind: 'reservation', runId })
     }
     for (const turn of chain) {
-      const launched = started(turn) || (type === 'epic' && turn.receiptRecovered)
+      const launched = (turn.id === runId && rootLaunched) || started(turn) || (type === 'epic' && turn.receiptRecovered)
       if (!launched) gap?.('unconfirmed_start', { ...fields, sessionId: id, runId: turn.id })
       add(target, {
         ...fields, kind: launched ? 'contribution' : 'reservation', runId: turn.id,
@@ -188,13 +190,10 @@ const epicReferences = (locked, execution, writeDir, { previous, sessionId, gap,
         continue
       }
       if (!full && attempt.settledAt && previous.jobs[ticketId]?.attempts.some(item =>
-        item.settledAt && item.sessionId === attempt.sessionId && item.runId === attempt.runId)) continue
+        item.settledAt && item.sessionId === attempt.sessionId && item.runId === attempt.runId &&
+        item.finalRunId === attempt.finalRunId)) continue
       fields.executionId = execution.id
-      if (hasRun && attempt.launched) {
-        refs.add({ type: 'session', id: attempt.sessionId }, { ...fields, kind: 'contribution', runId: attempt.runId })
-      } else {
-        refs.session(attempt.sessionId, hasRun ? attempt.runId : null, fields)
-      }
+      refs.session(attempt.sessionId, hasRun ? attempt.runId : null, fields, attempt.launched)
     }
   }
 }

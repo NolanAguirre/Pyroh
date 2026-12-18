@@ -35,7 +35,7 @@ const ticketSource = async (item, history, columns, startedAt) => {
       /Unfinished dependencies:|Recover completion handoffs before continuing:/.test(blocked.body))) return
   return {
     id: item.id, title: item.title, description: item.description,
-    source: attempt?.runId || prior?.id || blocked.id,
+    source: attempt?.finalRunId || attempt?.runId || prior?.id || blocked.id,
     reason: reason || blocked.body, attempt: attempt?.number || legacy.attempts,
     handoff: attempt?.handoff || legacy.partial, constraints: planned?.constraints,
     ownership: planned?.ownedPaths, exclusions: planned?.excludedPaths,

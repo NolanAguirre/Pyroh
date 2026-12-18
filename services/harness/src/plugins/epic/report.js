@@ -4,7 +4,7 @@ const contribution = ref => ref.kind === 'contribution'
 
 // Keep the issued branch intact so Harness can union exact turns across
 // attempts and nested reports, including repeated Council inclusions.
-const withUsage = async (ctx, section, links, rootRunId) => {
+const withUsage = async (ctx, section, links, outcomeRunId) => {
   section.sources = sourceKeys(links)
   const pairs = links.filter(contribution).map(ref => ({
     sessionId: ref.target.id, runId: ref.runId, role: ref.role,
@@ -12,8 +12,8 @@ const withUsage = async (ctx, section, links, rootRunId) => {
   if (pairs.length) {
     try {
       section.usage = await ctx.usage.expand(pairs)
-      const first = section.usage.turns.find(turn => turn.sessionId === pairs[0].sessionId && turn.runId === (rootRunId || pairs[0].runId))
-      section.outcome ||= first?.status || 'unknown'
+      const outcomeTurn = section.usage.turns.find(turn => turn.sessionId === pairs[0].sessionId && turn.runId === (outcomeRunId || pairs[0].runId))
+      section.outcome ||= outcomeTurn?.status || 'unknown'
     } catch {
       section.warnings.push({ code: 'usage_unavailable', message: 'Turn usage is unavailable.' })
     }
@@ -64,7 +64,7 @@ const workerAttempt = (ctx, job, number, attempt, refs) => {
 
   const links = refs.filter(ref => ref.kind !== 'prior' &&
     (!attempt?.sessionId || ref.target.id === attempt.sessionId) &&
-    (!attempt?.runId || !ref.runId || ref.runId === attempt.runId))
+    (!attempt?.runId || !ref.runId || ref.runId === attempt.runId || ref.continuationOf === attempt.runId))
   if (links.length !== refs.length) warnings.push({ code: 'unmatched_worker_reference' })
   if (!links.some(contribution)) {
     if (!attempt?.runId && !attempt?.launched && (job.stoppedBeforeLaunch || job.reason === 'Cancelled before launch')) {
@@ -81,7 +81,10 @@ const workerAttempt = (ctx, job, number, attempt, refs) => {
   } else if (attempt.settledAt && !attempt.handoff?.outcome && attempt.runStatus === 'completed') {
     section.outcome = job.state === 'paused' ? 'cancelled' : 'no accepted handoff'
   }
-  return withUsage(ctx, section, links)
+  if (attempt?.finalRunId && !links.some(ref => contribution(ref) && ref.runId === attempt.finalRunId)) {
+    warnings.push({ code: 'missing_final_worker_turn', message: 'The final worker turn has no confirmed link to this attempt.' })
+  }
+  return withUsage(ctx, section, links, attempt?.finalRunId || attempt?.runId)
 }
 
 const ticketSection = async (ctx, ticket, refs, reviews) => {

@@ -85,7 +85,8 @@ const availableOperations = context => {
       : name !== 'spawn' || delegation.canSpawn(session))
   const operations = context.toolScope === 'kanban' ? kanbanNames.filter(name => agentScope.available(name))
     : [...delegationNames, ...Object.keys(notesHandlers), ...kanbanNames,
-    ...(registryOperations.available(context) ? Object.keys(registryHandlers) : [])]
+    ...(registryOperations.available(context) ? Object.keys(registryHandlers)
+      .filter(name => name !== 'mcp_include' || !delegation.isEpicTicket(session)) : [])]
   return isReadOnly(context) ? operations.filter(name => internalReadOnly.toolNames.has(name)) : operations
 }
 

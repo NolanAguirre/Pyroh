@@ -221,8 +221,13 @@ const recoverParent = (sessionId, { withLock, statesFor, describe, retryableDeli
     ], { messageType: 'agent' })
     const prompt = promptProvenance.text
     try {
+      // Only the delivery queue can resume a ticket. createRun validates this
+      // batch against pending results before committing the receipt.
+      const ticket = require('./delegation').isEpicTicket(parent)
       require('./Harness').spawnRun(sessionId, mode === 'plan' ? 'plan' : 'run', {
-        mode, prompt, promptProvenance, plugin: source?.plugin,
+        mode, prompt, plugin: source?.plugin,
+        promptProvenance: ticket ? { ...promptProvenance, triggerText: '', promptAutomationsParsed: true } : promptProvenance,
+        ...(ticket ? { epicLaunchToken: require('./epicWorker').launchToken } : {}),
         delegationDelivery: { batchId, spawnBatchId: pending[0].spawnBatchId, returnMode, resultIds },
         onPrepared: source?.outputSchema
           ? (run) => store.updateRun(sessionId, run.id, { outputSchema: source.outputSchema }, config.writeDir)

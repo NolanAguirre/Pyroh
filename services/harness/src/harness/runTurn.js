@@ -201,7 +201,12 @@ const runOneTurn = async ({
   // but remove once-only inserts that the conversation already received.
   const automation = require('../store/promptAutomations').prepare(session.id,
     provenance.supplied(prompt, { ...promptProvenance, messageType }), writeDir)
-  const sourcePrompt = automation.prompt
+  // Only the assignment is Execute input. Preserve the board snapshot and
+  // handoff format verbatim, outside trigger matching and plugin rewrites.
+  const ticketContext = session.epicJob && automation.prompt.sections.find(part => part.epicTicket)
+  const sourcePrompt = ticketContext
+    ? provenance.assemble(automation.prompt.sections.filter(part => part !== ticketContext), automation.prompt)
+    : automation.prompt
   require('../store/promptAutomations').replayStart(sourcePrompt.promptAutomationId, session.id, runId, writeDir)
   if ((automation.stripped || sourcePrompt.promptAutomationId) && !sourcePrompt.text.trim() && !images?.length) {
     return { result: { status: 'completed', result: '', durationMs: 0 }, providerAgentId: session.providerAgentId }
@@ -501,6 +506,7 @@ const runOneTurn = async ({
       if (runId) assembled.userItemId = `user:${runId}`
       assembled = isolatedPrompt ? assembled : await prependNotesWithProvenance(fired, { ...session, ...promptContext() }, assembled,
         { context: { ...promptContext(), provider: session.provider, first, terse, textOnly, triggerText, signal } })
+      if (ticketContext) assembled = provenance.assemble([...assembled.sections, ticketContext], assembled)
       if (epicReview?.candidates.length) assembled = provenance.prependAfterPrefix([
         provenance.section('context', 'Prior epic blockers',
           `Reconcile these prior blocker candidates before planning. Use epic_blocker for each still-open decision: ${epicReview.candidates.join(', ')}`),
