@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { Button, useAudioDictation as useLiveDictation } from 'component-library'
-import openLocalRecorder from './openLocalRecorder'
+import openLocalRecorder, { recorderAvailable } from './openLocalRecorder'
 import { base } from './serviceRoutes'
 
 const idle = { recording: false, pending: false, recoverable: false, status: '', error: '', downloads: [] }
@@ -10,7 +10,11 @@ const loopback = http && /^(?:localhost|.+\.localhost|127(?:\.\d+){3}|\[::1\])$/
 const insecureHttp = http && !window.isSecureContext
 const recorderConfig = (insecureHttp || loopback) && fetch(`${base}/api/voice/config`, {
   cache: 'no-store', signal: AbortSignal.timeout?.(5000),
-}).then(response => response.json()).catch(() => ({}))
+}).then(async response => {
+  if (!response.ok) return { available: false }
+  const config = await response.json()
+  return { ...config, available: !insecureHttp || await recorderAvailable(config) }
+}).catch(() => ({ available: false }))
 
 const usePopupDictation = ({ scopeKey, contextKey, enabled = true, transcribeAudio, rewriteTranscript, onFinal }) => {
   const [state, setState] = useState(idle)
@@ -121,15 +125,45 @@ const usePopupDictation = ({ scopeKey, contextKey, enabled = true, transcribeAud
   }
 
   const toggle = () => {
-    if (!enabled || !config || stop()) return
+    if (!enabled || !config?.available || stop()) return
     record()
   }
 
   return {
-    ...state, supported: Boolean(config), localRecorder: config?.localRecorder === true,
+    ...state, supported: Boolean(config?.available), localRecorder: config?.localRecorder === true,
+    unavailable: config?.available === false,
     requiresGesture: true, toggle, discard, interrupt: discard,
     finishForSubmit: stop,
     retry: () => { if (state.recoverable && active.current) void transcribe(active.current) },
+  }
+}
+
+const useHttpDictation = options => {
+  const popup = usePopupDictation(options)
+  const device = useLiveDictation(options)
+  const [useDevice, setUseDevice] = useState(false)
+
+  if (popup.unavailable || useDevice) {
+    return {
+      ...device,
+      requiresGesture: true,
+      status: device.status || (!device.error && device.fileCapture
+        ? 'Live microphone unavailable. Record with your device or choose an audio file.'
+        : ''),
+    }
+  }
+  if (!popup.error || popup.recoverable) return popup
+
+  const chooseAudio = () => {
+    popup.discard()
+    setUseDevice(true)
+    device.toggle()
+  }
+  return {
+    ...popup,
+    capture: <Button type="button" variant="secondary" size="sm" onClick={chooseAudio}>
+      Record or choose audio on this device
+    </Button>,
   }
 }
 
@@ -175,6 +209,6 @@ const useLiveWithRecorder = options => {
   }
 }
 
-const useAudioDictation = insecureHttp ? usePopupDictation : loopback ? useLiveWithRecorder : useMicrophone
+const useAudioDictation = insecureHttp ? useHttpDictation : loopback ? useLiveWithRecorder : useMicrophone
 
 export default useAudioDictation
