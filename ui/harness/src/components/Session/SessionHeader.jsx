@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { Badge, Button, DevScope, FolderIcon } from 'component-library'
 import { Icon, ICONS } from './icons'
 import ChatAction from '../../common/ChatAction'
@@ -17,41 +18,34 @@ const STATUS_VARIANT = {
 
 const SessionHeader = ({ devId, session, status, isBusy, disconnected, busy, sideOpen, onPause, onResume, onStop, onToggleSide }) => {
   const queued = status === 'queued'
+  const [detailClicks, setDetailClicks] = useState(0)
+
+  useEffect(() => {
+    if (!detailClicks) return
+    const timer = setTimeout(() => setDetailClicks(0), 5000)
+    return () => clearTimeout(timer)
+  }, [detailClicks])
+
   return (
   <DevScope id={devId} state={{ sessionId: session.id, status }}>
   <header className="session-view__header">
-    <div className="session-view__title">
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      addClassName="session-view__title"
+      title="Show effort and paths for 5 seconds"
+      aria-expanded={detailClicks > 0}
+      onClick={() => setDetailClicks(count => count + 1)}
+    >
       <Badge size="small" variant={STATUS_VARIANT[status] || 'neutral'}>{status}</Badge>
-      <div className="session-view__headings">
-        <div className="session-view__title-row">
-          <span className="session-view__provider">
-            {session.name ? `${session.name} · ` : ''}
-            {session.provider}
-            {session.model ? ` (${session.model})` : ''}
-          </span>
-          {session.codex?.reasoningEffort && (
-            <Badge size="small" variant="neutral">{session.codex.reasoningEffort}</Badge>
-          )}
-          {session.grok?.reasoningEffort && (
-            <Badge size="small" variant="neutral">{session.grok.reasoningEffort}</Badge>
-          )}
-          {session.claude?.reasoningEffort && (
-            <Badge size="small" variant="neutral">{session.claude.reasoningEffort}</Badge>
-          )}
-        </div>
-        <div className="session-view__paths">
-          <span className="session-view__cwd" title={session.cwd}>
-            <FolderIcon size={12} className="session-view__folder-icon" />
-            {session.cwd}
-          </span>
-          {session.logPath && (
-            <span className="session-view__path-sub" title={session.logPath}>
-              log: {session.logPath}
-            </span>
-          )}
-        </div>
-      </div>
-    </div>
+      <span className="session-view__provider">
+        {session.name ? `${session.name} · ` : ''}
+        {session.provider}
+        {session.model ? ` (${session.model})` : ''}
+      </span>
+      <Icon d={ICONS.chevronDown} />
+    </Button>
     <div className="session-view__controls">
       <Button
         variant="secondary"
@@ -97,6 +91,19 @@ const SessionHeader = ({ devId, session, status, isBusy, disconnected, busy, sid
         <ChatAction icon={<Icon d={ICONS.panel} />} />
       </Button>
     </div>
+    {detailClicks > 0 && (
+      <div className="session-view__details">
+        {['codex', 'grok', 'claude'].map(provider => {
+          const effort = session[provider]?.reasoningEffort
+          return effort && <Badge key={provider} size="small" variant="neutral">{effort}</Badge>
+        })}
+        <span className="session-view__cwd">
+          <FolderIcon size={12} className="session-view__folder-icon" />
+          {session.cwd}
+        </span>
+        {session.logPath && <span className="session-view__path-sub">log: {session.logPath}</span>}
+      </div>
+    )}
   </header>
   </DevScope>
   )

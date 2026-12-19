@@ -49,58 +49,64 @@
 }
 
 .session-view__header {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  padding: 10px 18px;
+  gap: 0.25rem 0.5rem;
+  padding: 0.25rem 0.75rem;
   border-bottom: 1px solid var(--border);
   background: var(--bg-elev);
 }
 
-.session-view__title {
+.button.session-view__title {
+  justify-content: flex-start;
+  min-width: 0;
+  min-height: 1.75rem;
+  padding: 0;
+  color: inherit;
+}
+
+.session-view__title .button__label {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 0.5rem;
   min-width: 0;
 }
 
-.session-view__headings {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
+.session-view__title .button__label > svg {
+  flex-shrink: 0;
+  color: var(--text-dim);
 }
 
-.session-view__title-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+.session-view__title[aria-expanded="true"] .button__label > svg {
+  transform: rotate(180deg);
 }
 
 .session-view__provider {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-weight: 600;
-  font-size: 14px;
+  font-size: 0.8125rem;
 }
 
-.session-view__paths {
+.session-view__details {
+  grid-column: 1 / -1;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 0.25rem 0.75rem;
   min-width: 0;
-  font-size: 11px;
+  font-size: 0.75rem;
+  font-family: monospace;
+  overflow-wrap: anywhere;
   color: var(--text-dim);
 }
 
 .session-view__cwd {
   display: flex;
   align-items: center;
-  gap: 5px;
-  font-family: monospace;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  gap: 0.3125rem;
 }
 
 .session-view__folder-icon {
@@ -109,11 +115,7 @@
 }
 
 .session-view__path-sub {
-  font-family: monospace;
   opacity: 0.8;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .session-view__controls {

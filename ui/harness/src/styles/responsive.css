@@ -42,31 +42,7 @@
   }
 
   .session-view__header {
-    align-items: center;
-    gap: 0.5rem;
-    padding: 0.375rem 0.625rem;
-  }
-
-  .session-view__title {
-    flex: 1;
-    gap: 0.5rem;
-  }
-
-  .session-view__title-row {
-    flex-wrap: nowrap;
-    min-width: 0;
-  }
-
-  .session-view__provider {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: 0.8125rem;
-  }
-
-  .session-view__paths {
-    display: none;
+    padding-inline: 0.625rem;
   }
 
   .session-view__controls {
