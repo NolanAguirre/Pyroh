@@ -254,9 +254,10 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
   const spawnBlocked = picksSpawnTarget && (workflowTarget.enabled ? Boolean(workflowTarget.error)
     : Boolean(spawnEntry) && (spawnEntry.implemented === false || spawnEntry.error))
   const runAfterBlocked = showRunAfter && runAfterOn && !dependencyId
-  const getComposerState = (value) => {
+  const getComposerState = (value, recording = false) => {
     const inputCommand = parseInputCommand(value)
     const hasContent = Boolean(value.trim()) || hasImages
+    const hasSendContent = hasContent || recording
     const imageModeError = hasImages && (inputCommand
       ? 'Commands cannot include images. Remove the images or change the prompt.'
       : isDecompose || active?.kind === 'workflow' || session?.workflowPlugin || session?.childKind === 'workflow'
@@ -265,11 +266,11 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
     const imagesBlocked = attachments.blocked || Boolean(imageModeError)
     const queueDisabled = imagesBlocked || Boolean(inputCommand) || !canQueue || queued || !hasContent
     const sendDisabled = imagesBlocked || (!inputCommand && (queued || runAfterBlocked || nativeForkUnavailable || ((isFork || isTransfer) && !submitted) || (steering
-      ? !hasContent
-      : (blocksWhileBusy && isBusy) || (promptRequired && !hasContent) || spawnBlocked)))
+      ? !hasSendContent
+      : (blocksWhileBusy && isBusy) || (promptRequired && !hasSendContent) || spawnBlocked)))
     return { inputCommand, imageModeError, queueDisabled, sendDisabled }
   }
-  const { inputCommand, imageModeError, queueDisabled, sendDisabled } = getComposerState(prompt)
+  const { inputCommand, imageModeError, queueDisabled, sendDisabled } = getComposerState(prompt, dictation.recording)
   const commandEntry = INPUT_COMMANDS.find((item) => item.type === inputCommand?.type)
 
   useEffect(() => {
