@@ -113,13 +113,26 @@ const rewritePrompt = async (text, context = {}) => {
   return (await rewritePromptWithProvenance(provenance.supplied(text), context)).text
 }
 
+const userText = sections => sections.filter(part => ['user', 'rewritten'].includes(part.kind)).map(part => part.text).join('')
+
+const trimPrompt = prompt => {
+  const text = prompt.text.trim()
+  if (text === prompt.text) return prompt
+  const start = prompt.text.length - prompt.text.trimStart().length
+  const parts = provenance.slice(prompt, start, start + text.length)
+  const trimmed = provenance.assemble(parts, prompt)
+  const rewritten = userText(parts)
+  if (rewritten !== userText(prompt.sections)) trimmed.rewrittenText = rewritten
+  return trimmed
+}
+
 // Use the same full-string matches and replacements as rewritePrompt. Section
 // boundaries describe sources; they must never change regex matching behavior.
 const evaluatePrompt = async (prompt, context = {}) => {
   context = { messageType: prompt.messageType, triggerText: prompt.triggerText ?? prompt.originalText ?? prompt.text, ...context }
   const stripped = prompt.promptAutomationsParsed ? { prompt, matches: [] } : require('./automations').stripPrompt(prompt, context)
   let out = stripped.prompt
-  if (!out.text.trim()) return { prompt: out, triggered: [], highlights: [] }
+  if (!out.text.trim()) return { prompt: trimPrompt(out), triggered: [], highlights: [] }
   const overlay = overlays.resolve(context)
   let triggered = evaluateConditions(out.text, context)
   for (const { trigger: { id, patterns }, rewrite } of applicableRules(triggered)) {
@@ -177,9 +190,10 @@ const evaluatePrompt = async (prompt, context = {}) => {
     out = await require('../harness/speechRewrite').rewriteSpeech(out, { signal: context.signal })
   }
   if (out.sections.some(part => part.kind === 'rewritten')) {
-    out.rewrittenText = out.sections.filter(part => ['user', 'rewritten'].includes(part.kind)).map(part => part.text).join('')
+    out.rewrittenText = userText(out.sections)
   }
-  return { prompt: prependFirstMessage(out, context, triggered), triggered, highlights: highlightsFor(triggered) }
+  // Keep draft highlight offsets relative to the input and trim before adding instructions.
+  return { prompt: prependFirstMessage(trimPrompt(out), context, triggered), triggered, highlights: highlightsFor(triggered) }
 }
 
 const rewritePromptWithProvenance = async (prompt, context = {}) => (await evaluatePrompt(prompt, context)).prompt

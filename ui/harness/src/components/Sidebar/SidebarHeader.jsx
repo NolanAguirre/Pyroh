@@ -125,7 +125,9 @@ const MoreMenu = ({ popup, items, layoutSettings, workspace }) => {
   const [query, setQuery] = useState('')
   const [tab, setTab] = useState(0)
   const needle = query.trim().toLowerCase()
-  const visible = items.filter(({ label, description }) => `${label} ${description || ''}`.toLowerCase().includes(needle))
+  const visible = items
+    .filter(({ label, description }) => `${label} ${description || ''}`.toLowerCase().includes(needle))
+    .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' }))
   const hasDictionary = items.some(item => item.id === 'dictionary')
 
   return (
