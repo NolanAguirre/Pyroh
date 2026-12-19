@@ -79,7 +79,7 @@ const createModeRuns = ({ type, writeDir, runDir, validId, prepare, reconcile, l
     },
     location,
   }
-  return { forWorkspace, read, write, runFile, listIds, watch, legacy }
+  return { forWorkspace, locateRun: find, read, write, runFile, listIds, watch, legacy }
 }
 
 module.exports = { createModeRuns }

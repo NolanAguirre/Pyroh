@@ -5,6 +5,8 @@ const { TRIGGERS, NEGATIVE_TRIGGERS, decodeRunReference } = require('./triggers'
 const { evaluateConditions, highlightsFor } = require('./conditions')
 const prompts = require('../prompts')
 const paths = require('../store/paths')
+const { chatTranscript } = require('./chatTranscript')
+const { visionTranscripts } = require('./visionTranscripts')
 const provenance = require('./provenance')
 const overlays = require('../prompts/overlays')
 const { errorMessage } = require('../store/formatError')
@@ -66,16 +68,29 @@ const sessionIdPaths = ([match], context) => {
 const runIdPaths = ([match], context) => {
   const run = decodeRunReference(match)
   if (!run) return match
-  const store = run.kind === 'vision' ? require('../store/visionModeStore') : require('../store/councilStore')
   let file
+  let transcripts = ''
   try {
-    const records = context.workspaceId ? store.forWorkspace(context.workspaceId) : store
-    file = path.resolve(records.runFile(run.id))
-    if (!fs.statSync(file).isFile()) return match
+    if (run.kind === 'vision') {
+      const record = require('../store/visionModeStore').locateRun(run.id)
+      if (!record.state) return match
+      file = path.resolve(record.file)
+      transcripts = visionTranscripts(record.state).map(dir => ` ${dir}`).join('')
+    } else {
+      const store = require('../store/councilStore')
+      const records = context.workspaceId ? store.forWorkspace(context.workspaceId) : store
+      file = path.resolve(records.runFile(run.id))
+      if (!fs.statSync(file).isFile()) return match
+    }
   } catch {
     return match
   }
-  return prompts.render('runIdPaths', { match, path: file }, context.provider, context)
+  return prompts.render('runIdPaths', { match, path: file, transcripts }, context.provider, context)
+}
+
+const chatIdPaths = async ([match], context) => {
+  const file = await chatTranscript(match, context.preview)
+  return file ? prompts.render('chatIdPaths', { match, path: file }, context.provider, context) : match
 }
 
 const trigger = (id) => TRIGGERS.find((item) => item.id === id)
@@ -87,6 +102,7 @@ const rules = [
   { name: 'devId', trigger: trigger('devIdPaths'), rewrite: devIdPaths },
   { name: 'sessionId', trigger: trigger('sessionIdPaths'), rewrite: sessionIdPaths },
   { name: 'runId', trigger: trigger('runIdPaths'), rewrite: runIdPaths },
+  { name: 'chatId', trigger: trigger('chatIdPaths'), rewrite: chatIdPaths },
 ]
 const applicableRules = triggered => rules.filter(rule => triggered.some(entry =>
   entry.id === rule.trigger.id && entry.effect === 'applied'))
@@ -113,7 +129,13 @@ const evaluatePrompt = async (prompt, context = {}) => {
       .sort((a, b) => a.index - b.index || b[0].length - a[0].length)
     const matches = []
     for (const match of candidates) if (!matches.length || match.index >= matches.at(-1).index + matches.at(-1)[0].length) matches.push(match)
-    const replacements = await Promise.all(matches.map(match => rewrite(match, context)))
+    // A repeated reference should resolve to the same snapshot at every offset.
+    const resolved = new Map()
+    const replacements = await Promise.all(matches.map(match => {
+      const key = JSON.stringify([...match])
+      if (!resolved.has(key)) resolved.set(key, rewrite(match, context))
+      return resolved.get(key)
+    }))
     if (!matches.some((match, index) => replacements[index] !== match[0])) {
       triggered = triggered.filter(entry => entry.id !== id)
       continue

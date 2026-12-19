@@ -75,7 +75,7 @@ const evaluatePromptRoute = async (req, res) => {
       triggerText: body.prompt,
     }
     // Evaluate rewrites without starting agents, allocating ids, or attaching tools.
-    const result = await evaluatePrompt(stripped.prompt, context)
+    const result = await evaluatePrompt(stripped.prompt, { ...context, preview: true })
     const fired = actionsFromConditions(result.triggered)
     const preview = await prependNotesWithProvenance(fired, { ...session, ...context }, result.prompt, { preview: true, context })
     // Feedback shows changes from the default; prompt assembly still uses every applied condition.

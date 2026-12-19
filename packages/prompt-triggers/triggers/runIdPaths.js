@@ -17,7 +17,7 @@ export const decodeRunReference = value => {
 export const runIdPaths = {
   id: 'runIdPaths',
   label: 'Vision and council run paths',
-  description: 'Appends the run file path to each known Vision mode or council ID.',
+  description: 'Appends the run file path and includes transcript directories for Vision runs.',
   scope: 'message',
   patterns: [new RegExp(runReferencePattern.source + String.raw`(?!\s+/\S)`, 'gu')],
 }
