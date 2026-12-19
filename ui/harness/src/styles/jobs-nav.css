@@ -37,6 +37,7 @@
 }
 
 .jobs-nav__collapsed-text {
+  display: inline-block;
   writing-mode: vertical-rl;
   transform: rotate(180deg);
   font-size: 11px;
