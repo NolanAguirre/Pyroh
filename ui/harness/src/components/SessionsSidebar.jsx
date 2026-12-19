@@ -110,15 +110,42 @@ const GroupActions = ({ kind, reference, title, archiveIds, archiveBusy, onArchi
   )
 }
 
-const SubagentList = ({ nodes, parentId, renderSessions }) => {
+const SubagentList = ({ nodes, parentId, collapsedGroups, renderSessions }) => {
   const [limit, setLimit] = useState(SUBAGENT_PAGE_SIZE)
-  let count = 0
-  const visible = nodes.filter(node => {
-    if (!node.session) return true
-    count += 1
-    return count <= limit
-  })
-  const loading = count > limit
+  const [collapsedBranches, setCollapsedBranches] = useState(() => new Set())
+  const toggleBranch = useCallback(id => {
+    setCollapsedBranches(previous => {
+      const next = new Set(previous)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }, [])
+
+  // Share one batch across the whole tree, in sidebar display order.
+  let remaining = limit
+  let loading = false
+  const takeVisible = siblings => {
+    const visible = []
+    for (const node of siblings) {
+      if (node.session && !remaining) {
+        loading = true
+        break
+      }
+      if (node.session) remaining -= 1
+      const collapsed = node.session
+        ? collapsedBranches.has(node.session.id)
+        : collapsedGroups.has(node.collapseId)
+      visible.push({
+        ...node,
+        hasChildren: node.children.length > 0,
+        children: collapsed ? [] : takeVisible(node.children),
+      })
+      if (loading) break
+    }
+    return visible
+  }
+  const visible = takeVisible(nodes)
 
   useEffect(() => {
     if (!loading) return
@@ -130,7 +157,7 @@ const SubagentList = ({ nodes, parentId, renderSessions }) => {
 
   return (
     <>
-      {renderSessions(visible, parentId)}
+      {renderSessions(visible, parentId, { collapsedBranches, toggleBranch })}
       {loading && (
         <div className="sidebar__show-more hint" role="status">
           Loading sub-agents…
@@ -234,9 +261,9 @@ const SessionsSidebar = ({
   const [collapsedGroups, toggleGroup] = useStoredIds(COLLAPSED_KEY)
   const [expandedSessions, toggleSession, setExpandedSessions] = useStoredIds(EXPANDED_SESSIONS_KEY)
 
-  const renderSessions = (nodes, parentId = null) => {
+  const renderSessions = (nodes, parentId = null, branch = null) => {
     return nodes.map(node => {
-      if (node.session) return renderSession(node, parentId)
+      if (node.session) return renderSession(node, parentId, branch)
       const { collapseId, kind, id, children, count } = node
       const reference = getRunReference(kind, id) ?? id
       const title = node.title || (kind === 'epic' && epics.get(id)?.title) || id.slice(0, 8)
@@ -264,7 +291,7 @@ const SessionsSidebar = ({
             <FoldContent>
               {!collapsed && (
                 <div className="sidebar__group-members">
-                  {renderSessions(children)}
+                  {renderSessions(children, null, branch)}
                 </div>
               )}
             </FoldContent>
@@ -278,13 +305,15 @@ const SessionsSidebar = ({
     })
   }
 
-  const renderSession = ({ session, children, subagentCount }, parentId) => {
+  const renderSession = ({ session, children, subagentCount, hasChildren }, parentId, branch) => {
     const waste = session.mode === 'token-waste' && session.sourceSessionId
     const childClasses = ['sidebar__child-session']
     if (session.sidebarSummarizerOf === parentId) childClasses.push('sidebar__child-session--summarizer')
     else if (waste) childClasses.push('sidebar__child-session--token-waste')
-    const collapsible = children.length > 0
-    const collapsed = collapsible && !expandedSessions.has(session.id)
+    const collapsible = hasChildren ?? children.length > 0
+    const collapsed = collapsible && (branch
+      ? branch.collapsedBranches.has(session.id)
+      : !expandedSessions.has(session.id))
     return (
       <div
         key={session.id}
@@ -302,10 +331,16 @@ const SessionsSidebar = ({
           subagentCount={subagentCount}
           hasChildren={collapsible}
           collapsed={collapsed}
-          onToggleCollapsed={toggleSession}
+          onToggleCollapsed={branch?.toggleBranch ?? toggleSession}
         />
-        {collapsible && !collapsed && (
-          <SubagentList nodes={children} parentId={session.id} renderSessions={renderSessions} />
+        {collapsible && !collapsed && (branch
+          ? renderSessions(children, session.id, branch)
+          : <SubagentList
+              nodes={children}
+              parentId={session.id}
+              collapsedGroups={collapsedGroups}
+              renderSessions={renderSessions}
+            />
         )}
       </div>
     )
