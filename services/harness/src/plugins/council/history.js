@@ -44,12 +44,8 @@ const knownIdeas = (db, workspaceId, proposals) => {
 }
 
 const prepare = async (run, match) => {
-  if (run.epicBlocker || !run.proposals?.length) return
+  if (run.epicBlocker) return
   const fresh = run.proposals.filter(proposal => proposal.origin === 'member')
-  if (!fresh.length) {
-    run.proposals.length = 0
-    return
-  }
   const { history, aliases } = withDatabase(db => {
     const history = db.prepare(`
       SELECT idea_id AS id, proposal_text AS text, rationale,
@@ -61,7 +57,7 @@ const prepare = async (run, match) => {
     return { history, aliases: knownIdeas(db, run.workspaceId, fresh) }
   })
   // Never hold a database connection over a model turn.
-  await prepareIdeas(fresh, run.prompt || '', match, history, aliases)
+  await prepareIdeas(fresh, run.prompt || '', match, fresh.length ? history : history.filter(item => item.eligible), aliases)
   run.proposals.splice(0, run.proposals.length, ...fresh)
 }
 

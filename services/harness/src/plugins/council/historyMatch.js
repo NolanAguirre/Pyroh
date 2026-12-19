@@ -77,7 +77,10 @@ const prepareIdeas = async (fresh, request, match, history, aliases) => {
   const relevant = new Set()
   const earlier = []
   const prior = history.map(describe)
-  for (const proposals of batches([...representatives.values()].map(describe))) {
+  const submissions = batches([...representatives.values()].map(describe))
+  // When everyone raised a concern, still check eligible history against the new request.
+  if (!submissions.length && prior.length) submissions.push([])
+  for (const proposals of submissions) {
     const blocks = batches([...earlier, ...prior])
     if (!blocks.length && proposals.length > 1) blocks.push([])
     for (const candidates of blocks) {

@@ -99,6 +99,10 @@ const resolver = graph => {
       }
       if (parent.type === 'council') {
         const council = graph.state(parent)
+        if (entry.role === 'reviewer' && entry.memberId) {
+          const owner = council?.members?.find(member => member.id === entry.memberId)
+          if (owner?.sessionId && graph.contains(owner.sessionId)) path.push(sessionEntry(owner.sessionId))
+        }
         const preferred = council?.sidebarOrigin?.visionId?.toLowerCase?.()
         const nested = trail[1]
         if (nested?.parent.type === 'vision') {

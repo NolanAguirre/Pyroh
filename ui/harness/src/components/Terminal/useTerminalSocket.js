@@ -60,6 +60,8 @@ const useTerminalSocket = (id, termRef, onName, onCommandOutput) => {
         if (message.type === 'output') {
           termRef.current?.write(message.data)
           outputRef.current?.write(message.data)
+        } else if (message.type === 'submitted') {
+          setStatus((prev) => ({ ...prev, submission: message }))
         } else if (message.type === 'name') onNameRef.current?.(id, message.name)
         else if (message.type === 'exit') {
           done = true

@@ -3,7 +3,6 @@ import { Button, DevScope } from 'component-library'
 import api from '../../api'
 import { urlWithSelection } from '../../appUrl'
 import TerminalPanel from './TerminalPanel'
-import PreparedTerminalCommand from './PreparedTerminalCommand'
 import { connectionLabel, errorText } from './terminalUtils'
 import './Terminal.css'
 import './TerminalCard.css'
@@ -97,12 +96,17 @@ const TerminalCard = ({ view }) => {
               </DevScope>
             )}
             {terminal && !expired && (
-              <>
-                <PreparedTerminalCommand devId="609053s" terminal={terminal} disabled={!status?.connected || Boolean(ended) || closing} onChange={setTerminal} />
-                <div className="terminal-card__body">
-                  <TerminalPanel terminal={terminal} active focused={false} onStatus={onStatus} onName={onName} />
-                </div>
-              </>
+              <div className="terminal-card__body">
+                <TerminalPanel
+                  terminal={terminal}
+                  active
+                  focused={false}
+                  closing={closing}
+                  onChange={setTerminal}
+                  onStatus={onStatus}
+                  onName={onName}
+                />
+              </div>
             )}
           </>
         )}

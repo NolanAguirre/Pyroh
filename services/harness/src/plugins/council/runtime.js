@@ -178,6 +178,19 @@ const createCouncilRuntime = host => {
     }
     return turn(run, run.matcher, prompt, 'match')
   }
+  const prepareHistory = run => history.prepare(run, async prompt => {
+    check(run)
+    if (run.matchWarning) return null
+    try {
+      return await matchIdeas(run, prompt)
+    } catch (error) {
+      // Match failures can fall back to exact wording. Cancellation and run deadlines still apply.
+      check(run)
+      run.matchWarning = `Using exact matches only for remaining ideas. ${errorText(error)}`
+      save(run)
+      return null
+    }
+  })
   const executeBlocker = async run => {
     const first = await Promise.allSettled(run.members.map(async member => {
       // A brief is private to its member. Other members only ever see the answer.
@@ -242,7 +255,7 @@ const createCouncilRuntime = host => {
         run,
         turn: (member, prompt, phase) => turn(run, member, prompt, phase),
         reviewer: member => reviewerFor(run, member),
-        prepareHistory: () => history.prepare(run, prompt => matchIdeas(run, prompt)),
+        prepareHistory: () => prepareHistory(run),
         save: () => save(run),
         check: () => check(run),
       })

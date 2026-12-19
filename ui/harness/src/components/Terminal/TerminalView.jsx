@@ -13,7 +13,6 @@ import { useWorkspaceApi } from '../../common/workspaceApi'
 import GroupNameInput from './GroupNameInput'
 import StartupForm from './StartupForm'
 import TerminalPanel from './TerminalPanel'
-import PreparedTerminalCommand from './PreparedTerminalCommand'
 import { DEFAULT_SIZE, connectionLabel, errorText } from './terminalUtils'
 import './Terminal.css'
 
@@ -386,14 +385,6 @@ const TerminalView = ({ devId, workspaces = [], workspace, workspaceId, term = n
             </Button>
           </div>
           <div className="terminal-main__content">
-            {activeTerminal?.preparedState && (
-              <PreparedTerminalCommand
-                key={activeTerminal.id}
-                terminal={activeTerminal}
-                disabled={!activeStatus?.connected || activeStatus?.exited}
-                onChange={applyTerminal}
-              />
-            )}
             <div className="terminal-main__body">
             {terminals.map((item) => (
               <TerminalPanel
@@ -401,6 +392,7 @@ const TerminalView = ({ devId, workspaces = [], workspace, workspaceId, term = n
                 terminal={item}
                 active={item.id === activeId}
                 focused={item.id === activeId && editingId == null}
+                onChange={applyTerminal}
                 onStatus={onStatus}
                 onName={onName}
               />

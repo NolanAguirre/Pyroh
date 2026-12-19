@@ -269,6 +269,8 @@ const createTerminalStore = () => {
 
   const get = (id, workspace, session) => toJSON(scoped(id, workspace, session))
 
+  const submissionMessage = (entry) => ({ type: 'submitted', error: entry.preparedError || null })
+
   const run = async (id, { workspace, session, command } = {}) => {
     if (typeof command !== 'string' || !command.trim() || command.length > 65536 || /[\x00-\x08\x0b-\x1f\x7f]/.test(command)) throw httpError(400, 'command must contain 1–65536 characters without terminal control characters')
     const preparedRequest = await requirePreparedHost()
@@ -287,10 +289,14 @@ const createTerminalStore = () => {
     try {
       await hostRequest('runPrepared', { id, command }, preparedRequest)
       writeMeta(id, { preparedError: null })
+      entry.preparedError = null
     } catch (err) {
       const preparedError = `Command submission could not be confirmed and will not be retried: ${err.message}`
+      entry.preparedError = preparedError
       writeMeta(id, { preparedError })
       throw httpError(503, preparedError)
+    } finally {
+      broadcast(entry, submissionMessage(entry))
     }
     return toJSON(entry)
   }
@@ -438,6 +444,7 @@ const createTerminalStore = () => {
       }
       entry.exited = snapshot.exited
       entry.exitCode = snapshot.exitCode
+      if (entry.preparedState === 'submitted') send(socket, submissionMessage(entry))
       send(socket, { type: 'output', data: snapshot.data })
       if (entry.exited) send(socket, { type: 'exit', code: entry.exitCode })
       entry.clients.add(socket)

@@ -110,7 +110,7 @@ const proposal = (value, eligible, vision) => {
   keys(value, ['proposalIds', 'text'], 'proposal')
   const ids = references(value.proposalIds, eligible, 'proposalIds')
   requireValue(ids.length, 'Select at least one eligible proposal')
-  text(value.text, 'proposal text', 50000)
+  text(value.text, 'proposal text', 50000 * ids.length)
   if (vision) requireValue(handoff(value.text) && !hasConcern(value.text), 'Return a complete Vision handoff without a request for user input')
   return value
 }

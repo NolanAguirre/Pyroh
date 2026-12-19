@@ -77,6 +77,7 @@ const CouncilDeliberation = ({ run, memberName, proposalName, onOpenSession }) =
           </div>
         </details>
       )}
+      {run.matchWarning && <p role="status">{run.matchWarning}</p>}
       <h3>Proposals and reviews</h3>
       {!proposals.length && <p className="hint">No proposals recorded.</p>}
       {proposals.map(proposal => (

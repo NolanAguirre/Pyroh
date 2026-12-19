@@ -182,6 +182,11 @@
   min-height: 0;
 }
 
+/* Keep the live shell connected and sized behind the editable prompt. */
+.terminal-panel__xterm--pending {
+  visibility: hidden;
+}
+
 .terminal-message {
   position: absolute;
   inset: 0;
