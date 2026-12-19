@@ -51,7 +51,7 @@ export const createClaude = ({ config, files }) => {
   const modelMetadata = catalog.modelMetadata
   const loginInstructions = async accountId => (await accounts.prepare(accountId)).login
 
-  const run = async ({ model, input, signal, accountId, workspaceId = null, chatReader, filesEnabled = false, spawn, childMode, instructions = null, reasoningEffort = null, onDelta, onText, onState, onTool }) => {
+  const run = async ({ model, input, signal, accountId, workspaceId = null, chatReader, filesEnabled = false, spawn, childMode, instructions = null, reasoningEffort = null, onDelta, onText, onState, onTool, onProgress }) => {
     if (disconnecting.has(accountId)) throw claudeError('Claude is disconnecting.', 'claude_disconnecting', 409)
     if (typeof model !== 'string' || !model.startsWith('claude:')) throw claudeError('Choose an available Claude model', 'claude_invalid_model', 400)
     if (reasoningEffort && !['low', 'medium', 'high', 'xhigh'].includes(reasoningEffort)) throw claudeError('Choose a supported Claude reasoning effort', 'claude_invalid_effort', 400)
@@ -211,12 +211,16 @@ export const createClaude = ({ config, files }) => {
       if (event.type === 'stream_event') {
         const partial = event.event
         if (partial?.type === 'message_start') {
+          onProgress?.()
           currentMessageId = partial.message?.id || `claude_message_${randomUUID()}`
           textByMessage.set(currentMessageId, '')
         }
-        if (partial?.type === 'content_block_delta' && partial.delta?.type === 'text_delta') {
-          if (!currentMessageId || typeof partial.delta.text !== 'string') throw claudeError('Claude returned an invalid text delta', 'claude_protocol_error')
-          await appendText(currentMessageId, partial.delta.text)
+        if (partial?.type === 'content_block_delta') {
+          const delta = partial.delta
+          if (delta?.type === 'text_delta') {
+            if (!currentMessageId || typeof delta.text !== 'string') throw claudeError('Claude returned an invalid text delta', 'claude_protocol_error')
+            await appendText(currentMessageId, delta.text)
+          } else if (delta?.partial_json || delta?.thinking) onProgress?.()
         }
         if (contextChanged) await update()
         return
@@ -305,7 +309,7 @@ export const createClaude = ({ config, files }) => {
         ...(effectiveEffort ? ['--effort', effectiveEffort] : [])
       ]
       await update()
-      // Queued MCP calls can each include a 120s child. Keep the CLI's turn deadline.
+      // Queued file tasks share the parent CLI's turn deadline.
       const env = allowed.has('spawn_subagent') ? { ...connection.account.env, MCP_TOOL_TIMEOUT: '600000' } : connection.account.env
       const result = await runClaudeProcess({ command: connection.account.command, env, cwd: directory, args, input: payload, signal: controller.signal, onMessage })
       if (result.code !== 0 || !terminal) throw claudeError('Claude ended without a completed response. Check the native login and CLI version', 'claude_stream_interrupted')

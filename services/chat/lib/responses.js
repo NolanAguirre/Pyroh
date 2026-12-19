@@ -14,7 +14,7 @@ const addUsage = (total, value) => {
 }
 
 export const createResponses = (provider, files) => {
-  const run = async ({ token, model, input, signal, accountId, workspaceId, chatReader, filesEnabled, spawn, childMode, instructions = null, reasoningEffort = null, onDelta, onText, onState, onTool }) => {
+  const run = async ({ token, model, input, signal, accountId, workspaceId, chatReader, filesEnabled, spawn, childMode, instructions = null, reasoningEffort = null, onDelta, onText, onState, onTool, onProgress }) => {
     const turn = createTurnTools({ files, accountId, workspaceId, chatReader, filesEnabled, instructions, spawn, childMode })
     const activity = []
     const rounds = []
@@ -59,6 +59,8 @@ export const createResponses = (provider, files) => {
           if (type === 'response.output_text.delta' && typeof event.delta === 'string') {
             roundText += event.delta
             await onDelta(event.delta)
+          } else if (type === 'response.output_item.added' || (typeof type === 'string' && type.endsWith('.delta') && event.delta)) {
+            onProgress?.()
           }
           if (event.response) raw = event.response
           if (type === 'error') raw = event
