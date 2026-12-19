@@ -30,7 +30,7 @@
     },
     {
       "id": "gemini-4-neon",
-      "displayName": "Gemini 4 Neon"
+      "displayName": "Gemini Neon"
     },
     {
       "id": "gpt-6.2-sol",
@@ -46,15 +46,19 @@
     },
     {
       "id": "gemini-4-carbon",
-      "displayName": "Gemini 4 Carbon"
+      "displayName": "Gemini Carbon"
+    },
+    {
+      "id": "gemini-helium",
+      "displayName": "Gemini Helium"
     },
     {
       "id": "gemini-4-hydrogen",
-      "displayName": "Gemini 4 Hydrogen"
+      "displayName": "Gemini Hydrogen"
     },
     {
       "id": "gemini-4-argon",
-      "displayName": "Gemini 4 Argon"
+      "displayName": "Gemini Argon"
     },
     {
       "id": "gpt-5.6-sol",
@@ -812,9 +816,57 @@
   ],
   "grok": [
     {
+      "id": "grok-4.7",
+      "displayName": "Grok 4.7",
+      "isDefault": true,
+      "defaultReasoningEffort": "high",
+      "supportedReasoningEfforts": [
+        {
+          "reasoningEffort": "xhigh",
+          "description": "Maximum reasoning for the hardest tasks."
+        },
+        {
+          "reasoningEffort": "high",
+          "description": "Thorough reasoning and quality. Recommended."
+        },
+        {
+          "reasoningEffort": "medium",
+          "description": "Strong quality with a faster turnaround."
+        },
+        {
+          "reasoningEffort": "low",
+          "description": "Fastest responses. Best for simple tasks."
+        }
+      ]
+    },
+    {
+      "id": "grok-4.7-build-fast",
+      "displayName": "Grok 4.7 Fast",
+      "isDefault": false,
+      "defaultReasoningEffort": "high",
+      "supportedReasoningEfforts": [
+        {
+          "reasoningEffort": "xhigh",
+          "description": "Maximum reasoning for the hardest tasks."
+        },
+        {
+          "reasoningEffort": "high",
+          "description": "Thorough reasoning and quality. Recommended."
+        },
+        {
+          "reasoningEffort": "medium",
+          "description": "Strong quality with a faster turnaround."
+        },
+        {
+          "reasoningEffort": "low",
+          "description": "Fastest responses. Best for simple tasks."
+        }
+      ]
+    },
+    {
       "id": "grok-4.6",
       "displayName": "Grok 4.6",
-      "isDefault": true,
+      "isDefault": false,
       "defaultReasoningEffort": "high",
       "supportedReasoningEfforts": [
         {
