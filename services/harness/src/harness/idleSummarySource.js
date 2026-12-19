@@ -21,7 +21,7 @@ const independentSource = source => {
     return index.navigation(id => id === source.id, graph => {
       const result = graph.parents({ type: 'session', id: source.id })
       return !result.paths.some(([{ parent, entry }]) =>
-        (parent.type === 'council' && entry.role === 'member') ||
+        (parent.type === 'council' && ['member', 'reviewer', 'matcher'].includes(entry.role)) ||
         (parent.type === 'vision' && entry.role === 'summarizer'))
     })
   } catch { return false }

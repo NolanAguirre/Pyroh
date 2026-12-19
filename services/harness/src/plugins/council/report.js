@@ -2,7 +2,12 @@ const list = value => Array.isArray(value) ? value.filter(item => item && typeof
 const memberId = id => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(id)
 const roundNumber = number => Number.isSafeInteger(number) && number > 0
 const metric = (key, label, value, unit = key) => ({ key, label, value, unit })
-const phases = ['answer', 'proposal', 'ballot']
+const phases = ['answer', 'match', 'review', 'clarify', 'investigate', 'vote', 'proposal', 'ballot']
+const roundPhases = ['vote', 'proposal', 'ballot']
+const details = value => {
+  const text = typeof value === 'string' ? value.trim() : ''
+  return text ? { detail: text.length > 16384 ? text.slice(0, 16381) + '...' : text } : {}
+}
 
 const vote = ballot => {
   if (ballot.valid === false) return 'invalid'
@@ -14,10 +19,16 @@ const vote = ballot => {
 
 const counts = actions => {
   const count = predicate => actions.filter(predicate).length
+  const recorded = phase => count(action => action.phase === phase && action.recorded)
   return [
-    metric('answers', 'Answers', count(action => action.phase === 'answer' && action.recorded)),
-    metric('proposals', 'Proposals', count(action => action.phase === 'proposal' && action.recorded)),
-    metric('ballots', 'Ballots', count(action => action.phase === 'ballot' && action.recorded)),
+    metric('answers', 'Answers', recorded('answer')),
+    metric('matches', 'Matching turns', recorded('match'), 'turns'),
+    metric('reviews', 'Reviews', recorded('review')),
+    metric('clarifications', 'Clarifications', recorded('clarify')),
+    metric('investigations', 'Investigations', recorded('investigate')),
+    metric('votes', 'Proposal votes', actions.reduce((sum, action) => sum + (action.votes?.length || 0), 0)),
+    metric('proposals', 'Proposals', recorded('proposal')),
+    metric('ballots', 'Ballots', recorded('ballot')),
     metric('approvals', 'Approvals', count(action => action.vote === 'approved')),
     metric('rejections', 'Rejections', count(action => action.vote === 'rejected')),
     metric('failed', 'Failed turns', count(action => action.status === 'failed'), 'turns'),
@@ -26,54 +37,71 @@ const counts = actions => {
 
 // State describes the deliberation. Only group references can supply billable pairs.
 const collect = (state, group, warnings) => {
-  const members = new Map()
+  const participants = new Map()
   const rounds = new Set()
-  const member = id => {
-    if (!members.has(id)) members.set(id, { id, actions: new Map(), refs: [] })
-    return members.get(id)
+  const participant = (role, id) => {
+    const key = role === 'matcher' ? role : role + ':' + id
+    if (!participants.has(key)) participants.set(key, { key, role, id, actions: new Map(), refs: [] })
+    return participants.get(key)
   }
+  const member = id => participant('member', id)
   const action = (owner, phase, number) => {
     const key = phase + ':' + number
     if (!owner.actions.has(key)) owner.actions.set(key, { key, phase, number, refs: [], warnings: [] })
-    if (phase !== 'answer') rounds.add(number)
+    if (roundPhases.includes(phase)) rounds.add(number)
     return owner.actions.get(key)
   }
 
   for (const configured of list(state.configuration?.members)) {
     if (memberId(configured.id)) member(configured.id).name = configured.name
   }
-  for (const saved of list(state.members)) {
-    if (!memberId(saved.id)) {
+  const session = (saved, role, id) => {
+    if (role !== 'matcher' && !memberId(id)) {
       warnings.push({ code: 'missing_member_id' })
-      continue
+      return
     }
-    const owner = member(saved.id)
+    const owner = participant(role, id)
     owner.saved = saved
     owner.name = saved.name || owner.name
-    const answer = action(owner, 'answer', 1)
-    answer.recorded = Boolean(saved.answer)
-    answer.detail = saved.answer
-    for (const turn of list(saved.turns)) {
-      const match = /^(answer|proposal|ballot)(?:_(\d+))?$/.exec(turn.phase)
-      if (!match || !roundNumber(Number(match[2] || 1))) {
+    const turns = list(saved.turns)
+    if (role === 'member') {
+      const answer = action(owner, 'answer', 1)
+      answer.recorded = Boolean(saved.answer)
+      answer.detail = saved.answer
+    } else if (!turns.length) {
+      turns.push({ ...saved, phase: role === 'matcher' ? 'match' : 'review' })
+    }
+    for (const turn of turns) {
+      const match = /^([a-z]+)(?:_(\d+))?$/.exec(turn.phase)
+      if (!match || !phases.includes(match[1]) || !roundNumber(Number(match[2] || 1))) {
         warnings.push({ code: 'unknown_member_phase' })
         continue
       }
       const item = action(owner, match[1], Number(match[2] || 1))
       if (typeof turn.status === 'string' && turn.status.trim()) item.status = turn.status.trim().slice(0, 512)
       item.runId = turn.runId
-      if (item.phase === 'answer' && turn.status === 'completed') item.recorded = true
+      if (!roundPhases.includes(item.phase) && turn.status === 'completed') item.recorded = true
     }
+  }
+  for (const saved of list(state.members)) session(saved, 'member', saved.id)
+  for (const saved of list(state.reviewers)) session(saved, 'reviewer', saved.memberId)
+  if (state.matcher) session(state.matcher, 'matcher')
+
+  for (const review of list(state.reviews)) {
+    if (!memberId(review.memberId)) continue
+    const item = action(participant('reviewer', review.memberId), 'review', 1)
+    item.recorded = true
+    item.detail = list(review.assessments).map(entry => `${entry.proposalId} · ${entry.reason}`).join('\n')
   }
 
   for (const ref of group.references) {
-    if (ref.target.type !== 'session' || ref.role !== 'member' ||
+    if (ref.target.type !== 'session' || !['member', 'reviewer', 'matcher'].includes(ref.role) ||
         !['contribution', 'reservation'].includes(ref.kind)) continue
-    if (!memberId(ref.memberId) || !phases.includes(ref.phase) || !roundNumber(ref.round)) {
+    if ((ref.role !== 'matcher' && !memberId(ref.memberId)) || !phases.includes(ref.phase) || !roundNumber(ref.round)) {
       warnings.push({ code: 'incomplete_member_reference' })
       continue
     }
-    const owner = member(ref.memberId)
+    const owner = participant(ref.role, ref.memberId)
     owner.refs.push(ref)
     action(owner, ref.phase, ref.round).refs.push(ref)
   }
@@ -92,7 +120,20 @@ const collect = (state, group, warnings) => {
       item.detail = proposal.text
       item.decision = proposal.decision
       item.runId = proposal.runId || item.runId
-    } else warnings.push({ code: 'missing_proposal', message: `Round ${number} has no attributed proposal.` })
+    } else if (proposal || (proposal === undefined && !round.votes && !round.resolutions)) {
+      warnings.push({ code: 'missing_proposal', message: `Round ${number} has no attributed proposal.` })
+    }
+
+    for (const entry of list(round.votes)) {
+      if (!memberId(entry.memberId)) {
+        warnings.push({ code: 'missing_voter' })
+        continue
+      }
+      const item = action(member(entry.memberId), 'vote', number)
+      item.recorded = true
+      item.votes ??= []
+      item.votes.push(entry)
+    }
 
     for (const ballot of list(round.ballots)) {
       if (!memberId(ballot.memberId)) {
@@ -107,13 +148,13 @@ const collect = (state, group, warnings) => {
       item.decision = ballot.vote
     }
   }
-  const roster = [...members.values()].map(owner => {
+  const roster = [...participants.values()].map(owner => {
     const items = [...owner.actions.values()].sort((a, b) =>
       a.number - b.number || phases.indexOf(a.phase) - phases.indexOf(b.phase))
     for (const item of items) prepare(owner, item, group.status === 'running')
-    return { id: owner.id, name: owner.name, saved: owner.saved, items }
+    return { key: owner.key, role: owner.role, id: owner.id, name: owner.name, saved: owner.saved, items }
   })
-  return { members: roster, rounds: [...rounds].sort((a, b) => a - b) }
+  return { roster, rounds: [...rounds].sort((a, b) => a - b) }
 }
 
 const prepare = (owner, item, running) => {

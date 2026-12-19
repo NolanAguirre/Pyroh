@@ -1,6 +1,8 @@
 import { Badge, Button, DevScope } from 'component-library'
+import { councilStage, decisionSummary } from '../common/councilFormat'
 import { formatTime, statusLabel, targetLabel } from '../common/visionModeFormat'
 import useRegistry from '../useRegistry'
+import CouncilDeliberation, { ProposalVotes } from './CouncilDeliberation'
 import RunAnalyticsAction from './RunAnalytics/RunAnalyticsAction'
 import RunReference, { getRunReference } from './RunReference'
 import './Council.css'
@@ -33,10 +35,49 @@ const MemberVote = ({ name, member, ballot, pending, onOpen }) => {
   )
 }
 
+const CouncilRound = ({ run, round, latest, deliberation, memberName, proposalName, onOpenSession }) => {
+  const { proposal, ballots = [], resolutions = [], votes = [] } = round
+  const approvals = ballots.filter(ballot => ballot.valid && ballot.approve).length
+  const pending = run.status === 'running' && !round.endedAt && latest
+  return (
+    <details className="council__round" open={latest}>
+      <summary>
+        Round {round.number}
+        {deliberation && (resolutions.length ? ` · ${decisionSummary(resolutions)}` : ` · Votes ${votes.length}`)}
+        {proposal && ` · ${approvals} / ${run.members.length} ${deliberation ? 'ratification ' : ''}approvals`}
+      </summary>
+      {deliberation && <ProposalVotes round={round} proposals={run.proposals || []} memberName={memberName} proposalName={proposalName} />}
+      {proposal ? (
+        <details className="council__proposal" open={deliberation && latest}>
+          <summary>
+            {deliberation ? 'Exact combined proposal for ratification' : 'Proposal'}
+            {proposal.proposerId && ` by ${memberName(proposal.proposerId)}`}{proposal.decision && ` · ${proposal.decision}`}
+          </summary>
+          {proposal.proposalIds?.length > 0 && <p className="hint">Includes {proposal.proposalIds.map(proposalName).join(', ')}</p>}
+          <pre className="council__text">{proposal.text}</pre>
+          <p className="hint council__hash">Proposal {proposal.id} · SHA-256 {proposal.sha256}</p>
+        </details>
+      ) : (
+        <p className="hint">{pending ? 'No proposal for ratification yet.' : 'No proposal was submitted for ratification.'}</p>
+      )}
+      {deliberation && proposal && <h4>Ratification ballots</h4>}
+      {(proposal || ballots.length > 0) && run.members.map(member => (
+        <MemberVote key={member.id} member={member} name={memberName(member.id)}
+          ballot={ballots.find(ballot => ballot.memberId === member.id)}
+          pending={pending && !member.error}
+          onOpen={() => onOpenSession(run.workspaceId, member.sessionId)} />
+      ))}
+    </details>
+  )
+}
+
 const CouncilResult = ({ workspaceId, run, onOpenSession, busy, onStop }) => {
   const { modes } = useRegistry(workspaceId)
   const reference = getRunReference('council', run.id)
   const running = run.status === 'running'
+  const deliberation = Array.isArray(run.proposals) || Boolean(run.cycleKey)
+  const proposalNames = new Map(run.proposals?.map((proposal, index) => [proposal.id, `Proposal ${index + 1}`]))
+  const proposalName = id => proposalNames.get(id) || id
   const memberName = id => {
     const configured = run.configuration.members.find(member => member.id === id)
     const member = run.members.find(item => item.id === id)
@@ -52,34 +93,19 @@ const CouncilResult = ({ workspaceId, run, onOpenSession, busy, onStop }) => {
           {running && onStop && <Button disabled={busy} onClick={onStop}>Stop council</Button>}
         </div>
         <p className="hint" title={reference ?? run.id}>
-          {formatTime(run.createdAt)} · {running && `${statusLabel(run.phase)} · `}{run.rounds.length} / {run.configuration.maxRounds} rounds · {run.members.length} members
+          {formatTime(run.createdAt)} · {running && `${deliberation ? councilStage(run.phase) : statusLabel(run.phase)} · `}{run.rounds.length} / {run.configuration.maxRounds} rounds · {run.members.length} members
         </p>
         {(onStop || reference) && <p className="hint">Run <RunReference kind="council" id={run.id} /></p>}
         {run.reason && <p role="status">{run.reason}</p>}
         <details><summary>Original prompt</summary><pre className="council__text">{run.prompt}</pre></details>
         {run.message && <details open={Boolean(onStop)}><summary>Agreed message</summary><pre className="council__text">{run.message}</pre></details>}
+        {deliberation && <CouncilDeliberation run={run} memberName={memberName} proposalName={proposalName} onOpenSession={onOpenSession} />}
         <h3>Rounds and votes</h3>
-        {!latest && <p className="hint">{running ? 'Collecting independent answers before voting starts.' : 'Voting did not start.'}</p>}
-        {[...run.rounds].reverse().map(round => {
-          const { proposal, ballots } = round
-          const approvals = ballots.filter(ballot => ballot.valid && ballot.approve).length
-          return (
-            <details key={proposal.id} className="council__round" open={round === latest}>
-              <summary>Round {round.number} · {approvals} / {run.members.length} approvals</summary>
-              <details className="council__proposal">
-                <summary>Proposal by {memberName(proposal.proposerId)}{proposal.decision && ` · ${proposal.decision}`}</summary>
-                <pre className="council__text">{proposal.text}</pre>
-                <p className="hint council__hash">Proposal {proposal.id} · SHA-256 {proposal.sha256}</p>
-              </details>
-              {run.members.map(member => (
-                <MemberVote key={member.id} member={member} name={memberName(member.id)}
-                  ballot={ballots.find(ballot => ballot.memberId === member.id)}
-                  pending={running && !round.endedAt && !member.error}
-                  onOpen={() => onOpenSession(run.workspaceId, member.sessionId)} />
-              ))}
-            </details>
-          )
-        })}
+        {!latest && <p className="hint">{running ? 'Voting has not started yet.' : 'Voting did not start.'}</p>}
+        {[...run.rounds].reverse().map(round => (
+          <CouncilRound key={round.number} run={run} round={round} latest={round === latest} deliberation={deliberation}
+            memberName={memberName} proposalName={proposalName} onOpenSession={onOpenSession} />
+        ))}
         <h3>Independent answers</h3>
         {run.members.map(member => (
           <details key={member.id}>

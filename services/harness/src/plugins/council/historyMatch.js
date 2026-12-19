@@ -2,6 +2,7 @@ const { createHash, randomUUID } = require('crypto')
 
 const hash = text => createHash('sha256').update(text, 'utf8').digest('hex')
 const normalize = text => text.normalize('NFKC').toLowerCase()
+  .replace(/(?<=[\p{L}\p{N}])[-_–—](?=[\p{L}\p{N}])/gu, ' ')
   .replace(/[.,!?;:"“”‘’()[\]{}\s]+/gu, ' ').trim()
 const textKey = text => hash(normalize(text) || text.trim())
 
@@ -25,7 +26,7 @@ const batches = items => {
 }
 
 const describe = ({ id, text, rationale, eligible }) => ({
-  id, text: text.slice(0, 3000), rationale: (rationale || '').slice(0, 800), eligible,
+  id, text: text.slice(0, 3000), rationale: (rationale || '').slice(0, 800), eligible: Boolean(eligible),
 })
 
 const parse = (raw, proposals, candidates) => {
@@ -57,10 +58,7 @@ const compare = async (match, request, proposals, candidates) => {
   return parse(await match(prompt), proposals, candidates)
 }
 
-const prepareIdeas = async (run, match, history, aliases) => {
-  const fresh = run.proposals.filter(proposal => proposal.origin === 'member')
-  if (!fresh.length) return
-
+const prepareIdeas = async (fresh, request, match, history, aliases) => {
   // Exact matches across all past wordings survive malformed model output.
   const representatives = new Map()
   const groups = new Map()
@@ -79,7 +77,6 @@ const prepareIdeas = async (run, match, history, aliases) => {
   const relevant = new Set()
   const earlier = []
   const prior = history.map(describe)
-  const request = run.prompt || ''
   for (const proposals of batches([...representatives.values()].map(describe))) {
     const blocks = batches([...earlier, ...prior])
     if (!blocks.length && proposals.length > 1) blocks.push([])
@@ -110,7 +107,7 @@ const prepareIdeas = async (run, match, history, aliases) => {
   }
   for (const idea of history) {
     if (!idea.eligible || represented.has(idea.id) || !relevant.has(idea.id)) continue
-    run.proposals.push({
+    fresh.push({
       id: randomUUID(), ideaId: idea.id, origin: 'harness', proposerId: null,
       text: idea.text, sha256: hash(idea.text), rationale: idea.rationale,
     })

@@ -28,7 +28,9 @@ const authorize = (resolved, entry, group, state, savedTurn) => {
   const providers = new Set()
   if (state.provider) providers.add(state.provider)
   if (mode === 'council') {
-    for (const member of state.members || []) if (member.provider) providers.add(member.provider)
+    for (const session of [...(state.members || []), ...(state.reviewers || []), state.matcher]) {
+      if (session?.provider) providers.add(session.provider)
+    }
   }
   if (mode === 'vision' && state.implementer?.provider) providers.add(state.implementer.provider)
   const saved = []

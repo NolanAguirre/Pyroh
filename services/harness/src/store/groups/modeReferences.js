@@ -68,18 +68,25 @@ const writer = (locked, run, type, writeDir, sessionId, gap) => {
 const councilReferences = (locked, run, writeDir, { sessionId, gap } = {}) => {
   const refs = writer(locked, run, 'council', writeDir, sessionId, gap)
   refs.source(run.sidebarOrigin?.sessionId)
-  for (const member of run.members || []) {
-    if (!member.sessionId) gap?.('missing_session_id', { role: 'member', memberId: member.id })
-    if (!member.sessionId || (sessionId && member.sessionId !== sessionId)) continue
+  const participant = (member, role, initialPhase) => {
+    const id = member.sessionId || (role !== 'member' && matches(member.id, SESSION) ? member.id : null)
+    const memberId = role === 'member' ? member.id : member.memberId
+    const fields = memberId ? { role, memberId } : { role }
+    if (!id) gap?.('missing_session_id', fields)
+    if (!id || (sessionId && id !== sessionId)) return
     const seen = new Set()
     const record = (runId, phase, round) => {
       if (runId && seen.has(runId)) return
       if (runId) seen.add(runId)
-      refs.session(member.sessionId, runId, { role: 'member', memberId: member.id, phase, round })
+      refs.session(id, runId, { ...fields, phase, round })
     }
     for (const turn of member.turns || []) {
       const [phase, number] = turn.phase.split('_')
       record(turn.runId, phase, Number(number || 1))
+    }
+    if (role !== 'member') {
+      if (!member.turns?.length) record(member.runId || null, initialPhase, 1)
+      return
     }
     for (const round of run.rounds || []) {
       if (round.proposal?.proposerId === member.id && round.proposal.runId) {
@@ -91,8 +98,11 @@ const councilReferences = (locked, run, writeDir, { sessionId, gap } = {}) => {
         }
       }
     }
-    if (!member.turns?.length && !seen.size) record(null, 'answer', 1)
+    if (!member.turns?.length && !seen.size) record(null, initialPhase, 1)
   }
+  for (const member of run.members || []) participant(member, 'member', 'answer')
+  for (const reviewer of run.reviewers || []) participant(reviewer, 'reviewer', 'review')
+  if (run.matcher) participant(run.matcher, 'matcher', 'match')
 }
 
 const visionReferences = (locked, run, writeDir, { previous, sessionId, gap } = {}) => {
