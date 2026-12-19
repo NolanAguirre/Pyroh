@@ -1,5 +1,6 @@
 import { Button, DevScope } from 'component-library'
 import api from '../api'
+import { councilStage } from '../common/councilFormat'
 import { splitId, tagId } from '../common/serviceRoutes'
 import { statusLabel } from '../common/visionModeFormat'
 import CouncilResult from './CouncilResult'
@@ -22,6 +23,7 @@ const CouncilCycles = ({ visionId, councilId, onOpenCouncil }) => {
             {cycles.map(cycle => (
               <option key={cycle.council.runId} value={cycle.council.runId}>
                 Cycle {cycle.number}{cycle.attempt > 1 && ` · attempt ${cycle.attempt}`} · {statusLabel(cycle.council.status)}
+                {cycle.council.status === 'running' && cycle.council.phase && ` · ${councilStage(cycle.council.phase)}`}
                 {cycle.council.title && ` · ${cycle.council.title}`}
               </option>
             ))}
@@ -38,9 +40,10 @@ const CouncilRunView = ({ councilId, workspaceId, sessions, onOpenCouncil, onOpe
   const { run, error } = useRunDetails(api.getCouncilRun, runId)
   const paths = run?.sidebarPaths ?? sessions.flatMap(session =>
     session.workspaceId === workspaceId ? session.sidebarPaths || [session.sidebarPath || []] : [])
-  const visionId = paths.find(path => path.some(entry => entry.kind === 'vision') &&
+  const pathVisionId = paths.find(path => path.some(entry => entry.kind === 'vision') &&
     path.some(entry => entry.kind === 'council' && entry.id === councilId))
     ?.find(entry => entry.kind === 'vision')?.id
+  const visionId = pathVisionId || (run?.vision && run.cycleKey?.split(':')[0])
   const available = run && run.workspaceId === workspaceId
 
   return (

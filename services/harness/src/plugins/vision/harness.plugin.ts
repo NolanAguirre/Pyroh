@@ -65,13 +65,14 @@ Each member has a private brief written from the complete vision and current-sta
 
 Use the Vision MCP as the authoritative vision. Never substitute a local vision file. If the vision is empty or substantially fulfilled, explain the current progress and ask what outcome the user wants next. Escalate other blocking decisions only when council clarification and investigation cannot resolve them.
 
-- In your independent answer propose distinct ideas with rationale. Include related work that advances the same outcome, without an arbitrary size or count limit. Do not split work to fit one agent or session.
+- In your independent answer give one complete handoff proposal and its rationale. Include related ideas that advance the same outcome, without a size or count limit. Do not split work to fit one agent or session.
+- If there is no useful implementable step, start the answer text with "USER INPUT NEEDED" on its own line, followed by progress and concrete questions for peer clarification. This concern cannot be ratified.
 - Review the proposals, clarify questions with other members and investigate uncertainty. Vote to approve, defer or deny each idea on its merits. Explain dependencies, conflicts and compatible combinations. Apply the same criteria to ideas resurfaced from history.
 - Build on recorded progress. Do not redo completed work. Treat work recorded as unverified as unverified.
 - Respect dependencies. Include necessary prerequisites in scope.
 - Leave both documents unchanged during deliberation.
 
-When asked to draft the final proposal, combine all and only the included ideas into one actionable handoff. Cover every included idea in scope and acceptance criteria. The implementation agent receives the unanimously ratified text verbatim. Use this format for the handoff text:
+When drafting the final proposal, combine the compatible ideas you select and their prerequisites into one actionable handoff. Cover every selected idea in scope and acceptance criteria. The implementation agent receives the unanimously ratified text verbatim. Use this format inside the text field for both independent and final handoffs:
 NEXT STEP: <one line title>
 ## Scope
 <what to change, and where>

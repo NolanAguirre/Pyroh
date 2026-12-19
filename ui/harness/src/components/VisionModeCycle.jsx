@@ -1,24 +1,48 @@
+import { useState } from 'react'
 import { Button, DevScope } from 'component-library'
+import api from '../api'
+import { runHref } from '../appUrl'
+import { councilStage } from '../common/councilFormat'
+import { splitId } from '../common/serviceRoutes'
 import { asText, formatTime, hasText, statusLabel, targetLabel } from '../common/visionModeFormat'
+import CouncilResult from './CouncilResult'
 import RunReference from './RunReference'
+import useRunDetails from './useRunDetails'
 
 const ballotLabel = (ballot) => (!ballot.valid ? 'invalid ballot' : ballot.humanRequired ? 'human required' : ballot.approve ? 'approved' : 'rejected')
 const roundCount = (rounds) => (Array.isArray(rounds) ? rounds.length : rounds)
 const proposalText = (proposal) => (proposal && typeof proposal === 'object' && typeof proposal.text === 'string' ? proposal.text : asText(proposal))
 
+const CycleCouncil = ({ runId, workspaceId, onOpenSession }) => {
+  const [expanded, setExpanded] = useState(false)
+  const { run, error } = useRunDetails(api.getCouncilRun, expanded ? runId : null)
+  return (
+    <details className="vision-mode__council" onToggle={event => setExpanded(event.currentTarget.open)}>
+      <summary>Full council details</summary>
+      {error && <p className="hint hint--error" role="alert">Could not load council. {error} Retrying.</p>}
+      {expanded && !run && !error && <p className="hint" role="status">Loading council…</p>}
+      {run && run.workspaceId !== workspaceId && <p className="hint hint--error" role="alert">This council belongs to another workspace.</p>}
+      {run && run.workspaceId === workspaceId && <CouncilResult workspaceId={workspaceId} run={run} onOpenSession={onOpenSession} />}
+    </details>
+  )
+}
+
 const VisionModeCycle = ({ devId, cycle, open, active, workspaceId, onOpenSession }) => {
+  const [expanded, setExpanded] = useState(open)
   const summaries = cycle.summaries || []
   const { council, implementation, statusRefresh } = cycle
   const ballots = council?.ballots || []
   const rounds = roundCount(council?.rounds)
+  const stage = council?.phase && council.status === 'running' ? councilStage(council.phase) : ''
 
   return (
     <DevScope id={devId} state={{ cycle: cycle.number, attempt: cycle.attempt, active: active || undefined }}>
-      <details className="vision-mode__cycle" open={open}>
+      <details className="vision-mode__cycle" open={open} onToggle={event => setExpanded(event.currentTarget.open)}>
         <summary>
           Cycle {cycle.number}{cycle.attempt > 1 ? ` · attempt ${cycle.attempt}` : ''}
           {cycle.startedAt ? ` · started ${formatTime(cycle.startedAt)}` : ''}
           {cycle.endedAt ? ` · ended ${formatTime(cycle.endedAt)}` : active ? ' · in progress' : ''}
+          {stage && ` · ${stage}`}
         </summary>
         <div className="vision-mode__cycle-body column">
           <h3>Summaries</h3>
@@ -34,10 +58,12 @@ const VisionModeCycle = ({ devId, cycle, open, active, workspaceId, onOpenSessio
           <h3>Council decision</h3>
           {!council ? <p className="hint">Not started.</p> : (
             <div className="vision-mode__entry">
-              <strong>{statusLabel(council.status)}</strong>
+              <strong>{statusLabel(council.status)}{stage && ` · ${stage}`}</strong>
               <p className="hint">
                 {hasText(rounds) ? `${rounds} ${rounds === 1 ? 'round' : 'rounds'}` : 'No rounds yet'}
-                {council.runId ? <> · council run <RunReference kind="council" id={council.runId} /></> : ''}
+                {council.runId && (
+                  <> · <a href={runHref(workspaceId, { kind: 'council', id: splitId(council.runId).id })} target="_blank" rel="noopener noreferrer">Open council</a> <RunReference kind="council" id={council.runId} /></>
+                )}
               </p>
               {hasText(council.reason) && <p className="vision-mode__text">{asText(council.reason)}</p>}
               {hasText(council.handoff) && (
@@ -60,6 +86,9 @@ const VisionModeCycle = ({ devId, cycle, open, active, workspaceId, onOpenSessio
                   )}
                 </div>
               ))}
+              {expanded && council.runId && (
+                <CycleCouncil key={council.runId} runId={council.runId} workspaceId={workspaceId} onOpenSession={onOpenSession} />
+              )}
             </div>
           )}
           <h3>Implementation</h3>

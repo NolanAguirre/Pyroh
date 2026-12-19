@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Button, DevScope } from 'component-library'
+import { councilStage } from '../common/councilFormat'
 import { asText, formatTime, hasText, statusLabel, targetLabel } from '../common/visionModeFormat'
 import useRegistry from '../useRegistry'
 import RunAnalyticsAction from './RunAnalytics/RunAnalyticsAction'
@@ -20,6 +21,7 @@ const VisionModeRun = ({ devId, run, busy, onStop, onAnswer, onOpenSession }) =>
   const cycles = (run.cycles || [])
     .map((cycle, index) => ({ cycle, key: cycle.key || `${cycle.number}-${cycle.attempt}-${index}` }))
     .reverse()
+  const council = cycles[0]?.cycle.council
   const send = async () => {
     if (await onAnswer(answer)) setAnswer('')
   }
@@ -32,7 +34,10 @@ const VisionModeRun = ({ devId, run, busy, onStop, onAnswer, onOpenSession }) =>
           <RunAnalyticsAction workspaceId={run.workspaceId} modes={modes} mode="vision" groupId={run.id} />
           {active && <Button disabled={busy} onClick={onStop} devId="a8f2lmi">Stop Vision mode</Button>}
         </div>
-        <p className="vision-mode__progress">Cycle {run.cycle ?? 0} of {run.cycleCount ?? 'unknown'} · {run.phase ? `Phase: ${statusLabel(run.phase)}` : 'No active phase'}</p>
+        <p className="vision-mode__progress">
+          Cycle {run.cycle ?? 0} of {run.cycleCount ?? 'unknown'} · {run.phase ? statusLabel(run.phase) : 'No active phase'}
+          {active && council?.status === 'running' && council.phase && ` · ${councilStage(council.phase)}`}
+        </p>
         <p className="hint">
           Run <RunReference kind="vision" id={run.id} /> · started {formatTime(run.createdAt)}{run.endedAt ? ` · ended ${formatTime(run.endedAt)}` : ''}
           {run.implementer ? ` · implementer ${targetLabel(run.implementer)}` : ''}

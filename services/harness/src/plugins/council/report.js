@@ -80,7 +80,7 @@ const collect = (state, group, warnings) => {
       const item = action(owner, match[1], Number(match[2] || 1))
       if (typeof turn.status === 'string' && turn.status.trim()) item.status = turn.status.trim().slice(0, 512)
       item.runId = turn.runId
-      if (!roundPhases.includes(item.phase) && turn.status === 'completed') item.recorded = true
+      if (!['proposal', 'ballot'].includes(item.phase) && turn.status === 'completed') item.recorded = true
     }
   }
   for (const saved of list(state.members)) session(saved, 'member', saved.id)

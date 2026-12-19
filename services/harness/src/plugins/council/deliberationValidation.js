@@ -27,18 +27,19 @@ const complete = (items, ids, field, label, validate) => {
   return entries
 }
 
-const concern = value => /^\s*USER INPUT NEEDED\s*$/im.test(value)
+const concern = value => /^\s*USER INPUT NEEDED[ \t]*\r?\n\s*\S/i.test(value)
+const hasConcern = value => /^\s*USER INPUT NEEDED\s*$/im.test(value)
 const handoff = value => /^[#*\s]*NEXT STEP:[*\s]*\S/i.test(value) &&
   /^[#*\s]*Scope\b/im.test(value) && /^[#*\s]*Acceptance criteria\b/im.test(value)
 
 const answer = (raw, vision) => {
-  if (vision && /^\s*USER INPUT NEEDED[ \t]*\r?\n\s*\S/i.test(raw)) return { text: raw, concern: true }
+  if (vision && concern(raw)) return { text: raw, concern: true }
   const value = JSON.parse(raw)
   keys(value, ['text', 'rationale'], 'answer')
   text(value.text, 'text', 50000)
   text(value.rationale, 'rationale', 10000)
-  if (vision && concern(value.text)) {
-    requireValue(/^\s*USER INPUT NEEDED[ \t]*\r?\n\s*\S/i.test(value.text), 'Start the concern with USER INPUT NEEDED and explain the questions')
+  if (vision && hasConcern(value.text)) {
+    requireValue(concern(value.text), 'Start the concern with USER INPUT NEEDED and explain the questions')
     return { text: value.text, concern: true }
   }
   if (vision) requireValue(handoff(value.text), 'A Vision proposal needs NEXT STEP, Scope and Acceptance criteria')
@@ -91,9 +92,14 @@ const vote = (value, ids) => {
     text(item.reason, 'vote reason', 10000)
     const others = ids.filter(id => id !== item.proposalId)
     for (const field of ['dependsOn', 'conflictsWith', 'compatibleWith']) references(item[field], others, field)
-    requireValue(!item.conflictsWith.some(id => item.dependsOn.includes(id) || item.compatibleWith.includes(id)),
-      'Conflicting proposals cannot be dependencies or compatible')
   })
+  const byId = new Map(value.votes.map(item => [item.proposalId, item]))
+  for (const item of value.votes) {
+    for (const id of [...item.dependsOn, ...item.compatibleWith]) {
+      requireValue(!item.conflictsWith.includes(id) && !byId.get(id).conflictsWith.includes(item.proposalId),
+        'Conflicting proposals cannot be dependencies or compatible')
+    }
+  }
   escalation(value)
   requireValue(!value.humanRequired || !ids.length || value.votes.some(item => item.decision === 'defer'),
     'Defer work that needs a user decision')
@@ -105,7 +111,7 @@ const proposal = (value, eligible, vision) => {
   const ids = references(value.proposalIds, eligible, 'proposalIds')
   requireValue(ids.length, 'Select at least one eligible proposal')
   text(value.text, 'proposal text', 50000)
-  if (vision) requireValue(handoff(value.text) && !concern(value.text), 'Return a complete Vision handoff without a request for user input')
+  if (vision) requireValue(handoff(value.text) && !hasConcern(value.text), 'Return a complete Vision handoff without a request for user input')
   return value
 }
 

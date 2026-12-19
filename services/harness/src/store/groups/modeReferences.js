@@ -69,7 +69,7 @@ const councilReferences = (locked, run, writeDir, { sessionId, gap } = {}) => {
   const refs = writer(locked, run, 'council', writeDir, sessionId, gap)
   refs.source(run.sidebarOrigin?.sessionId)
   const participant = (member, role, initialPhase) => {
-    const id = member.sessionId || (role !== 'member' && matches(member.id, SESSION) ? member.id : null)
+    const id = member.sessionId
     const memberId = role === 'member' ? member.id : member.memberId
     const fields = memberId ? { role, memberId } : { role }
     if (!id) gap?.('missing_session_id', fields)

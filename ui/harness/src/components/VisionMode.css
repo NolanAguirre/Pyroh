@@ -148,3 +148,16 @@
   margin: 0;
   max-width: 100%;
 }
+
+.vision-mode__council {
+  min-width: 0;
+}
+
+.vision-mode__council > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.vision-mode__council > .council__result {
+  margin-top: 0.75rem;
+}

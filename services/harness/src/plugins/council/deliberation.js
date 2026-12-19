@@ -3,7 +3,7 @@ const validate = require('./deliberationValidation')
 const resolve = require('./deliberationResolution')
 
 const digest = text => crypto.createHash('sha256').update(text, 'utf8').digest('hex')
-const runId = member => member.turns.at(-1)?.runId
+const runId = member => member.turns?.at(-1)?.runId ?? null
 const errorText = error => error?.message || String(error)
 const userInput = 'Only request user input for a concrete user decision that peers and available evidence cannot resolve after clarification. Disagreement, uncertainty, and implementation details alone are insufficient. Explain why in reason, including completed work for Vision, and list the exact questions. Otherwise use humanRequired false and questions [].'
 const feedback = round => round && ({
@@ -114,7 +114,7 @@ ${JSON.stringify(data)}`
     save()
   })
 
-  const vote = async (member, previous) => ask(member, `Consider all peer findings and reconsider previous votes in light of feedback. Vote exactly once on every proposal including your own and Harness proposals. Only original members vote. Use approve for work you endorse, defer for potentially useful work blocked or better left for later, and deny to reject. Explain each decision. List other proposal IDs only. dependsOn gives necessary prerequisites, conflictsWith gives alternatives that cannot be combined, and compatibleWith identifies related work that belongs together in one coherent answer. Omit unrelated IDs. Supply all three arrays even when empty. Defer work needing user input while independently evaluating everything else. ${userInput}
+  const vote = async (member, previous) => ask(member, `Consider all peer findings and reconsider previous votes in light of feedback. Vote exactly once on every proposal including your own and Harness proposals. Only original members vote. Use approve for work you endorse, defer for potentially useful work blocked or better left for later, and deny to reject. Explain each decision. List other proposal IDs only. dependsOn gives necessary prerequisites, conflictsWith gives alternatives that cannot be combined, and compatibleWith identifies related work that belongs together in one coherent answer. Omit unrelated IDs. Supply all three arrays even when empty. Defer work needing user input while independently evaluating everything else. Restate any user questions that still block work, including after a rejected final response. ${userInput}
 Return {"votes":[{"proposalId":"id","decision":"approve","reason":"why","dependsOn":[],"conflictsWith":[],"compatibleWith":[]}],"humanRequired":false,"questions":[],"reason":""}. If there are no proposals use votes [] and address unresolved concerns.`,
     { ...discussion, questions: run.questions, previous, escalations: run.escalations },
     raw => validate.vote(JSON.parse(raw), ids))
@@ -158,7 +158,9 @@ Return {"votes":[{"proposalId":"id","decision":"approve","reason":"why","depends
       const selection = resolve(proposals, round.votes)
       round.resolutions = selection.resolutions
       if (!selection.options.length) {
-        if (run.escalations.length || round.resolutions.every(item => item.outcome === 'deny')) break
+        const blocked = new Set(responses.filter(item => item.humanRequired)
+          .flatMap(item => item.votes.filter(vote => vote.decision === 'defer').map(vote => vote.proposalId)))
+        if (round.resolutions.every(item => item.outcome === 'deny' || blocked.has(item.proposalId))) break
         continue
       }
 
