@@ -24,6 +24,7 @@ import { ICONS, Icon, TrashIcon } from './Sidebar/icons'
 
 const COLLAPSED_KEY = 'harness.sidebar.collapsed'
 const EXPANDED_SESSIONS_KEY = 'harness.sidebar.expandedSessions'
+const SUBAGENT_PAGE_SIZE = 10
 
 const readIds = (key) => {
   try {
@@ -106,6 +107,34 @@ const GroupActions = ({ kind, reference, title, archiveIds, archiveBusy, onArchi
         <TrashIcon />
       </button>
     </div>
+  )
+}
+
+const SubagentList = ({ nodes, parentId, renderSessions }) => {
+  const [limit, setLimit] = useState(SUBAGENT_PAGE_SIZE)
+  let count = 0
+  const visible = nodes.filter(node => {
+    if (!node.session) return true
+    count += 1
+    return count <= limit
+  })
+  const nextCount = Math.min(SUBAGENT_PAGE_SIZE, count - limit)
+
+  return (
+    <>
+      {renderSessions(visible, parentId)}
+      {nextCount > 0 && (
+        <div className="sidebar__show-more">
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => setLimit(current => current + SUBAGENT_PAGE_SIZE)}
+          >
+            Show {nextCount} more subagent{nextCount === 1 ? '' : 's'}
+          </Button>
+        </div>
+      )}
+    </>
   )
 }
 
@@ -273,7 +302,9 @@ const SessionsSidebar = ({
           collapsed={collapsed}
           onToggleCollapsed={toggleSession}
         />
-        {!collapsed && renderSessions(children, session.id)}
+        {collapsible && !collapsed && (
+          <SubagentList nodes={children} parentId={session.id} renderSessions={renderSessions} />
+        )}
       </div>
     )
   }
