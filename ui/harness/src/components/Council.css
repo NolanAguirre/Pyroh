@@ -188,6 +188,19 @@
   font-weight: 600;
 }
 
+.council__history-text {
+  display: block;
+  margin-top: 0.5rem;
+  white-space: pre-wrap;
+}
+
+.council__round:not([open]) .council__history-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
 .council__history-body,
 .council__decisions {
   display: flex;

@@ -6,7 +6,7 @@ export const CouncilDecision = ({ decision }) => {
   return <Badge size="small" variant={variants[decision] || 'neutral'}>{decision}</Badge>
 }
 
-export const CouncilVote = ({ vote, name, proposalName }) => {
+export const CouncilVote = ({ vote, name, proposalName = id => id }) => {
   return (
     <div className="council__ballot">
       <div className="council__vote-heading row">

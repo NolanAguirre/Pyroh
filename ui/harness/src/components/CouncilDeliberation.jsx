@@ -3,13 +3,13 @@ import { asText, hasText } from '../common/visionModeFormat'
 import { CouncilDecision, CouncilVote } from './CouncilDecision'
 
 const Review = ({ memberId, name, assessment }) => {
-  const { proposalId, reason, ...details } = assessment
+  const details = Object.entries(assessment).filter(([key]) => key !== 'proposalId' && key !== 'reason')
   return (
     <div className="council__ballot">
       <strong title={memberId}>{name}</strong>
-      <p className="council__text">{reason}</p>
-      {Object.keys(details).length > 0 && (
-        <details><summary>Assessment details</summary><pre className="council__text">{asText(details)}</pre></details>
+      <p className="council__text">{assessment.reason}</p>
+      {details.length > 0 && (
+        <details><summary>Assessment details</summary><pre className="council__text">{asText(Object.fromEntries(details))}</pre></details>
       )}
     </div>
   )
@@ -39,7 +39,7 @@ const CouncilDeliberation = ({ run, memberName, proposalName, onOpenSession }) =
   const { members, proposals = [], reviews = [], reviewers = [], questions = [], escalations = [], matcher } = run
   const answered = questions.filter(question => hasText(question.answer)).length
   const latest = run.rounds.at(-1)
-  const reporterId = run.reporterSessionId || run.reporter?.id
+  const reporterId = run.reporterSessionId || run.reporter?.sessionId || run.reporter?.id
   return (
     <>
       <h3>Deliberation</h3>

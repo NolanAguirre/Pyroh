@@ -1,5 +1,6 @@
 import { Badge, Button, DevScope } from 'component-library'
 import { councilStage, decisionSummary } from '../common/councilFormat'
+import CopyButton from '../common/CopyButton'
 import { formatTime, statusLabel, targetLabel } from '../common/visionModeFormat'
 import useRegistry from '../useRegistry'
 import CouncilDeliberation, { ProposalVotes } from './CouncilDeliberation'
@@ -53,9 +54,12 @@ const CouncilRound = ({ run, round, latest, deliberation, memberName, proposalNa
             {deliberation ? 'Exact combined proposal for ratification' : 'Proposal'}
             {proposal.proposerId && ` by ${memberName(proposal.proposerId)}`}{proposal.decision && ` · ${proposal.decision}`}
           </summary>
-          {proposal.proposalIds?.length > 0 && <p className="hint">Includes {proposal.proposalIds.map(proposalName).join(', ')}</p>}
+          {proposal.proposalIds?.length > 0 && <p className="hint">Includes {proposal.proposalIds.map(id => `${proposalName(id)} (${id})`).join(', ')}</p>}
           <pre className="council__text">{proposal.text}</pre>
-          <p className="hint council__hash">Proposal {proposal.id} · SHA-256 {proposal.sha256}</p>
+          <p className="hint council__hash">
+            Proposal {proposal.id} · SHA-256 {proposal.sha256}
+            {deliberation && <CopyButton className="run-reference__copy" label="Copy exact combined proposal" text={proposal.text} />}
+          </p>
         </details>
       ) : (
         <p className="hint">{pending ? 'No proposal for ratification yet.' : 'No proposal was submitted for ratification.'}</p>

@@ -9,7 +9,8 @@ const HistoryItem = ({ item }) => {
   return (
     <details className="council__round">
       <summary>
-        <CouncilDecision decision={item.status} /> {item.text}
+        <CouncilDecision decision={item.status} />
+        <span className="council__history-text">{item.text}</span>
         <span className="council__metadata hint">
           {formatTime(item.updatedAt)} · Deferrals {item.deferralCount} · Rediscoveries {item.rediscoveryCount}
         </span>

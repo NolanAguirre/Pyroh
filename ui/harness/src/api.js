@@ -120,7 +120,9 @@ const tagCouncil = (run, machine) => (machine && run ? {
   ...(run.members ? { members: run.members.map(member => ({ ...member, sessionId: tagId(member.sessionId, machine) })) } : {}),
   ...(run.reviewers ? { reviewers: run.reviewers.map(session => tagSession(session, machine)) } : {}),
   ...(run.matcher ? { matcher: tagSession(run.matcher, machine) } : {}),
-  ...(run.reporter ? { reporter: tagSession(run.reporter, machine) } : {}),
+  ...(run.reporter && typeof run.reporter === 'object' ? {
+    reporter: { ...tagSession(run.reporter, machine), sessionId: tagId(run.reporter.sessionId, machine) },
+  } : {}),
   ...(run.reporterSessionId ? { reporterSessionId: tagId(run.reporterSessionId, machine) } : {}),
 } : run)
 
