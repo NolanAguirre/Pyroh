@@ -108,7 +108,17 @@ const createKeypadLighting = async device => {
     return actual
   }
 
-  if (!device.opened) await device.open()
+  if (!device.opened) {
+    try {
+      await device.open()
+    } catch (cause) {
+      const platform = navigator.userAgentData?.platform || navigator.platform || ''
+      const help = /linux/i.test(platform)
+        ? 'Check Linux hidraw permissions for the Q0 Max (3434:0800). A sandboxed browser package can also block USB access.'
+        : 'Close other keypad configuration apps, reconnect the USB cable and try again.'
+      throw new Error(`The browser found the Q0 Max but could not open its lighting interface. Key bindings use a separate connection. ${help}`, { cause })
+    }
+  }
   try {
     const version = await exchange('Read VIA version', GET_VERSION)
     const protocol = version.getUint16(1)

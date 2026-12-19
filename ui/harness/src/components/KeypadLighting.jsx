@@ -150,7 +150,7 @@ const KeypadLighting = ({ onPreview }) => {
         )}
       </div>
       {!supported ? (
-        <p className="hint">Open Harness in Chrome or Edge over HTTPS or localhost to control USB lighting.</p>
+        <p className="hint">Open Harness over HTTPS or localhost in a desktop browser with WebHID, such as Brave, Chrome or Edge.</p>
       ) : !session ? (
         <>
           <p className="hint">Plug in your Q0 Max with a USB cable and select it in the browser. Connecting reads your current lighting without changing it.</p>
