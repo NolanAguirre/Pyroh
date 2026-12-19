@@ -19,7 +19,7 @@ const useCardDrag = (busy, onEnd) => {
     return {
       draggable: !busy,
       onPointerDownCapture: (event) => {
-        blocked.current = isControl(event.target)
+        blocked.current = event.pointerType === 'touch' || isControl(event.target)
         suppressClick.current = false
       },
       onKeyDownCapture: (event) => {

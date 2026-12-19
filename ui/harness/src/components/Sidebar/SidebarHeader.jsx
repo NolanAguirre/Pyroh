@@ -32,6 +32,8 @@ const PANEL_DEV_IDS = {
 
 const MENU_PANEL_IDS = ['council', 'vision', 'code-stats', 'usage', 'scheduler', 'memories', 'registry']
 
+const shouldFocusSearch = () => !window.matchMedia('(max-width: 48rem), (pointer: coarse) and (max-width: 75rem)').matches
+
 const MENU_PANEL_DESCRIPTIONS = {
   council: 'Configure and run a council',
   vision: 'Run council-agreed implementation cycles toward the workspace vision',
@@ -140,7 +142,7 @@ const MoreMenu = ({ popup, items, layoutSettings, workspace }) => {
           <DevScope id="ae4qe37" state={{ filtering: Boolean(needle), empty: !visible.length }}>
             <div className="sidebar__more-menu-search">
               <DevScope id="c5i6yjq" state={{ filtering: Boolean(needle) }}>
-                <FormSearch autoFocus aria-label="Filter tools" placeholder="Filter tools…"
+                <FormSearch autoFocus={shouldFocusSearch()} aria-label="Filter tools" placeholder="Filter tools…"
                   field={{ value: query, onChange: event => setQuery(event.target.value) }} />
               </DevScope>
             </div>
@@ -158,7 +160,7 @@ const MoreMenu = ({ popup, items, layoutSettings, workspace }) => {
           </DevScope>
         </TabPanel>
         <TabPanel panelIndex={1}>
-          <SpellcheckDictionary key={workspace?.id} devId="33hfytz" />
+          <SpellcheckDictionary key={workspace?.id} devId="33hfytz" autoFocus={shouldFocusSearch()} />
         </TabPanel>
       </TabsDisplay>
     </div>
@@ -230,7 +232,7 @@ const SidebarHeader = ({
       popupId: 'p5m2d9w',
       content: (
         <SettingsPanel title="Dictionary">
-          <SpellcheckDictionary key={workspace?.id} devId="33hfytz" />
+          <SpellcheckDictionary key={workspace?.id} devId="33hfytz" autoFocus={shouldFocusSearch()} />
         </SettingsPanel>
       ),
     },

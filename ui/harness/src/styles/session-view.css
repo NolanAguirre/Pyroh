@@ -79,6 +79,7 @@
 }
 
 .session-view__title[aria-expanded="true"] .button__label > svg {
+  color: var(--accent);
   transform: rotate(180deg);
 }
 
@@ -150,16 +151,56 @@
   flex-direction: column;
 }
 
+.session-view__split--compact {
+  container: session-split / size;
+  --split-pane-handle-size: 1rem;
+}
+
+.session-view__split--compact > .split-pane__handle::after {
+  width: 3rem;
+  height: 0.25rem;
+  top: calc(50% - 0.125rem);
+  left: calc(50% - 1.5rem);
+  border-radius: 1rem;
+  background: var(--text-dim);
+}
+
+.session-view__split--compact > .split-pane__pane--second {
+  /* The options panel opens over the transcript. */
+  overflow: visible;
+  max-height: max(7rem, 50%);
+}
+
+/* A temporary viewport change should never persist a new drag size. */
+html[data-keyboard-open] .session-view__split--compact > .split-pane__handle {
+  display: none;
+}
+
+html[data-keyboard-open] .session-view__split--compact > .split-pane__pane--second {
+  max-height: clamp(7rem, 35%, 9rem);
+}
+
+@container session-split (height < 20rem) {
+  .session-view__split--compact > .split-pane__handle {
+    display: none;
+  }
+
+  .session-view__split--compact > .split-pane__pane--second,
+  html[data-keyboard-open] .session-view__split--compact > .split-pane__pane--second {
+    max-height: clamp(3.25rem, 35%, 7rem);
+  }
+}
+
 .session-view__body {
   height: 100%;
   min-height: 0;
   display: grid;
-  grid-template-columns: 1fr 340px;
+  grid-template-columns: minmax(0, 1fr) 21.25rem;
   overflow: hidden;
 }
 
 .session-view__body--side-collapsed {
-  grid-template-columns: 1fr 38px;
+  grid-template-columns: minmax(0, 1fr) 2.375rem;
 }
 
 .session-view__main {
@@ -257,6 +298,8 @@
 }
 
 .session-view__side-collapsed-btn {
+  width: 100%;
+  flex: 1;
   background: none;
   border: none;
   color: var(--text-dim);
@@ -293,4 +336,85 @@
   display: flex;
   flex-direction: column;
   overflow: auto;
+}
+
+@media (max-width: 48rem), (pointer: coarse) and (max-width: 75rem) {
+  .session-view__header {
+    display: flex;
+    flex-wrap: wrap;
+    padding-inline: 0.5rem;
+  }
+
+  .button.session-view__title {
+    flex: 1 1 9rem;
+    border-color: var(--border);
+    padding-inline: 0.375rem;
+  }
+
+  .session-view__title .button__label {
+    width: 100%;
+    gap: 0.25rem;
+  }
+
+  .session-view__title .button__label > svg {
+    margin-left: auto;
+    color: var(--accent);
+  }
+
+  .session-view__controls {
+    flex-wrap: nowrap;
+    margin-left: auto;
+  }
+
+  .session-view__header .button,
+  .session-view__side .tabs__tab,
+  .button.session-view__side-close {
+    min-height: 2.75rem;
+    touch-action: manipulation;
+  }
+
+  .session-view__controls .button,
+  .button.session-view__side-close {
+    min-width: 2.75rem;
+    padding: 0;
+  }
+
+  .session-view__controls .button[aria-expanded="true"] {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  .session-view__details {
+    flex-basis: 100%;
+    max-height: min(7rem, calc(var(--app-height, 100dvh) * 0.2));
+    overflow-y: auto;
+  }
+
+  .session-view__body {
+    position: relative;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .session-view__side {
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 2;
+    width: min(100%, 21.25rem);
+    padding: 0.5rem;
+  }
+
+  .session-view__side--collapsed {
+    display: none;
+  }
+
+  .session-view__side .tabs__tab {
+    padding-inline: 0.75rem;
+  }
+}
+
+@media (max-width: 48rem) {
+  .session-view__side {
+    width: 100%;
+    border-left: none;
+  }
 }

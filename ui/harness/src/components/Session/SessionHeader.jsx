@@ -18,13 +18,13 @@ const STATUS_VARIANT = {
 
 const SessionHeader = ({ devId, session, status, isBusy, disconnected, busy, sideOpen, onPause, onResume, onStop, onToggleSide }) => {
   const queued = status === 'queued'
-  const [detailClicks, setDetailClicks] = useState(0)
+  const [detailsOpen, setDetailsOpen] = useState(false)
 
   useEffect(() => {
-    if (!detailClicks) return
-    const timer = setTimeout(() => setDetailClicks(0), 5000)
+    if (!detailsOpen) return
+    const timer = setTimeout(() => setDetailsOpen(false), 5000)
     return () => clearTimeout(timer)
-  }, [detailClicks])
+  }, [detailsOpen])
 
   return (
   <DevScope id={devId} state={{ sessionId: session.id, status }}>
@@ -34,9 +34,10 @@ const SessionHeader = ({ devId, session, status, isBusy, disconnected, busy, sid
       variant="ghost"
       size="sm"
       addClassName="session-view__title"
-      title="Show effort and paths for 5 seconds"
-      aria-expanded={detailClicks > 0}
-      onClick={() => setDetailClicks(count => count + 1)}
+      title={detailsOpen ? 'Hide session details' : 'Show effort and paths for 5 seconds'}
+      aria-expanded={detailsOpen}
+      aria-controls={detailsOpen ? `session-details-${session.id}` : undefined}
+      onClick={() => setDetailsOpen(open => !open)}
     >
       <Badge size="small" variant={STATUS_VARIANT[status] || 'neutral'}>{status}</Badge>
       <span className="session-view__provider">
@@ -81,18 +82,21 @@ const SessionHeader = ({ devId, session, status, isBusy, disconnected, busy, sid
         <ChatAction icon={<Icon d={ICONS.stop} />} />
       </Button>
       <Button
+        type="button"
         variant={sideOpen ? 'secondary' : 'ghost'}
         size="sm"
         onClick={onToggleSide}
         devId="h8w4c1x"
+        aria-expanded={sideOpen}
+        aria-controls={`session-inspector-${session.id}`}
         title={sideOpen ? 'Collapse inspector' : 'Expand inspector'}
         aria-label={sideOpen ? 'Collapse inspector' : 'Expand inspector'}
       >
         <ChatAction icon={<Icon d={ICONS.panel} />} />
       </Button>
     </div>
-    {detailClicks > 0 && (
-      <div className="session-view__details">
+    {detailsOpen && (
+      <div id={`session-details-${session.id}`} className="session-view__details">
         {['codex', 'grok', 'claude'].map(provider => {
           const effort = session[provider]?.reasoningEffort
           return effort && <Badge key={provider} size="small" variant="neutral">{effort}</Badge>

@@ -6,6 +6,7 @@ import {
   Tab,
   TabList,
   TabsDisplay,
+  useMediaQuery,
 } from 'component-library'
 
 export const MOBILE_SESSIONS = 0
@@ -18,27 +19,29 @@ const JOBS_COLLAPSED = 38
 const MAIN_MIN = 480
 const HANDLE_WIDTH = 5
 
-const mobilePaneClass = (pane, current) => `app__mobile-pane${current === pane ? '' : ' app__mobile-pane--hidden'}`
+const mobilePaneClass = visible => `app__mobile-pane${visible ? '' : ' app__mobile-pane--hidden'}`
 
 export const MobileLayout = ({ pane, onPane, sidebar, main, jobs, runningCount, jobsLabel = 'Jobs' }) => {
+  const split = useMediaQuery('(min-width: 52rem)')
+  const current = split && pane === MOBILE_SESSIONS ? MOBILE_CHAT : pane
   return (
   <DevScope id="m4q8z2t" state={{ pane }}>
-    <div className="app app--mobile">
-      <div className={mobilePaneClass(MOBILE_SESSIONS, pane)}>
+    <div className={`app app--mobile${split ? ' app--tablet' : ''}`}>
+      <div className={`${mobilePaneClass(split || current === MOBILE_SESSIONS)} app__mobile-pane--sessions`}>
         {sidebar}
       </div>
-      <div className={mobilePaneClass(MOBILE_CHAT, pane)}>
+      <div className={mobilePaneClass(current === MOBILE_CHAT)}>
         {main}
       </div>
-      <div className={mobilePaneClass(MOBILE_JOBS, pane)}>
+      <div className={mobilePaneClass(current === MOBILE_JOBS)}>
         {jobs}
       </div>
-      <nav className="app__mobile-nav">
-        <TabsDisplay index={pane} select={onPane}>
+      <nav className="app__mobile-nav" aria-label="Workspace views">
+        <TabsDisplay index={current} select={onPane}>
           <TabList>
-            <Tab>Sessions</Tab>
-            <Tab>Chat</Tab>
-            <Tab>
+            {!split && <Tab tabIndex={MOBILE_SESSIONS}>Sessions</Tab>}
+            <Tab tabIndex={MOBILE_CHAT}>Chat</Tab>
+            <Tab tabIndex={MOBILE_JOBS}>
               {jobsLabel}
               {runningCount > 0 && <Badge size="small" variant="info" count={runningCount} />}
             </Tab>

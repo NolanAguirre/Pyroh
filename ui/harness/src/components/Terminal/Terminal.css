@@ -272,6 +272,15 @@
   overflow-x: auto;
 }
 
+html[data-keyboard-open] .terminal-view:has(.terminal-panel:focus-within) :is(.terminal-topbar__title, .status-bar),
+html[data-keyboard-open] .terminal-view--embedded:has(.terminal-panel:focus-within) .terminal-tabs {
+  display: none;
+}
+
+html[data-keyboard-open] .terminal-startup__text {
+  min-height: min(12rem, calc(var(--app-height) * 0.5));
+}
+
 .terminal-status__cwd {
   display: inline-block;
   max-width: 480px;

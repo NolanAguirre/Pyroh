@@ -1,4 +1,6 @@
 :root {
+  --app-height: 100dvh;
+  --app-top: 0rem;
   --bg: #0f1115;
   --bg-elev: #171a21;
   --bg-elev-2: #1f232c;
@@ -27,12 +29,28 @@ body,
 }
 
 html {
-  height: 100dvh;
+  height: var(--app-height);
 }
 
 #root {
   display: flex;
   flex-direction: column;
+}
+
+html[data-keyboard-open] #root {
+  position: fixed;
+  top: var(--app-top);
+}
+
+html[data-keyboard-open] .popup__backdrop {
+  top: var(--app-top);
+  bottom: auto;
+  height: var(--app-height);
+}
+
+html[data-keyboard-open] .popup__panel {
+  max-height: 100%;
+  overscroll-behavior: contain;
 }
 
 body {

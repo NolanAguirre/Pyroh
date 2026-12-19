@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { AudioDictationRecovery, Button, DevScope, IconButton, ImageAttachments, Popup, SplitPane, randomUUID, useSubmitShortcut } from 'component-library'
+import { AudioDictationRecovery, Button, DevScope, IconButton, ImageAttachments, Popup, SplitPane, randomUUID, useMediaQuery, useSubmitShortcut } from 'component-library'
 import { INPUT_COMMANDS, parseInputCommand } from 'prompt-triggers'
 import PromptInput from '../common/PromptInput'
 import CompletionNotification from './Session/CompletionNotification'
@@ -40,6 +40,9 @@ const FALLBACK_MODES = [{
 }]
 
 const QUEUED_RUN_AFTER = { prompt: '' }
+const COMPACT_QUERY = '(max-width: 48rem), (pointer: coarse) and (max-width: 75rem)'
+const COMPACT_SPLIT = { defaultSize: 144, minSize: 112, maxSize: 320, storageKey: 'harness.composer.height.compact' }
+const DESKTOP_SPLIT = { defaultSize: 420, minSize: 200, maxSize: 900, storageKey: 'harness.composer.height' }
 const forkRetryStorageKey = (sessionId) => `harness.forkRetry.${sessionId}`
 const loadForkRetry = (sessionId) => {
   try {
@@ -70,6 +73,11 @@ const readSessionScroll = (node) => {
 const SessionView = ({ devId, sessionId, initialSession, providers = [], workspaces = [], sessions = [], modes: registryModes, onChanged, onCreated, onOpenFile, transcriptFontSize, audioAutoSubmit = false }) => {
   const { events, session: liveSession, runs, children, queuedMessages, submissions, questions, pendingQuestions, answerQuestion, connected } = useSessionEvents(sessionId)
   const session = liveSession || initialSession
+  const compact = useMediaQuery(COMPACT_QUERY)
+  const split = compact ? COMPACT_SPLIT : DESKTOP_SPLIT
+  const [optionsOpen, setOptionsOpen] = useState(false)
+  const optionsRef = useRef(null)
+  const toggleRef = useRef(null)
   const defaultMode = replyMode(session)
   const [savedSubmission] = useState(() => loadPromptSubmission(sessionId))
   const [mode, setMode] = useState(() => savedSubmission?.context.mode || loadComposer(sessionId, defaultMode).mode)
@@ -87,6 +95,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
   const speechRef = useRef(null)
   const savedScroll = useRef(sessionScroll.get(sessionId) || null)
   const scrollRestored = useRef(!savedScroll.current)
+  const previousSplit = useRef(split)
   const [spawnMode, setSpawnMode] = useState(savedSubmission?.request.targetMode || 'agent')
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState('')
@@ -296,7 +305,36 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
     || pendingQuestions.some(question => readAloud.isReadingQuestion(question.id)))
   const scrollReady = Boolean(session)
 
+  useEffect(() => {
+    if (!compact || !optionsOpen) return
+    optionsRef.current?.focus({ preventScroll: true })
+    const dismiss = event => {
+      if (optionsRef.current?.contains(event.target) || toggleRef.current?.contains(event.target)) return
+      // The target dropdown renders its choices in a portal.
+      if (event.target.closest('.form-dropdown__menu')) return
+      setOptionsOpen(false)
+    }
+    const escape = event => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      setOptionsOpen(false)
+      toggleRef.current?.focus({ preventScroll: true })
+    }
+    document.addEventListener('pointerdown', dismiss)
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('pointerdown', dismiss)
+      document.removeEventListener('keydown', escape)
+    }
+  }, [compact, optionsOpen])
+
   useLayoutEffect(() => {
+    // SplitPane loads its stored size on mount, so a layout switch replaces both panes.
+    if (previousSplit.current !== split) {
+      previousSplit.current = split
+      savedScroll.current = sessionScroll.get(sessionId)
+      scrollRestored.current = !savedScroll.current
+      setOptionsOpen(false)
+    }
     const node = scrollRef.current
     const saved = savedScroll.current
     if (!node || !saved || scrollRestored.current || readingTranscript) return
@@ -310,7 +348,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
       node.scrollTop = saved.top
     }
     scrollRestored.current = true
-  }, [connected, shownEvents, shownRuns, shownQuestions, pendingQuestions.length, children.length, readingTranscript])
+  }, [connected, shownEvents, shownRuns, shownQuestions, pendingQuestions.length, children.length, readingTranscript, split, sessionId])
 
   useEffect(() => {
     const node = scrollRef.current
@@ -319,12 +357,20 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
       if (!scrollRestored.current) return
       sessionScroll.set(sessionId, readSessionScroll(node))
     }
+    let height = node.clientHeight
+    const observer = compact && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => {
+      if (height === node.clientHeight) return
+      height = node.clientHeight
+      if (scrollRestored.current && sessionScroll.get(sessionId)?.pinned) node.scrollTop = node.scrollHeight
+    }) : null
+    observer?.observe(node)
     node.addEventListener('scroll', onScroll, { passive: true })
     return () => {
-      if (scrollRestored.current) sessionScroll.set(sessionId, readSessionScroll(node))
+      observer?.disconnect()
+      if (scrollRestored.current && node.isConnected) sessionScroll.set(sessionId, readSessionScroll(node))
       node.removeEventListener('scroll', onScroll)
     }
-  }, [sessionId, scrollReady, readingTranscript])
+  }, [sessionId, scrollReady, readingTranscript, compact])
 
   const refresh = () => {
     if (onChanged) onChanged()
@@ -501,13 +547,11 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
         />
 
         <SplitPane
-          className="session-view__split"
+          key={split.storageKey}
+          className={`session-view__split${compact ? ' session-view__split--compact' : ''}`}
           direction="vertical"
           primary="second"
-          defaultSize={420}
-          minSize={200}
-          maxSize={900}
-          storageKey="harness.composer.height"
+          {...split}
           devId="hr4m8q6"
         >
         <div className={`session-view__body${sideOpen ? '' : ' session-view__body--side-collapsed'}`}>
@@ -602,6 +646,14 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
 
         <DevScope id="hr7a5x3" state={{ mode }}>
           <footer className={`composer${isDecompose ? ' composer--decompose' : ''}`}>
+            <div
+              className="composer__options"
+              ref={optionsRef}
+              role={compact ? 'group' : undefined}
+              aria-label={compact ? 'Composer options' : undefined}
+              tabIndex={compact ? -1 : undefined}
+              hidden={compact && !optionsOpen}
+            >
             {queuedMessages.length > 0 && (
               <DevScope id="xo86vu7" state={{ count: queuedMessages.length }}>
                 <div className="composer__queue" aria-label="Queued messages">
@@ -688,6 +740,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
                 disabled={composerBusy}
               />
             )}
+            </div>
             <DevScope id="n93iizh" state={{ count: attachments.items.length }}>
             <ImageAttachments
               className="composer__attachments"
@@ -707,6 +760,9 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
               <DevScope id="hr8r3c4">
                 <PromptInput
                   className={`composer__input${isDecompose ? ' composer__input--plan' : ''}`}
+                  aria-label="Session prompt"
+                  autoFocus={false}
+                  onFocus={() => setOptionsOpen(false)}
                   sessionId={sessionId}
                   evaluationContext={{ mode, steering,
                     ...(isNewChat ? { targetMode: spawnMode } : spawnTarget),
@@ -743,6 +799,21 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
               </DevScope>
               <DevScope id="g6hc38e" state={{ recording: dictation.recording }}>
               <div className="composer__actions">
+                {compact && (
+                  <button
+                    ref={toggleRef}
+                    type="button"
+                    className="composer__options-toggle"
+                    aria-expanded={optionsOpen}
+                    aria-label={`Composer options, ${active?.label || mode}, ${queuedMessages.length} queued`}
+                    onClick={() => setOptionsOpen(current => !current)}
+                  >
+                    <span className="composer__mode-label">{active?.label || mode}</span>
+                    {queuedMessages.length > 0 && <span>{queuedMessages.length}</span>}
+                    <Icon d={ICONS.chevronDown} />
+                  </button>
+                )}
+                <div className="composer__secondary">
                 <IconButton
                   className="composer__icon-button"
                   icon={<Icon d={readAloud.active && readAloud.mode === 'latest' ? readAloud.paused ? ICONS.resume : ICONS.pause : ICONS.read} />}
@@ -789,8 +860,9 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
                     Queue
                   </IconButton>
                 )}
+                </div>
                 <IconButton
-                  className="composer__icon-button"
+                  className="composer__icon-button composer__send"
                   icon={<Icon d={inputCommand ? ICONS.resume : ICONS.send} />}
                   variant="primary"
                   onClick={send}
@@ -802,7 +874,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
                   {inputCommand ? commandEntry?.label || 'Run command' : steering ? 'Send' : active?.sendLabel || 'Send'}
                 </IconButton>
                 <IconButton
-                  className="composer__icon-button"
+                  className="composer__icon-button composer__record"
                   icon={(
                     <span className={`composer__mic${dictation.recording ? ' composer__mic--listening' : ''}`}>
                       <Icon d={ICONS.mic} />

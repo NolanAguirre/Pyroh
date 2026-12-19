@@ -1,6 +1,7 @@
 .memories {
   display: flex;
   flex-direction: column;
+  min-height: 0;
   height: 100%;
   background: var(--bg);
   color: var(--text);
@@ -34,7 +35,7 @@
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(15rem, 22.5rem) 1fr;
+  grid-template-columns: clamp(15rem, 32%, 22.5rem) minmax(0, 1fr);
 }
 
 .memories__list {
@@ -102,10 +103,12 @@
   padding: 1rem;
   overflow-y: auto;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .memories__detail-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.75rem;
 }
@@ -122,6 +125,7 @@
 
 .memories__actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.5rem;
   margin-left: auto;
 }
@@ -191,4 +195,46 @@
 
 .memories__item[aria-disabled="true"] {
   cursor: default;
+}
+
+@media (max-width: 48rem) {
+  .memories__body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 30%) minmax(0, 1fr);
+  }
+
+  .memories__list {
+    border-right: none;
+    border-bottom: 0.0625rem solid var(--border);
+  }
+
+  .memories__topbar,
+  .memories__filters,
+  .memories__detail {
+    gap: 0.375rem;
+    padding: 0.375rem;
+  }
+
+  .memories__filters {
+    padding: 0;
+    margin-left: 0;
+    min-width: 0;
+  }
+
+  .memories__detail-title {
+    flex-basis: 100%;
+  }
+}
+
+html[data-keyboard-open] .memories:has(.memories__detail:focus-within) .memories__topbar,
+html[data-keyboard-open] .memories:has(.memories__detail:focus-within) .memories__list {
+  display: none;
+}
+
+html[data-keyboard-open] .memories__detail:focus-within {
+  grid-area: 1 / 1 / -1 / -1;
+}
+
+html[data-keyboard-open] .memories__textarea {
+  max-height: calc(var(--app-height) * 0.6);
 }

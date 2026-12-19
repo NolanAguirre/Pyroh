@@ -6,7 +6,7 @@ const MAX_LENGTH = 120
 const normalize = value => value.trim().replace(/\s+/g, ' ')
 const comparisonKey = value => normalize(value).replace(/[‘’]/g, "'").toLowerCase()
 
-const SpellcheckDictionary = ({ devId }) => {
+const SpellcheckDictionary = ({ devId, autoFocus }) => {
   const api = useWorkspaceApi()
   const [entries, setEntries] = useState(null)
   const [draft, setDraft] = useState('')
@@ -85,7 +85,7 @@ const SpellcheckDictionary = ({ devId }) => {
         <form className="spellcheck-dictionary__row" onSubmit={add}>
           <DevScope id="10f1214" state={{ empty: entry.length === 0, duplicate }}>
             <FormInput
-              autoFocus
+              autoFocus={autoFocus}
               aria-label="Custom word or phrase"
               placeholder="Word or phrase"
               spellCheck={false}

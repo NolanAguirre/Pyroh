@@ -1,12 +1,16 @@
-/* Touch devices: no hover, so show row actions */
-@media (hover: none) {
+@media (hover: none), (pointer: coarse) {
   .session-row__edit-btn {
     opacity: 1;
   }
+
+  button,
+  [role="button"],
+  .form-dropdown__item {
+    touch-action: manipulation;
+  }
 }
 
-/* Mobile */
-@media (max-width: 768px) {
+@media (max-width: 48rem) {
   .ui-settings__hotkey-list,
   .ui-settings__general,
   .provider-settings,
@@ -18,52 +22,64 @@
   .session-defaults .provider-picker {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
 
-  .sidebar__header {
-    justify-content: flex-start;
+@media (max-width: 48rem), (pointer: coarse) and (max-width: 75rem) {
+  .text-input,
+  .form-dropdown__filter-input,
+  .form-search input,
+  .memories .memories__title-input,
+  .memories .memories__textarea,
+  .council .council__input,
+  .vision-mode .vision-mode__input {
+    font-size: 1rem;
   }
 
-  .sidebar__header-actions {
-    justify-content: flex-start;
-    gap: 6px;
+  .council:not(.council--run),
+  .council--run > .council__content,
+  .council__row,
+  .council__result,
+  .council__member,
+  .vision-mode,
+  .vision-mode > .vision-mode__row,
+  .vision-mode__settings,
+  .vision-mode__result,
+  .vision-mode__cycle,
+  .registry__body {
+    padding: 0.625rem;
   }
 
-  .sidebar__header-actions > * {
-    flex-shrink: 0;
+  .council__row,
+  .vision-mode__row,
+  .registry__topbar {
+    gap: 0.375rem;
   }
 
-  .sidebar__header-actions .button {
-    width: 36px;
-    height: 36px;
+  .memories .button,
+  .council .button,
+  .vision-mode .button,
+  .registry .button {
+    min-height: 2.5rem;
+    max-width: 100%;
+    white-space: normal;
   }
 
-  .session-row {
-    padding: 10px 12px;
+  .form-dropdown__item,
+  .form-dropdown__trigger {
+    min-height: 2.75rem;
   }
 
-  .session-view__header {
-    padding-inline: 0.625rem;
+  .form-dropdown__item {
+    overflow-wrap: anywhere;
   }
 
-  .session-view__controls {
-    flex-wrap: nowrap;
-  }
-
-  .session-view__controls .button {
-    width: 2rem;
-    height: 2rem;
-    padding: 0;
-  }
-
-  .composer__actions .button,
-  .composer__queue-item .button {
-    padding-inline: 0.5rem;
-    min-width: 2.125rem;
+  .form-dropdown__keyboard-hint {
+    display: none;
   }
 
   .session-view__body,
   .session-view__body--side-collapsed {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     position: relative;
   }
 
@@ -79,19 +95,63 @@
   }
 
   .session-view__pinned {
-    padding: 12px 10px 0;
+    padding: 0.375rem 0.625rem 0;
   }
 
   .session-view__scroll {
-    padding: 12px 10px;
+    padding: 0.5rem 0.625rem;
+    gap: 0.5rem;
+    overflow-wrap: anywhere;
   }
 
-  .composer {
-    padding: 8px 10px;
+  .transcript {
+    gap: 0.5rem;
   }
 
-  .composer__mode-hint {
-    display: none;
+  .tx--user,
+  .tx__markdown,
+  .question-card {
+    padding: 0.5rem 0.625rem;
+  }
+
+  .tx__user-header,
+  .tx__user-actions,
+  .tx__plan-actions,
+  .tx__markdown-actions,
+  .question-card__header,
+  .question-card__other {
+    flex-wrap: wrap;
+  }
+
+  .tx__user-copy,
+  .tx__user-whole,
+  .transcript__code-copy {
+    min-width: 2.375rem;
+    min-height: 2.375rem;
+  }
+
+  .question-card,
+  .question-card__buttons,
+  .question-card__options {
+    gap: 0.375rem;
+  }
+
+  .question-card__other .text-input {
+    min-width: 0;
+    flex: 1 1 9rem;
+  }
+
+  .question-card .button,
+  .question-card__option-row {
+    min-height: 2.75rem;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .question-card__buttons .button__label {
+    white-space: normal;
+    text-align: left;
   }
 
   .mode-toggle {
@@ -102,29 +162,132 @@
   .mode-toggle__btn {
     flex-shrink: 0;
   }
+}
 
-  .composer__input {
-    font-size: max(16px, var(--transcript-font-size, 16px));
-  }
+html[data-keyboard-open] .session-view__main:has(.question-card:focus-within) .session-view__pinned {
+  display: none;
+}
 
-  .text-input {
-    font-size: 16px;
-  }
+html[data-keyboard-open] .session-view__split:has(.question-card:focus-within) > :is(.split-pane__handle, .split-pane__pane--second) {
+  display: none;
+}
 
-  .composer__spawn-field {
-    min-width: 0;
-  }
+/* Keep the session list reachable when the toolbar has many actions. */
+.app--mobile .sidebar__header,
+.app--mobile .sidebar__workspace,
+.app--mobile .sidebar__controls {
+  padding: 0.375rem 0.5rem;
+  gap: 0.25rem;
+}
 
-  .new-session-panel,
-  .new-workspace-panel,
-  .edit-workspace-panel,
-  .ui-settings-panel {
-    min-width: 0;
-    width: calc(100vw - 16px);
-    padding: 16px;
-  }
+.app--mobile .sidebar__header-actions {
+  justify-content: flex-start;
+  gap: 0.25rem;
+}
 
-  .ui-settings-panel {
-    height: 80vh;
-  }
+.app--mobile .sidebar__header-actions .button:not(.sidebar__text-action),
+.app--mobile .sidebar__workspace-edit,
+.app--mobile .sidebar__workspace-favorite,
+.app--mobile .sidebar__filter-actions .button {
+  width: 2.5rem;
+  height: 2.5rem;
+}
+
+.app--mobile .sidebar__header-actions .sidebar__text-action,
+.app--mobile .sidebar__toggle-label,
+.app--mobile .sidebar__group-action,
+.app--mobile .sidebar__session-group .fold__trigger,
+.app--mobile .jobs-nav__tab {
+  min-height: 2.5rem;
+}
+
+.app--mobile .sidebar__cwd-delete,
+.app--mobile .sidebar__group-action {
+  display: inline-grid;
+  place-items: center;
+  min-width: 2.25rem;
+  min-height: 2.25rem;
+}
+
+.app--mobile .sidebar__filter-actions,
+.app--mobile .sidebar__filter-bar {
+  gap: 0.25rem;
+}
+
+.app--mobile .sidebar__child-session,
+.app--mobile .sidebar__group-members {
+  margin-left: 0.5rem;
+}
+
+.app--mobile .sidebar__list {
+  padding: 0.375rem;
+}
+
+.app--mobile .session-row {
+  padding: 0.25rem 0.375rem;
+  min-height: 2.75rem;
+  justify-content: center;
+}
+
+.app--mobile .session-row:not(.session-row--job) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.125rem 0.375rem;
+  padding-bottom: 0.5rem;
+}
+
+.app--mobile .session-row:not(.session-row--job) .session-row__top {
+  display: contents;
+}
+
+.app--mobile .session-row__title-wrap,
+.app--mobile .session-row__name-form,
+.app--mobile .session-row > .hint {
+  grid-column: 1 / -1;
+  gap: 0.125rem;
+}
+
+.app--mobile .session-row__edit-btn {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 2.25rem;
+  height: 2.5rem;
+  font-size: 1rem;
+  opacity: 1;
+}
+
+.app--mobile .session-row__edit-btn svg {
+  width: 0.9375rem;
+  height: 0.9375rem;
+}
+
+.app--mobile .session-row__edit-btn:disabled {
+  opacity: 0.4;
+}
+
+.app--mobile .session-row__info,
+.app--mobile .session-row__meta {
+  min-width: 0;
+  gap: 0.375rem;
+  flex-wrap: wrap;
+}
+
+.app--mobile .session-row__identity {
+  flex: 1 1 4rem;
+}
+
+.app--mobile .session-row__id {
+  flex-shrink: 1;
+  max-width: 50%;
+}
+
+.app--mobile .session-row__meta {
+  margin-left: auto;
+}
+
+html[data-keyboard-open] .app--mobile .sidebar:has(.sidebar__search-row:focus-within) :is(.sidebar__header, .sidebar__workspace, .sidebar__filter-bar),
+html[data-keyboard-open] .app--mobile .sidebar:has(.session-row__name-input:focus) :is(.sidebar__header, .sidebar__workspace, .sidebar__controls) {
+  display: none;
 }

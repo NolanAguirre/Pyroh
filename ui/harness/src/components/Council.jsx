@@ -37,6 +37,8 @@ const Council = ({ devId, workspace, onOpenSession }) => {
   const [configuration, setConfiguration] = useState(null)
   const [prompt, setPrompt] = useState('')
   const [runs, setRuns] = useState([])
+  const [historyError, setHistoryError] = useState('')
+  const [historyRevision, setHistoryRevision] = useState(0)
   const [selectedId, setSelectedId] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -58,20 +60,33 @@ const Council = ({ devId, workspace, onOpenSession }) => {
     Promise.all([
       api.getCouncilConfig(workspace.id, { signal: controller.signal }),
       loadProviders(workspace.id),
-      api.listCouncilRuns(workspace.id, { signal: controller.signal }),
-    ]).then(([settings, available, history]) => {
+    ]).then(([settings, available]) => {
       if (controller.signal.aborted) return
       const defaults = memberProviders(available)
       setConfiguration({ ...settings.config, members: settings.config.members.length ? settings.config.members : [
         makeMember(defaults[0], 'member_1'), makeMember(defaults[1] || defaults[0], 'member_2'),
       ] })
-      setRuns(history.runs)
-      setSelectedId(history.runs.find(item => item.status === 'running')?.id || history.runs[0]?.id || '')
     }).catch(cause => {
       if (!controller.signal.aborted) setError(cause.message)
     })
     return () => controller.abort()
   }, [workspace.id, loadRevision])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    setHistoryError('')
+    api.listCouncilRuns(workspace.id, { signal: controller.signal }).then(history => {
+      if (controller.signal.aborted) return
+      setRuns(history.runs)
+      if (!historyRevision) {
+        const initial = history.runs.find(item => item.status === 'running') || history.runs[0]
+        setSelectedId(previous => previous || initial?.id || '')
+      }
+    }).catch(cause => {
+      if (!controller.signal.aborted) setHistoryError(cause.message)
+    })
+    return () => controller.abort()
+  }, [workspace.id, historyRevision])
 
   const updateHistory = useCallback(current => {
     setRuns(previous => [{ ...current, prompt: current.prompt.slice(0, 200) }, ...previous.filter(item => item.id !== current.id)])
@@ -104,6 +119,7 @@ const Council = ({ devId, workspace, onOpenSession }) => {
     setPending(null)
     setRuns(previous => [created, ...previous.filter(item => item.id !== created.id)])
     setSelectedId(created.id)
+    setHistoryRevision(value => value + 1)
     setPollRevision(value => value + 1)
   })
   const save = () => act(async () => {
@@ -112,12 +128,10 @@ const Council = ({ devId, workspace, onOpenSession }) => {
     setConfiguration(result.config)
     setNotice('Council defaults saved for this server.')
   })
-  const refresh = () => act(async () => {
-    const history = await api.listCouncilRuns(workspace.id)
-    if (!mounted.current) return
-    setRuns(history.runs)
+  const refresh = () => {
+    setHistoryRevision(value => value + 1)
     setPollRevision(value => value + 1)
-  })
+  }
   const stop = () => act(async () => {
     await api.stopCouncilRun(selectedId)
     if (mounted.current) {
@@ -141,13 +155,28 @@ const Council = ({ devId, workspace, onOpenSession }) => {
   return (
     <DevScope id={devId} state={{ selected: selectedId || undefined, busy: busy || undefined }}>
       <div className="council__content column">
-        {error && <DevScope id="28tta00"><p className="hint hint--error" role="alert">{error}</p></DevScope>}
-        {notice && <DevScope id="cvn99bq"><p className="hint" role="status">{notice}</p></DevScope>}
+        {!configuration && error && <DevScope id="28tta00"><p className="hint hint--error" role="alert">{error}</p></DevScope>}
         {!configuration ? (
           <Button onClick={() => setLoadRevision(value => value + 1)} devId="ojf3xnb">Reload council settings</Button>
         ) : (
           <>
             <p className="hint">Members answer independently in Ask mode, review proposals, ask questions and vote to approve, defer or deny each proposal. They then vote on the exact combined message. Provider permissions and project instructions still apply.</p>
+            <DevScope id="hngwoxx">
+              <label className="field">
+                <span className="field__label">Council prompt</span>
+                <textarea className="council__input council__prompt" required disabled={frozen} value={prompt} maxLength={50000}
+                  placeholder="What should the council decide?" onChange={event => setPrompt(event.target.value)} />
+              </label>
+            </DevScope>
+            {error && <DevScope id="w2dn7ft"><p className="hint hint--error" role="alert">{error}</p></DevScope>}
+            {pending && <DevScope id="mkve8l2"><p className="hint">Request {pending.id} is pending. Retry uses the same request and cannot create a duplicate run.</p></DevScope>}
+            {startHint && <p className="hint" id="council-start-hint" role="status">{startHint}</p>}
+            <div className="council__row row">
+              <Button variant="primary" loading={busy} disabled={busy || Boolean(startHint)}
+                aria-describedby={startHint ? 'council-start-hint' : undefined} onClick={start} devId="qch6kdi">
+                {pending ? 'Retry start' : 'Start council'}
+              </Button>
+            </div>
             <DevScope id="tsijo58" state={{ members: configuration.members.length }}>
               <fieldset className="council__settings column" disabled={frozen} inert={frozen}>
                 <legend>Members and limits</legend>
@@ -186,26 +215,16 @@ const Council = ({ devId, workspace, onOpenSession }) => {
                   </DevScope>
                 </div>
                 <Button disabled={Boolean(membersError) || frozen} onClick={save} devId="0joxrzp">Save defaults</Button>
-                <DevScope id="hngwoxx">
-                  <label className="field">
-                    <span className="field__label">Council prompt</span>
-                    <textarea className="council__input council__prompt" required value={prompt} maxLength={50000} onChange={event => setPrompt(event.target.value)} />
-                  </label>
-                </DevScope>
               </fieldset>
             </DevScope>
-            {pending && <DevScope id="mkve8l2"><p className="hint">Request {pending.id} is pending. Retry uses the same request and cannot create a duplicate run.</p></DevScope>}
-            {startHint && <p className="hint" id="council-start-hint" role="status">{startHint}</p>}
-            <div className="council__row row">
-              <Button variant="primary" loading={busy} disabled={busy || Boolean(startHint)}
-                aria-describedby={startHint ? 'council-start-hint' : undefined} onClick={start} devId="qch6kdi">
-                {pending ? 'Retry start' : 'Start council'}
-              </Button>
-              <Button disabled={busy} onClick={refresh} devId="cvxv88g">Refresh saved runs</Button>
-            </div>
+            {notice && <DevScope id="cvn99bq"><p className="hint" role="status">{notice}</p></DevScope>}
           </>
         )}
         <CouncilHistory workspaceId={workspace.id} devId="16bynng" />
+        {historyError && <p className="hint hint--error" role="alert">Could not load saved runs. {historyError}</p>}
+        <div className="council__row row">
+          <Button onClick={refresh} devId="cvxv88g">Refresh saved runs</Button>
+        </div>
         <DevScope id="6ywn9g9" state={{ selected: selectedId || undefined }}>
           <label className="field">
             <span className="field__label">Saved runs for {workspace.name}</span>

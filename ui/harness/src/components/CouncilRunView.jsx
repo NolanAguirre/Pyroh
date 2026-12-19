@@ -34,7 +34,7 @@ const CouncilCycles = ({ visionId, councilId, onOpenCouncil }) => {
   )
 }
 
-const CouncilRunView = ({ councilId, workspaceId, sessions, onOpenCouncil, onOpenSession, onClose }) => {
+const CouncilRunView = ({ councilId, workspaceId, sessions, onOpenCouncil, onNewCouncil, onOpenSession, onClose }) => {
   const { machine } = splitId(workspaceId)
   const runId = tagId(councilId, machine)
   const { run, error } = useRunDetails(api.getCouncilRun, runId)
@@ -51,7 +51,10 @@ const CouncilRunView = ({ councilId, workspaceId, sessions, onOpenCouncil, onOpe
       <section className="council council--run column" aria-label="Council details">
         <div className="council__row row">
           <h1 title={getRunReference('council', councilId) ?? councilId}>Council {councilId.slice(0, 8)}</h1>
-          <Button size="sm" variant="ghost" onClick={onClose}>Close</Button>
+          <div className="row">
+            {onNewCouncil && <Button size="sm" variant="primary" onClick={onNewCouncil} devId="v8t4cm2">New council</Button>}
+            <Button size="sm" variant="ghost" onClick={onClose}>Close</Button>
+          </div>
         </div>
         <div className="council__content column">
           {error && <p className="hint hint--error" role="alert">Could not load council. {error} Retrying.</p>}

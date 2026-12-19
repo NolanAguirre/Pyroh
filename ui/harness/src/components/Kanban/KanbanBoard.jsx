@@ -13,7 +13,7 @@ import EpicModeActions, { EpicRunNotice } from './EpicModeActions'
 import EpicExecution from './EpicExecution'
 import useEpicModes from './useEpicModes'
 import { createCardHierarchy } from './hierarchy'
-import { AudioDictationRecovery, Button, PopupDisplay, Matrix, FormInput, DevScope, Fold, FoldTrigger, FoldContent, SplitPane, readDictationDraft, writeDictationDraft, useBrowserLocation } from 'component-library'
+import { AudioDictationRecovery, Button, PopupDisplay, Matrix, FormInput, DevScope, Fold, FoldTrigger, FoldContent, SplitPane, readDictationDraft, writeDictationDraft, useBrowserLocation, useMediaQuery } from 'component-library'
 import useAudioDictation from '../../common/useAudioDictation'
 import { useWorkspaceApi } from '../../common/workspaceApi'
 import { Icon, ICONS } from '../Session/icons'
@@ -23,6 +23,7 @@ import KanbanAssistant from './KanbanAssistant'
 import useCardDrag from './useCardDrag'
 import AttachmentDropCard, { rejectFileDrop } from './AttachmentDropCard'
 
+const compactQuery = '(max-width: 48rem), (pointer: coarse) and (max-width: 75rem) and (orientation: landscape)'
 const descriptionDraftKey = editor => `harness.kanban-description-draft:${JSON.stringify([editor.boardId, editor.kind, editor.item.id || 'new'])}`
 
 const readDescriptionDraft = editor => {
@@ -35,7 +36,7 @@ const readDescriptionDraft = editor => {
   }
 }
 
-const Editor = ({ devId, user, editor, boards, hierarchy, busy, error, onSave, onDelete, onArchive, onOpenCard, onCommentChange, onSaveAndSpawn, workspace, epicModes, epicWorkspace, epicRun, onRunEpic, onOpenSession, popup }) => {
+const Editor = ({ devId, compact, user, editor, boards, hierarchy, busy, error, onSave, onDelete, onArchive, onOpenCard, onCommentChange, onSaveAndSpawn, workspace, epicModes, epicWorkspace, epicRun, onRunEpic, onOpenSession, popup }) => {
   const api = useWorkspaceApi()
   const [title, setTitle] = useState(editor.item.title || '')
   const draftKey = descriptionDraftKey(editor)
@@ -87,7 +88,7 @@ const Editor = ({ devId, user, editor, boards, hierarchy, busy, error, onSave, o
       {editor.kind !== 'card' && <h2>{editor.item.id ? `Edit ${noun}` : `New ${noun}`}</h2>}
       {editor.kind === 'card' && <CardReference card={editor.item} />}
       <fieldset disabled={busy}>
-        <label className={editor.kind === 'card' ? 'kanban__editor-title' : undefined}>Title<DevScope id="ox3tq2n"><input autoFocus required maxLength={200} value={title} onChange={(event) => setTitle(event.target.value)} /></DevScope></label>
+        <label className={editor.kind === 'card' ? 'kanban__editor-title' : undefined}>Title<DevScope id="ox3tq2n"><input autoFocus={!compact || !editor.item.id} required maxLength={200} value={title} onChange={(event) => setTitle(event.target.value)} /></DevScope></label>
         {editor.kind === 'card' && <>
           {editor.item.id && <CardBlockers card={editor.item} busy={busy} onChange={onCommentChange} onOpenCard={onOpenCard} />}
           {savedEpic && epicWorkspace?.id && <EpicExecution key={`${epicWorkspace.id}:${editor.boardId}:${editor.item.id}`} workspaceId={epicWorkspace.id} modes={epicModes} epicId={editor.item.id} boardId={editor.boardId} onOpenSession={onOpenSession} />}
@@ -148,13 +149,16 @@ const Editor = ({ devId, user, editor, boards, hierarchy, busy, error, onSave, o
         {editor.kind === 'card' && !epicLocked && !epic && (!description.trim() || !workspace) && <p className="kanban__advanced-hint">{!workspace ? 'Select a workspace to spawn an agent.' : 'Add a description to spawn an agent.'}</p>}
         <EpicRunNotice devId="1vur1y5" run={epicRun?.cardId === editor.item.id ? epicRun : null} onOpenSession={onOpenSession} />
         <div className="kanban__editor-actions">
-          {editor.item.id && <Button type="button" variant="danger" size="sm" onClick={onDelete} devId="ce03obf">Delete {noun}</Button>}
-          {editor.kind === 'card' && editor.item.id && <Button type="button" variant="secondary" size="sm" onClick={onArchive} devId="ilzmmz9">{editor.item.archivedAt ? 'Restore card' : 'Archive card'}</Button>}
-          {editor.kind === 'card' && !epicLocked && !epic && <Button type="button" variant="secondary" size="sm" disabled={descriptionBlocked || !workspace || !title.trim() || !description.trim() || !validColumn} onClick={() => onSaveAndSpawn({ title: title.trim(), description, columnId, parentId: parentId || null, epic: epicLocked || epic })} devId="kw8vfw0">Save and spawn agent</Button>}
-          {editor.kind === 'card' && savedEpic && <EpicModeActions devId="gnue29t" card={editor.item} childCount={children.length} modes={epicModes} busy={busy} onRun={onRunEpic} />}
-          <span />
-          <Button type="button" variant="secondary" size="sm" onClick={popup.close} devId="43vqubf">Cancel</Button>
-          <Button type="submit" size="sm" disabled={descriptionBlocked || !title.trim() || !validColumn} devId="wd0pmd7">{busy ? 'Saving…' : 'Save'}</Button>
+          <div className="kanban__editor-options">
+            {editor.item.id && <Button type="button" variant="danger" size="sm" onClick={onDelete} devId="ce03obf">Delete {noun}</Button>}
+            {editor.kind === 'card' && editor.item.id && <Button type="button" variant="secondary" size="sm" onClick={onArchive} devId="ilzmmz9">{editor.item.archivedAt ? 'Restore card' : 'Archive card'}</Button>}
+            {editor.kind === 'card' && !epicLocked && !epic && <Button type="button" variant="secondary" size="sm" disabled={descriptionBlocked || !workspace || !title.trim() || !description.trim() || !validColumn} onClick={() => onSaveAndSpawn({ title: title.trim(), description, columnId, parentId: parentId || null, epic: epicLocked || epic })} devId="kw8vfw0">Save and spawn agent</Button>}
+            {editor.kind === 'card' && savedEpic && <EpicModeActions devId="gnue29t" card={editor.item} childCount={children.length} modes={epicModes} busy={busy} onRun={onRunEpic} />}
+          </div>
+          <div className="kanban__editor-submit">
+            <Button type="button" variant="secondary" size="sm" onClick={popup.close} devId="43vqubf">Cancel</Button>
+            <Button type="submit" size="sm" disabled={descriptionBlocked || !title.trim() || !validColumn} devId="wd0pmd7">{busy ? 'Saving…' : 'Save'}</Button>
+          </div>
         </div>
       </fieldset>
     </form>
@@ -242,8 +246,18 @@ const ProjectMatrix = ({ devId, boards, hierarchy, busy, matchesCard, searching,
       </div>
     }} />
 }
-const BoardLayout = ({ scoped, children }) => {
+const BoardLayout = ({ scoped, compact, menuRef, label, children }) => {
   if (scoped) return Children.toArray(children)[1]
+  if (compact) {
+    const [sidebar, main] = Children.toArray(children)
+    return <>
+      <details ref={menuRef} className="kanban__board-menu">
+        <summary>Boards · {label}</summary>
+        {sidebar}
+      </details>
+      {main}
+    </>
+  }
   return <SplitPane devId="7tb882x" defaultSize={236} minSize={200} maxSize={480} storageKey="kanban-sidebar-width" stackBelow={760} stackedSize="auto">{children}</SplitPane>
 }
 
@@ -251,6 +265,8 @@ const BoardWorkspace = ({ devId, user, onSwitchUser, allBoards, openBlockers, sc
   const { client, archiveCard, mutate, moveCard, moveColumn, moveTask, moveEpicRow, restoreCard, saveCard } = useKanbanApi()
   const api = useWorkspaceApi()
   const { url, navigate } = useBrowserLocation()
+  const compact = useMediaQuery(compactQuery)
+  const menuRef = useRef(null)
   const [scopedTaskId, setScopedTaskId] = useState('')
   const route = scopedBoardId
     ? { boardId: scopedBoardId, taskId: scopedTaskId, view: 'board', invalid: false }
@@ -338,6 +354,7 @@ const BoardWorkspace = ({ devId, user, onSwitchUser, allBoards, openBlockers, sc
     setError('')
   }, [url.href])
   const navigateTo = (state, options) => {
+    if (menuRef.current) menuRef.current.open = false
     setEditor(null)
     setError('')
     if (scopedBoardId && (!state.boardId || state.boardId === scopedBoardId)) {
@@ -515,7 +532,7 @@ const BoardWorkspace = ({ devId, user, onSwitchUser, allBoards, openBlockers, sc
   return (
     <DevScope id={devId} state={{ board: activeId, busy }}>
         <div className="kanban__workspace">
-          <BoardLayout scoped={Boolean(scopedBoardId)}>
+          <BoardLayout scoped={Boolean(scopedBoardId)} compact={compact} menuRef={menuRef} label={view === 'matrix' ? 'Matrix' : board?.title || 'Choose a board'}>
           <DevScope id="j56xrh1">
           <aside className="kanban__sidebar" inert={Boolean(editor || spawnTarget)}>
             <div className="kanban__brand"><span aria-hidden="true">▥</span> Kanban</div>
@@ -563,7 +580,7 @@ const BoardWorkspace = ({ devId, user, onSwitchUser, allBoards, openBlockers, sc
             {query && matchingCount === 0 && <p className="kanban__search-empty" role="status">No matching cards. Try another search or clear the search.</p>}
             {!board && !error && !routeError && <div className="kanban__empty-state"><span aria-hidden="true">▥</span><h2>A little space to get things done.</h2><p>Create a board for your next project.</p><Button onClick={() => openEditor('board')} devId="gh69869">Create a board</Button></div>}
             {view === 'matrix' && boards.length > 0 && <ProjectMatrix devId="dg0n347" boards={boards} hierarchy={hierarchy} busy={busy} matchesCard={matchesCard} searching={Boolean(query)} getEpicModes={getEpicModes} onRunEpic={runEpic} onSelectBoard={selectBoard} onSpawn={openSpawn} onOpenCard={(boardId, item) => openEditor('card', item, boardId)} onMoveCard={(cardId, columnId, beforeCardId, boardId) => change(() => moveCard(cardId, columnId, beforeCardId, boardId))} />}
-            {view === 'board' && board && <KanbanRows key={board.id} board={board} hierarchy={hierarchy} busy={busy} searching={Boolean(query)} matchesCard={matchesCard}
+            {view === 'board' && board && <KanbanRows key={board.id} board={board} compact={compact} hierarchy={hierarchy} busy={busy} searching={Boolean(query)} matchesCard={matchesCard}
               getEpicModes={getEpicModes} onRunEpic={runEpic}
               onSpawn={openSpawn} onOpenCard={(boardId, item) => openEditor('card', item, boardId)} onNewCard={(item) => openEditor('card', item)}
               onEditColumn={(column) => openEditor('boardColumn', column)} onNewColumn={() => openEditor('boardColumn')}
@@ -573,8 +590,8 @@ const BoardWorkspace = ({ devId, user, onSwitchUser, allBoards, openBlockers, sc
               onMoveEpic={(epicId, beforeEpicId) => change(() => moveEpicRow(activeId, epicId, beforeEpicId))} />}
           </main>
           </BoardLayout>
-          <PopupDisplay backdropDevId="v3varah" closeDevId="dhzhr12" contentDevId="tsk9wm9" devId="2foeazy" isOpen={Boolean(editor)} close={() => { if (!busy) closeEditor() }} lockScroll={!scopedBoardId} panelClassName="kanban__editor">
-            {editor ? <Editor devId="z22w4qd" user={user} key={`${editor.kind}-${editor.item.id || 'new'}`} editor={editor} boards={boards} hierarchy={hierarchy} busy={busy} error={error} workspace={workspace} epicModes={getEpicModes(editor.item)} epicWorkspace={epicOwner(editor.item)} epicRun={epicRun} onRunEpic={runEpic} onOpenSession={onOpenSession} onSave={save} onSaveAndSpawn={(values) => save(values, { spawn: true })} onDelete={() => remove(editor)} onArchive={() => toggleArchive(editor.item, { close: !editor.item.archivedAt })} onOpenCard={(boardId, item) => openEditor('card', item, boardId)} onCommentChange={change} /> : <span />}
+          <PopupDisplay backdropDevId="v3varah" closeDevId="dhzhr12" contentDevId="tsk9wm9" devId="2foeazy" isOpen={Boolean(editor)} close={() => { if (!busy) closeEditor() }} lockScroll={!scopedBoardId} backdropClassName="kanban__editor-backdrop" panelClassName="kanban__editor">
+            {editor ? <Editor devId="z22w4qd" compact={compact} user={user} key={`${editor.kind}-${editor.item.id || 'new'}`} editor={editor} boards={boards} hierarchy={hierarchy} busy={busy} error={error} workspace={workspace} epicModes={getEpicModes(editor.item)} epicWorkspace={epicOwner(editor.item)} epicRun={epicRun} onRunEpic={runEpic} onOpenSession={onOpenSession} onSave={save} onSaveAndSpawn={(values) => save(values, { spawn: true })} onDelete={() => remove(editor)} onArchive={() => toggleArchive(editor.item, { close: !editor.item.archivedAt })} onOpenCard={(boardId, item) => openEditor('card', item, boardId)} onCommentChange={change} /> : <span />}
           </PopupDisplay>
           <PopupDisplay devId="kbspawn" isOpen={Boolean(spawnTarget)} close={() => { if (!mutationLock.current) setSpawnTarget(null) }} lockScroll={!scopedBoardId} panelClassName="new-session-panel">
             {spawnTarget ? <CardAgentForm key={`${spawnTarget.workspace.id}:${spawnTarget.card.id}`} {...spawnTarget} getSpawnContext={getSpawnContext} onStarted={markAgentStarted} onBusyChange={setAgentBusy} onCreated={(session) => {

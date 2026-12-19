@@ -1,4 +1,5 @@
 .council {
+  container-type: inline-size;
   overflow: auto;
   padding: 1.5rem;
   min-width: 0;
@@ -38,6 +39,12 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 1rem;
+}
+
+@container (max-width: 37rem) {
+  .council__members {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .council__member,

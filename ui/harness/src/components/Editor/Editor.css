@@ -104,6 +104,11 @@
   max-height: 55%;
 }
 
+html[data-keyboard-open] .editor-view:has(.editor-main__code:focus-within) .editor-topbar__title,
+html[data-keyboard-open] .editor-view__main:has(.editor-main__code:focus-within) :is(.split-pane--vertical, .split-pane--stacked) > :is(.split-pane__pane--first, .split-pane__handle) {
+  display: none;
+}
+
 .editor-view--embedded .editor-empty {
   justify-content: flex-start;
   padding: 0.75rem;

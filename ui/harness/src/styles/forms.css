@@ -442,3 +442,143 @@
   padding-top: 0.875rem;
   border-top: 0.0625rem solid var(--border);
 }
+
+@media (max-width: 48rem), (pointer: coarse) and (max-width: 75rem) {
+  .popup__panel.new-session-panel {
+    min-width: 0;
+    max-width: 100%;
+    max-height: min(100%, var(--app-height, 100dvh));
+    padding: 0.75rem;
+    overflow-y: auto;
+    scroll-padding-block: 0.75rem 4rem;
+    overscroll-behavior: contain;
+  }
+
+  .new-session-panel .new-session {
+    flex: none;
+    padding: 0.25rem;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+  }
+
+  .new-session-panel .new-session,
+  .new-session-panel .new-session__settings,
+  .ui-settings {
+    gap: 0.75rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .new-session-panel .new-session__header {
+    padding-bottom: 0.5rem;
+  }
+
+  .new-session-panel .new-session__header h2,
+  .ui-settings__header {
+    padding-right: 2.75rem;
+  }
+
+  .popup__panel:has(.popup__back) :is(.ui-settings__header, .new-session__header h2) {
+    padding-right: 5.5rem;
+  }
+
+  .new-session-panel .new-session__workspace-hint,
+  .new-session-panel .new-session__workspace-hint code {
+    max-width: 100%;
+    white-space: normal;
+  }
+
+  .new-session-panel .new-session__provider-settings > .is-inactive {
+    display: none;
+  }
+
+  .new-session-panel .new-session__actions,
+  .session-defaults__actions {
+    flex-wrap: wrap;
+    padding-top: 0.5rem;
+  }
+
+  .new-session-panel .new-session__actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    background: var(--bg-elev);
+  }
+
+  .new-workspace-panel .workdir__list {
+    min-height: 0;
+    max-height: clamp(6rem, calc(var(--app-height, 100dvh) * 0.35), 15rem);
+  }
+
+  .new-workspace-panel .workdir__crumb {
+    overflow-wrap: anywhere;
+  }
+
+  .ui-settings__body {
+    padding: 0.25rem;
+    scroll-padding-block: 0.75rem;
+  }
+
+  .ui-settings__card,
+  .ui-settings__remote,
+  .ui-settings__hotkey-group,
+  .session-defaults__preset,
+  .new-session-panel .new-session__provider-settings {
+    min-width: 0;
+    padding: 0.75rem;
+  }
+
+  .session-defaults__fields {
+    grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr));
+  }
+
+  .setup-settings__toolbar {
+    position: static;
+  }
+
+  .setup-settings__fields .field {
+    scroll-margin-top: 0;
+  }
+
+  :is(.ui-settings-panel, .new-session-panel) :is(input, textarea, select) {
+    min-width: 0;
+    max-width: 100%;
+    font-size: 1rem;
+  }
+
+  html[data-keyboard-open] .ui-settings__header .hint {
+    display: none;
+  }
+
+  html[data-keyboard-open] .new-session-panel {
+    scroll-padding-bottom: 0.75rem;
+  }
+
+  html[data-keyboard-open] .new-session-panel .new-session__actions {
+    position: static;
+  }
+
+  /* The library mounts the searchable menu under body and positions it
+     against the layout viewport, which can extend behind the keyboard. */
+  body:has(:is(.new-session-panel, .ui-settings-panel) .form-dropdown__trigger--open) > .form-dropdown__menu:has(.form-dropdown__filter) {
+    display: flex;
+    flex-direction: column;
+    top: calc(var(--app-top, 0rem) + 0.5rem) !important;
+    bottom: auto !important;
+    left: 0 !important;
+    right: 0;
+    margin-inline: auto;
+    width: min(38rem, calc(100% - 3rem)) !important;
+    max-height: calc(var(--app-height, 100dvh) - 1rem);
+  }
+
+  body:has(:is(.new-session-panel, .ui-settings-panel) .form-dropdown__trigger--open) > .form-dropdown__menu:has(.form-dropdown__filter) .form-dropdown__items {
+    max-height: none !important;
+    overflow-wrap: anywhere;
+  }
+
+  body:has(:is(.new-session-panel, .ui-settings-panel) .form-dropdown__trigger--open) > .form-dropdown__menu .form-dropdown__filter-input {
+    font-size: 1rem;
+  }
+}

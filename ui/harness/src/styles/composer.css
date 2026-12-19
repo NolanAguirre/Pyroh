@@ -17,6 +17,11 @@
   border-top: none;
 }
 
+.composer__options:not([hidden]),
+.composer__secondary {
+  display: contents;
+}
+
 .composer__toolbar {
   display: flex;
   align-items: center;
@@ -233,7 +238,7 @@
   white-space: normal;
 }
 
-@media (max-width: 48rem) {
+@media (max-width: 48rem), (pointer: coarse) and (max-width: 75rem) {
   .composer__icon-button .icon-button__content {
     gap: 0;
   }
@@ -296,4 +301,204 @@
 @keyframes composer-mic-pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.4; }
+}
+
+@container session-split (width > 0rem) {
+  .session-view__split--compact .composer {
+    padding: 0.375rem 0.5rem;
+    gap: 0.375rem;
+    border-top: 0.0625rem solid var(--border);
+    overscroll-behavior: contain;
+    overflow-wrap: anywhere;
+  }
+
+  .composer__options:not([hidden]) {
+    position: absolute;
+    z-index: 3;
+    inset-inline: 0;
+    bottom: 100%;
+    max-height: calc(100cqh - 100%);
+    overflow: auto;
+    overscroll-behavior: contain;
+    display: flex;
+    flex-direction: column;
+    gap: 0.625rem;
+    padding: 0.75rem;
+    background: var(--bg-elev);
+    border-top: 0.0625rem solid var(--border);
+    box-shadow: 0 -0.5rem 1rem rgb(0 0 0 / 20%);
+  }
+
+  .composer__options > *,
+  .composer > .hint {
+    flex: none;
+  }
+
+  .composer__toolbar,
+  .composer__toolbar-start,
+  .composer__run-after {
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+
+  .composer__run-after-select,
+  .composer__options select {
+    max-width: 100%;
+    min-width: 0;
+    font-size: 1rem;
+  }
+
+  .composer__spawn-field {
+    flex-basis: 14rem;
+    min-width: 0;
+  }
+
+  .composer .mode-toggle {
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .composer .mode-toggle__btn,
+  .composer .mode-toggle .button {
+    min-height: 2.5rem;
+    padding: 0.375rem 0.625rem;
+  }
+
+  /* Keep the editor ahead of image previews, upload errors and status text. */
+  .composer .composer__attachments,
+  .composer__actions {
+    display: contents;
+  }
+
+  .composer__input-wrapper {
+    order: -1;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    grid-template-rows: minmax(0, 1fr) auto;
+    grid-template-areas: "prompt prompt prompt prompt" "options secondary record send";
+    gap: 0.25rem;
+    min-height: 5.5rem;
+  }
+
+  .composer__input-wrapper .text-area {
+    grid-area: prompt;
+    gap: 0;
+  }
+
+  .composer__input-wrapper .composer__input {
+    padding: 0.5rem 2.75rem 0.5rem 0.625rem;
+    font-size: max(1rem, var(--transcript-font-size, 1rem));
+    line-height: 1.25;
+  }
+
+  .composer__input-wrapper .text-area__overlay {
+    bottom: 0;
+    right: 0;
+  }
+
+  .composer__input-wrapper .prompt-feedback {
+    max-height: min(1.5rem, max(0rem, 100% - 2.5rem));
+    overflow: auto;
+  }
+
+  .composer__options-toggle,
+  .composer__actions .button,
+  .composer__queue-item .button,
+  .composer__attach.button {
+    flex: none;
+    min-width: 2.5rem;
+    height: 2.5rem;
+    padding: 0;
+  }
+
+  .composer__options-toggle {
+    grid-area: options;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.25rem;
+    padding-inline: 0.375rem;
+    color: var(--accent);
+    background: var(--bg-elev-2);
+    border: 0.0625rem solid var(--border);
+    border-radius: 0.375rem;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .composer__options-toggle[aria-expanded="false"] svg {
+    transform: rotate(180deg);
+  }
+
+  .composer__mode-label {
+    max-width: min(8rem, 23cqw);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .composer__secondary {
+    grid-area: secondary;
+    display: flex;
+    justify-content: safe end;
+    gap: 0.25rem;
+    overflow-x: auto;
+  }
+
+  .composer__record {
+    grid-area: record;
+  }
+
+  .composer__send {
+    grid-area: send;
+  }
+
+  .composer__attachments .image-attachments__previews {
+    flex: none;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+
+  .composer__attachments .image-attachments__item {
+    flex: none;
+  }
+
+  .composer__attachments .image-attachments__thumbnail {
+    height: 3rem;
+  }
+}
+
+@container session-split (width < 23rem) {
+  .composer__mode-label {
+    display: none;
+  }
+}
+
+@container session-split (height < 20rem) {
+  .session-view__split--compact .composer {
+    padding-block: 0.25rem;
+  }
+
+  .composer__input-wrapper {
+    min-height: 2.5rem;
+    grid-template-columns: minmax(0, 1fr) auto auto auto auto;
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-areas: "prompt options secondary record send";
+    align-items: center;
+  }
+
+  .composer__mode-label {
+    display: none;
+  }
+}
+
+@container session-split (height < 20rem) and (width < 34rem) {
+  .composer__input-wrapper {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-rows: minmax(2.5rem, 1fr) auto;
+    grid-template-areas: "prompt options send" "secondary secondary record";
+    min-height: 5.25rem;
+    flex-shrink: 0;
+  }
 }

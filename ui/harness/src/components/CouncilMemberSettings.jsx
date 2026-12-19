@@ -17,7 +17,8 @@ const CouncilMemberSettings = ({ devId, member, providers, onChange, onRemove, r
     const settings = member[providerId] || (providerId === 'codex'
       ? { sandbox: 'read-only', approvalPolicy: 'never', webSearch: 'cached' }
       : null)
-    onChange({ ...member, provider: providerId, model: value,
+    const { id, name, prompt } = member
+    onChange({ id, name, prompt, provider: providerId, model: value,
       ...(settings ? { [providerId]: { ...settings, reasoningEffort: '' } } : {}),
     })
   }

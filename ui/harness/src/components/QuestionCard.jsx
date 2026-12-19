@@ -205,7 +205,7 @@ const QuestionCard = ({ devId, question, onAnswer, readAloud }) => {
                     value={other}
                     onChange={(e) => setOther(e.target.value)}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter' && other.trim()) submit(other.trim())
+                      if (e.key === 'Enter' && !e.nativeEvent.isComposing && other.trim()) submit(other.trim())
                     }}
                   />
                 </DevScope>
