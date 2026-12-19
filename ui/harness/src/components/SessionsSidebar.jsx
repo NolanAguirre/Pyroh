@@ -118,20 +118,22 @@ const SubagentList = ({ nodes, parentId, renderSessions }) => {
     count += 1
     return count <= limit
   })
-  const nextCount = Math.min(SUBAGENT_PAGE_SIZE, count - limit)
+  const loading = count > limit
+
+  useEffect(() => {
+    if (!loading) return
+    const timer = window.setTimeout(() => {
+      setLimit(current => current + SUBAGENT_PAGE_SIZE)
+    }, 50)
+    return () => window.clearTimeout(timer)
+  }, [limit, loading])
 
   return (
     <>
       {renderSessions(visible, parentId)}
-      {nextCount > 0 && (
-        <div className="sidebar__show-more">
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => setLimit(current => current + SUBAGENT_PAGE_SIZE)}
-          >
-            Show {nextCount} more subagent{nextCount === 1 ? '' : 's'}
-          </Button>
+      {loading && (
+        <div className="sidebar__show-more hint" role="status">
+          Loading sub-agents…
         </div>
       )}
     </>
