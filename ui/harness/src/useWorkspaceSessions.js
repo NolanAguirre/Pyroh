@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import api from './api'
 import { splitId, tagId } from './common/serviceRoutes'
 
@@ -26,13 +26,17 @@ const sameSessionRow = (a, b) => a.updatedAt === b.updatedAt
   && Boolean(a.pinned) === Boolean(b.pinned)
   && Boolean(a.archived) === Boolean(b.archived)
 
-// These descendants are archived by the server; token-waste sources need separate requests.
-const descendantIds = (sessions, rootIds) => {
+// Only the optimistic preview follows token-waste links. Those sessions need separate requests.
+const descendantIds = (sessions, rootIds, includeTokenWaste = false) => {
   const children = new Map()
+  const addChild = (parentId, id) => {
+    if (!parentId) return
+    if (!children.has(parentId)) children.set(parentId, [])
+    children.get(parentId).push(id)
+  }
   for (const item of sessions) {
-    if (!item.parentSessionId || item.childKind === 'fork') continue
-    if (!children.has(item.parentSessionId)) children.set(item.parentSessionId, [])
-    children.get(item.parentSessionId).push(item.id)
+    if (item.childKind !== 'fork') addChild(item.parentSessionId, item.id)
+    if (includeTokenWaste && item.mode === 'token-waste') addChild(item.sourceSessionId, item.id)
   }
   const ids = new Set(rootIds)
   const pending = [...ids]
@@ -54,12 +58,22 @@ const useWorkspaceSessions = (activeWorkspaceId, activeId, leaveSession, searchi
   const [sessionsHaveArchived, setSessionsHaveArchived] = useState(false)
   const [showArchived, setShowArchived] = useState(false)
   const includeArchived = showArchived || searchingSessionId
-  const [archiveBusy, setArchiveBusy] = useState(false)
+  const [archiveChange, setArchiveChange] = useState(null)
+  const archiveWorkspaceId = archiveChange?.workspaceId
   const [archiveError, setArchiveError] = useState(null)
   const [pinBusy, setPinBusy] = useState(false)
   const [pinError, setPinError] = useState(null)
   const sessionsRequest = useRef(0)
   const inFlight = useRef(null)
+  const selection = useRef(null)
+  selection.current = { activeWorkspaceId, activeId, showArchived, leaveSession }
+
+  const optimisticSessions = useMemo(() => {
+    if (!archiveChange || archiveChange.workspaceId !== sessionsReadyFor) return sessions
+    const { ids, archived } = archiveChange
+    return sessions.map(item => ids.has(item.id) && Boolean(item.archived) !== archived
+      ? { ...item, archived } : item)
+  }, [sessions, sessionsReadyFor, archiveChange])
 
   const loadSessions = useCallback(() => {
     if (!activeWorkspaceId) {
@@ -69,6 +83,8 @@ const useWorkspaceSessions = (activeWorkspaceId, activeId, leaveSession, searchi
       setSessionsReadyFor(null)
       return
     }
+    // Resume with a fresh list when the archive finishes, including after a partial failure.
+    if (activeWorkspaceId === archiveWorkspaceId) return
     const workspaceId = activeWorkspaceId
     const key = `${workspaceId}:${includeArchived}`
     if (inFlight.current?.key === key) return inFlight.current.promise
@@ -97,7 +113,7 @@ const useWorkspaceSessions = (activeWorkspaceId, activeId, leaveSession, searchi
       })
     inFlight.current = { key, request, promise }
     return promise
-  }, [activeWorkspaceId, includeArchived])
+  }, [activeWorkspaceId, includeArchived, archiveWorkspaceId])
 
   useEffect(() => {
     loadSessions()
@@ -117,11 +133,23 @@ const useWorkspaceSessions = (activeWorkspaceId, activeId, leaveSession, searchi
     return session
   }
 
-  const archiveSessions = async (ids) => {
-    if (archiveBusy || !ids.length) return
-    setArchiveBusy(true)
+  const changeArchive = async (ids, archived) => {
+    if (archiveChange || !ids.length) return
+    // A list already in flight may still contain the pre-click archive flags.
+    sessionsRequest.current += 1
+    inFlight.current = null
+    setArchiveChange({
+      workspaceId: activeWorkspaceId,
+      ids: archived ? descendantIds(sessions, ids, true) : new Set(ids),
+      archived,
+    })
     setArchiveError(null)
     try {
+      if (!archived) {
+        const { session } = await api.setSessionArchived(ids[0], false)
+        setSessions(current => current.map(item => item.id === session.id ? { ...item, ...session } : item))
+        return
+      }
       const requested = new Set()
       const archivedIds = new Set()
       let pending = [...new Set(ids)]
@@ -129,14 +157,15 @@ const useWorkspaceSessions = (activeWorkspaceId, activeId, leaveSession, searchi
       while (pending.length) {
         pending.forEach(id => requested.add(id))
         const results = await Promise.allSettled(pending.map(id => api.setSessionArchived(id, true)))
-        const archived = results.flatMap(result => result.status === 'fulfilled' ? [result.value.session] : [])
+        const confirmed = results.flatMap(result => result.status === 'fulfilled' ? [result.value.session] : [])
         failure ||= results.find(result => result.status === 'rejected')
-        const batchIds = descendantIds(sessions, archived.map(session => session.id))
+        const confirmedIds = confirmed.map(session => session.id)
+        const batchIds = descendantIds(sessions, confirmedIds)
         batchIds.forEach(id => archivedIds.add(id))
-        if (archived.length) {
-          const byId = new Map(archived.map(session => [session.id, session]))
+        if (confirmed.length) {
+          const byId = new Map(confirmed.map(session => [session.id, session]))
           setSessions(current => {
-            const currentIds = descendantIds(current, archived.map(session => session.id))
+            const currentIds = descendantIds(current, confirmedIds)
             return current.map(item => currentIds.has(item.id)
               ? { ...item, ...byId.get(item.id), archived: true } : item)
           })
@@ -146,23 +175,17 @@ const useWorkspaceSessions = (activeWorkspaceId, activeId, leaveSession, searchi
           && !archivedIds.has(item.id)
           && !requested.has(item.id)).map(item => item.id)
       }
-      if (!showArchived && archivedIds.has(activeId)) leaveSession()
+      const selected = selection.current
+      if (selected.activeWorkspaceId === activeWorkspaceId && !selected.showArchived && archivedIds.has(selected.activeId)) {
+        selected.leaveSession()
+      }
       if (failure) setArchiveError(failure.reason?.message || 'Failed to archive sessions')
     } catch (error) { setArchiveError(error.message) }
-    finally { setArchiveBusy(false) }
+    finally { setArchiveChange(null) }
   }
 
-  const archiveSession = async (id, archived) => {
-    if (archived) return archiveSessions([id])
-    if (archiveBusy) return
-    setArchiveBusy(true)
-    setArchiveError(null)
-    try {
-      const { session } = await api.setSessionArchived(id, false)
-      setSessions(current => current.map(item => item.id === id ? { ...item, ...session } : item))
-    } catch (error) { setArchiveError(error.message) }
-    finally { setArchiveBusy(false) }
-  }
+  const archiveSessions = ids => changeArchive(ids, true)
+  const archiveSession = (id, archived) => changeArchive([id], archived)
 
   const pinSession = async (id, pinned) => {
     if (pinBusy) return
@@ -176,12 +199,12 @@ const useWorkspaceSessions = (activeWorkspaceId, activeId, leaveSession, searchi
   }
 
   return {
-    sessions,
+    sessions: optimisticSessions,
     sessionsReadyFor,
     sessionsHaveArchived,
     showArchived,
     setShowArchived,
-    archiveBusy,
+    archiveBusy: Boolean(archiveChange),
     archiveError,
     pinBusy,
     pinError,
