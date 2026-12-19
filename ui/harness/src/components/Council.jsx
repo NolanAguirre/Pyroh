@@ -128,7 +128,7 @@ const Council = ({ devId, workspace, onOpenSession }) => {
         {error && <DevScope id="28tta00"><p className="hint hint--error" role="alert">{error}</p></DevScope>}
         {notice && <DevScope id="cvn99bq"><p className="hint" role="status">{notice}</p></DevScope>}
         {!configuration ? (
-          <DevScope id="ojf3xnb"><Button onClick={() => setLoadRevision(value => value + 1)}>Reload council settings</Button></DevScope>
+          <Button onClick={() => setLoadRevision(value => value + 1)} devId="ojf3xnb">Reload council settings</Button>
         ) : (
           <>
             <p className="hint">Members answer independently in Ask mode, review proposals, ask questions and vote to approve, defer or deny each proposal. They then vote on the exact combined message. Provider permissions and project instructions still apply.</p>
@@ -143,7 +143,7 @@ const Council = ({ devId, workspace, onOpenSession }) => {
                   ))}
                 </div>
                 <div className="council__vote-heading row">
-                  <Button disabled={configuration.members.length >= MAX_MEMBERS} onClick={addMember}>Add member</Button>
+                  <Button disabled={configuration.members.length >= MAX_MEMBERS} onClick={addMember} devId="uk6vk2j">Add member</Button>
                   <span className="hint">{configuration.members.length} of {MAX_MEMBERS} members</span>
                 </div>
                 <div className="council__row row">
@@ -169,7 +169,7 @@ const Council = ({ devId, workspace, onOpenSession }) => {
                     </label>
                   </DevScope>
                 </div>
-                <Button disabled={!valid || frozen} onClick={save}>Save defaults</Button>
+                <Button disabled={!valid || frozen} onClick={save} devId="0joxrzp">Save defaults</Button>
                 <DevScope id="hngwoxx">
                   <label className="field">
                     <span className="field__label">Council prompt</span>
@@ -178,16 +178,16 @@ const Council = ({ devId, workspace, onOpenSession }) => {
                 </DevScope>
               </fieldset>
             </DevScope>
-            {pending && <p className="hint">Request {pending.id} is pending. Retry uses the same request and cannot create a duplicate run.</p>}
+            {pending && <DevScope id="mkve8l2"><p className="hint">Request {pending.id} is pending. Retry uses the same request and cannot create a duplicate run.</p></DevScope>}
             <div className="council__row row">
-              <Button variant="primary" loading={busy} disabled={busy || (!pending && (!valid || !prompt.trim() || running))} onClick={start}>
+              <Button variant="primary" loading={busy} disabled={busy || (!pending && (!valid || !prompt.trim() || running))} onClick={start} devId="qch6kdi">
                 {pending ? 'Retry start' : 'Start council'}
               </Button>
-              <Button disabled={busy} onClick={refresh}>Refresh saved runs</Button>
+              <Button disabled={busy} onClick={refresh} devId="cvxv88g">Refresh saved runs</Button>
             </div>
           </>
         )}
-        <CouncilHistory workspaceId={workspace.id} />
+        <CouncilHistory workspaceId={workspace.id} devId="16bynng" />
         <DevScope id="6ywn9g9" state={{ selected: selectedId || undefined }}>
           <label className="field">
             <span className="field__label">Saved runs for {workspace.name}</span>
@@ -198,7 +198,7 @@ const Council = ({ devId, workspace, onOpenSession }) => {
           </label>
         </DevScope>
         {pollError && <DevScope id="c6gjgpv"><p className="hint hint--error" role="alert">Status unavailable: {pollError}. Retrying.</p></DevScope>}
-        {run && run.workspaceId !== workspace.id && <p className="hint hint--error" role="alert">This council belongs to another workspace.</p>}
+        {run && run.workspaceId !== workspace.id && <DevScope id="f5143wm"><p className="hint hint--error" role="alert">This council belongs to another workspace.</p></DevScope>}
         {run && run.workspaceId === workspace.id && <CouncilResult workspaceId={workspace.id} run={run} onOpenSession={onOpenSession} busy={busy} onStop={stop} />}
       </div>
     </DevScope>
