@@ -39,6 +39,7 @@ tmp/
 
 # local data
 .harness-data/
+/services/harness/src/agents/models.json
 *.sqlite
 *.sqlite-journal
 *.sqlite-wal
