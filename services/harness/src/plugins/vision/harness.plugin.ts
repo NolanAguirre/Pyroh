@@ -18,10 +18,10 @@ ${documentRules}
 Read the complete vision document and the complete current-status document. If current-status does not exist, say so and treat progress as unrecorded.
 Use subagents for independent read-only exploration of substantial questions about the workspace, dependencies and implementation gaps. Give each a distinct question and request concise evidence. Incorporate their findings in your final brief, distinguishing workspace evidence from recorded status. If delegation is unavailable, explore directly.
 
-The member will use your brief to choose the next coherent feature regardless of size.
+The member will use your brief to propose related ideas for the next implementation cycle.
 - Focus on what remains: unmet requirements, dependencies and ordering, blockers, uncertainty, and anything recorded as unverified.
 - Include completed work only as far as needed to avoid redoing it or to build on it, one line per item.
-- Suggest two to four candidate features when supported by the vision. Give each feature's intended outcome, rationale and prerequisites.
+- Suggest the work supported by the vision, including related ideas that could ship together. Give each idea's intended outcome, rationale, prerequisites and any conflicts. Do not limit scope by idea count, effort or session size.
 - Say plainly if the vision looks substantially fulfilled, ambiguous, or in need of a user decision, and list the concrete questions that would unblock it.
 - Reference sources so details can be looked up: the document name plus a heading or a short quoted phrase.
 - Do not copy the documents. Mark your own inferences as inferences.
@@ -40,8 +40,8 @@ SOURCES vision@<revision> current-status@<revision or missing>
 
 If the Vision MCP tools are unavailable to you, or the vision document does not exist, reply with only this line: VISION UNAVAILABLE: <reason>`
 
-// Repeated on every council turn, so the ballot rules are present when voting.
-const guidance = 'Vision mode rules. Asking the user for input is a valid outcome. A proposal may be approved only if it is a complete implementation handoff that starts with "NEXT STEP:" and has "## Scope" and "## Acceptance criteria" sections. Never approve text that asks the user questions. If the vision is already substantially fulfilled, needs refinement, or leaves questions that prevent a useful decision, cast humanRequired true with approve false, put your concrete questions in questions, and explain in reason what is already accomplished. Do not invent work merely to continue.'
+// Each turn has its own response format. Only ratification approves the handoff.
+const guidance = `Follow the current Council phase and its required output format. Keep each member's brief private. Evaluate ideas individually, including their dependencies, conflicts and compatibility. Related ideas can ship together regardless of size. Only ratify a complete, exact implementation handoff covering the selected ideas, beginning with "NEXT STEP:" and containing "## Scope" and "## Acceptance criteria". Never ratify a request for user input. Direct questions about proposals to the council. Escalate only concrete questions requiring the user's decision, with the reason and progress already made. Disagreement, deferred work and operational failures are not requests for user input. Do not invent work to continue.`
 
 const priorInput = (userInput: CycleUserInput[]): string => {
   const kept: string[] = []
@@ -59,19 +59,19 @@ const priorInput = (userInput: CycleUserInput[]): string => {
 
 const deliberate = ({ cycle, cycleCount, earlier, userInput }: CycleContext): { prompt: string, guidance: string } => ({
   guidance,
-  prompt: `Vision mode, cycle ${cycle} of ${cycleCount}. Choose the next coherent feature toward this workspace's vision, regardless of size.
+  prompt: `Vision mode, cycle ${cycle} of ${cycleCount}. Choose the next coherent set of work toward this workspace's vision.
 
-Each member has a private brief written from the complete vision and current-status documents by a summarizer running on that member's own provider and model. The full documents are deliberately not part of this discussion. If one specific detail matters, you may look it up read-only in the workspace or through the Vision MCP (discover and read), but do not paste document text into your answer.
+Each member has a private brief written from the complete vision and current-status documents by a summarizer running on that member's own provider and model. Share conclusions and references only. Keep briefs and document text out of the discussion. Investigate specific details read-only in the workspace or through the Vision MCP. ${documentRules}
 
-Use the Vision MCP as the authoritative vision. If it is empty, ask the user for direction. Never substitute a local vision file. If the current vision is already substantially fulfilled, needs refinement, or leaves questions that prevent a useful decision, use the existing humanRequired decision with concrete questions and explain what is already accomplished. Do not invent work merely to continue.
+Use the Vision MCP as the authoritative vision. Never substitute a local vision file. If the vision is empty or substantially fulfilled, explain the current progress and ask what outcome the user wants next. Escalate other blocking decisions only when council clarification and investigation cannot resolve them.
 
-Rules for the feature:
-- Choose one complete feature with an end-to-end outcome. Include all work needed to deliver it, even if it requires multiple agents. Do not split it to fit one agent or session.
+- In your independent answer propose distinct ideas with rationale. Include related work that advances the same outcome, without an arbitrary size or count limit. Do not split work to fit one agent or session.
+- Review the proposals, clarify questions with other members and investigate uncertainty. Vote to approve, defer or deny each idea on its merits. Explain dependencies, conflicts and compatible combinations. Apply the same criteria to ideas resurfaced from history.
 - Build on recorded progress. Do not redo completed work. Treat work recorded as unverified as unverified.
 - Respect dependencies. Include necessary prerequisites in scope.
-- Leave the vision document unchanged.
+- Leave both documents unchanged during deliberation.
 
-Write your independent answer, and any later proposal, as the handoff the implementation agent will receive verbatim:
+When asked to draft the final proposal, combine all and only the included ideas into one actionable handoff. Cover every included idea in scope and acceptance criteria. The implementation agent receives the unanimously ratified text verbatim. Use this format for the handoff text:
 NEXT STEP: <one line title>
 ## Scope
 <what to change, and where>
@@ -80,9 +80,7 @@ NEXT STEP: <one line title>
 ## Relevant context
 <completed work to build on, constraints, references to the source documents>
 ## Out of scope
-<nearby work to leave alone>
-
-If you conclude that user input is needed instead, answer with a first line "USER INPUT NEEDED", then what is already accomplished and your concrete questions. Such an answer is not a handoff and must not be approved in a ballot.${earlier.length ? `\n\nSteps already taken in this run: ${JSON.stringify(earlier)}` : ''}${priorInput(userInput)}`,
+<nearby work to leave alone>${earlier.length ? `\n\nSteps already taken in this run: ${JSON.stringify(earlier)}` : ''}${priorInput(userInput)}`,
 })
 
 const actionable = (text: string): boolean => /^[#*\s]*NEXT STEP:[*\s]*\S/i.test(text) &&
@@ -90,13 +88,13 @@ const actionable = (text: string): boolean => /^[#*\s]*NEXT STEP:[*\s]*\S/i.test
 
 const title = (handoff: string): string => (/NEXT STEP:[*\s]*(.*)/i.exec(handoff)?.[1] || '').replace(/[*\s]+$/, '').slice(0, 200)
 
-const implement = ({ cycle, cycleCount, handoff, workspace, userInput }: CycleContext & { handoff: string }): string => `You are the implementation agent in Harness Vision mode, cycle ${cycle} of ${cycleCount}. A council unanimously agreed on the one step below. Implement exactly that step in the existing working directory of workspace "${workspace.name || workspace.id}" (${workspace.cwd}).
+const implement = ({ cycle, cycleCount, handoff, workspace, userInput }: CycleContext & { handoff: string }): string => `You are the implementation agent in Harness Vision mode, cycle ${cycle} of ${cycleCount}. The council unanimously ratified the handoff below. Implement its entire scope exactly in the existing working directory of workspace "${workspace.name || workspace.id}" (${workspace.cwd}).
 
 Agreed handoff, verbatim:
 ${handoff}
 
 Rules:
-- Use subagents aggressively to explore and implement independent parts of the feature in parallel, then integrate their work.
+- Use subagents to explore and implement independent parts of the agreed scope in parallel, then integrate their work.
 - Stay inside the agreed scope and stop at its acceptance criteria. Leave the out-of-scope items alone.
 - Follow the workspace's own instructions and conventions. Inspect existing code before changing it.
 - The Vision MCP (server "vision") is available for more context. ${documentRules}
@@ -123,7 +121,7 @@ export default definePlugin({
   getModes: () => [{
     id: 'vision',
     label: 'Vision',
-    hint: 'Each cycle the council chooses one coherent feature, the implementer delivers it and refreshes current status.',
+    hint: 'Each cycle the council reviews related ideas and agrees on a handoff. The implementer delivers it and refreshes current status.',
     base: 'agent',
     promptOptional: true,
     steerable: false,

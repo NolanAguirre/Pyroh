@@ -10,6 +10,7 @@ const saveConfig = body => configuration().saveConfig(null, body)
 // can be selected by the request body.
 const invoke = (workspaceId, operation, input) => runtime.invokeInWorkspace(workspaceId, 'council', operation, input)
 const start = body => invoke(body?.workspaceId, 'start', body)
+const history = (workspaceId, offset) => invoke(workspaceId, 'history', { offset })
 const forRun = (id, operation) => {
   const run = store.read(id)
   if (!run) return null
@@ -34,4 +35,4 @@ const list = workspaceId => {
   }).sort((a, b) => b.createdAt - a.createdAt).slice(0, 50)
 }
 
-module.exports = { readConfig, saveConfig, start, get, list, stop }
+module.exports = { readConfig, saveConfig, start, get, list, stop, history }

@@ -6,6 +6,7 @@ import api from '../api'
 import useProviders from '../useProviders'
 import { formatTime, hasText, statusLabel } from '../common/visionModeFormat'
 import VisionModeSettings from './VisionModeSettings'
+import CouncilHistory from './CouncilHistory'
 import VisionModeRun from './VisionModeRun'
 import './VisionMode.css'
 
@@ -205,7 +206,7 @@ const VisionMode = ({ devId, workspace, visionId, onSelectVision, onOpenSession 
           <DevScope id="x5j0tne"><Button onClick={() => setLoadRevision(value => value + 1)}>Reload Vision mode settings</Button></DevScope>
         ) : (
           <>
-            <p className="hint">Each cycle summarizes the vision and current-status documents for every council member, has the council agree on one implementation handoff, runs the implementer, then refreshes the current-status document. A run pauses when the council needs your answer and stops on failures.</p>
+            <p className="hint">Each cycle summarizes the vision and current-status documents for each member. The council reviews proposals, resolves questions and votes on each proposal before ratifying the exact implementation handoff. The implementer runs next, then refreshes current status. Vision pauses for your answers and stops on failures.</p>
             <VisionModeSettings devId="g1m7psy" settings={settings} limits={limits} providers={providers} frozen={frozen}
               valid={valid} dirty={dirty} onChange={setSettings} onSave={save} />
             <DevScope id="l9v3fqc" state={{ vision: visionExists }}>
@@ -223,6 +224,7 @@ const VisionMode = ({ devId, workspace, visionId, onSelectVision, onOpenSession 
             </div>
           </>
         )}
+        <CouncilHistory workspaceId={workspace.id} />
         <DevScope id="p8h4jwy" state={{ selected: selectedId || undefined }}>
           <label className="field">
             <span className="field__label">Saved runs for {workspace.name}</span>

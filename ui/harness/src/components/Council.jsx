@@ -3,10 +3,12 @@ import { Button, DevScope } from 'component-library'
 import api from '../api'
 import useProviders, { loadProviders } from '../useProviders'
 import CouncilMemberSettings from './CouncilMemberSettings'
+import CouncilHistory from './CouncilHistory'
 import CouncilResult from './CouncilResult'
 import useRunDetails from './useRunDetails'
 import './Council.css'
 
+const MAX_MEMBERS = 10
 const makeMember = (provider, id) => ({
   id, provider: provider?.id || 'codex', model: provider?.models?.[0]?.id || '',
   ...(provider?.id === 'codex' ? { codex: { sandbox: 'read-only', approvalPolicy: 'never', webSearch: 'cached' } } : {}),
@@ -111,11 +113,14 @@ const Council = ({ devId, workspace, onOpenSession }) => {
   }))
   const addMember = () => {
     const id = `member_${crypto.randomUUID().slice(0, 8)}`
-    setConfiguration(previous => ({ ...previous, members: [...previous.members, makeMember(providers.find(provider => provider.implemented), id)] }))
+    setConfiguration(previous => previous.members.length >= MAX_MEMBERS ? previous : {
+      ...previous, members: [...previous.members, makeMember(providers.find(provider => provider.implemented), id)],
+    })
   }
   const running = runs.some(item => item.status === 'running')
   const frozen = busy || Boolean(pending)
-  const valid = configuration?.members.length >= 2 && configuration.members.every(member => member.model.trim() && providers.some(provider => provider.id === member.provider && provider.implemented))
+  const valid = configuration?.members.length >= 2 && configuration.members.length <= MAX_MEMBERS
+    && configuration.members.every(member => member.model.trim() && providers.some(provider => provider.id === member.provider && provider.implemented))
 
   return (
     <DevScope id={devId} state={{ selected: selectedId || undefined, busy: busy || undefined }}>
@@ -126,7 +131,7 @@ const Council = ({ devId, workspace, onOpenSession }) => {
           <DevScope id="ojf3xnb"><Button onClick={() => setLoadRevision(value => value + 1)}>Reload council settings</Button></DevScope>
         ) : (
           <>
-            <p className="hint">Members answer independently in Ask mode, then vote on one exact message. No approval carries into the next round. Provider permissions and project instructions still apply.</p>
+            <p className="hint">Members answer independently in Ask mode, review proposals, ask questions and vote to approve, defer or deny each proposal. They then vote on the exact combined message. Provider permissions and project instructions still apply.</p>
             <DevScope id="tsijo58" state={{ members: configuration.members.length }}>
               <fieldset className="council__settings column" disabled={frozen} inert={frozen}>
                 <legend>Members and limits</legend>
@@ -137,7 +142,10 @@ const Council = ({ devId, workspace, onOpenSession }) => {
                       onRemove={() => setConfiguration(previous => ({ ...previous, members: previous.members.filter(item => item.id !== member.id) }))} />
                   ))}
                 </div>
-                <Button disabled={configuration.members.length >= 8} onClick={addMember}>Add member</Button>
+                <div className="council__vote-heading row">
+                  <Button disabled={configuration.members.length >= MAX_MEMBERS} onClick={addMember}>Add member</Button>
+                  <span className="hint">{configuration.members.length} of {MAX_MEMBERS} members</span>
+                </div>
                 <div className="council__row row">
                   <DevScope id="gs9fztq">
                     <label className="field">
@@ -179,6 +187,7 @@ const Council = ({ devId, workspace, onOpenSession }) => {
             </div>
           </>
         )}
+        <CouncilHistory workspaceId={workspace.id} />
         <DevScope id="6ywn9g9" state={{ selected: selectedId || undefined }}>
           <label className="field">
             <span className="field__label">Saved runs for {workspace.name}</span>

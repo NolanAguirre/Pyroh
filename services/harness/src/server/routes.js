@@ -61,6 +61,7 @@ router.patch('/model-settings', require('../routes/patchModelSettings'))
 
 router.get('/council/config', require('../routes/getCouncilConfig'))
 router.put('/council/config', require('../routes/saveCouncilConfig'))
+router.get('/council/history', require('../routes/listCouncilHistory'))
 router.post('/council/runs', require('../routes/startCouncilRun'))
 router.get('/council/runs', require('../routes/listCouncilRuns'))
 router.get('/council/runs/:id', require('../routes/getCouncilRun'))

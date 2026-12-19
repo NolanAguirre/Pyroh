@@ -3,6 +3,7 @@ import api from '../api'
 import { splitId, tagId } from '../common/serviceRoutes'
 import { statusLabel } from '../common/visionModeFormat'
 import CouncilResult from './CouncilResult'
+import CouncilHistory from './CouncilHistory'
 import { getRunReference } from './RunReference'
 import useRunDetails from './useRunDetails'
 
@@ -54,6 +55,7 @@ const CouncilRunView = ({ councilId, workspaceId, sessions, onOpenCouncil, onOpe
           {!run && !error && <p className="hint" role="status">Loading council…</p>}
           {run && !available && <p className="hint hint--error" role="alert">This council belongs to another workspace.</p>}
           {available && visionId && <CouncilCycles visionId={tagId(visionId, machine)} councilId={runId} onOpenCouncil={onOpenCouncil} />}
+          {available && <CouncilHistory workspaceId={workspaceId} />}
           {available && <CouncilResult workspaceId={workspaceId} run={run} onOpenSession={onOpenSession} />}
         </div>
       </section>

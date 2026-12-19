@@ -118,6 +118,10 @@ const tagCouncil = (run, machine) => (machine && run ? {
   id: tagId(run.id, machine),
   workspaceId: tagId(run.workspaceId, machine),
   ...(run.members ? { members: run.members.map(member => ({ ...member, sessionId: tagId(member.sessionId, machine) })) } : {}),
+  ...(run.reviewers ? { reviewers: run.reviewers.map(session => tagSession(session, machine)) } : {}),
+  ...(run.matcher ? { matcher: tagSession(run.matcher, machine) } : {}),
+  ...(run.reporter ? { reporter: tagSession(run.reporter, machine) } : {}),
+  ...(run.reporterSessionId ? { reporterSessionId: tagId(run.reporterSessionId, machine) } : {}),
 } : run)
 
 const tagVisionMode = (run, machine) => (machine && run ? {
@@ -371,6 +375,11 @@ const createApi = scope => ({
     const { id, machine } = splitId(workspaceId)
     return fetch(at(machine, `/api/council/runs?${new URLSearchParams({ workspaceId: id })}`), { signal, cache: 'no-store' })
       .then(json).then(data => ({ runs: data.runs.map(run => tagCouncil(run, machine)) }))
+  },
+  getCouncilHistory: (workspaceId, offset = 0, { signal } = {}) => {
+    const { id, machine } = splitId(workspaceId)
+    const query = new URLSearchParams({ workspaceId: id, offset })
+    return fetch(at(machine, `/api/council/history?${query}`), { signal, cache: 'no-store' }).then(json)
   },
   getCouncilRun: (runId, { signal } = {}) => {
     const { id, machine } = splitId(runId)

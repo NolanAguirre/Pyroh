@@ -19,6 +19,14 @@ const halt = (status, code, message) => Object.assign(new Error(message), { halt
 const shutdown = () => Object.assign(new Error('API server is shutting down'), { shutdown: true })
 const turnError = (message) => new Error(message)
 const memberName = member => member.name || member.id
+const userQuestions = (result, ballots) => {
+  // Older councils carried their explicit requests on ratification ballots.
+  const requests = result.escalations ?? ballots.filter(ballot => ballot.valid && ballot.humanRequired)
+  return requests.map(({ memberId, reason, questions }) => ({
+    memberId, reason,
+    questions: Array.isArray(questions) ? questions.filter(text => typeof text === 'string' && text.trim()) : [],
+  })).filter(request => request.questions.length)
+}
 
 // Vision owns coordination and document gates. Sessions, councils and storage
 // use the existing host infrastructure. All coordinator state belongs to this factory.
@@ -248,23 +256,22 @@ const createVisionRuntime = (host, definition) => {
   const deliberate = async (run, cycle, definition) => {
     check(run)
     run.phase = 'council'
-    const decision = { runId: crypto.randomUUID(), status: 'running', reason: null, handoff: null, title: null, rounds: 0, proposal: null, ballots: [] }
+    const decision = { runId: crypto.randomUUID(), status: 'running', phase: null, reason: null, handoff: null, title: null, rounds: 0, proposal: null, ballots: [] }
     cycle.council = decision
     save(run)
     let result
     try {
-      // The existing council supplies the agreement gate: every member must
-      // approve the same proposal id and SHA-256, and one valid humanRequired
-      // ballot stops deliberation.
+      // Council owns proposal selection and unanimous ratification of the exact handoff.
       const request = hook('deliberate', () => definition.deliberate(contextFor(run, cycle)))
       if (!request || typeof request.prompt !== 'string' || !request.prompt.trim()) throw halt('failed', 'configuration', "The mode's deliberate hook returned no prompt")
       const deliberation = council(run.workspaceId, 'startVision', {
-        id: decision.runId, visionId: run.id, sourceSessionId: run.sourceSessionId,
+        id: decision.runId, visionId: run.id, cycleNumber: cycle.number, sourceSessionId: run.sourceSessionId,
         members: cycle.members, prompt: request.prompt,
         ...(typeof request.guidance === 'string' && request.guidance.trim() ? { guidance: request.guidance } : {}),
         briefs: Object.fromEntries(cycle.summaries.map(summary => [summary.memberId, summary.brief])),
       })
       decision.startedAt = deliberation.createdAt
+      decision.phase = deliberation.phase ?? null
       save(run)
       result = await waitForChange({
         signal: active.get(run.id).signal,
@@ -273,8 +280,9 @@ const createVisionRuntime = (host, definition) => {
         check(run)
         const current = council(run.workspaceId, 'get', { id: decision.runId })
         if (!current) throw new Error('Council run disappeared')
-        if (decision.rounds !== current.rounds.length) {
+        if (decision.rounds !== current.rounds.length || decision.phase !== (current.phase ?? null)) {
           decision.rounds = current.rounds.length
+          decision.phase = current.phase ?? null
           save(run)
         }
         if (current.status !== 'running') return current
@@ -292,16 +300,18 @@ const createVisionRuntime = (host, definition) => {
     }
     const last = result.rounds.at(-1)
     decision.status = result.status
+    decision.phase = result.phase ?? null
     decision.reason = result.reason
     decision.rounds = result.rounds.length
-    decision.proposal = last?.proposal.text ?? null
+    decision.proposal = last?.proposal?.text ?? null
     decision.ballots = (last?.ballots || []).map(({ memberId, valid, approve, humanRequired, reason, questions }) => ({
       memberId, valid, approve, humanRequired, reason, questions: questions || [],
     }))
     if (result.status === 'agreed') {
-      if (hook('actionable', () => definition.actionable(result.message)) !== true) {
+      if (typeof result.message !== 'string' || result.message !== decision.proposal ||
+          hook('actionable', () => definition.actionable(result.message)) !== true) {
         save(run)
-        throw halt('awaiting_user', 'not_actionable', 'The council agreed on a message that is not an implementation handoff. Review it, then answer with the direction to take.')
+        throw halt('failed', 'not_actionable', 'The council did not return the exact ratified proposal as an actionable implementation handoff.')
       }
       const title = definition.title ? hook('title', () => definition.title(result.message)) : null
       decision.title = String(title || result.message.trim().split('\n')[0]).slice(0, 200)
@@ -309,24 +319,19 @@ const createVisionRuntime = (host, definition) => {
       save(run)
       return
     }
-    // One valid humanRequired ballot is enough. Its questions go to the user as
-    // asked, without needing the other members to agree with them.
-    const asked = decision.ballots.filter(ballot => ballot.valid && ballot.humanRequired)
-    if (asked.length) {
-      run.questions = asked.map(ballot => {
-        const questions = (ballot.questions.length ? ballot.questions : [ballot.reason]).filter(question => question && question.trim())
-        return {
-          memberId: ballot.memberId, reason: ballot.reason,
-          questions: questions.length ? questions : ['This member asked for user input without stating a question. Open the council run for details.'],
-        }
-      })
-      save(run)
-      const names = asked.map(ballot => memberName(cycle.members.find(member => member.id === ballot.memberId) || { id: ballot.memberId }))
-      throw halt('awaiting_user', 'user_input', `${names.join(', ')} asked for user input before a next step is chosen`)
-    }
     save(run)
+    if (result.status === 'stopped' || (result.status === 'human_required' && result.reason === 'Council stopped by the user')) {
+      throw halt('stopped', 'stopped', result.reason || 'The council was stopped')
+    }
     if (result.status === 'cannot_agree') {
-      throw halt('awaiting_user', 'cannot_agree', 'The council did not reach unanimous agreement on one next step. Review the last proposal and ballots, then answer with the direction to take.')
+      throw halt('stopped', 'cannot_agree', result.reason || 'The council could not agree on an implementation handoff.')
+    }
+    if (result.status === 'human_required') {
+      run.questions = userQuestions(result, decision.ballots)
+      if (run.questions.length) {
+        const names = run.questions.map(({ memberId }) => memberName(cycle.members.find(member => member.id === memberId) || { id: memberId }))
+        throw halt('awaiting_user', 'user_input', `${names.join(', ')} asked for user input before a next step is chosen`)
+      }
     }
     throw halt('failed', 'council_failed', result.reason || 'The council stopped without a decision')
   }

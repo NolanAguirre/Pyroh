@@ -61,8 +61,8 @@ const briefs = (value, members) => {
 const defaults = () => ({ members: [], maxRounds: 3, timeoutMs: 1800000, turnTimeoutMs: 300000 })
 const normalize = (value) => {
   keys(value, ['members', 'maxRounds', 'timeoutMs', 'turnTimeoutMs'], 'council configuration')
-  if (!Array.isArray(value.members) || value.members.length < 2 || value.members.length > 8) {
-    throw fail('A council needs between 2 and 8 members')
+  if (!Array.isArray(value.members) || value.members.length < 2 || value.members.length > 10) {
+    throw fail('A council needs between 2 and 10 members')
   }
   const members = value.members.map(normalizeMember)
   if (new Set(members.map(member => member.id)).size !== members.length) throw fail('Member ids must be unique')
