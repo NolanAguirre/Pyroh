@@ -10,10 +10,26 @@ import useRunDetails from './useRunDetails'
 import './Council.css'
 
 const MAX_MEMBERS = 10
+const memberProviders = providers => {
+  const implemented = providers.filter(provider => provider.implemented)
+  const withModels = implemented.filter(provider => defaultSessionModel(provider)?.id)
+  return withModels.length ? withModels : implemented
+}
 const makeMember = (provider, id) => ({
   id, provider: provider?.id || 'codex', model: defaultSessionModel(provider)?.id || '',
   ...(provider?.id === 'codex' ? { codex: { sandbox: 'read-only', approvalPolicy: 'never', webSearch: 'cached' } } : {}),
 })
+const memberIssue = (members, providers) => {
+  if (members.length < 2 || members.length > MAX_MEMBERS) return `Choose 2 to ${MAX_MEMBERS} members.`
+  for (const member of members) {
+    const name = member.name?.trim() || member.id
+    if (!providers.some(provider => provider.id === member.provider && provider.implemented)) {
+      return `Choose an available provider for ${name}.`
+    }
+    if (!member.model?.trim()) return `Choose a model for ${name}.`
+  }
+  return ''
+}
 const statusLabel = (status) => status.replaceAll('_', ' ')
 
 const Council = ({ devId, workspace, onOpenSession }) => {
@@ -45,9 +61,9 @@ const Council = ({ devId, workspace, onOpenSession }) => {
       api.listCouncilRuns(workspace.id, { signal: controller.signal }),
     ]).then(([settings, available, history]) => {
       if (controller.signal.aborted) return
-      const implemented = available.filter(provider => provider.implemented)
+      const defaults = memberProviders(available)
       setConfiguration({ ...settings.config, members: settings.config.members.length ? settings.config.members : [
-        makeMember(implemented[0], 'member_1'), makeMember(implemented[1] || implemented[0], 'member_2'),
+        makeMember(defaults[0], 'member_1'), makeMember(defaults[1] || defaults[0], 'member_2'),
       ] })
       setRuns(history.runs)
       setSelectedId(history.runs.find(item => item.status === 'running')?.id || history.runs[0]?.id || '')
@@ -115,13 +131,12 @@ const Council = ({ devId, workspace, onOpenSession }) => {
   const addMember = () => {
     const id = `member_${crypto.randomUUID().slice(0, 8)}`
     setConfiguration(previous => previous.members.length >= MAX_MEMBERS ? previous : {
-      ...previous, members: [...previous.members, makeMember(providers.find(provider => provider.implemented), id)],
+      ...previous, members: [...previous.members, makeMember(memberProviders(providers)[0], id)],
     })
   }
-  const running = runs.some(item => item.status === 'running')
   const frozen = busy || Boolean(pending)
-  const valid = configuration?.members.length >= 2 && configuration.members.length <= MAX_MEMBERS
-    && configuration.members.every(member => member.model.trim() && providers.some(provider => provider.id === member.provider && provider.implemented))
+  const membersError = configuration ? memberIssue(configuration.members, providers) : ''
+  const startHint = pending ? '' : membersError || (!prompt.trim() && 'Enter a council prompt to start.')
 
   return (
     <DevScope id={devId} state={{ selected: selectedId || undefined, busy: busy || undefined }}>
@@ -170,18 +185,20 @@ const Council = ({ devId, workspace, onOpenSession }) => {
                     </label>
                   </DevScope>
                 </div>
-                <Button disabled={!valid || frozen} onClick={save} devId="0joxrzp">Save defaults</Button>
+                <Button disabled={Boolean(membersError) || frozen} onClick={save} devId="0joxrzp">Save defaults</Button>
                 <DevScope id="hngwoxx">
                   <label className="field">
                     <span className="field__label">Council prompt</span>
-                    <textarea className="council__input council__prompt" value={prompt} maxLength={50000} onChange={event => setPrompt(event.target.value)} />
+                    <textarea className="council__input council__prompt" required value={prompt} maxLength={50000} onChange={event => setPrompt(event.target.value)} />
                   </label>
                 </DevScope>
               </fieldset>
             </DevScope>
             {pending && <DevScope id="mkve8l2"><p className="hint">Request {pending.id} is pending. Retry uses the same request and cannot create a duplicate run.</p></DevScope>}
+            {startHint && <p className="hint" id="council-start-hint" role="status">{startHint}</p>}
             <div className="council__row row">
-              <Button variant="primary" loading={busy} disabled={busy || (!pending && (!valid || !prompt.trim() || running))} onClick={start} devId="qch6kdi">
+              <Button variant="primary" loading={busy} disabled={busy || Boolean(startHint)}
+                aria-describedby={startHint ? 'council-start-hint' : undefined} onClick={start} devId="qch6kdi">
                 {pending ? 'Retry start' : 'Start council'}
               </Button>
               <Button disabled={busy} onClick={refresh} devId="cvxv88g">Refresh saved runs</Button>
