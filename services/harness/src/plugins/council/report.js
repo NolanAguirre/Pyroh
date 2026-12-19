@@ -178,7 +178,10 @@ const prepare = (owner, item, running) => {
 
 const report = async ({ group, state, usage }) => {
   const warnings = []
-  const { members, rounds } = collect(state, group, warnings)
+  const { roster, rounds } = collect(state, group, warnings)
+  const members = roster.filter(owner => owner.role === 'member')
+  const history = new Map(list(state.rounds).map(round => [round.number, round]))
+  const ideas = new Map(list(state.proposals).map(proposal => [proposal.id, proposal]))
   const running = group.status === 'running'
   const branches = new Map()
   const expand = async (actions, issues) => {
@@ -200,36 +203,48 @@ const report = async ({ group, state, usage }) => {
 
   const actionRow = async item => {
     const branch = await expand([item], item.warnings)
-    const detail = typeof item.detail === 'string' ? item.detail.trim() : ''
+    const detail = item.votes ? item.votes.map(entry =>
+      `${entry.proposalId} · ${entry.decision} · ${entry.reason}`).join('\n') : item.detail
     const decision = ['resolve', 'escalate', 'revise'].includes(item.decision) ? item.decision : null
     const phase = item.phase[0].toUpperCase() + item.phase.slice(1)
     return {
       key: item.key, label: `Round ${item.number} · ${phase}${decision ? ' · ' + decision : ''}`,
       outcome: item.vote || item.status || (item.recorded ? 'recorded' : running ? 'pending' : 'unknown'),
-      ...(detail ? { detail: detail.length > 16384 ? detail.slice(0, 16381) + '...' : detail } : {}),
+      ...details(detail),
       sources: item.refs.map(ref => ref.key), usage: branch, warnings: item.warnings,
     }
   }
 
-  const actions = members.flatMap(owner => owner.items)
-  const sections = members.map(async ({ id, name, saved, items }) => ({
-    key: 'member:' + id, label: typeof name === 'string' && name.trim() ? name.trim().slice(0, 512) : id,
+  const actions = roster.flatMap(owner => owner.items)
+  const sections = roster.map(async ({ key, role, id, name, saved, items }) => ({
+    key, label: role === 'matcher' ? 'Matcher' : role === 'reviewer' ? 'Reviewer for ' + id
+      : typeof name === 'string' && name.trim() ? name.trim().slice(0, 512) : id,
     metrics: counts(items), warnings: saved ? [] : [{ code: 'missing_member_history' }],
     rows: await Promise.all(items.map(actionRow)),
   }))
   const rows = rounds.map(async number => {
+    const round = history.get(number)
     const items = actions.filter(item => item.number === number)
     const issues = []
     const ballots = items.filter(item => item.phase === 'ballot' && item.recorded)
-    if (!running && ballots.length < members.length) issues.push({ code: 'incomplete_ballots' })
+    if (round?.proposal && !running && ballots.length < members.length) issues.push({ code: 'incomplete_ballots' })
     let outcome = running && number === rounds.at(-1) ? 'running' : 'incomplete'
-    if (ballots.some(item => item.vote === 'rejected')) outcome = 'rejected'
+    if (number === rounds.at(-1) && ['stopped', 'failed', 'human_required'].includes(group.status)) outcome = group.status
+    else if (!round?.proposal && round?.endedAt && !ballots.length) outcome = 'no_proposal'
+    else if (ballots.some(item => item.vote === 'rejected')) outcome = 'rejected'
     else if (ballots.some(item => item.vote === 'human_required')) outcome = 'human_required'
     else if (ballots.length && ballots.length === members.length && ballots.every(item => item.vote === 'approved')) {
       outcome = 'approved'
     }
+    const resolutions = list(round?.resolutions).map(entry => {
+      const idea = ideas.get(entry.proposalId)
+      const source = idea?.origin === 'harness' ? 'Harness' : idea?.proposerId
+      return [entry.proposalId, source, entry.outcome, entry.included ? 'included' : 'excluded', idea?.text, entry.reason]
+        .filter(Boolean).join(' · ')
+    })
     return {
       key: 'round:' + number, label: 'Round ' + number, outcome, metrics: counts(items),
+      ...details(resolutions.join('\n')),
       usage: await expand(items, issues), warnings: issues,
     }
   })
@@ -237,6 +252,7 @@ const report = async ({ group, state, usage }) => {
   if (!members.length) warnings.push({ code: 'missing_members' })
   if (!rounds.length && group.status === 'agreed') warnings.push({ code: 'missing_rounds' })
   const metrics = [metric('members', 'Members', members.length), metric('rounds', 'Rounds', rounds.length), ...counts(actions)]
+  if (Array.isArray(state.proposals)) metrics.push(metric('ideas', 'Candidate ideas', ideas.size))
   if (running && Number.isFinite(group.startedAt)) {
     metrics.push(metric('elapsed', 'Elapsed so far', Math.max(0, Date.now() - group.startedAt), 'ms'))
   } else if (!Number.isFinite(group.startedAt) || !Number.isFinite(group.endedAt)) {
