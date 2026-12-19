@@ -141,5 +141,14 @@ export const requestKeypadLighting = async () => {
     if (error.name === 'NotFoundError' || error.name === 'AbortError') return null
     throw error
   }
-  return devices.length ? createKeypadLighting(devices[0]) : null
+  if (!devices.length) return null
+  // A single selection can return several interfaces. Only VIA carries lighting reports.
+  const device = devices.find(candidate =>
+    candidate.vendorId === FILTER.vendorId && candidate.productId === FILTER.productId &&
+    candidate.collections.some(collection =>
+      collection.usagePage === FILTER.usagePage && collection.usage === FILTER.usage
+    )
+  )
+  if (!device) throw new Error('The browser did not expose the Q0 Max VIA interface. Connect the keypad in cable mode and try again.')
+  return createKeypadLighting(device)
 }
