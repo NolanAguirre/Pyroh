@@ -27,6 +27,22 @@ const tsClauses = (column, { since, until }, params) => {
 
 const epochMs = (column) => `round(extract(epoch FROM ${column}) * 1000)::float8`
 
+// A call can be inside the date filter even when its run started earlier.
+const sessionModeColumns = `
+  s.meta->>'parentRunId' AS parent_run_id, s.meta->>'childKind' AS child_kind,
+  s.meta->'epicJob'->>'executionId' AS epic_execution_id,
+  s.meta->>'councilRunId' AS council_run_id, s.meta->>'visionModeRunId' AS vision_mode_run_id,
+  s.meta->>'visionModeRole' AS vision_mode_role`
+
+const sessionModeFields = row => ({
+  parentRunId: row.parent_run_id,
+  childKind: row.child_kind,
+  epicExecutionId: row.epic_execution_id,
+  councilRunId: row.council_run_id,
+  visionModeRunId: row.vision_mode_run_id,
+  visionModeRole: row.vision_mode_role,
+})
+
 // Calls in the in-memory shape summarize expects, oldest first.
 const loadCalls = async (options) => {
   const params = []
@@ -41,6 +57,7 @@ const loadCalls = async (options) => {
             c.target_kind, c.target, c.signature,
             s.name AS session_name, s.workspace_id, w.name AS workspace_name, s.provider, s.model,
             s.meta->'context'->'usedTokens' AS current_context,
+            ${sessionModeColumns},
             r.mode, r.input, r.output, r.cache_read, r.cache_write, r.reasoning, r.total
      FROM tool_calls c
      JOIN sessions s ON s.id = c.session_id
@@ -61,6 +78,7 @@ const loadCalls = async (options) => {
     provider: row.provider,
     model: row.model,
     phase: row.phase,
+    ...sessionModeFields(row),
     step: row.step,
     mode: row.mode,
     name: row.name,
@@ -84,8 +102,10 @@ const loadRuns = async (options) => {
             r.input, r.output, r.cache_read, r.cache_write, r.reasoning, r.total,
             s.workspace_id, w.name AS workspace_name, s.provider, s.model, r.duration_ms,
             s.meta->'context'->'usedTokens' AS current_context,
-            s.meta->>'parentSessionId' AS parent_session_id, s.meta->>'parentRunId' AS parent_run_id,
-            s.meta->>'rootSessionId' AS root_session_id, s.meta->>'childKind' AS child_kind,
+            ${sessionModeColumns},
+            s.meta->>'parentSessionId' AS parent_session_id, s.meta->>'rootSessionId' AS root_session_id,
+            mr.result->'runMetadata'->r.run_id->>'pluginMode' AS plugin_mode,
+            mr.result->'runMetadata'->r.run_id->>'parentRunId' AS turn_parent_run_id,
             mr.result->'runMetadata'->r.run_id->>'status' AS status
      FROM runs r
      JOIN sessions s ON s.id = r.session_id
@@ -106,8 +126,9 @@ const loadRuns = async (options) => {
     mode: row.mode,
     firstTs: row.started_at,
     model: row.model, durationMs: num(row.duration_ms), status: row.status,
-    parentSessionId: row.parent_session_id, parentRunId: row.parent_run_id, rootSessionId: row.root_session_id,
-    childKind: row.child_kind,
+    ...sessionModeFields(row),
+    parentSessionId: row.parent_session_id, rootSessionId: row.root_session_id,
+    pluginMode: row.plugin_mode, turnParentRunId: row.turn_parent_run_id,
     usage: usageOf(row),
   }))
 }

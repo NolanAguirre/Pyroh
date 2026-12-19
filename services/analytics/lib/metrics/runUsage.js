@@ -15,6 +15,7 @@ const compute = async (session) => {
     startedAt: Number.isFinite(entry.startedAt) ? entry.startedAt : null,
     step: entry.step == null ? null : String(entry.step),
     mode: entry.mode == null ? null : String(entry.mode),
+    pluginMode: entry.pluginMode || null,
     durationMs: Number.isFinite(entry.durationMs) ? Math.round(entry.durationMs) : null,
     usage: normalizeUsage(entry.usage, session.provider),
   }))
@@ -59,8 +60,9 @@ const store = async (client, session, result) => {
 const summary = (result) => ({
   ...result.totals,
   runMetadata: Object.fromEntries(result.runs.map(run => [run.runId, {
+    pluginMode: run.pluginMode,
     status: run.status, parentSessionId: run.parentSessionId, parentRunId: run.parentRunId, rootSessionId: run.rootSessionId,
   }])),
 })
 
-module.exports = { name: 'run-usage', version: 3, compute, store, summary }
+module.exports = { name: 'run-usage', version: 4, compute, store, summary }

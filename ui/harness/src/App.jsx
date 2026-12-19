@@ -64,6 +64,7 @@ restoreStoredWorkspace()
 
 const App = () => {
   const [conversation, setConversation] = useState(false)
+  const [inspector, setInspector] = useState({ forms: [], views: [] })
   const { url, navigate } = useBrowserLocation()
   const catalog = useWorkspaces()
   const { workspaceId, sessionId, term } = selectionFromUrl(url)
@@ -82,16 +83,18 @@ const App = () => {
   if (!catalog.routesReady) return null
   return (
     <ConversationContext.Provider value={conversation}>
-      <ConversationBar activeId={activeId} enabled={conversation} setEnabled={setConversation} />
-      {!conversation && <CompletionDelivery />}
-      <WorkspaceContext.Provider key={machine || ''} value={scope}>
-        <WorkspaceApp catalog={catalog} url={url} navigate={navigate} activeWorkspaceId={activeWorkspaceId} activeId={activeId} term={activeTerm} />
-      </WorkspaceContext.Provider>
+      <DevInspector enabled={import.meta.env.DEV} forms={inspector.forms} views={inspector.views}>
+        <ConversationBar devId="7uf18gq" activeId={activeId} enabled={conversation} setEnabled={setConversation} />
+        {!conversation && <CompletionDelivery />}
+        <WorkspaceContext.Provider key={machine || ''} value={scope}>
+          <WorkspaceApp catalog={catalog} url={url} navigate={navigate} activeWorkspaceId={activeWorkspaceId} activeId={activeId} term={activeTerm} onInspector={setInspector} />
+        </WorkspaceContext.Provider>
+      </DevInspector>
     </ConversationContext.Provider>
   )
 }
 
-const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, term }) => {
+const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, term, onInspector }) => {
   const { view, file, councilId, visionId } = selectionFromUrl(url)
   const api = useWorkspaceApi()
   const workspaceScope = useWorkspaceId()
@@ -106,6 +109,9 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
     preferredWorkspaceId: activeWorkspaceId,
     uiName: 'Harness',
   }), [api, activeWorkspaceId])
+  useEffect(() => {
+    onInspector({ forms: harnessPlugin.forms, views: harnessPlugin.views })
+  }, [harnessPlugin, onInspector])
   useEffect(() => { refreshPushSubscription(api).catch(() => {}) }, [api])
   const editorNavigationGuard = useRef(null)
   const [toolHost] = useState(() => {
@@ -535,7 +541,7 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
   )
 
   return (
-    <DevInspector enabled={import.meta.env.DEV} forms={harnessPlugin.forms} views={harnessPlugin.views}>
+    <>
       <DevScope id="hr7k2m9" state={{ workspace: activeWorkspaceId, session: activeId, view: activePanel ? view : councilId ? 'council-run' : 'sessions', file, term, running: runningCount, mobile }}>
         <div className="app__alerts">
           {hotkeyError && <p className="hint hint--error" role="alert">{hotkeyError}</p>}
@@ -597,7 +603,7 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
           </DevScope>
         </PopupDisplay>
       </DevScope>
-    </DevInspector>
+    </>
   )
 }
 

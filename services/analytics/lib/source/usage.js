@@ -54,6 +54,7 @@ const listRunUsageAsync = async (sessionId, sessionDir) => {
     status: record.status ?? null,
     parentSessionId: record.parentSessionId ?? null, parentRunId: record.parentRunId ?? null, rootSessionId: record.rootSessionId ?? null,
     mode: record.plugin?.base ?? record.mode ?? null,
+    pluginMode: record.plugin?.id ?? (record.plugin?.base ? record.mode : null),
   }]))
   for (const { file, record } of usage) {
     if (!record?.runId) continue

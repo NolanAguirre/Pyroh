@@ -1,9 +1,19 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { Card, CardHeader, CardRow, DevScope, DropdownTypeahead, DropdownTypeaheadMenu, DropdownTypeaheadTrigger, Fold, FoldContent, FoldTrigger } from 'component-library'
 import { formatNumber } from '../../../format'
 import { formatAverage, formatTs, ioDetail, ioText, vsDetail, vsText } from '../format'
 import { tokenMetrics } from '../tokenMetrics'
 import Stat from '../Stat'
+
+const modeLabels = {
+  vision: 'Vision',
+  epicImplementation: 'Epic Implementation',
+  implementation: 'Implementation',
+  topLevelAgent: 'Top-level Agent',
+  subagent: 'Sub-agent',
+  council: 'Council',
+  other: 'Other'
+}
 
 const UsageCard = ({ title, tokens, children }) => {
   const metrics = tokenMetrics(tokens)
@@ -72,6 +82,18 @@ const ModelUsage = ({ byModel }) => {
   )
 }
 
+const TokenUsage = ({ title, tokens, buildTokens }) => {
+  return (
+    <UsageCard title={title} tokens={tokens}>
+      <CardRow>
+        <Stat label="Cache vs new reads" value={vsText(tokens?.reads)} sub={vsDetail(tokens?.reads)} />
+        <Stat label="Input : output" value={ioText(tokens)} sub={ioDetail(tokens)} />
+        <Stat label="Input : output (no plan/ask)" value={ioText(buildTokens)} sub={ioDetail(buildTokens)} />
+      </CardRow>
+    </UsageCard>
+  )
+}
+
 const SummaryCard = ({ totals, perRun }) => {
   const metrics = tokenMetrics(perRun?.tokens)
   const usage = metrics.usage
@@ -97,15 +119,15 @@ const SummaryCard = ({ totals, perRun }) => {
           </CardRow>
         </Card>
         <DevScope id="w7tq2na" state={{ runs: metrics.runs, total: usage.total, avg: metrics.rows[0].avg, reads: usage.readTotal, writes: usage.writeTotal, inOut: perRun.tokens?.inputPerOutput, buildInOut: perRun.buildTokens?.inputPerOutput }}>
-          <UsageCard title="Token usage" tokens={perRun?.tokens}>
-            <CardRow>
-              <Stat label="Cache vs new reads" value={vsText(perRun.tokens?.reads)} sub={vsDetail(perRun.tokens?.reads)} />
-              <Stat label="Input : output" value={ioText(perRun.tokens)} sub={ioDetail(perRun.tokens)} />
-              <Stat label="Input : output (no plan/ask)" value={ioText(perRun.buildTokens)} sub={ioDetail(perRun.buildTokens)} />
-            </CardRow>
-          </UsageCard>
+          <TokenUsage title="Token usage" tokens={perRun.tokens} buildTokens={perRun.buildTokens} />
         </DevScope>
         <ModelUsage byModel={byModel} />
+        {perRun.tokensByMode?.map(({ mode, tokens, buildTokens, tokensByModel }) => (
+          <Fragment key={mode}>
+            <TokenUsage title={modeLabels[mode] || mode} tokens={tokens} buildTokens={buildTokens} />
+            <ModelUsage byModel={tokensByModel || []} />
+          </Fragment>
+        ))}
       </div>
     </DevScope>
   )

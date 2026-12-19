@@ -51,11 +51,50 @@ const summarizeOverTime = (calls, byTool, { bucket, top }) => {
   }
 }
 
-const summarizePerRun = (calls, { top, usageRuns }) => {
+// Custom children are harness_agents spawns. Forks are copies, not nested work.
+// Workflows are nested, but they are not custom subagents.
+const isCustomSubagent = (run) => run.childKind === 'delegation'
+  || (Boolean(run.parentRunId) && run.childKind !== 'workflow' && run.childKind !== 'fork')
+
+const tokenModes = ['vision', 'epicImplementation', 'implementation', 'topLevelAgent', 'subagent', 'council']
+
+const tokenModeOf = (run, contributionModes) => {
+  const contribution = contributionModes?.get(run.workspaceId)?.get(runKeyOf(run))
+  if (contribution) return contribution
+  const parentRunId = run.turnParentRunId || run.parentRunId
+  if (isCustomSubagent({ childKind: run.childKind, parentRunId })) return 'subagent'
+  const mode = run.pluginMode || run.mode
+  if (run.councilRunId || mode === 'council') return 'council'
+  if (run.epicExecutionId || mode === 'epic') return 'epicImplementation'
+  if (run.visionModeRole === 'implementer' || mode === 'implementation') return 'implementation'
+  if (run.visionModeRunId || run.visionModeRole || mode === 'vision') return 'vision'
+  return parentRunId ? 'other' : 'topLevelAgent'
+}
+
+const summarizeTokens = (runs) => {
+  const modelGroups = new Map()
+  for (const run of runs) {
+    const model = run.model || '(default)'
+    if (!modelGroups.has(model)) modelGroups.set(model, [])
+    modelGroups.get(model).push(run.tokens)
+  }
+  const tokensByModel = [...modelGroups.entries()]
+    .map(([model, parts]) => ({ model, tokens: sumUsage(parts) }))
+    .sort((a, b) => usageTotal(b.tokens) - usageTotal(a.tokens) || a.model.localeCompare(b.model))
+  return {
+    tokens: sumUsage(runs.map(run => run.tokens)),
+    tokensByModel,
+    buildTokens: sumUsage(runs.filter(run => !READ_ONLY_MODES.includes(run.mode)).map(run => run.tokens)),
+  }
+}
+
+const summarizePerRun = (calls, { top, usageRuns, contributionModes }) => {
   const runs = new Map()
+  const modes = new Map()
   for (const call of calls) {
     const key = runKeyOf(call)
     if (!runs.has(key)) {
+      modes.set(key, tokenModeOf(call, contributionModes))
       runs.set(key, {
         runId: call.runId,
         sessionId: call.sessionId,
@@ -76,6 +115,7 @@ const summarizePerRun = (calls, { top, usageRuns }) => {
   const tokenRuns = new Map(runList.map((run) => [runKeyOf(run), run]))
   for (const run of usageRuns || []) {
     const key = runKeyOf(run)
+    modes.set(key, tokenModeOf(run, contributionModes))
     const tokens = splitUsage(run.usage)
     if (tokenRuns.has(key)) {
       const existing = tokenRuns.get(key)
@@ -85,15 +125,13 @@ const summarizePerRun = (calls, { top, usageRuns }) => {
   }
   const tokenRunList = [...tokenRuns.values()]
   const byWorkspace = summarizeWorkspaces(tokenRunList)
-  const modelGroups = new Map()
-  for (const run of tokenRunList) {
-    const model = run.model || '(default)'
-    if (!modelGroups.has(model)) modelGroups.set(model, [])
-    modelGroups.get(model).push(run.tokens)
+  const groups = new Map(tokenModes.map(mode => [mode, []]))
+  for (const [key, run] of tokenRuns) {
+    if (!run.tokens) continue
+    const mode = modes.get(key)
+    if (!groups.has(mode)) groups.set(mode, [])
+    groups.get(mode).push(run)
   }
-  const tokensByModel = [...modelGroups.entries()]
-    .map(([model, parts]) => ({ model, tokens: sumUsage(parts) }))
-    .sort((a, b) => usageTotal(b.tokens) - usageTotal(a.tokens) || a.model.localeCompare(b.model))
   const runCounts = runList.map((run) => run.count).sort((a, b) => a - b)
   const perRun = {
     runs: runCounts.length,
@@ -105,18 +143,12 @@ const summarizePerRun = (calls, { top, usageRuns }) => {
       : 0,
     p90: percentile(runCounts, 0.9),
     max: runCounts.length ? runCounts[runCounts.length - 1] : 0,
-    tokens: sumUsage(tokenRunList.map((run) => run.tokens)),
-    tokensByModel,
-    buildTokens: sumUsage(tokenRunList.filter((run) => !READ_ONLY_MODES.includes(run.mode)).map((run) => run.tokens)),
+    ...summarizeTokens(tokenRunList),
+    tokensByMode: [...groups].map(([mode, entries]) => ({ mode, ...summarizeTokens(entries) })),
     top: runList.sort((a, b) => b.count - a.count).slice(0, top),
   }
   return { byWorkspace, perRun }
 }
-
-// Custom children are harness_agents spawns. Forks are copies, not nested work.
-// Workflows are nested, but they are not custom subagents.
-const isCustomSubagent = (run) => run.childKind === 'delegation'
-  || (Boolean(run.parentRunId) && run.childKind !== 'workflow' && run.childKind !== 'fork')
 
 const summarizeSubagentUsage = (usageRuns) => {
   const seenSessions = new Set()
@@ -226,11 +258,11 @@ const summarizeCurrentContext = (calls, usageRuns) => {
 }
 
 // usageRuns (from loadRuns) adds token usage for runs without tool calls.
-const summarize = (calls, { bucket = 'day', by = null, top = 10, since = null, until = null, tool = null, usageRuns = null } = {}) => {
+const summarize = (calls, { bucket = 'day', by = null, top = 10, since = null, until = null, tool = null, usageRuns = null, contributionModes } = {}) => {
   const runKeys = new Set(calls.map(runKeyOf))
   const sessionIds = new Set(calls.map((call) => call.sessionId))
   const byTool = summarizeTools(calls)
-  const { byWorkspace, perRun } = summarizePerRun(calls, { top, usageRuns })
+  const { byWorkspace, perRun } = summarizePerRun(calls, { top, usageRuns, contributionModes })
 
   return {
     range: { since, until },
