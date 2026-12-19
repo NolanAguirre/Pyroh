@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { Button } from 'component-library'
 import { KEYPAD_KEYS, conflictingHotkey, keypadCode, keyForCode, sharedCode } from '../keypad'
+import KeypadLighting from './KeypadLighting'
 import '../styles/keypad.css'
 
 const keys = KEYPAD_KEYS.slice(0, -2)
@@ -44,6 +45,8 @@ const KeypadSettings = ({ bindings, actions, onChange, error, hotkeys }) => {
   const learnButton = useRef(null)
   const [selected, setSelected] = useState(keys[0])
   const [learning, setLearning] = useState(false)
+  const [lighting, setLighting] = useState(false)
+  const [previewColor, setPreviewColor] = useState('')
   const [notice, setNotice] = useState('')
   const { id } = selected
   const { code, action } = bindings[id] || { code: selected.code, action: '' }
@@ -54,6 +57,7 @@ const KeypadSettings = ({ bindings, actions, onChange, error, hotkeys }) => {
   const owner = otherOwner(code)
 
   const select = (item, message = '') => {
+    setLighting(false)
     setSelected(item)
     setLearning(false)
     setNotice(message)
@@ -68,6 +72,7 @@ const KeypadSettings = ({ bindings, actions, onChange, error, hotkeys }) => {
   }
 
   const handleKey = useEffectEvent(event => {
+    if (lighting) return
     if (event.key === 'Tab') {
       if (learning) select(selected)
       return
@@ -126,17 +131,32 @@ const KeypadSettings = ({ bindings, actions, onChange, error, hotkeys }) => {
     <div className="keypad column" data-hotkey-recorder>
       <header className="keypad__header">
         <h2 ref={heading} tabIndex={-1}>Keychron Q0 Max</h2>
-        <p className="hint">Click a key or press it to preview. Actions pause while this panel is open.</p>
-        <button type="button" className="keypad__skip" onClick={() => learnButton.current.focus()}>
+        <p className="hint">{lighting ? 'Choose a lighting effect for the whole keypad.' : 'Click a key or press it to preview.'} Actions pause while this panel is open.</p>
+        <button type="button" hidden={lighting} className="keypad__skip" onClick={() => learnButton.current.focus()}>
           Edit selected key
         </button>
+        <div className="keypad__views row" role="group" aria-label="Keypad settings">
+          <Button type="button" size="sm" variant={lighting ? 'secondary' : 'primary'}
+            aria-pressed={!lighting} onClick={() => setLighting(false)}>Bindings</Button>
+          <Button type="button" size="sm" variant={lighting ? 'primary' : 'secondary'}
+            aria-pressed={lighting} onClick={() => {
+              setLearning(false)
+              setNotice('')
+              setLighting(true)
+            }}>Lighting</Button>
+        </div>
       </header>
       <div className="keypad__layout">
-        <div className="keypad__device" role="group" aria-label="Keypad layout">
+        <div className={lighting && previewColor ? 'keypad__device keypad__device--lit' : 'keypad__device'}
+          role="group" aria-label="Keypad layout"
+          style={lighting && previewColor ? { '--keypad-light': previewColor } : undefined}>
           <div className="keypad__grid">{keys.map(renderKey)}</div>
           <div className="keypad__turns">{turns.map(renderKey)}</div>
         </div>
-        <div className="keypad__settings column">
+        <div hidden={!lighting}>
+          <KeypadLighting onPreview={setPreviewColor} />
+        </div>
+        <div className="keypad__settings column" hidden={lighting}>
           <section className="keypad__editor card-section column" aria-label="Selected key">
             <div className="keypad__heading">
               <h3 aria-live="polite">{keyName(selected)}</h3>
