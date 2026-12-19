@@ -25,7 +25,7 @@ import { DesktopLayout, MobileLayout, MOBILE_CHAT, MOBILE_JOBS, MOBILE_SESSIONS 
 import { createPanelComponents, EDITOR_PANEL, PANEL_CLOSE_PARAMS, PANEL_OPEN_PARAMS } from './components/AppPanels'
 import { restoreStoredWorkspace, selectionFromUrl, storeWorkspace, urlWithSelection } from './appUrl'
 import useWorkspaces from './useWorkspaces'
-import useAppViewport from './useAppViewport'
+import useAppViewport, { COMPACT_QUERY } from './useAppViewport'
 import useProviders from './useProviders'
 import useWorkspaceSessions from './useWorkspaceSessions'
 import useRunningJobs, { ACTIVE_JOB } from './useRunningJobs'
@@ -53,7 +53,6 @@ import './App.css'
 
 const HARNESS_WORKSPACE = { name: 'harness', cwdPatterns: [/\/harness\/?$/], label: 'harness' }
 const SIDEBAR_TOOLS = ['editor', 'terminal', 'git']
-const MOBILE_QUERY = '(max-width: 48rem), (pointer: coarse) and (max-width: 75rem)'
 
 // Saved composer state is replayed when a session loads, so a bad entry can break every load.
 const resetSessionState = (sessionId) => {
@@ -121,7 +120,7 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
     host.className = 'app__tool-host'
     return host
   })
-  const mobile = useMediaQuery(MOBILE_QUERY)
+  const mobile = useMediaQuery(COMPACT_QUERY)
   const [mobilePane, setMobilePane] = useState(() => (activeId || councilId || visionId ? MOBILE_CHAT : MOBILE_SESSIONS))
   const showChat = () => setMobilePane(MOBILE_CHAT)
   const providers = useProviders(workspaceScope)

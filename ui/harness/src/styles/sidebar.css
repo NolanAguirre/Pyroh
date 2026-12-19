@@ -291,14 +291,17 @@
 }
 
 @media (max-width: 48rem), (pointer: coarse) and (max-width: 75rem) {
-  .popup__panel.sidebar__toolbar-popup:is(.sidebar__more-panel, .ui-settings-panel, .new-session-panel, .notepad-panel) {
+  .popup__panel.sidebar__toolbar-popup {
     width: 100%;
     max-width: 100%;
     height: var(--app-height, 100dvh);
     max-height: 100%;
-    padding: 0.5rem;
     border-radius: 0;
     overscroll-behavior: contain;
+  }
+
+  .popup__panel.sidebar__toolbar-popup:is(.sidebar__more-panel, .ui-settings-panel, .new-session-panel, .notepad-panel) {
+    padding: 0.5rem;
   }
 
   .popup__panel:is(.sidebar__more-panel, .ui-settings-panel, .new-session-panel, .notepad-panel) .popup__close {

@@ -346,7 +346,7 @@ html[data-keyboard-open] .session-view__split--compact > .split-pane__pane--seco
   }
 
   .button.session-view__title {
-    flex: 1 1 9rem;
+    flex: 1 1 6.5rem;
     border-color: var(--border);
     padding-inline: 0.375rem;
   }

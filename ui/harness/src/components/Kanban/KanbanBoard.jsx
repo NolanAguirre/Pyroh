@@ -15,6 +15,7 @@ import useEpicModes from './useEpicModes'
 import { createCardHierarchy } from './hierarchy'
 import { AudioDictationRecovery, Button, PopupDisplay, Matrix, FormInput, DevScope, Fold, FoldTrigger, FoldContent, SplitPane, readDictationDraft, writeDictationDraft, useBrowserLocation, useMediaQuery } from 'component-library'
 import useAudioDictation from '../../common/useAudioDictation'
+import { COMPACT_QUERY } from '../../useAppViewport'
 import { useWorkspaceApi } from '../../common/workspaceApi'
 import { Icon, ICONS } from '../Session/icons'
 import KanbanQuery from './KanbanQuery'
@@ -23,7 +24,6 @@ import KanbanAssistant from './KanbanAssistant'
 import useCardDrag from './useCardDrag'
 import AttachmentDropCard, { rejectFileDrop } from './AttachmentDropCard'
 
-const compactQuery = '(max-width: 48rem), (pointer: coarse) and (max-width: 75rem) and (orientation: landscape)'
 const descriptionDraftKey = editor => `harness.kanban-description-draft:${JSON.stringify([editor.boardId, editor.kind, editor.item.id || 'new'])}`
 
 const readDescriptionDraft = editor => {
@@ -265,7 +265,7 @@ const BoardWorkspace = ({ devId, user, onSwitchUser, allBoards, openBlockers, sc
   const { client, archiveCard, mutate, moveCard, moveColumn, moveTask, moveEpicRow, restoreCard, saveCard } = useKanbanApi()
   const api = useWorkspaceApi()
   const { url, navigate } = useBrowserLocation()
-  const compact = useMediaQuery(compactQuery)
+  const compact = useMediaQuery(COMPACT_QUERY)
   const menuRef = useRef(null)
   const [scopedTaskId, setScopedTaskId] = useState('')
   const route = scopedBoardId
@@ -590,7 +590,7 @@ const BoardWorkspace = ({ devId, user, onSwitchUser, allBoards, openBlockers, sc
               onMoveEpic={(epicId, beforeEpicId) => change(() => moveEpicRow(activeId, epicId, beforeEpicId))} />}
           </main>
           </BoardLayout>
-          <PopupDisplay backdropDevId="v3varah" closeDevId="dhzhr12" contentDevId="tsk9wm9" devId="2foeazy" isOpen={Boolean(editor)} close={() => { if (!busy) closeEditor() }} lockScroll={!scopedBoardId} backdropClassName="kanban__editor-backdrop" panelClassName="kanban__editor">
+          <PopupDisplay backdropDevId="v3varah" closeDevId="dhzhr12" contentDevId="tsk9wm9" devId="2foeazy" isOpen={Boolean(editor)} close={() => { if (!busy) closeEditor() }} lockScroll={!scopedBoardId} panelClassName="kanban__editor">
             {editor ? <Editor devId="z22w4qd" compact={compact} user={user} key={`${editor.kind}-${editor.item.id || 'new'}`} editor={editor} boards={boards} hierarchy={hierarchy} busy={busy} error={error} workspace={workspace} epicModes={getEpicModes(editor.item)} epicWorkspace={epicOwner(editor.item)} epicRun={epicRun} onRunEpic={runEpic} onOpenSession={onOpenSession} onSave={save} onSaveAndSpawn={(values) => save(values, { spawn: true })} onDelete={() => remove(editor)} onArchive={() => toggleArchive(editor.item, { close: !editor.item.archivedAt })} onOpenCard={(boardId, item) => openEditor('card', item, boardId)} onCommentChange={change} /> : <span />}
           </PopupDisplay>
           <PopupDisplay devId="kbspawn" isOpen={Boolean(spawnTarget)} close={() => { if (!mutationLock.current) setSpawnTarget(null) }} lockScroll={!scopedBoardId} panelClassName="new-session-panel">

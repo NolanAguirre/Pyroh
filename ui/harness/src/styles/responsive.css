@@ -77,23 +77,6 @@
     display: none;
   }
 
-  .session-view__body,
-  .session-view__body--side-collapsed {
-    grid-template-columns: minmax(0, 1fr);
-    position: relative;
-  }
-
-  .session-view__side--collapsed {
-    display: none;
-  }
-
-  .session-view__side {
-    position: absolute;
-    inset: 0;
-    z-index: 2;
-    border-left: none;
-  }
-
   .session-view__pinned {
     padding: 0.375rem 0.625rem 0;
   }

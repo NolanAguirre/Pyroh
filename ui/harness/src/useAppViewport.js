@@ -1,5 +1,7 @@
 import { useLayoutEffect } from 'react'
 
+export const COMPACT_QUERY = '(max-width: 48rem), (pointer: coarse) and (max-width: 75rem)'
+
 // The software keyboard can resize and pan the visual viewport independently
 // of the layout viewport. Keep the shell and portaled popups in the same space.
 const useAppViewport = () => {

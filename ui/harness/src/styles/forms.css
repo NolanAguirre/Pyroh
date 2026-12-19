@@ -559,26 +559,4 @@
     position: static;
   }
 
-  /* The library mounts the searchable menu under body and positions it
-     against the layout viewport, which can extend behind the keyboard. */
-  body:has(:is(.new-session-panel, .ui-settings-panel) .form-dropdown__trigger--open) > .form-dropdown__menu:has(.form-dropdown__filter) {
-    display: flex;
-    flex-direction: column;
-    top: calc(var(--app-top, 0rem) + 0.5rem) !important;
-    bottom: auto !important;
-    left: 0 !important;
-    right: 0;
-    margin-inline: auto;
-    width: min(38rem, calc(100% - 3rem)) !important;
-    max-height: calc(var(--app-height, 100dvh) - 1rem);
-  }
-
-  body:has(:is(.new-session-panel, .ui-settings-panel) .form-dropdown__trigger--open) > .form-dropdown__menu:has(.form-dropdown__filter) .form-dropdown__items {
-    max-height: none !important;
-    overflow-wrap: anywhere;
-  }
-
-  body:has(:is(.new-session-panel, .ui-settings-panel) .form-dropdown__trigger--open) > .form-dropdown__menu .form-dropdown__filter-input {
-    font-size: 1rem;
-  }
 }

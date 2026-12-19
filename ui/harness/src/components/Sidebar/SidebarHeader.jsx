@@ -1,3 +1,4 @@
+import { COMPACT_QUERY } from '../../useAppViewport'
 import { cloneElement, useState } from 'react'
 import { useWorkspaceId } from '../../common/workspaceApi'
 import { splitId } from '../../common/serviceRoutes'
@@ -32,7 +33,7 @@ const PANEL_DEV_IDS = {
 
 const MENU_PANEL_IDS = ['council', 'vision', 'code-stats', 'usage', 'scheduler', 'memories', 'registry']
 
-const shouldFocusSearch = () => !window.matchMedia('(max-width: 48rem), (pointer: coarse) and (max-width: 75rem)').matches
+const shouldFocusSearch = () => !window.matchMedia(COMPACT_QUERY).matches
 
 const MENU_PANEL_DESCRIPTIONS = {
   council: 'Configure and run a council',

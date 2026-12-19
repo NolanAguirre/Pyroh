@@ -4,6 +4,7 @@ import { INPUT_COMMANDS, parseInputCommand } from 'prompt-triggers'
 import PromptInput from '../common/PromptInput'
 import CompletionNotification from './Session/CompletionNotification'
 import useSessionEvents from '../useSessionEvents'
+import { COMPACT_QUERY } from '../useAppViewport'
 import api from '../api'
 import Transcript from './Transcript'
 import NewSessionForm from './NewSessionForm'
@@ -40,7 +41,6 @@ const FALLBACK_MODES = [{
 }]
 
 const QUEUED_RUN_AFTER = { prompt: '' }
-const COMPACT_QUERY = '(max-width: 48rem), (pointer: coarse) and (max-width: 75rem)'
 const COMPACT_SPLIT = { defaultSize: 144, minSize: 112, maxSize: 320, storageKey: 'harness.composer.height.compact' }
 const DESKTOP_SPLIT = { defaultSize: 420, minSize: 200, maxSize: 900, storageKey: 'harness.composer.height' }
 const forkRetryStorageKey = (sessionId) => `harness.forkRetry.${sessionId}`

@@ -40,6 +40,7 @@ html {
 html[data-keyboard-open] #root {
   position: fixed;
   top: var(--app-top);
+  height: var(--app-height);
 }
 
 html[data-keyboard-open] .popup__backdrop {
