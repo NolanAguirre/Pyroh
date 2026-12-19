@@ -20,21 +20,34 @@ const makeMember = (provider, id) => ({
   ...(provider?.id === 'codex' ? { codex: { sandbox: 'read-only', approvalPolicy: 'never', webSearch: 'cached' } } : {}),
 })
 const memberIssue = (members, providers) => {
-  if (members.length < 2 || members.length > MAX_MEMBERS) return `Choose 2 to ${MAX_MEMBERS} members.`
+  if (members.length < 2 || members.length > MAX_MEMBERS) {
+    return { message: `Choose 2 to ${MAX_MEMBERS} members.`, target: 'council-members' }
+  }
   for (const member of members) {
     const name = member.name?.trim() || member.id
     if (!providers.some(provider => provider.id === member.provider && provider.implemented)) {
-      return `Choose an available provider for ${name}.`
+      return { message: `Choose an available provider for ${name}.`, target: `council-provider-${member.id}` }
     }
-    if (!member.model?.trim()) return `Choose a model for ${name}.`
+    if (!member.model?.trim()) {
+      return { message: `Choose a model for ${name}.`, target: `council-model-${member.id}` }
+    }
   }
-  return ''
+  return null
 }
 const statusLabel = (status) => status.replaceAll('_', ' ')
 
 const Council = ({ devId, workspace, onOpenSession }) => {
   const providers = useProviders(workspace.id)
-  const [configuration, setConfiguration] = useState(null)
+  const [draft, setDraft] = useState(null)
+  const configuration = draft && {
+    ...draft,
+    members: draft.members.map(member => {
+      if (member.model?.trim()) return member
+      const provider = providers.find(item => item.id === member.provider)
+      const model = defaultSessionModel(provider)
+      return model?.id ? { ...member, model: model.id } : member
+    }),
+  }
   const [prompt, setPrompt] = useState('')
   const [runs, setRuns] = useState([])
   const [historyError, setHistoryError] = useState('')
@@ -63,7 +76,7 @@ const Council = ({ devId, workspace, onOpenSession }) => {
     ]).then(([settings, available]) => {
       if (controller.signal.aborted) return
       const defaults = memberProviders(available)
-      setConfiguration({ ...settings.config, members: settings.config.members.length ? settings.config.members : [
+      setDraft({ ...settings.config, members: settings.config.members.length ? settings.config.members : [
         makeMember(defaults[0], 'member_1'), makeMember(defaults[1] || defaults[0], 'member_2'),
       ] })
     }).catch(cause => {
@@ -106,7 +119,7 @@ const Council = ({ devId, workspace, onOpenSession }) => {
       if (mounted.current) setBusy(false)
     }
   }
-  const start = () => act(async () => {
+  const startRun = () => act(async () => {
     const request = pending || { ...configuration, id: crypto.randomUUID(), workspaceId: workspace.id, prompt }
     setPending(request)
     let created
@@ -125,7 +138,7 @@ const Council = ({ devId, workspace, onOpenSession }) => {
   const save = () => act(async () => {
     const result = await api.saveCouncilConfig(workspace.id, configuration)
     if (!mounted.current) return
-    setConfiguration(result.config)
+    setDraft(result.config)
     setNotice('Council defaults saved for this server.')
   })
   const refresh = () => {
@@ -139,18 +152,27 @@ const Council = ({ devId, workspace, onOpenSession }) => {
       setPollRevision(value => value + 1)
     }
   })
-  const updateMember = (id, member) => setConfiguration(previous => ({ ...previous,
+  const updateMember = (id, member) => setDraft(previous => ({ ...previous,
     members: previous.members.map(item => item.id === id ? member : item),
   }))
   const addMember = () => {
     const id = `member_${crypto.randomUUID().slice(0, 8)}`
-    setConfiguration(previous => previous.members.length >= MAX_MEMBERS ? previous : {
+    setDraft(previous => previous.members.length >= MAX_MEMBERS ? previous : {
       ...previous, members: [...previous.members, makeMember(memberProviders(providers)[0], id)],
     })
   }
   const frozen = busy || Boolean(pending)
-  const membersError = configuration ? memberIssue(configuration.members, providers) : ''
-  const startHint = pending ? '' : membersError || (!prompt.trim() && 'Enter a council prompt to start.')
+  const membersError = configuration && memberIssue(configuration.members, providers)
+  const startIssue = !pending && (!prompt.trim()
+    ? { message: 'Enter a council prompt to start.', target: 'council-prompt' }
+    : membersError)
+  const start = () => {
+    if (startIssue) {
+      document.getElementById(startIssue.target)?.focus()
+      return
+    }
+    return startRun()
+  }
 
   return (
     <DevScope id={devId} state={{ selected: selectedId || undefined, busy: busy || undefined }}>
@@ -164,27 +186,27 @@ const Council = ({ devId, workspace, onOpenSession }) => {
             <DevScope id="hngwoxx">
               <label className="field">
                 <span className="field__label">Council prompt</span>
-                <textarea className="council__input council__prompt" required disabled={frozen} value={prompt} maxLength={50000}
+                <textarea id="council-prompt" className="council__input council__prompt" required disabled={frozen} value={prompt} maxLength={50000}
                   placeholder="What should the council decide?" onChange={event => setPrompt(event.target.value)} />
               </label>
             </DevScope>
             {error && <DevScope id="w2dn7ft"><p className="hint hint--error" role="alert">{error}</p></DevScope>}
             {pending && <DevScope id="mkve8l2"><p className="hint">Request {pending.id} is pending. Retry uses the same request and cannot create a duplicate run.</p></DevScope>}
-            {startHint && <p className="hint" id="council-start-hint" role="status">{startHint}</p>}
+            {startIssue && <p className="hint" id="council-start-hint" role="status">{startIssue.message}</p>}
             <div className="council__row row">
-              <Button variant="primary" loading={busy} disabled={busy || Boolean(startHint)}
-                aria-describedby={startHint ? 'council-start-hint' : undefined} onClick={start} devId="qch6kdi">
+              <Button variant="primary" loading={busy} disabled={busy}
+                aria-describedby={startIssue ? 'council-start-hint' : undefined} onClick={start} devId="qch6kdi">
                 {pending ? 'Retry start' : 'Start council'}
               </Button>
             </div>
             <DevScope id="tsijo58" state={{ members: configuration.members.length }}>
-              <fieldset className="council__settings column" disabled={frozen} inert={frozen}>
+              <fieldset id="council-members" tabIndex={-1} className="council__settings column" disabled={frozen} inert={frozen}>
                 <legend>Members and limits</legend>
                 <div className="council__members">
                   {configuration.members.map(member => (
                     <CouncilMemberSettings key={member.id} devId="pfy01no" member={member} providers={providers}
                       onChange={next => updateMember(member.id, next)} removable={configuration.members.length > 2}
-                      onRemove={() => setConfiguration(previous => ({ ...previous, members: previous.members.filter(item => item.id !== member.id) }))} />
+                      onRemove={() => setDraft(previous => ({ ...previous, members: previous.members.filter(item => item.id !== member.id) }))} />
                   ))}
                 </div>
                 <div className="council__vote-heading row">
@@ -196,21 +218,21 @@ const Council = ({ devId, workspace, onOpenSession }) => {
                     <label className="field">
                       <span className="field__label">Maximum rounds</span>
                       <input className="council__input" type="number" min={1} max={10} value={configuration.maxRounds}
-                        onChange={event => setConfiguration(previous => ({ ...previous, maxRounds: Number(event.target.value) }))} />
+                        onChange={event => setDraft(previous => ({ ...previous, maxRounds: Number(event.target.value) }))} />
                     </label>
                   </DevScope>
                   <DevScope id="wuurqbg">
                     <label className="field">
                       <span className="field__label">Total time limit (seconds)</span>
                       <input className="council__input" type="number" min={1} max={7200} value={configuration.timeoutMs / 1000}
-                        onChange={event => setConfiguration(previous => ({ ...previous, timeoutMs: Number(event.target.value) * 1000 }))} />
+                        onChange={event => setDraft(previous => ({ ...previous, timeoutMs: Number(event.target.value) * 1000 }))} />
                     </label>
                   </DevScope>
                   <DevScope id="k1er4rm">
                     <label className="field">
                       <span className="field__label">Each turn (seconds)</span>
                       <input className="council__input" type="number" min={1} max={1800} value={configuration.turnTimeoutMs / 1000}
-                        onChange={event => setConfiguration(previous => ({ ...previous, turnTimeoutMs: Number(event.target.value) * 1000 }))} />
+                        onChange={event => setDraft(previous => ({ ...previous, turnTimeoutMs: Number(event.target.value) * 1000 }))} />
                     </label>
                   </DevScope>
                 </div>
