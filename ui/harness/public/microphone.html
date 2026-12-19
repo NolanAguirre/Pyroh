@@ -28,12 +28,7 @@
       const source = URL.canParse(destination) && new URL(destination)
       const sameHost = location.protocol === 'https:' && source.hostname === location.hostname
       const local = location.protocol === 'http:' && location.hostname === 'localhost' && source.port === location.port
-      if (window.top !== window || !parentWindow || !window.isSecureContext ||
-          source.protocol !== 'http:' || source.origin !== destination || !(sameHost || local)) {
-        status.textContent = 'Open this recorder from Harness or Chat.'
-        throw new Error('Invalid recorder context')
-      }
-      document.getElementById('destination').textContent = destination
+      const validSource = source.protocol === 'http:' && source.origin === destination
       const send = (type, fields) => parentWindow.postMessage({ type, ...fields }, destination)
       let stream
       let recorder
@@ -98,23 +93,31 @@
           fail(error.name === 'NotAllowedError' ? `Allow microphone access for ${location.host} and try again.` : 'Could not start the microphone.')
         }
       }
-      window.addEventListener('pagehide', () => {
-        closed = true
-        release()
-      })
-      setInterval(() => {
-        if (parentWindow.closed) {
+      if (window.top !== window) {
+        // An embedded page can only confirm it loaded. Never connect or request audio here.
+        if (validSource && sameHost) window.parent.postMessage({ type: 'mic-available' }, destination)
+      } else if (validSource && (sameHost || local) && parentWindow && window.isSecureContext) {
+        document.getElementById('destination').textContent = destination
+        window.addEventListener('pagehide', () => {
           closed = true
           release()
-          window.close()
-        }
-      }, 500)
-      window.addEventListener('message', event => {
-        if (event.source !== parentWindow || event.origin !== destination || closed) return
-        if (event.data?.type === 'mic-connect' && !connecting) void start(event.data.ticket)
-        if (event.data?.type === 'mic-stop') stop()
-      })
-      send('mic-ready')
+        })
+        setInterval(() => {
+          if (parentWindow.closed) {
+            closed = true
+            release()
+            window.close()
+          }
+        }, 500)
+        window.addEventListener('message', event => {
+          if (event.source !== parentWindow || event.origin !== destination || closed) return
+          if (event.data?.type === 'mic-connect' && !connecting) void start(event.data.ticket)
+          if (event.data?.type === 'mic-stop') stop()
+        })
+        send('mic-ready')
+      } else {
+        status.textContent = 'Open this recorder from Harness or Chat.'
+      }
     </script>
   </body>
 </html>

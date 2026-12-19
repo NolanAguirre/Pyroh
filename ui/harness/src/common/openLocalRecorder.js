@@ -1,6 +1,6 @@
 import { base } from './serviceRoutes'
 
-const openLocalRecorder = ({ config, onStart, onAudio, onError, onCancel }) => {
+const recorderPage = config => {
   const recorderUrl = new URL(`${base}/microphone.html`, window.location.href)
   if (config.localRecorder === true) {
     // Only the server can tell whether localhost on this device is Harness.
@@ -10,6 +10,38 @@ const openLocalRecorder = ({ config, onStart, onAudio, onError, onCancel }) => {
     recorderUrl.port = config.recorderPort || (window.location.port ? '6443' : '443')
   }
   recorderUrl.hash = window.location.origin
+  return recorderUrl
+}
+
+// Check the actual HTTPS page before the click. Both window.open and the
+// device audio picker need to run synchronously during the user's gesture.
+export const recorderAvailable = config => {
+  if (config.localRecorder === true) return true
+  const url = recorderPage(config)
+  return new Promise(resolve => {
+    const frame = document.createElement('iframe')
+    frame.hidden = true
+    frame.referrerPolicy = 'no-referrer'
+    frame.allow = "microphone 'none'"
+    const finish = available => {
+      clearTimeout(timeout)
+      window.removeEventListener('message', receive)
+      frame.remove()
+      resolve(available)
+    }
+    const receive = event => {
+      if (event.source !== frame.contentWindow || event.origin !== url.origin) return
+      if (event.data?.type === 'mic-available') finish(true)
+    }
+    const timeout = setTimeout(() => finish(false), 4000)
+    window.addEventListener('message', receive)
+    frame.src = url.href
+    document.body.append(frame)
+  })
+}
+
+const openLocalRecorder = ({ config, onStart, onAudio, onError, onCancel }) => {
+  const recorderUrl = recorderPage(config)
   const { origin } = recorderUrl
   const popup = window.open(recorderUrl.href, '_blank', 'popup,width=460,height=340')
   if (!popup) {
