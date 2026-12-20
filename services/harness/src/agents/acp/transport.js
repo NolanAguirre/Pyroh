@@ -4,9 +4,8 @@ const { killTree } = require('../../harness/processTree')
 
 const rpcError = (error) => Object.assign(new Error(error.message || JSON.stringify(error)), { code: error.code, data: error.data })
 
-// JSON-RPC 2.0 over the stdio of one `grok agent stdio` process. Never attach
-// to a shared leader; each driver owns its process group.
-const createTransport = ({ bin, args = [], env, onNotification, onRequest, onFailure, timeoutMs = 60000 }) => {
+// Each ACP driver owns its stdio process group.
+const createTransport = ({ label, installHint, bin, args = [], env, cwd, onNotification, onRequest, onFailure, timeoutMs = 60000 }) => {
   let child = null
   let lines = null
   let nextId = 0
@@ -28,14 +27,14 @@ const createTransport = ({ bin, args = [], env, onNotification, onRequest, onFai
 
   const write = (message) => {
     if (failure) throw failure
-    if (!child || child.stdin.destroyed || closing) throw new Error('Grok connection is closed')
+    if (!child || child.stdin.destroyed || closing) throw new Error(`${label} connection is closed`)
     child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`)
   }
 
   // `timeoutMs: 0` disables the timeout for long-running calls such as prompts.
   const request = (method, params = {}, { timeoutMs: limit = timeoutMs } = {}) => new Promise((resolve, reject) => {
     const id = ++nextId
-    const timer = limit ? setTimeout(() => fail(new Error(`Grok request timed out: ${method}`)), limit) : null
+    const timer = limit ? setTimeout(() => fail(new Error(`${label} request timed out: ${method}`)), limit) : null
     pending.set(id, { resolve, reject, timer })
     try {
       write({ id, method, params })
@@ -62,7 +61,7 @@ const createTransport = ({ bin, args = [], env, onNotification, onRequest, onFai
     try {
       message = JSON.parse(line)
     } catch (err) {
-      return fail(new Error(`Grok protocol error: ${err.message}`))
+      return fail(new Error(`${label} protocol error: ${err.message}`))
     }
     if (message.method && message.id != null) {
       Promise.resolve()
@@ -84,15 +83,15 @@ const createTransport = ({ bin, args = [], env, onNotification, onRequest, onFai
   const start = () => {
     if (child) return
     child = spawn(bin, args, {
-      env, stdio: ['pipe', 'pipe', 'pipe'], detached: process.platform !== 'win32', windowsHide: true,
+      env, cwd, stdio: ['pipe', 'pipe', 'pipe'], detached: process.platform !== 'win32', windowsHide: true,
     })
     exited = new Promise((resolve) => {
       child.once('close', (code, signal) => {
-        fail(new Error(`Grok agent exited (${signal || code})`))
+        fail(new Error(`${label} agent exited (${signal || code})`))
         resolve()
       })
     })
-    child.once('error', (err) => fail(new Error(`Cannot start Grok (${bin}): ${err.message}. Install the Grok CLI or set HARNESS_GROK_BIN.`)))
+    child.once('error', (err) => fail(new Error(`Cannot start ${label} (${bin}): ${err.message}. ${installHint}`)))
     child.stdin.on('error', fail)
     child.stdout.on('error', fail)
     // Diagnostics go to the daemon log, never into the JSON-RPC parser.
@@ -115,7 +114,7 @@ const createTransport = ({ bin, args = [], env, onNotification, onRequest, onFai
   const close = async () => {
     if (closing) return exited
     closing = true
-    fail(new Error('Grok connection closed'))
+    fail(new Error(`${label} connection closed`))
     if (!child) return
     child.stdin.destroy()
     kill('SIGTERM')

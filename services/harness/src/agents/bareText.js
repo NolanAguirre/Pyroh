@@ -12,6 +12,7 @@ const unsupported = {
   cursor: 'Cursor SDK cannot replace its agent system prompt with caller-only instructions',
   codex: 'Codex app-server integration cannot disable every built-in tool for an isolated text query',
   grok: 'Grok ACP integration cannot disable its agent prompt, ambient context, and every built-in tool',
+  google: 'Google via Antigravity CLI does not support isolated text queries',
 }
 
 const failure = (status, message) => Object.assign(new Error(message), { status })

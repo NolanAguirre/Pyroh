@@ -133,6 +133,7 @@ module.exports = {
     HARNESS_CLAUDE_BIN: system('Overrides the Claude executable bundled with the agent SDK.'),
     HARNESS_CODEX_BIN: system('Overrides the Codex executable selected by Harness.'),
     HARNESS_GROK_BIN: system('Overrides the Grok executable selected by Harness.'),
+    HARNESS_GOOGLE_BIN: system('Overrides the Antigravity CLI executable (agy) for Google.'),
     HARNESS_CODEX_REQUEST_TELEMETRY: flag('Enables Codex request telemetry for Harness runs.', { encoding: 'zero-disables', fallback: true }),
     HARNESS_CODEX_HOME: system('Selects the Codex configuration and login directory for Harness runs.'),
     HARNESS_CODEX_SYSTEM_PROMPT_FILE: system('Sets the Codex system prompt file. Relative paths start in HARNESS_WRITE_DIR (default ~/.harness).'),

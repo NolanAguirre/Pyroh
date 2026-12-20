@@ -28,6 +28,7 @@ import ChildRuns from './Session/ChildRuns'
 import { urlWithSelection } from '../appUrl'
 import MODE_PANELS from './Session/modePanels'
 import { composerModes } from '../common/modeSurfaces'
+import { providerLabel, providerModeError, supportsNativeFork } from '../common/providers'
 
 // Shown until the registry loads.
 const FALLBACK_MODES = [{
@@ -202,15 +203,15 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
   const isFork = active?.interaction === 'fork' || active?.kind === 'fork'
   // Move chat copies the transcript to a new session on another provider or model.
   const isTransfer = active?.interaction === 'transfer'
-  const nativeForkUnavailable = isFork && ['cursor', 'grok'].includes(session?.provider)
+  const nativeForkUnavailable = isFork && !supportsNativeFork(session?.provider)
   const modeHint = nativeForkUnavailable
-    ? `Native forks are unavailable for ${session.provider === 'cursor' ? 'Cursor' : 'Grok'}. Existing fork sessions still accept replies.`
+    ? `Native forks are unavailable for ${providerLabel(session.provider)}. Existing fork sessions still accept replies.`
     : isFork ? `${active?.hint || ''} Cache reuse is measured by the provider and is not guaranteed.` : active?.hint
   const workflowTarget = useWorkflowTarget({
     active,
     session,
     providers,
-    enabled: !replyInPlace && !isDecompose,
+    enabled: !replyInPlace && !isDecompose && !nativeForkUnavailable,
     isFork,
   })
   const picksSpawnTarget = !isDecompose && (workflowTarget.enabled || isNewChat || (Boolean(active?.newSession) && !isFork))
@@ -260,6 +261,8 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
   const spawnModelId = spawnModel || null
   const spawnTarget = workflowTarget.enabled ? workflowTarget.explicit
     : picksSpawnTarget ? { provider: spawnProvider || session?.provider, model: spawnModelId } : {}
+  const imageTarget = spawnTarget.provider || (workflowTarget.choice === 'default' && workflowTarget.defaultTarget?.provider)
+  const imagesUnavailable = session?.provider === 'google' || (!isNewChat && imageTarget === 'google')
   const spawnBlocked = picksSpawnTarget && (workflowTarget.enabled ? Boolean(workflowTarget.error)
     : Boolean(spawnEntry) && (spawnEntry.implemented === false || spawnEntry.error))
   const runAfterBlocked = showRunAfter && runAfterOn && !dependencyId
@@ -269,6 +272,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
     const hasSendContent = hasContent || recording
     const imageModeError = hasImages && (inputCommand
       ? 'Commands cannot include images. Remove the images or change the prompt.'
+      : imagesUnavailable ? 'Google does not support images. Remove the images before sending.'
       : isDecompose || active?.kind === 'workflow' || session?.workflowPlugin || session?.childKind === 'workflow'
         ? 'Images are not supported in this workflow. Use an ordinary session or remove the images.'
         : '')
@@ -731,7 +735,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
                 onProvider={workflowTarget.enabled ? workflowTarget.onProvider : chooseSpawnProvider}
                 onModel={workflowTarget.enabled ? workflowTarget.onModel : setSpawnModel}
                 workflow={workflowTarget}
-                modes={isNewChat ? modes.filter(item => session.provider !== 'grok' || !['ask', 'plan'].includes(item.id)) : undefined}
+                modes={isNewChat ? modes.filter(item => !providerModeError(session.provider, item.id)) : undefined}
                 targetMode={isNewChat ? spawnMode : undefined}
                 onTargetMode={isNewChat ? (next) => {
                   if (next !== spawnMode) dictation.discard()
@@ -745,9 +749,9 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
             <ImageAttachments
               className="composer__attachments"
               items={attachments.items}
-              onFiles={attachments.add}
+              onFiles={imagesUnavailable ? () => attachments.setError('Google does not support images.') : attachments.add}
               onRemove={attachments.remove}
-              onRetry={attachments.retry}
+              onRetry={imagesUnavailable ? undefined : attachments.retry}
               error={attachments.error}
               onError={attachments.setError}
               onDismissError={() => attachments.setError('')}
@@ -787,8 +791,8 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
                       variant="ghost"
                       icon={<Icon d={ICONS.image} />}
                       onClick={open}
-                      disabled={composerBusy}
-                      title="PNG, JPEG, GIF or WebP · up to 5 images · 10 MiB each · paste or drop here"
+                      disabled={composerBusy || imagesUnavailable}
+                      title={imagesUnavailable ? 'Google does not support images.' : 'PNG, JPEG, GIF or WebP · up to 5 images · 10 MiB each · paste or drop here'}
                       aria-label="Attach images"
                     >
                       Attach images

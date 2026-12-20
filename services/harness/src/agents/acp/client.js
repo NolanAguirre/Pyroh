@@ -4,10 +4,10 @@ const AUTH_REQUIRED = -32000
 const METHOD_NOT_FOUND = -32601
 const CANCELLED = { outcome: { outcome: 'cancelled' } }
 
-// Agent Client Protocol (ACP) client for `grok agent stdio`. Model and
-// reasoning effort are fixed when the process is spawned; sessions can still
-// change them through setConfigOption.
-const createGrokClient = ({ bin, model, reasoningEffort, env = process.env, onPermission, onFailure, timeoutMs } = {}) => {
+const createAcpClient = ({
+  bin, args, cwd, label, installHint, loginCommand, cachedAuthMethod,
+  env = process.env, onPermission, onFailure, timeoutMs,
+} = {}) => {
   const listeners = new Map()
   const loading = new Set()
   const permissions = new Set()
@@ -21,7 +21,7 @@ const createGrokClient = ({ bin, model, reasoningEffort, env = process.env, onPe
 
   const onRequest = async ({ method, params }) => {
     if (method !== 'session/request_permission') {
-      throw Object.assign(new Error(`Unsupported Grok agent request: ${method}`), { code: METHOD_NOT_FOUND })
+      throw Object.assign(new Error(`Unsupported ${label} agent request: ${method}`), { code: METHOD_NOT_FOUND })
     }
     if (typeof onPermission !== 'function') return CANCELLED
     const controller = new AbortController()
@@ -38,11 +38,7 @@ const createGrokClient = ({ bin, model, reasoningEffort, env = process.env, onPe
   }
 
   const transport = createTransport({
-    bin, env, onNotification, onRequest, onFailure, timeoutMs,
-    args: ['agent', '--no-leader',
-      ...(model ? ['--model', model] : []),
-      ...(reasoningEffort ? ['--reasoning-effort', reasoningEffort] : []),
-      'stdio'],
+    label, installHint, bin, args, cwd, env, onNotification, onRequest, onFailure, timeoutMs,
   })
 
   const initialize = async () => {
@@ -61,7 +57,7 @@ const createGrokClient = ({ bin, model, reasoningEffort, env = process.env, onPe
       await transport.request('authenticate', { methodId })
       authenticated = true
     } catch (err) {
-      throw new Error(`Grok is not signed in (${err.message}). Run grok login.`, { cause: err })
+      throw new Error(`${label} is not signed in (${err.message}). Run ${loginCommand}.`, { cause: err })
     }
   }
 
@@ -71,7 +67,8 @@ const createGrokClient = ({ bin, model, reasoningEffort, env = process.env, onPe
     } catch (err) {
       const needsAuth = err.code === AUTH_REQUIRED || /auth\w* required|unauthori[sz]ed|not (signed|logged) in/i.test(err.message)
       if (authenticated || !needsAuth) throw err
-      await authenticate('cached_token')
+      if (!cachedAuthMethod) throw new Error(`${label} is not signed in. Run ${loginCommand}.`, { cause: err })
+      await authenticate(cachedAuthMethod)
       return call()
     }
   }
@@ -100,7 +97,7 @@ const createGrokClient = ({ bin, model, reasoningEffort, env = process.env, onPe
     await initialize()
     const caps = init.agentCapabilities || {}
     if (!caps.sessionCapabilities?.resume) {
-      if (!caps.loadSession) throw new Error('Grok agent cannot resume sessions')
+      if (!caps.loadSession) throw new Error(`${label} agent cannot resume sessions`)
       return loadSession(sessionId, { cwd, mcpServers })
     }
     try {
@@ -122,7 +119,7 @@ const createGrokClient = ({ bin, model, reasoningEffort, env = process.env, onPe
     // must explicitly advertise support. See xai-org/grok-build acp_agent.rs.
     const supported = init?.agentCapabilities?.promptCapabilities?.image === true || init?._meta?.grokShell === true
     if (images.length && !supported) {
-      throw Object.assign(new Error('This Grok ACP server does not support image input. No prompt was sent.'), {
+      throw Object.assign(new Error(`This ${label} ACP server does not support image input. No prompt was sent.`), {
         code: 'PROVIDER_IMAGES_UNSUPPORTED',
       })
     }
@@ -130,7 +127,7 @@ const createGrokClient = ({ bin, model, reasoningEffort, env = process.env, onPe
 
   const prompt = async (sessionId, text, onUpdate, { images = [] } = {}) => {
     assertImageSupport(images)
-    if (listeners.has(sessionId)) throw new Error('Grok prompt already running')
+    if (listeners.has(sessionId)) throw new Error(`${label} prompt already running`)
     listeners.set(sessionId, onUpdate || (() => {}))
     try {
       return await transport.request('session/prompt', { sessionId, prompt: [
@@ -161,4 +158,4 @@ const createGrokClient = ({ bin, model, reasoningEffort, env = process.env, onPe
   }
 }
 
-module.exports = { createGrokClient }
+module.exports = { createAcpClient }

@@ -311,7 +311,7 @@ const targetFor = (parent, state, args, workspace) => {
   internalReadOnly.assertMode({ ...parent, provider }, mode)
   if (!require('../agents/driver').listProviders().includes(provider)) fail(`Unknown provider: ${provider}`)
   registry.requireMode(workspace, mode, { provider })
-  if (provider === 'grok' && mode !== 'agent') fail('Grok restricted child modes cannot be enforced by its current transport; use Cursor, Codex, or Claude')
+  if (provider === 'grok' && mode !== 'agent') fail('Grok restricted child modes cannot be enforced by its current transport. Use Cursor, Codex, Claude, or Google.')
   const restriction = providerRestriction(parent)
   if (restriction && provider !== parent.provider) fail(restriction)
   return { provider, model, mode,
@@ -346,7 +346,7 @@ const describeRecords = (child, session, run, pendingQuestions, runs = run ? [ru
     dontReturn: child.dontReturn === true, provider: session?.provider, model: session?.model, mode: run?.mode,
     pendingQuestions: pendingQuestions.filter(q => q.runId === run?.id && q.status === 'pending'),
     error: child.error || run?.error || null,
-    nativeSpawningBlocked: session ? session.provider !== 'grok' : null,
+    nativeSpawningBlocked: session && session.provider !== 'google' ? session.provider !== 'grok' : null,
     ...(session?.provider === 'grok' ? { warning: 'Native spawning cannot be fully blocked by Grok; the child is instructed to use only harness delegation.' } : {}),
     usage: runs.length > 1 ? normalizedUsage : run?.usage ?? null, normalizedUsage,
     durationMs: runs.reduce((total, item) => total + (item.durationMs || Math.max(0, (item.endedAt || Date.now()) - item.startedAt)), 0),

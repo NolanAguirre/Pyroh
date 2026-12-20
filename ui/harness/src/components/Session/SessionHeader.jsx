@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Badge, Button, DevScope, FolderIcon } from 'component-library'
 import { Icon, ICONS } from './icons'
 import ChatAction from '../../common/ChatAction'
+import { providerLabel } from '../../common/providers'
 
 const STATUS_VARIANT = {
   idle: 'neutral',
@@ -42,7 +43,7 @@ const SessionHeader = ({ devId, session, status, isBusy, disconnected, busy, sid
       <Badge size="small" variant={STATUS_VARIANT[status] || 'neutral'}>{status}</Badge>
       <span className="session-view__provider">
         {session.name ? `${session.name} · ` : ''}
-        {session.provider}
+        {providerLabel(session.provider)}
         {session.model ? ` (${session.model})` : ''}
       </span>
       <Icon d={ICONS.chevronDown} />

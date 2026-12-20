@@ -72,6 +72,9 @@ Grok session options (with --provider grok):
 Grok runtime: install the Grok CLI and run grok login before use.
   HARNESS_GROK_BIN               Executable path (default: PATH, then ~/.local/bin/grok${WINDOWS ? '.exe' : ''})
 
+Google runtime (--provider google): install the Antigravity CLI and sign in before use.
+  HARNESS_GOOGLE_BIN             Executable path (default: PATH, then ~/.local/bin/agy${WINDOWS ? '.exe' : ''})
+
 Claude session options (with --provider claude):
   --reasoning-effort <effort>    low | medium | high | xhigh | max (per model; see models --provider claude)
   --permission-mode <mode>       default (ask) | acceptEdits | auto | bypassPermissions (default)

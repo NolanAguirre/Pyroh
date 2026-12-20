@@ -49,6 +49,7 @@
 //     initialize.agentCapabilities.promptCapabilities.image is not true.
 //   listModels() -> Promise<Array<{ id, displayName? }>>
 //   providerAgentId() -> string | null
+//     A new conversation may acquire its id during the first send.
 //   close() -> Promise<void>
 //
 // Normalized event union (the `type` field):
@@ -72,6 +73,7 @@ const providers = {
   claude: () => require('./providers/claude'),
   codex: () => require('./providers/codex'),
   grok: () => require('./providers/grok'),
+  google: () => require('./providers/google'),
 }
 
 const listProviders = () => Object.keys(providers)

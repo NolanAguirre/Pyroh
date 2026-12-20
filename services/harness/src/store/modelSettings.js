@@ -49,7 +49,7 @@ const assertProviderMode = (provider, mode) => {
   if (!mode) return
   try { providerMode(provider, mode) } catch (error) { throw invalid(error.message) }
   // Match the existing restricted-child guard: Grok's transport cannot enforce these modes.
-  if (provider === 'grok' && mode !== 'agent') throw invalid(`Grok does not support restricted ${mode} calls; select Cursor, Codex, or Claude`)
+  if (provider === 'grok' && mode !== 'agent') throw invalid(`Grok does not support restricted ${mode} calls. Select Cursor, Codex, Claude, or Google.`)
 }
 
 const normalizeValue = (value, definition, { checkCatalog = true, preserved = [] } = {}) => {

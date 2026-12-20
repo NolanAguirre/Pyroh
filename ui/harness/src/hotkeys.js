@@ -27,6 +27,7 @@ export const DEFAULT_NEW_SESSION_HOTKEYS = {
   w: 'claude',
   e: 'cursor',
   r: 'grok',
+  t: 'google',
 }
 
 export const hotkeyFromEvent = (event, action = 'newChat') => {

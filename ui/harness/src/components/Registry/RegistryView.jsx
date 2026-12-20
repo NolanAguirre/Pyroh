@@ -17,6 +17,7 @@ import RulesCard from './RulesCard'
 import SourcesCard from './SourcesCard'
 import ToolsCard from './ToolsCard'
 import useExplain from './useExplain'
+import { providerLabel } from '../../common/providers'
 import './Registry.css'
 
 const GLOBAL = '__global'
@@ -42,7 +43,7 @@ const RegistryView = ({ devId, workspaces = [], providers = [], workspaceId = nu
   ]
   const providerOptions = [
     { value: ANY, displayValue: 'Any provider' },
-    ...providers.map((item) => ({ value: item.id, displayValue: item.id })),
+    ...providers.map((item) => ({ value: item.id, displayValue: providerLabel(item.id) })),
   ]
 
   return (

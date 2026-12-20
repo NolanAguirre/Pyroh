@@ -2,6 +2,7 @@ import { memo, useEffect, useRef, useState } from 'react'
 import { Badge, DevScope, ScrollingText } from 'component-library'
 import { ChevronIcon, PinIcon, RestoreIcon, TrashIcon } from './icons'
 import { formatCompactNumber, formatDuration } from '../../format'
+import { providerLabel } from '../../common/providers'
 
 const STATUS_VARIANT = {
   idle: 'neutral',
@@ -279,7 +280,7 @@ const SessionRow = memo(({
           <div className="session-row__info">
             <span className="session-row__identity">
               <span className="session-row__provider">
-                {session.provider}
+                {providerLabel(session.provider)}
                 {session.model ? ` · ${session.model}` : ''}
               </span>
               {session.id && (

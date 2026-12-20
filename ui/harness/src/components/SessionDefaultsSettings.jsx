@@ -3,6 +3,7 @@ import { Button, DropdownTypeahead, DropdownTypeaheadTrigger, DropdownTypeaheadM
 import { useWorkspaceApi, useWorkspaceId } from '../common/workspaceApi'
 import useProviders, { loadProviders } from '../useProviders'
 import ProviderPicker from '../common/ProviderPicker'
+import { providerLabel } from '../common/providers'
 import CodexSettings from './CodexSettings'
 import GrokSettings from './GrokSettings'
 import ClaudeSettings from './ClaudeSettings'
@@ -91,14 +92,16 @@ const SessionDefaultsSettings = () => {
                   <span className="field__label">Default provider</span>
                   <ProviderPicker label="Default provider" providers={providers} value={preset.provider} disabled={saving} onChange={next => {
                     setEditing(previous => ({ ...previous, [context.id]: editingProvider }))
-                    change(context.id, { ...preset, ...providerSessionDefaults(preset, next, providers) })
+                    const updated = { ...preset, ...providerSessionDefaults(preset, next, providers) }
+                    delete updated[preset.provider]
+                    change(context.id, updated)
                   }} />
                 </div>
                 <div className="field">
                   <span className="field__label">Edit provider settings</span>
                   <p className="hint">Editing settings does not change the default provider.</p>
                   <DropdownTypeahead key={editingProvider} defaultValue={editingProvider}
-                    options={providers.map(item => ({ value: item.id, displayValue: item.displayName || item.name || item.id }))}
+                    options={providers.map(item => ({ value: item.id, displayValue: item.displayName || item.label || item.name || providerLabel(item.id) }))}
                     change={next => setEditing(previous => ({ ...previous, [context.id]: next }))}>
                     <DropdownTypeaheadTrigger />
                     <DropdownTypeaheadMenu />

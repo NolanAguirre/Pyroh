@@ -1,5 +1,6 @@
 .provider-picker {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.375rem;
 }
@@ -38,7 +39,7 @@
 .new-session .provider-picker,
 .session-defaults .provider-picker {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(5.75rem, 100%), 1fr));
   gap: 0.5rem;
   width: 100%;
 }
@@ -113,4 +114,8 @@
 
 .provider-picker__icon--grok {
   --provider-icon: url('./provider-icons/grok.svg');
+}
+
+.provider-picker__icon--google {
+  --provider-icon: url('./provider-icons/google.svg');
 }

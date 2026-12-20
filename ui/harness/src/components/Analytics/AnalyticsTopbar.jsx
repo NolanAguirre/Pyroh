@@ -1,5 +1,6 @@
 import { Badge, Button, DevScope, FormDate, SelectDisplay } from 'component-library'
 import { ALL, BUCKET_OPTIONS, CUSTOM, GROUP_OPTIONS, RANGE_OPTIONS } from './constants'
+import { providerLabel } from '../../common/providers'
 
 const FilterSelect = ({ label, selected, options, select }) => (
   <SelectDisplay
@@ -39,7 +40,7 @@ const AnalyticsTopbar = ({
   ]
   const providerOptions = [
     { value: ALL, displayValue: 'All providers' },
-    ...providers.map((item) => ({ value: item.id, displayValue: item.id })),
+    ...providers.map((item) => ({ value: item.id, displayValue: providerLabel(item.id) })),
   ]
   const setFrom = (event) => setCustomRange({ ...customRange, from: event.target.value })
   const setTo = (event) => setCustomRange({ ...customRange, to: event.target.value })

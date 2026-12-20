@@ -69,14 +69,14 @@ export const TOOLS: Tool[] = [
     label: 'Ask user',
     hint: 'Lets the agent ask the operator a question and wait for the answer.',
     modes: ['*'],
-    delivery: { cursor: 'custom tool ask_user', codex: 'dynamic tool harness_ask_user', claude: 'AskUserQuestion and approvals', grok: 'permission requests' },
+    delivery: { cursor: 'custom tool ask_user', codex: 'dynamic tool harness_ask_user', claude: 'AskUserQuestion and approvals', grok: 'permission requests', google: 'Antigravity CLI configured permissions' },
   },
   {
     id: 'create_memory',
     label: 'Create memory',
     hint: 'Writes a proposed memory through the mcp-memory service.',
     modes: ['memory-extract'],
-    delivery: { cursor: 'MCP harness_memory', codex: 'MCP harness_memory', claude: 'MCP harness_memory', grok: 'MCP harness_memory' },
+    delivery: { cursor: 'MCP harness_memory', codex: 'MCP harness_memory', claude: 'MCP harness_memory', grok: 'MCP harness_memory', google: 'MCP harness_memory' },
   },
 ]
 

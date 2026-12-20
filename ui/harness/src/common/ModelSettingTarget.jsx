@@ -1,6 +1,7 @@
 import CodexSettings from '../components/CodexSettings'
 import GrokSettings from '../components/GrokSettings'
 import ClaudeSettings from '../components/ClaudeSettings'
+import { providerLabel, providerModeError } from './providers'
 import { DEFAULT_CODEX_SETTINGS, DEFAULT_GROK_SETTINGS, DEFAULT_CLAUDE_SETTINGS } from '../newSessionDefaults'
 import '../styles/model-settings.css'
 
@@ -8,7 +9,8 @@ export const getModelSettingTargetError = (value, { allowInherit = false, suppor
   if (!value) return ''
   if (value.model === 'inherit') return allowInherit ? '' : 'Inherit is not allowed for this setting.'
   if (!value.provider) return 'Choose a provider.'
-  if (value.provider === 'grok' && ['ask', 'plan'].includes(mode)) return `Grok is not available in ${mode} mode.`
+  const modeError = providerModeError(value.provider, mode)
+  if (modeError) return modeError
   if (supportedProviders && !supportedProviders.includes(value.provider)) return 'This provider is not supported for this setting.'
   return ''
 }
@@ -45,10 +47,10 @@ const ModelSettingTarget = ({ value, onChange, providers = [], allowInherit = fa
           {!selection ? <option value="" disabled>Choose a provider</option> : null}
           {allowInherit ? <option value="inherit">Inherit from session</option> : null}
           {inherited && !allowInherit ? <option value="inherit" disabled>Inherit (not allowed)</option> : null}
-          {!inherited && storedProviderUnavailable ? <option value={value.provider} disabled>{value.provider} (unavailable)</option> : null}
+          {!inherited && storedProviderUnavailable ? <option value={value.provider} disabled>{providerLabel(value.provider)} (unavailable)</option> : null}
           {permittedProviders.map(item => {
             const unavailable = item.implemented === false || Boolean(item.error)
-            return <option key={item.id} value={item.id} disabled={unavailable}>{item.displayName || item.label || item.name || item.id}{unavailable ? ' (unavailable)' : ''}</option>
+            return <option key={item.id} value={item.id} disabled={unavailable}>{item.displayName || item.label || item.name || providerLabel(item.id)}{unavailable ? ' (unavailable)' : ''}</option>
           })}
         </select>
       </label>

@@ -7,6 +7,7 @@ const CODEX_TTL_MS = 5 * 60 * 1000
 const RETRY_MS = 60 * 1000
 const inFlight = new Map()
 const refreshAfter = new Map()
+const errors = new Map()
 let lastGood = {}
 
 const readCatalog = () => {
@@ -44,9 +45,11 @@ const refreshProvider = (name, { ttlMs = 0 } = {}) => {
       const ordered = Object.fromEntries(listProviders().map(provider => [provider, next[provider] || []]))
       writeJson(FILE, ordered)
       lastGood = ordered
+      errors.delete(name)
       refreshAfter.set(name, Date.now() + (name === 'codex' ? CODEX_TTL_MS : ttlMs))
       process.stdout.write(`${name}: ${models.length} models\n`)
     } catch (err) {
+      errors.set(name, err)
       refreshAfter.set(name, Date.now() + RETRY_MS)
       process.stderr.write(`${name}: ${err && err.message ? err.message : err} (kept ${readCatalog()[name]?.length || 0} cached)\n`)
     } finally {
@@ -59,5 +62,23 @@ const refreshProvider = (name, { ttlMs = 0 } = {}) => {
 
 const refreshModels = () => Promise.all(listProviders().map(name => refreshProvider(name)))
 const refreshCodexModels = () => refreshProvider('codex', { ttlMs: CODEX_TTL_MS })
+// Google discovery opens an ACP session. Only bootstrap an empty catalog here.
+// Explicit model refreshes still pick up changes to the signed-in account.
+const loadGoogleModels = async () => {
+  let timer
+  try {
+    await Promise.race([
+      refreshProvider('google', { ttlMs: RETRY_MS }),
+      new Promise(resolve => { timer = setTimeout(resolve, 1500) }),
+    ])
+  } finally {
+    clearTimeout(timer)
+  }
+  const error = errors.get('google')
+  if (!error) return 'Loading Google models…'
+  if (/Cannot start Google/.test(error.message)) return 'Install the Antigravity CLI or set HARNESS_GOOGLE_BIN.'
+  if (/auth|not signed in|agy login/i.test(error.message)) return 'Sign in with agy login. Google models refresh automatically.'
+  return 'Google models could not be loaded. Harness will retry automatically.'
+}
 
-module.exports = { readCatalog, refreshModels, refreshCodexModels }
+module.exports = { readCatalog, refreshModels, refreshCodexModels, loadGoogleModels }

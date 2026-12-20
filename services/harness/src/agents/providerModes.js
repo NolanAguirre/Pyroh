@@ -16,6 +16,11 @@ const PROVIDER_MODES = {
     plan: { nativeMode: 'plan', prompts: [], tools: { approvals: 'configured' }, approvalPolicy: null, sandbox: null, description: 'Native Grok planning.' },
     ask: { nativeMode: 'default', prompts: ['ask'], tools: { approvals: 'deny' }, approvalPolicy: null, sandbox: null, description: 'Approval requests are denied except harness tools. Grok allow rules may bypass approvals; the prompt forbids changes.' },
   },
+  google: {
+    agent: { nativeMode: 'default', prompts: [], tools: { approvals: 'configured' }, approvalPolicy: null, sandbox: null, description: 'Google uses the configured Antigravity CLI permissions.' },
+    plan: { nativeMode: 'plan', prompts: [], tools: { approvals: 'configured' }, approvalPolicy: null, sandbox: null, description: 'Native Antigravity planning.' },
+    ask: { nativeMode: 'plan', prompts: ['ask'], tools: { approvals: 'configured' }, approvalPolicy: null, sandbox: null, description: 'Native Antigravity planning with the Harness ask prompt.' },
+  },
   codex: {
     agent: { nativeMode: 'default', prompts: [], tools: { commands: 'configured', fileChanges: 'configured', permissions: 'configured' }, approvalPolicy: null, sandbox: null, description: 'Configured Codex tools and approvals.' },
     plan: { nativeMode: 'plan', prompts: [], tools: { commands: 'configured', fileChanges: 'configured', permissions: 'configured' }, approvalPolicy: null, sandbox: null, description: 'Native Codex planning with configured approvals.' },

@@ -4,7 +4,7 @@ import fs = require('node:fs')
 import './usage/config'
 
 const {
-  HARNESS_WRITE_DIR, HARNESS_BASE_PATH, HARNESS_CODEX_BIN, HARNESS_GROK_BIN, HARNESS_CLAUDE_BIN,
+  HARNESS_WRITE_DIR, HARNESS_BASE_PATH, HARNESS_CODEX_BIN, HARNESS_GROK_BIN, HARNESS_GOOGLE_BIN, HARNESS_CLAUDE_BIN,
   HARNESS_CODEX_HOME, HARNESS_CODEX_SYSTEM_PROMPT_FILE, HARNESS_CODEX_API_KEY, HARNESS_CODEX_REQUEST_TELEMETRY,
   HARNESS_CATEGORIZER_URL, HARNESS_ANALYTICS_URL, HARNESS_SPELLCHECK_URL, HARNESS_SPELLCHECK_TIMEOUT_MS,
   HARNESS_MEMORY_MCP_URL, HARNESS_MEMORY_SEARCH, HARNESS_DEVID_MCP_URL, HARNESS_PUBLIC_URL,
@@ -95,6 +95,7 @@ interface HarnessConfiguration {
   cursorApiKey: string
   codexBin: string
   grokBin: string
+  googleBin: string
   claudeBin: string | null
   codexHome: string | null
   codexSystemPromptFile: string | null
@@ -136,6 +137,7 @@ const config: HarnessConfiguration = {
   // Prefer the service-local CLI after an explicit override, before PATH and desktop bundles.
   codexBin: resolveBin(HARNESS_CODEX_BIN, 'codex', codexBinFallbacks(), [localCodex]),
   grokBin: resolveBin(HARNESS_GROK_BIN, 'grok', [path.join(os.homedir(), '.local', 'bin', WINDOWS ? 'grok.exe' : 'grok')]),
+  googleBin: resolveBin(HARNESS_GOOGLE_BIN, 'agy', [path.join(os.homedir(), '.local', 'bin', WINDOWS ? 'agy.exe' : 'agy')]),
   // Unset uses the Claude Code binary bundled with the Agent SDK, which matches its protocol version.
   claudeBin: HARNESS_CLAUDE_BIN?.trim() ? explicitBin(HARNESS_CLAUDE_BIN.trim()) : null,
   codexHome: HARNESS_CODEX_HOME ? path.resolve(expandHome(HARNESS_CODEX_HOME)) : null,

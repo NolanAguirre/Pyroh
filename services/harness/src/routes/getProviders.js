@@ -1,9 +1,10 @@
 const { listProviders } = require('../agents/driver')
-const { readCatalog, refreshCodexModels } = require('../agents/modelCatalog')
+const { readCatalog, refreshCodexModels, loadGoogleModels } = require('../agents/modelCatalog')
 
 const getProviders = async (_req, res) => {
   const cached = readCatalog()
   const refresh = refreshCodexModels()
+  const googleMessage = cached.google?.length ? null : await loadGoogleModels()
   // Keep ordinary picker requests fast while refreshing a usable saved catalog.
   if (!cached.codex?.length) await refresh
   const models = readCatalog()
@@ -14,7 +15,9 @@ const getProviders = async (_req, res) => {
       id,
       implemented,
       models: list,
-      error: implemented && !list.length ? 'No models listed; run make services.harness.models.refresh' : null,
+      error: implemented && !list.length
+        ? (id === 'google' && googleMessage) || 'No models listed. Run make services.harness.models.refresh.'
+        : null,
     }
   }) })
 }

@@ -6,10 +6,9 @@ import {
   Matrix,
 } from 'component-library'
 import { Decision, Scope } from './shared'
+import { providerLabel } from '../../common/providers'
 
 const modeFlags = (flags, mode) => flags.filter((flag) => flag.modes.includes(mode.id))
-
-const providerLabels = { cursor: 'Cursor', claude: 'Claude', codex: 'Codex', grok: 'Grok' }
 
 const ProviderModes = ({ providerModes = {} }) => {
   const implementations = Object.entries(providerModes)
@@ -19,7 +18,7 @@ const ProviderModes = ({ providerModes = {} }) => {
     <div className="registry__mode-providers">
       {implementations.map(([provider, implementation]) => (
         <div key={provider} className="registry__mode-provider">
-          <strong>{providerLabels[provider] || provider}</strong>
+          <strong>{providerLabel(provider)}</strong>
           {implementation.description && <p className="hint">{implementation.description}</p>}
           <dl>
             <dt>Native mode</dt>

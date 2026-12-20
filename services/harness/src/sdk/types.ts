@@ -73,6 +73,7 @@ export interface Workspace {
 export interface Session {
   id: string
   cwd: string
+  providerAgentId?: string | null
   workspaceId?: string | null
   name?: string | null
   provider: string
@@ -86,6 +87,7 @@ export interface Session {
 export interface RunHandle {
   id?: string
   sessionId: string
+  providerAgentId?: string | null
   mode: string
   daemonPid?: number | null
   runId?: string | null

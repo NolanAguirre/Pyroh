@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react'
 import { Button, DevScope, FormSearch, SelectDisplay } from 'component-library'
 import PromptCard from './PromptCard'
 import usePrompts from './usePrompts'
+import { providerLabel } from '../../common/providers'
 
 const compact = (value) => String(value ?? '').toLowerCase().replace(/\s+/g, ' ').trim()
 
@@ -13,9 +14,9 @@ const matchesPrompt = (prompt, query) => {
 }
 
 // SelectDisplay normalizes string values. Numeric option keys preserve catalog IDs.
-const scopeOptions = (items, allLabel) => [
+const scopeOptions = (items, allLabel, fallback = id => id) => [
   { value: '0', displayValue: allLabel },
-  ...items.map((item, index) => ({ value: String(index + 1), displayValue: item.label || item.id })),
+  ...items.map((item, index) => ({ value: String(index + 1), displayValue: item.label || fallback(item.id) })),
 ]
 const selectedOption = (items, id) => String(items.findIndex((item) => item.id === id) + 1)
 
@@ -44,7 +45,7 @@ const PromptsView = ({ providers = [] }) => {
   const groups = [...new Set(visible.map((prompt) => prompt.group))]
   const modelOptions = model && !models.some((item) => item.id === model) ? [...models, { id: model }] : models
   const modeOptions = mode && !modes.some((item) => item.id === mode) ? [...modes, { id: mode }] : modes
-  const scopeName = model ? `${model} · ${mode || 'All modes'}` : provider || 'Shared default'
+  const scopeName = model ? `${model} · ${mode || 'All modes'}` : providerLabel(provider) || 'Shared default'
 
   return (
     <DevScope id="r8q4w1v" state={{ provider, model, mode, search: needle.length, shown: visible.length }}>
@@ -93,7 +94,7 @@ const PromptsView = ({ providers = [] }) => {
         </DevScope>
         <DevScope id="8wo9bpl" state={{ provider }}>
           <label>{model ? 'Provider preview' : 'Provider'}{' '}
-            <SelectDisplay className="registry__select" aria-label={model ? 'Inherited provider preview' : 'Prompt provider'} selected={selectedOption(providers, provider)} options={scopeOptions(providers, model ? 'Shared preview' : 'Shared default')} disabled={busy} select={(value) => setProvider(providers[Number(value) - 1]?.id || null)} />
+            <SelectDisplay className="registry__select" aria-label={model ? 'Inherited provider preview' : 'Prompt provider'} selected={selectedOption(providers, provider)} options={scopeOptions(providers, model ? 'Shared preview' : 'Shared default', providerLabel)} disabled={busy} select={(value) => setProvider(providers[Number(value) - 1]?.id || null)} />
           </label>
         </DevScope>
       </div>

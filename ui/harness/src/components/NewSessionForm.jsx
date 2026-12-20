@@ -322,6 +322,11 @@ const NewSessionForm = ({
               <p className="hint">Cursor loads your workspace configuration, rules, and connected MCP tools.</p>
             </div>
           </div>
+          <div className={provider === 'google' ? undefined : 'is-inactive'} inert={provider !== 'google'}>
+            <div className="provider-settings provider-settings--single">
+              <p className="hint">Google supports Execute, Ask, and Plan. Image attachments and native forks are unavailable.</p>
+            </div>
+          </div>
         </div>
         {current?.error && <p className="hint hint--error">{current.error}</p>}
         {!implemented && (

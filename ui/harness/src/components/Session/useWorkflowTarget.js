@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import api from '../../api/index.js'
+import { providerLabel, providerModeError } from '../../common/providers'
 
 const parentTarget = (session) => {
   const configuration = session?.providerConfiguration
@@ -14,7 +15,7 @@ const describeTarget = (target, providers) => {
   if (!target?.provider) return 'Unavailable'
   const provider = providers.find(item => item.id === target.provider)
   const model = provider?.models?.find(item => item.id === target.model)
-  return `${provider?.displayName || provider?.label || provider?.name || target.provider} · ${model?.displayName || target.model || 'Provider default'}`
+  return `${provider?.displayName || provider?.label || provider?.name || providerLabel(target.provider)} · ${model?.displayName || target.model || 'Provider default'}`
 }
 
 const useWorkflowTarget = ({ active, session, providers, enabled, isFork }) => {
@@ -60,14 +61,16 @@ const useWorkflowTarget = ({ active, session, providers, enabled, isFork }) => {
   const descriptor = current?.data?.settings?.find(item => item.id === settingId)
   const inherited = parentTarget(session)
   const configured = descriptor?.value || descriptor?.default
-  const inheritDefault = configured?.model === 'inherit' && !(summarizing && inherited.provider === 'grok')
+  const permitted = id => (!isFork || id === session?.provider)
+    && (!descriptor?.supportedProviders || descriptor.supportedProviders.includes(id))
+    && !providerModeError(id, active?.base)
+    && !providerModeError(id, descriptor?.mode)
+  const canInherit = permitted(inherited.provider) && !(summarizing && inherited.provider === 'grok')
+  const inheritDefault = configured?.model === 'inherit' && canInherit
   const resolvedDefault = inheritDefault ? inherited : configured?.model === 'inherit' ? descriptor.default : configured
   const choice = selection?.scope === scope ? selection.choice : 'default'
   const selected = selection?.scope === scope ? selection : null
-  const restricted = [active?.base, descriptor?.mode].some(mode => ['ask', 'plan'].includes(mode))
-  const allowedProviders = providers.filter(provider => (!isFork || provider.id === session?.provider)
-    && (!descriptor?.supportedProviders || descriptor.supportedProviders.includes(provider.id))
-    && !(restricted && provider.id === 'grok'))
+  const allowedProviders = providers.filter(provider => permitted(provider.id))
   const explicit = choice === 'inherit' ? { model: 'inherit' }
     : choice === 'custom' ? { provider: selected?.provider, model: selected?.model || null } : {}
   const resolved = choice === 'default' ? resolvedDefault : choice === 'inherit' ? inherited : explicit
@@ -98,7 +101,7 @@ const useWorkflowTarget = ({ active, session, providers, enabled, isFork }) => {
     summarizing,
     choice,
     choose,
-    allowInherit: Boolean(descriptor?.allowInherit) && !(summarizing && inherited.provider === 'grok'),
+    allowInherit: Boolean(descriptor?.allowInherit) && canInherit,
     providers: allowedProviders,
     provider: selected?.provider || '',
     model: selected?.model || '',

@@ -1,4 +1,5 @@
 import { CheckboxDisplay, DevScope } from 'component-library'
+import { providerLabel } from '../../common/providers'
 
 const RUN_AFTER_LIMIT = 5
 
@@ -14,7 +15,7 @@ export const eligibleRunAfterSessions = (sessions, sessionId) => (sessions || []
 
 const optionLabel = (session) => {
   const name = session.name || 'Untitled session'
-  const detail = [session.provider, session.model].filter(Boolean).join(' / ')
+  const detail = [providerLabel(session.provider), session.model].filter(Boolean).join(' / ')
   return detail ? `${name} · ${detail}` : name
 }
 
