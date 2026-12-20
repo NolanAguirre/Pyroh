@@ -4,6 +4,7 @@ import { useWorkspaceApi, useWorkspaceId } from '../common/workspaceApi'
 import useProviders, { loadProviders } from '../useProviders'
 import ProviderPicker from '../common/ProviderPicker'
 import { providerLabel } from '../common/providers'
+import { modelLabel } from '../common/modelLabel'
 import CodexSettings from './CodexSettings'
 import GrokSettings from './GrokSettings'
 import ClaudeSettings from './ClaudeSettings'
@@ -75,8 +76,8 @@ const SessionDefaultsSettings = () => {
               || models.find(item => item.isDefault) || models[0]
             const modelOptions = [
               { value: '', displayValue: 'Provider default' },
-              ...(value.model && !models.some(item => item.id === value.model) ? [{ value: value.model, displayValue: value.model }] : []),
-              ...models.map(item => ({ value: item.id, displayValue: item.displayName || item.id })),
+              ...(value.model && !models.some(item => item.id === value.model) ? [{ value: value.model, displayValue: modelLabel(value.model) }] : []),
+              ...models.map(item => ({ value: item.id, displayValue: modelLabel(item) })),
             ]
             const update = next => change(context.id, {
               ...preset,

@@ -16,7 +16,7 @@ const STATUS_VARIANT = {
 
 const JobRow = ({ job, workspaceName, active, onSelect }) => {
   const isRunning = job.status === 'running' || job.status === 'awaiting_input'
-  const label = job.name || (job.model ? `${job.provider} · ${job.model}` : job.provider)
+  const label = job.name || (job.model ? `${job.provider} · ${modelLabel(job.model)}` : job.provider)
   return (
     <DevScope id="hr6w1n4" state={{ session: job.id, active }}>
       <button
@@ -154,3 +154,4 @@ const RunningJobsNav = ({
 }
 
 export default RunningJobsNav
+import { modelLabel } from '../common/modelLabel'

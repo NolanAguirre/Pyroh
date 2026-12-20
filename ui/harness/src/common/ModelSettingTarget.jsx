@@ -2,6 +2,7 @@ import CodexSettings from '../components/CodexSettings'
 import GrokSettings from '../components/GrokSettings'
 import ClaudeSettings from '../components/ClaudeSettings'
 import { providerLabel, providerModeError } from './providers'
+import { modelLabel } from './modelLabel'
 import { DEFAULT_CODEX_SETTINGS, DEFAULT_GROK_SETTINGS, DEFAULT_CLAUDE_SETTINGS } from '../newSessionDefaults'
 import '../styles/model-settings.css'
 
@@ -62,9 +63,9 @@ const ModelSettingTarget = ({ value, onChange, providers = [], allowInherit = fa
             onChange({ ...value, model: event.target.value || null, ...(options ? { [value.provider]: { ...options, reasoningEffort: '' } } : {}) })
           }}>
             <option value="">Provider default</option>
-            {missingModel ? <option value={value.model} disabled>{value.model} (unavailable)</option> : null}
+            {missingModel ? <option value={value.model} disabled>{modelLabel(value.model)} (unavailable)</option> : null}
             {models.map(item => {
-              return <option key={item.id} value={item.id}>{item.displayName || item.label || item.id}</option>
+              return <option key={item.id} value={item.id}>{modelLabel(item)}</option>
             })}
           </select>
         </label>

@@ -30,7 +30,7 @@ const SubagentUsageCard = ({ usage }) => {
             rowLabel="Model"
             rows={models.map((entry) => ({ id: entry.model, ...entry }))}
             columns={[{ id: 'count', title: 'Subagents' }, { id: 'share', title: 'Share of subagents' }]}
-            renderRowHeader={(row) => row.model}
+            renderRowHeader={(row) => modelLabel(row.model)}
             renderCell={(row, column) => column.id === 'count' ? formatNumber(row.count) : shareFormat.format(row.count / subagents)}
           />
         ) : <p className="hint">No subagents in this selection.</p>}
@@ -41,3 +41,4 @@ const SubagentUsageCard = ({ usage }) => {
 }
 
 export default SubagentUsageCard
+import { modelLabel } from '../../../common/modelLabel'

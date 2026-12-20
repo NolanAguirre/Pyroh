@@ -1,5 +1,6 @@
 import { Button, DevScope, DropdownTypeahead, DropdownTypeaheadMenu, DropdownTypeaheadTrigger } from 'component-library'
 import ProviderPicker from '../../common/ProviderPicker'
+import { modelLabel } from '../../common/modelLabel'
 
 // DropdownTypeahead reads child.type on every child, so a `false` child from
 // `{!disabled && <Menu />}` crashes it. Drop the menu by branching instead.
@@ -21,10 +22,10 @@ const NewChatTarget = ({ providers, provider, model, onProvider, onModel, modes,
   const current = providers.find((item) => item.id === provider)
   const listed = (current?.models || []).map((entry) => ({
     value: entry.id,
-    displayValue: entry.displayName || entry.id,
+    displayValue: modelLabel(entry),
   }))
   const withCurrent = model && !listed.some((option) => option.value === model)
-    ? [{ value: model, displayValue: `${model} (unavailable)` }, ...listed]
+    ? [{ value: model, displayValue: `${modelLabel(model)} (unavailable)` }, ...listed]
     : listed
   const modelOptions = [{ value: '', displayValue: 'Provider default' }, ...withCurrent]
   const choices = [

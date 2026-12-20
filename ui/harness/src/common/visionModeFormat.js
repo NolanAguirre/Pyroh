@@ -1,3 +1,5 @@
+import { modelLabel } from './modelLabel'
+
 // Text helpers shared by the Vision mode components.
 export const statusLabel = (status) => String(status || 'unknown').replaceAll('_', ' ')
 
@@ -11,4 +13,4 @@ export const formatTime = (value) => {
   return value && !Number.isNaN(date.getTime()) ? date.toLocaleString() : 'unknown time'
 }
 
-export const targetLabel = (target) => `${target?.provider || 'unknown provider'} / ${target?.model || 'unknown model'}`
+export const targetLabel = (target) => `${target?.provider || 'unknown provider'} / ${modelLabel(target?.model) || 'unknown model'}`

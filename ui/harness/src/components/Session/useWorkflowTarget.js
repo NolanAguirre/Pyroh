@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import api from '../../api/index.js'
 import { providerLabel, providerModeError } from '../../common/providers'
+import { modelLabel } from '../../common/modelLabel'
 
 const parentTarget = (session) => {
   const configuration = session?.providerConfiguration
@@ -15,7 +16,7 @@ const describeTarget = (target, providers) => {
   if (!target?.provider) return 'Unavailable'
   const provider = providers.find(item => item.id === target.provider)
   const model = provider?.models?.find(item => item.id === target.model)
-  return `${provider?.displayName || provider?.label || provider?.name || providerLabel(target.provider)} · ${model?.displayName || target.model || 'Provider default'}`
+  return `${provider?.displayName || provider?.label || provider?.name || providerLabel(target.provider)} · ${modelLabel(model || target.model) || 'Provider default'}`
 }
 
 const useWorkflowTarget = ({ active, session, providers, enabled, isFork }) => {

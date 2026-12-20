@@ -94,7 +94,7 @@ const ChildRuns = ({ devId, session, runs, children, readAloud }) => {
             columns={[{ id: 'kind', title: 'Kind' }, { id: 'state', title: 'Status' }, { id: 'model', title: 'Provider / model' }, { id: 'durationMs', title: 'Duration' }, { id: 'tokens', title: 'Reported tokens' }]}
             renderRowHeader={child => child.sessionId ? <a href={link(child)} title="Open child transcript">{childLabel(child)}</a> : `${childLabel(child)} · Spawn failed`}
             renderCell={(child, column) => column.id === 'kind' ? childKindLabel(child)
-              : column.id === 'model' ? `${child.provider || ''} / ${child.model || 'default'}`
+              : column.id === 'model' ? `${child.provider || ''} / ${modelLabel(child.model) || 'default'}`
               : column.id === 'durationMs' ? formatDuration(child.durationMs)
                 : column.id === 'tokens' ? child.normalizedUsage ? formatNumber(child.normalizedUsage.total) : 'Not reported' : child.state}
           />
@@ -114,3 +114,4 @@ const ChildRuns = ({ devId, session, runs, children, readAloud }) => {
 }
 
 export default ChildRuns
+import { modelLabel } from '../../common/modelLabel'

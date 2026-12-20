@@ -15,7 +15,7 @@ export const eligibleRunAfterSessions = (sessions, sessionId) => (sessions || []
 
 const optionLabel = (session) => {
   const name = session.name || 'Untitled session'
-  const detail = [providerLabel(session.provider), session.model].filter(Boolean).join(' / ')
+  const detail = [providerLabel(session.provider), modelLabel(session.model)].filter(Boolean).join(' / ')
   return detail ? `${name} · ${detail}` : name
 }
 
@@ -57,3 +57,4 @@ const RunAfterControl = ({ sessions, checked, sessionId, onChecked, onSession, d
 }
 
 export default RunAfterControl
+import { modelLabel } from '../../common/modelLabel'

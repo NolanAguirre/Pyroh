@@ -3,6 +3,7 @@ import { Button } from 'component-library'
 import api from '../api/index.js'
 import { useWorkspaceId } from '../common/workspaceApi'
 import { providerLabel } from '../common/providers'
+import { modelLabel } from '../common/modelLabel'
 import useProviders, { loadProviders } from '../useProviders'
 import ModelSettingTarget, { getModelSettingTargetError } from '../common/ModelSettingTarget'
 import '../styles/model-settings.css'
@@ -17,7 +18,7 @@ const describeTarget = (target, providers) => {
   if (target.model === 'inherit') return 'Inherit from session'
   const provider = providers.find(item => item.id === target.provider)
   const model = provider?.models?.find(item => item.id === target.model)
-  return `${provider?.displayName || provider?.label || provider?.name || providerLabel(target.provider)} / ${target.model ? model?.displayName || target.model : 'Provider default'}`
+  return `${provider?.displayName || provider?.label || provider?.name || providerLabel(target.provider)} / ${modelLabel(model || target.model) || 'Provider default'}`
 }
 
 const ModelSettings = ({ workspaceId: selectedId }) => {

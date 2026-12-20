@@ -44,7 +44,7 @@ const SessionHeader = ({ devId, session, status, isBusy, disconnected, busy, sid
       <span className="session-view__provider">
         {session.name ? `${session.name} · ` : ''}
         {providerLabel(session.provider)}
-        {session.model ? ` (${session.model})` : ''}
+        {session.model ? ` · ${modelLabel(session.model)}` : ''}
       </span>
       <Icon d={ICONS.chevronDown} />
     </Button>
@@ -115,3 +115,4 @@ const SessionHeader = ({ devId, session, status, isBusy, disconnected, busy, sid
 }
 
 export default SessionHeader
+import { modelLabel } from '../../common/modelLabel'

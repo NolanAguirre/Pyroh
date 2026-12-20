@@ -1,6 +1,7 @@
 import { Fragment, useState } from 'react'
 import { Card, CardHeader, CardRow, DevScope, DropdownTypeahead, DropdownTypeaheadMenu, DropdownTypeaheadTrigger, Fold, FoldContent, FoldTrigger } from 'component-library'
 import { formatNumber } from '../../../format'
+import { modelLabel } from '../../../common/modelLabel'
 import { formatAverage, formatTs, ioDetail, ioText, vsDetail, vsText } from '../format'
 import { tokenMetrics } from '../tokenMetrics'
 import Stat from '../Stat'
@@ -52,7 +53,7 @@ const UsageCard = ({ title, tokens, children }) => {
 
 const ModelUsage = ({ byModel }) => {
   const [model, setModel] = useState('')
-  const options = byModel.map((row) => ({ value: row.model, displayValue: row.model }))
+  const options = byModel.map((row) => ({ value: row.model, displayValue: modelLabel(row.model) }))
   const selected = byModel.find((row) => row.model === model)
 
   if (byModel.length === 0) return null
@@ -74,7 +75,7 @@ const ModelUsage = ({ byModel }) => {
         <FoldTrigger>Models</FoldTrigger>
         <FoldContent>
           {rows.map((row) => (
-            <UsageCard key={row.model} title={row.model} tokens={row.tokens} />
+            <UsageCard key={row.model} title={modelLabel(row.model)} tokens={row.tokens} />
           ))}
         </FoldContent>
       </Fold>

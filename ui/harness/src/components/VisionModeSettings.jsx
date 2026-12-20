@@ -1,5 +1,6 @@
 import { Button, DevScope } from 'component-library'
 import { providerLabel } from '../common/providers'
+import { modelLabel } from '../common/modelLabel'
 
 const isUnavailable = (item) => !item || item.implemented === false || Boolean(item.error)
 const defaultModel = (provider) => (provider?.models?.find(item => item.isDefault) || provider?.models?.[0])?.id || ''
@@ -38,9 +39,9 @@ const VisionModeSettings = ({ devId, settings, limits, providers, frozen, valid,
               <select className="vision-mode__input" value={implementer.model} disabled={providerUnavailable}
                 onChange={event => onChange({ ...settings, implementer: { ...implementer, model: event.target.value } })}>
                 {!implementer.model ? <option value="" disabled>Choose a model</option> : null}
-                {missingModel ? <option value={implementer.model} disabled>{implementer.model} (unavailable)</option> : null}
+                {missingModel ? <option value={implementer.model} disabled>{modelLabel(implementer.model)} (unavailable)</option> : null}
                 {models.map(item => {
-                  return <option key={item.id} value={item.id}>{item.displayName || item.label || item.id}</option>
+                  return <option key={item.id} value={item.id}>{modelLabel(item)}</option>
                 })}
               </select>
             </label>

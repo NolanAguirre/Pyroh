@@ -281,7 +281,7 @@ const SessionRow = memo(({
             <span className="session-row__identity">
               <span className="session-row__provider">
                 {providerLabel(session.provider)}
-                {session.model ? ` · ${session.model}` : ''}
+                {session.model ? ` · ${modelLabel(session.model)}` : ''}
               </span>
               {session.id && (
                 <span className="session-row__id" title={session.id}>{session.id}</span>
@@ -306,3 +306,4 @@ const SessionRow = memo(({
 })
 
 export default SessionRow
+import { modelLabel } from '../../common/modelLabel'

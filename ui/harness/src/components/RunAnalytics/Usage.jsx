@@ -94,7 +94,7 @@ export const Usage = ({ usage, outcome, partial, root }) => {
           {combined.models.map(model => (
             <Breakdown
               key={JSON.stringify([model.provider, model.model])}
-              label={`${model.provider || 'Unknown provider'} / ${model.model || 'Unknown model'}`}
+              label={`${model.provider || 'Unknown provider'} / ${modelLabel(model.model) || 'Unknown model'}`}
               total={model}
             />
           ))}
@@ -103,3 +103,4 @@ export const Usage = ({ usage, outcome, partial, root }) => {
     </div>
   )
 }
+import { modelLabel } from '../../common/modelLabel'

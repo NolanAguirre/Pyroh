@@ -55,7 +55,7 @@ const Source = ({ source }) => {
       <strong>{[kind, roles, source.mode, source.status, source.workflow && 'workflow'].filter(Boolean).join(' · ')}</strong>
       <SessionLinks sessionId={source.sessionId} runId={runId} />
       <p className="run-analytics__muted">
-        {source.provider || 'Unknown provider'} / {source.model || 'Unknown model'} · {duration(source.durationMs)}
+        {source.provider || 'Unknown provider'} / {modelLabel(source.model) || 'Unknown model'} · {duration(source.durationMs)}
         {' · '}{source.coverage} usage · {source.freshness} facts
       </p>
       {source.continuationOf && <p>Continuation of {source.continuationOf}</p>}
@@ -183,3 +183,4 @@ const Report = ({ report, workspaceId, onOpen }) => {
 }
 
 export default Report
+import { modelLabel } from '../../common/modelLabel'
