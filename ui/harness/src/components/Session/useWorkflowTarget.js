@@ -65,7 +65,7 @@ const useWorkflowTarget = ({ active, session, providers, enabled, isFork }) => {
     && (!descriptor?.supportedProviders || descriptor.supportedProviders.includes(id))
     && !providerModeError(id, active?.base)
     && !providerModeError(id, descriptor?.mode)
-  const canInherit = permitted(inherited.provider) && !(summarizing && inherited.provider === 'grok')
+  const canInherit = permitted(inherited.provider) && !(summarizing && ['grok', 'google'].includes(inherited.provider))
   const inheritDefault = configured?.model === 'inherit' && canInherit
   const resolvedDefault = inheritDefault ? inherited : configured?.model === 'inherit' ? descriptor.default : configured
   const choice = selection?.scope === scope ? selection.choice : 'default'

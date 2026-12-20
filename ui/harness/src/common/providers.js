@@ -18,6 +18,6 @@ export const supportsNativeFork = id => !['cursor', 'grok', 'google'].includes(i
 export const providerModeError = (id, mode) => {
   if (mode === 'fork' && !supportsNativeFork(id)) return `Native forks are unavailable for ${providerLabel(id)}.`
   if (id === 'google' && mode === 'bare-text') return 'Google is unavailable for bare text.'
-  if (id === 'grok' && ['ask', 'plan'].includes(mode)) return `Grok is not available in ${mode} mode.`
+  if (['grok', 'google'].includes(id) && ['ask', 'plan'].includes(mode)) return `${providerLabel(id)} is unavailable for restricted ${mode} calls.`
   return ''
 }

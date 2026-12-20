@@ -261,8 +261,6 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
   const spawnModelId = spawnModel || null
   const spawnTarget = workflowTarget.enabled ? workflowTarget.explicit
     : picksSpawnTarget ? { provider: spawnProvider || session?.provider, model: spawnModelId } : {}
-  const imageTarget = spawnTarget.provider || (workflowTarget.choice === 'default' && workflowTarget.defaultTarget?.provider)
-  const imagesUnavailable = session?.provider === 'google' || (!isNewChat && imageTarget === 'google')
   const spawnBlocked = picksSpawnTarget && (workflowTarget.enabled ? Boolean(workflowTarget.error)
     : Boolean(spawnEntry) && (spawnEntry.implemented === false || spawnEntry.error))
   const runAfterBlocked = showRunAfter && runAfterOn && !dependencyId
@@ -272,7 +270,6 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
     const hasSendContent = hasContent || recording
     const imageModeError = hasImages && (inputCommand
       ? 'Commands cannot include images. Remove the images or change the prompt.'
-      : imagesUnavailable ? 'Google does not support images. Remove the images before sending.'
       : isDecompose || active?.kind === 'workflow' || session?.workflowPlugin || session?.childKind === 'workflow'
         ? 'Images are not supported in this workflow. Use an ordinary session or remove the images.'
         : '')
@@ -749,9 +746,9 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
             <ImageAttachments
               className="composer__attachments"
               items={attachments.items}
-              onFiles={imagesUnavailable ? () => attachments.setError('Google does not support images.') : attachments.add}
+              onFiles={attachments.add}
               onRemove={attachments.remove}
-              onRetry={imagesUnavailable ? undefined : attachments.retry}
+              onRetry={attachments.retry}
               error={attachments.error}
               onError={attachments.setError}
               onDismissError={() => attachments.setError('')}
@@ -791,8 +788,8 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
                       variant="ghost"
                       icon={<Icon d={ICONS.image} />}
                       onClick={open}
-                      disabled={composerBusy || imagesUnavailable}
-                      title={imagesUnavailable ? 'Google does not support images.' : 'PNG, JPEG, GIF or WebP · up to 5 images · 10 MiB each · paste or drop here'}
+                      disabled={composerBusy}
+                      title="PNG, JPEG, GIF or WebP · up to 5 images · 10 MiB each · paste or drop here"
                       aria-label="Attach images"
                     >
                       Attach images

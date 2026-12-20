@@ -12,6 +12,11 @@ const PROVIDER_VERSIONS = {
     delegationGrokSubagent: withDelegationSchemas,
     delegationLeader: withDelegationSchemas,
   },
+  google: {
+    delegationParent: noNativeSpawning,
+    delegationChild: noNativeSpawning,
+    delegationLeader: noNativeSpawning,
+  },
   grok: {
     delegationParent: noNativeSpawning,
     delegationGrokSubagent: noNativeSpawning,

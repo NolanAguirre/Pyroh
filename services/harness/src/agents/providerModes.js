@@ -19,7 +19,7 @@ const PROVIDER_MODES = {
   google: {
     agent: { nativeMode: 'default', prompts: [], tools: { approvals: 'configured' }, approvalPolicy: null, sandbox: null, description: 'Google uses the configured Antigravity CLI permissions.' },
     plan: { nativeMode: 'plan', prompts: [], tools: { approvals: 'configured' }, approvalPolicy: null, sandbox: null, description: 'Native Antigravity planning.' },
-    ask: { nativeMode: 'plan', prompts: ['ask'], tools: { approvals: 'configured' }, approvalPolicy: null, sandbox: null, description: 'Native Antigravity planning with the Harness ask prompt.' },
+    ask: { nativeMode: 'plan', prompts: ['ask'], tools: { approvals: 'deny' }, approvalPolicy: null, sandbox: null, description: 'Google uses planning mode and the Harness ask prompt. Approval requests outside Harness are denied.' },
   },
   codex: {
     agent: { nativeMode: 'default', prompts: [], tools: { commands: 'configured', fileChanges: 'configured', permissions: 'configured' }, approvalPolicy: null, sandbox: null, description: 'Configured Codex tools and approvals.' },

@@ -11,7 +11,6 @@ const imageStore = require('../store/imageStore')
 const proc = require('./process')
 const { requestSpawn } = require('./spawnRequest')
 const { listProviders } = require('../agents/driver')
-const { assertProviderImages } = require('../agents/images')
 const sessionLock = require('../store/sessionLock')
 const { normalizeRunOptions, validatePromptDocument, validateSavedDescriptor } = require('../sdk')
 const registry = require('../registry')
@@ -108,7 +107,6 @@ const spawnRun = (sessionId, action, { mode, prompt, images, promptProvenance, a
   try {
     sessionStore.recoverSession(sessionId, config.writeDir)
     const session = sessionStore.loadSession(sessionId, config.writeDir)
-    assertProviderImages(session?.provider, images)
     if (require('./delegation').isEpicTicket(session) && (epicLaunchToken !== require('./epicWorker').launchToken ||
         session.stopRequestedAt || session.status === 'stopped' || plugin || queuedMessage || handoff ||
         action !== (mode === 'plan' ? 'plan' : 'run'))) {
@@ -256,7 +254,6 @@ const continueInNewChat = (sourceSessionId, prompt, target, images, completion) 
   images = imageStore.normalizeImages(sourceSessionId, images, config.writeDir)
   const workspaceId = source.workspaceId || workspaceStore.findWorkspaceByCwd(source.cwd, config.writeDir)?.id
   const next = resolveNewChatTarget(source, target)
-  assertProviderImages(next.provider, images)
   const created = createSession({ workspaceId, ...spawnSessionFields(source, next) })
   const { mode } = next
   const { autoName } = registry.requireMode(registry.sessionWorkspace(source), mode, { provider: next.provider })
@@ -334,7 +331,6 @@ const transferSession = (sourceSessionId, prompt = '', promptProvenance, images,
     const previous = registry.turnMode(latest?.mode || replyMode(source), latest?.plugin)
     const mode = previous?.kind === 'turn' ? previous.id : previous?.base || 'agent'
     const next = resolveModelSetting(null, { parent: source, explicit: target, mode: previous?.base || 'agent' })
-    assertProviderImages(next.provider, images)
     const entry = registry.requireMode(registry.sessionWorkspace(source), mode, { provider: next.provider })
     const workspaceId = source.workspaceId || workspaceStore.findWorkspaceByCwd(source.cwd, config.writeDir)?.id
     const created = require('./fork').createFork(source, {
@@ -372,7 +368,6 @@ const preparePluginTurn = async (source, plugin, harness, options = {}) => {
     workspace: harness.workspace, parent: source, explicit: options, mode: plugin.base,
   })
   registry.requireMode(harness.workspace, plugin.id, { harness, provider: target.provider })
-  assertProviderImages(target.provider, options.images)
   options = { ...options, ...target }
   let session = source
   const changedTarget = target.provider !== source.provider || target.model !== (sessionModel(source) || null) ||
@@ -465,7 +460,6 @@ const run = async (sessionId, input = {}) => {
     return runPlugin(source, entry, harness, { ...options, mode })
   }
   require('./delegation').assertChildRun(source, mode, { userFollowup: true })
-  if (entry.kind === 'turn' || repliesInPlace(source, entry)) assertProviderImages(source.provider, images)
   if (runAfterSessionId != null && runAfterSessionId !== '') {
     const outcome = require('./runAfter').enqueue(source, { prompt, images, mode, runAfterSessionId, promptProvenance })
     if (outcome) return { sessionId, mode, ...outcome }
@@ -577,9 +571,8 @@ const steer = (sessionId, text, options = {}) => {
   if (!daemonPidOf(sessionId) || !['running', 'awaiting_input'].includes(session.status)) {
     throw Object.assign(new Error('session has no running agent to steer'), { status: 409 })
   }
-  const images = imageStore.normalizeImages(sessionId, options.images, config.writeDir)
-  assertProviderImages(session.provider, images)
   if (isDelegatedChild(session)) detachDelegation(session, sessionStore.listRuns(sessionId, config.writeDir), config.writeDir)
+  const images = imageStore.normalizeImages(sessionId, options.images, config.writeDir)
   const prepared = require('../store/promptAutomations').prepare(sessionId, require('../prompt/provenance').supplied(text, options.promptProvenance), config.writeDir)
   text = prepared.prompt.text
   options = { ...options, promptProvenance: prepared.prompt }

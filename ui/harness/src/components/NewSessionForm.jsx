@@ -324,7 +324,7 @@ const NewSessionForm = ({
           </div>
           <div className={provider === 'google' ? undefined : 'is-inactive'} inert={provider !== 'google'}>
             <div className="provider-settings provider-settings--single">
-              <p className="hint">Google supports Execute, Ask, and Plan. Image attachments and native forks are unavailable.</p>
+              <p className="hint">{current?.error || 'Google uses your local CLI sign-in. Native forks are unavailable.'}</p>
             </div>
           </div>
         </div>

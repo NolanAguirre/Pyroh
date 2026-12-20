@@ -46,7 +46,7 @@ const resolve = (session, requested) => {
 const enqueue = (sessionId, { prompt = '', mode, promptProvenance, images } = {}, mcp = {}) => {
   images = require('../store/imageStore').normalizeImages(sessionId, images, config.writeDir)
   if (typeof prompt !== 'string' || (!prompt.trim() && !images.length && !promptProvenance?.promptAutomationId)) fail('prompt or images are required')
-  require('../agents/images').assertProviderImages(loadSession(sessionId).provider, images)
+  loadSession(sessionId)
   const prepared = require('../store/promptAutomations').prepare(sessionId, provenance.supplied(prompt, promptProvenance), config.writeDir)
   prompt = prepared.prompt.text
   promptProvenance = prepared.prompt

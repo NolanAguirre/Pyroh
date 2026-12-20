@@ -49,7 +49,6 @@
 //     initialize.agentCapabilities.promptCapabilities.image is not true.
 //   listModels() -> Promise<Array<{ id, displayName? }>>
 //   providerAgentId() -> string | null
-//     A new conversation may acquire its id during the first send.
 //   close() -> Promise<void>
 //
 // Normalized event union (the `type` field):

@@ -279,7 +279,7 @@ const runOneTurn = async ({
       return []
     }
     const extraMcpServers = [...selectedMcp.servers, ...(agentServer ? [agentServer] : []), ...workspaceServers(selectedMcp), ...visionServers(selectedMcp)]
-    if (managed && session.provider === 'grok') onEvent?.({ type: 'status', status: 'Native spawning cannot be fully blocked by Grok; harness-only delegation is instructed.' })
+    if (managed && ['grok', 'google'].includes(session.provider)) onEvent?.({ type: 'status', status: 'Harness cannot fully block native spawning for this provider. Only Harness delegation is requested.' })
     const configuredTools = {
       ...(textOnly ? {} : driverTools({ askUser: readOnly ? undefined : askUser, harnessTools: allowedTools, session, extraMcpServers, selectedMcpIds: selectedMcp.ids })),
       disableNativeSpawning: promptFree || managed || Boolean(inheritedConfiguration?.tools.disableNativeSpawning),
@@ -347,7 +347,7 @@ const runOneTurn = async ({
         await driver.create(named)
       }
       let providerAgentId = driver.providerAgentId()
-      if (rotate && providerAgentId) compaction.commit(providerAgentId)
+      if (rotate) compaction.commit(providerAgentId)
       if (session.providerAgentId && providerAgentId !== session.providerAgentId) includedKanbanReferences.clear()
       if ((nativeFork || internalConversation && session.providerAgentId) && providerAgentId !== session.providerAgentId) throw new Error('Persistent conversation resume returned a different provider thread')
       if (internalConversation) {
@@ -362,38 +362,24 @@ const runOneTurn = async ({
       sessionStore.updateSession(session.id, { providerConfiguration: configuration }, writeDir)
       if (typeof onCreated === 'function') onCreated(providerAgentId)
       session.providerAgentId = providerAgentId
-      const saveInclusions = () => providerAgentId && sessionStore.updateSession(session.id, {
-        providerAgentId,
+      const saveInclusions = () => sessionStore.updateSession(session.id, {
         promptInclusions: { provider: session.provider, providerAgentId, ids: [...includedPromptIds], kanbanReferences: [...includedKanbanReferences] },
       }, writeDir)
       saveInclusions()
 
       if (signal?.aborted) return { result: { status: 'cancelled' }, providerAgentId }
       const seed = session.fork ? sessionStore.loadSession(session.id, writeDir)?.forkHistorySeed : null
-      let needsHistory = Boolean(session.fork) && !rotate && !session.compaction && !nativeFork && (fresh || !seed
+      let needsHistory = Boolean(session.fork) && !session.compaction && !nativeFork && (fresh || !seed
         || seed.provider !== session.provider || seed.providerAgentId !== providerAgentId)
       let historySent = false
       let historyObserved = false
       const markHistorySeeded = () => {
-        if (!needsHistory || !historySent || !providerAgentId) return
+        if (!needsHistory || !historySent) return
+        providerAgentId = driver.providerAgentId() || providerAgentId
         sessionStore.updateSession(session.id, {
           forkHistorySeed: { provider: session.provider, providerAgentId },
         }, writeDir)
         needsHistory = false
-      }
-      // Antigravity assigns a thread during send. The daemon has already
-      // claimed the run, so persist the id without repeating startup.
-      const captureThread = reportedId => {
-        const id = reportedId || driver.providerAgentId()
-        if (!id || id === providerAgentId) return
-        if (nativeFork || internalConversation) throw new Error('Persistent conversation changed provider thread during send')
-        if (providerAgentId) includedKanbanReferences.clear()
-        compaction.commit(id)
-        providerAgentId = id
-        session.providerAgentId = id
-        saveInclusions()
-        if (runId) sessionStore.updateRun(session.id, runId, { providerAgentId }, writeDir)
-        if (historyObserved) markHistorySeeded()
       }
       // Persist snapshots separately from totals so reconnects retain the latest
       // context size, including decreases after compaction, in every run mode.
@@ -418,10 +404,12 @@ const runOneTurn = async ({
         deliveryAccepted = true
       }
       const handleEvent = (event, collector = requestMetrics) => {
-        if (!providerAgentId || event.type === 'provider_prompt') captureThread(event.providerAgentId)
         if (event.type === 'provider_prompt') {
           pendingInclusions = promptIds(event)
           pendingKanbanReferences = kanbanReferenceNumbers(event)
+          const nextProviderAgentId = event.providerAgentId || driver.providerAgentId() || providerAgentId
+          if (nextProviderAgentId !== providerAgentId) includedKanbanReferences.clear()
+          providerAgentId = nextProviderAgentId
         }
         if (['text', 'thinking', 'tool_call', 'question'].includes(event.type)) commitInclusions()
         if (['text', 'thinking', 'reasoning', 'tool_call', 'question'].includes(event.type)) {
@@ -472,7 +460,7 @@ const runOneTurn = async ({
         }
         onEvent?.(event)
       }
-      if (providerAgentId && session.context && session.context.providerAgentId !== providerAgentId) {
+      if (session.context && session.context.providerAgentId !== providerAgentId) {
         session.context = null
         sessionStore.updateSession(session.id, { context: null }, writeDir)
       }
@@ -498,7 +486,7 @@ const runOneTurn = async ({
         try {
           return await driver.send(text, options)
         } catch (err) {
-          if (signal?.aborted || !providerAgentId) throw err
+          if (signal?.aborted) throw err
           try {
             await driver.close()
           } catch {
@@ -537,8 +525,7 @@ const runOneTurn = async ({
           discoveredTools = nextDefinitions
           trackMcp()
           driver = makeDriver()
-          if (providerAgentId) await driver.resume(providerAgentId, settings)
-          else await driver.create(settings)
+          await driver.resume(providerAgentId, settings)
           if (driver.providerAgentId() !== providerAgentId) throw new Error('MCP refresh returned a different provider conversation')
           const refreshed = require('./providerConfiguration').snapshot(session.provider, settings, configuredTools, {}, discoveredTools)
           configuration.tools = refreshed.tools
@@ -567,7 +554,7 @@ const runOneTurn = async ({
         driver = makeDriver()
         await driver.create(settings)
         providerAgentId = driver.providerAgentId()
-        if (providerAgentId) compaction.commit(providerAgentId)
+        compaction.commit(providerAgentId)
         includedPromptIds.clear()
         includedKanbanReferences.clear()
         configuration.settings = { ...settings, ...driver.resolvedSettings?.() }
@@ -625,12 +612,7 @@ const runOneTurn = async ({
         }, writeDir)
         if (signal?.aborted) return { result: { status: 'cancelled', usage, durationMs }, providerAgentId }
         compaction.delivery('sending')
-        let inflight
-        try {
-          inflight = firstSend || compaction.hasSeed() ? await driver.send(sendPrompt.text, options) : await sendFollowUp(sendPrompt.text, options)
-        } finally {
-          if (!providerAgentId) captureThread(inflight?.providerAgentId)
-        }
+        const inflight = firstSend || compaction.hasSeed() ? await driver.send(sendPrompt.text, options) : await sendFollowUp(sendPrompt.text, options)
         historySent = true
         if (historyObserved) markHistorySeeded()
         firstSend = false
@@ -653,10 +635,8 @@ const runOneTurn = async ({
         } finally {
           stopWatch?.()
           if (boundary) boundary.attach(null)
-          if (!providerAgentId) captureThread(segment?.providerAgentId)
         }
         if (segment.status === 'completed') {
-          if (!providerAgentId && session.provider === 'google') throw new Error('Antigravity CLI completed without a conversation ID')
           acceptDelivery()
           compaction.delivery('accepted')
           commitInclusions()

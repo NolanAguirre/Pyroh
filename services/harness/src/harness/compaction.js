@@ -13,7 +13,7 @@ const settingId = 'new-chat:summary'
 const summaryTarget = (session, writeDir, options = {}) => {
   const workspace = registry.sessionWorkspace(session)
   let explicit = targetOptions(options)
-  // Use the default summarizer when the source cannot isolate a summary.
+  // These ACP providers cannot isolate a restricted summary.
   if (['grok', 'google'].includes(session.provider) && !Object.keys(explicit).length) {
     const setting = getModelSettings({ workspace, writeDir }).settings.find(item => item.id === settingId)
     if (setting?.value.model === 'inherit') explicit = setting.default
@@ -80,7 +80,6 @@ const createCompaction = ({ session, runId, writeDir, signal, onEvent }) => {
     return record
   }
   let pending = null
-  let pendingDelivery = null
   const prepare = async ({ manual, followUp = false, model } = {}) => {
     if (!runId || signal?.aborted) return false
     const source = store.loadSession(session.id, writeDir)
@@ -135,7 +134,7 @@ const createCompaction = ({ session, runId, writeDir, signal, onEvent }) => {
     writeJson(file(pending.id), pending)
     const { summary, ...pointer } = pending
     const patch = {
-      compaction: { ...pointer, delivery: pendingDelivery || 'ready', ...(pendingDelivery ? { deliveryRunId: runId } : {}) },
+      compaction: { ...pointer, delivery: 'ready' },
       providerAgentId, context: null, providerUsage: null, promptInclusions: null,
       forkHistorySeed: null, cacheConfiguration: null,
       ...(pending.mode ? { mode: pending.mode } : {}),
@@ -143,8 +142,6 @@ const createCompaction = ({ session, runId, writeDir, signal, onEvent }) => {
     Object.assign(session, store.updateSession(session.id, patch, writeDir))
     store.updateRun(session.id, runId, { preparedCompaction: null, compactionId: pending.id }, writeDir)
     onEvent?.({ type: 'compaction', ...pending })
-    if (pendingDelivery === 'accepted') pending = null
-    pendingDelivery = null
   }
 
   const seed = prompt => {
@@ -154,11 +151,6 @@ const createCompaction = ({ session, runId, writeDir, signal, onEvent }) => {
   }
   const delivery = status => {
     if (!pending) return
-    // Keep the old thread intact until the first send identifies its replacement.
-    if (!pending.providerAgentId) {
-      pendingDelivery = status
-      return
-    }
     const compaction = { ...session.compaction, delivery: status, deliveryRunId: runId }
     store.updateSession(session.id, { compaction }, writeDir)
     session.compaction = compaction

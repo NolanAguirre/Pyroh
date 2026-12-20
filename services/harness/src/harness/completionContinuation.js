@@ -30,7 +30,6 @@ const continueOnce = (sourceSessionId, prompt, target, images, { retryKey, runId
     if (!receipt) {
       const next = Harness.resolveNewChatTarget(source, target)
       const attachments = require('../store/imageStore').normalizeImages(sourceSessionId, images, config.writeDir)
-      require('../agents/images').assertProviderImages(next.provider, attachments)
       save({ retryKey, sourceRunId: runId, prompt, target: next, images: attachments, state: 'pending' })
     }
     const track = () => {

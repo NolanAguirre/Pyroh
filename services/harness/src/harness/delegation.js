@@ -275,7 +275,7 @@ const workspaceList = (context, { limit = 50, offset = 0 } = {}) => {
     // Agent mode is locked on. Restricted callers need an allowed plan or ask mode.
     if (state.baseMode === 'agent') return true
     const resolved = registry.resolve(workspace)
-    return providers.some(provider => provider !== 'grok' && modes.some(id =>
+    return providers.some(provider => !['grok', 'google'].includes(provider) && modes.some(id =>
       registry.decide(resolved, { kind: 'mode', id, provider }).effect === 'allow'))
   })
   const items = workspaces.slice(offset, offset + limit).map(({ id, name, cwd }) => ({ id, name, cwd }))
@@ -311,7 +311,7 @@ const targetFor = (parent, state, args, workspace) => {
   internalReadOnly.assertMode({ ...parent, provider }, mode)
   if (!require('../agents/driver').listProviders().includes(provider)) fail(`Unknown provider: ${provider}`)
   registry.requireMode(workspace, mode, { provider })
-  if (provider === 'grok' && mode !== 'agent') fail('Grok restricted child modes cannot be enforced by its current transport. Use Cursor, Codex, Claude, or Google.')
+  if (['grok', 'google'].includes(provider) && mode !== 'agent') fail('Restricted child modes require Cursor, Codex, or Claude.')
   const restriction = providerRestriction(parent)
   if (restriction && provider !== parent.provider) fail(restriction)
   return { provider, model, mode,
@@ -346,8 +346,8 @@ const describeRecords = (child, session, run, pendingQuestions, runs = run ? [ru
     dontReturn: child.dontReturn === true, provider: session?.provider, model: session?.model, mode: run?.mode,
     pendingQuestions: pendingQuestions.filter(q => q.runId === run?.id && q.status === 'pending'),
     error: child.error || run?.error || null,
-    nativeSpawningBlocked: session && session.provider !== 'google' ? session.provider !== 'grok' : null,
-    ...(session?.provider === 'grok' ? { warning: 'Native spawning cannot be fully blocked by Grok; the child is instructed to use only harness delegation.' } : {}),
+    nativeSpawningBlocked: session ? !['grok', 'google'].includes(session.provider) : null,
+    ...(['grok', 'google'].includes(session?.provider) ? { warning: 'Harness cannot fully block native spawning for this provider. The child is instructed to use only Harness delegation.' } : {}),
     usage: runs.length > 1 ? normalizedUsage : run?.usage ?? null, normalizedUsage,
     durationMs: runs.reduce((total, item) => total + (item.durationMs || Math.max(0, (item.endedAt || Date.now()) - item.startedAt)), 0),
     ...(done ? { finalResponse: cancelled ? null : run?.result ?? null } : {}),
