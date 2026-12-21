@@ -294,6 +294,10 @@ const createApi = scope => ({
     ...input, workspaceId: splitId(input.workspaceId).id,
   }),
   getKanbanAssistant: (id, { signal } = {}) => fetch(at(scope, `/api/kanban/requests/${encodeURIComponent(id)}`), { signal, cache: 'no-store' }).then(json),
+  listKanbanSessions: async ({ signal } = {}) => {
+    const { sessions } = await fetch(at(scope, '/api/kanban/sessions'), { signal, cache: 'no-store' }).then(json)
+    return sessions.map(session => tagSession(session, scope))
+  },
   getBriefing: async ({ signal } = {}) => {
     const { machines, self } = await loadMachines()
     const topicsFor = async machine => {

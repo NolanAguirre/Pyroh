@@ -3,19 +3,7 @@ import { Badge, DevScope, ScrollingText } from 'component-library'
 import { ChevronIcon, PinIcon, RestoreIcon, TrashIcon } from './icons'
 import { formatCompactNumber, formatDuration } from '../../format'
 import { providerLabel } from '../../common/providers'
-
-const STATUS_VARIANT = {
-  idle: 'neutral',
-  running: 'info',
-  awaiting_input: 'warning',
-  paused: 'warning',
-  disconnected: 'danger',
-  stopped: 'neutral',
-  finished: 'success',
-  error: 'danger',
-  queued: 'info',
-  subagent: 'primary',
-}
+import { STATUS_VARIANT } from '../../common/sessionStatus'
 
 const interactionVariant = (provider, model, elapsedMs) => {
   const providerName = (provider || '').toLowerCase()

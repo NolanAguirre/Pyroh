@@ -5,6 +5,7 @@ const { DatabaseSync } = require('node:sqlite')
 const config = require('../config')
 const paths = require('./paths')
 const workspaceStore = require('./workspaceStore')
+const kanbanCardIds = require('./kanbanCardIds')
 const { readJsonAsync } = require('./jsonFile')
 const { createRelationshipIndex } = require('./groups/relationships')
 
@@ -122,8 +123,8 @@ const upsert = (session, mtimeMs, writeDir = config.writeDir) => {
   }
 }
 
-// Provider option blobs are only needed by the session detail view.
-const LIST_OMIT = ['codex', 'grok', 'claude']
+// Keep provider options and card links out of sidebar rows.
+const LIST_OMIT = ['codex', 'grok', 'claude', 'kanbanCardIds']
 
 const listRow = (session) => {
   const row = { ...session }
@@ -205,6 +206,28 @@ const membershipCandidates = () => open().prepare(`
   WHERE json_type(data, '$.councilRunId') IS NOT NULL OR json_type(data, '$.visionModeRunId') IS NOT NULL
     OR json_type(data, '$.visionModeRole') IS NOT NULL OR json_type(data, '$.sidebarOrigin') IS NOT NULL
 `).all()
+
+const kanbanSessions = historical => {
+  open()
+  data.statements.kanbanSessions ??= data.db.prepare(`
+    SELECT session_id AS id, workspace_id AS workspaceId, name, status, created_at AS createdAt, archived,
+      json_extract(data, '$.mode') AS mode,
+      json_extract(data, '$.kanbanCardIds') AS cardIds,
+      json_extract(data, '$.kanbanTask.itemId') AS taskId,
+      json_extract(data, '$.epicJob.ticketId') AS ticketId
+    FROM main.session
+    WHERE workspace_id IS NOT NULL AND (
+      cardIds IS NOT NULL OR taskId IS NOT NULL OR ticketId IS NOT NULL
+      OR session_id IN (SELECT value FROM json_each(?))
+    )
+    ORDER BY created_at DESC, session_id DESC
+  `)
+  const rows = data.statements.kanbanSessions.all(JSON.stringify([...historical.keys()]))
+  return rows.flatMap(({ cardIds, taskId, ticketId, archived, ...session }) => {
+    const ids = kanbanCardIds(JSON.parse(cardIds || '[]'), taskId, ticketId, historical.get(session.id))
+    return ids.map(cardId => ({ ...session, cardId, archived: Boolean(archived) }))
+  })
+}
 
 // UNION (not UNION ALL) stops on parent cycles.
 const descendants = (sessionId) => {
@@ -370,6 +393,7 @@ module.exports = {
   query,
   contains,
   membershipCandidates,
+  kanbanSessions,
   descendants,
   reconcile,
   whenReady,

@@ -7,6 +7,7 @@ import CardBlockers, { BlockerBadge } from './CardBlockers'
 import TaskAttachments from './TaskAttachments'
 import CardRelationships from './CardRelationships'
 import CardReference from './CardReference'
+import CardSessions, { CardSessionsProvider, CardSessionsWarning } from './CardSessions'
 import { getCardLabel } from './cardLabels'
 import CardAgentForm, { SpawnAgentButton } from './CardAgentForm'
 import EpicModeActions, { EpicRunNotice } from './EpicModeActions'
@@ -98,6 +99,7 @@ const Editor = ({ devId, compact, user, editor, boards, hierarchy, busy, error, 
       <fieldset disabled={busy}>
         <label className={editor.kind === 'card' ? 'kanban__editor-title' : undefined}>Title<DevScope id="ox3tq2n"><input autoFocus={!compact || !editor.item.id} required maxLength={200} value={title} onChange={(event) => setTitle(event.target.value)} /></DevScope></label>
         {editor.kind === 'card' && <>
+          {editor.item.id && <CardSessions card={editor.item} />}
           {editor.item.id && <CardBlockers card={editor.item} busy={busy} onChange={onCommentChange} onOpenCard={onOpenCard} />}
           {savedEpic && epicWorkspace?.id && <EpicExecution key={`${epicWorkspace.id}:${editor.boardId}:${editor.item.id}`} workspaceId={epicWorkspace.id} modes={epicModes} epicId={editor.item.id} boardId={editor.boardId} onOpenSession={onOpenSession} />}
           <DevScope id="dw8r404"><label>Description<textarea rows={7} maxLength={20000} placeholder="Add a little more detail…" value={description} onChange={(event) => setDescription(event.target.value)} /></label></DevScope>
@@ -247,6 +249,7 @@ const ProjectMatrix = ({ devId, boards, hierarchy, busy, matchesCard, searching,
             <DevScope id="20wmwyd">
               <button className="kanban__card-content" draggable={!busy} disabled={busy} onClick={() => onOpenCard(project.id, card)}><span>{card.title}</span><BlockerBadge count={hierarchy.getBlockerCount(card.id)} />{card.description && <small>{card.description}</small>}<small>By {card.userByAuthorId?.name || 'Unknown author'}</small></button>
             </DevScope>
+            <CardSessions card={card} />
             <CardRelationships card={card} hierarchy={hierarchy} busy={busy} onOpenCard={onOpenCard} />
             <div className="kanban__card-actions"><SpawnAgentButton card={card} busy={busy} onSpawn={onSpawn} /><EpicModeActions devId="8qmap3v" card={card} childCount={hierarchy.getChildren(card.id).length} modes={getEpicModes(card)} busy={busy} onRun={onRunEpic} /></div>
           </AttachmentDropCard>
@@ -555,6 +558,7 @@ const BoardWorkspace = ({ devId, user, onSwitchUser, allBoards, openBlockers, sc
   const toggleArchive = (card, options) => change(() => (card.archivedAt ? restoreCard : archiveCard)(card.id, editor?.boardId || activeId), options)
   return (
     <DevScope id={devId} state={{ board: activeId, busy }}>
+      <CardSessionsProvider onOpenSession={onOpenSession} paused={spawning || refreshing}>
         <div className="kanban__workspace">
           <BoardLayout scoped={Boolean(scopedBoardId)} compact={compact} menuRef={menuRef} label={view === 'matrix' ? 'Matrix' : board?.title || 'Choose a board'}>
           <DevScope id="j56xrh1">
@@ -598,6 +602,7 @@ const BoardWorkspace = ({ devId, user, onSwitchUser, allBoards, openBlockers, sc
               {scopedBoardId && board && <DevScope id="2nhp82l"><a className="kanban__expand" href={fullPageUrl.href} aria-label={`Open ${board.title} full page`}>Full page <span aria-hidden="true">↗</span></a></DevScope>}
             </header></DevScope>
             {error && !editor && <div className="kanban__error-banner" role="alert">{error}<Button variant="secondary" size="sm" disabled={busy} onClick={() => setError('')} devId="vva6h9m">Dismiss</Button></div>}
+            <CardSessionsWarning />
             {agentNotice && <p role="status">{agentNotice}</p>}
             {!editor && <EpicRunNotice devId="2ipxb5p" run={epicRun} onOpenSession={onOpenSession} />}
             {routeError && <div className="kanban__error-banner" role="alert">{routeError}</div>}
@@ -625,7 +630,8 @@ const BoardWorkspace = ({ devId, user, onSwitchUser, allBoards, openBlockers, sc
             }} /> : <span />}
           </PopupDisplay>
         </div>
-      </DevScope>
+      </CardSessionsProvider>
+    </DevScope>
   )
 }
 const KanbanBoard = (props) => {

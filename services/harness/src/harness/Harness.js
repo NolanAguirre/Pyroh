@@ -3,6 +3,7 @@ const paths = require('../store/paths')
 const { readJson, readJsonAsync, writeJson } = require('../store/jsonFile')
 const sessionStore = require('../store/sessionStore')
 const sessionIndex = require('../store/sessionIndex')
+const kanbanCardIds = require('../store/kanbanCardIds')
 const chatInteractionStore = require('../store/chatInteractionStore')
 const workspaceStore = require('../store/workspaceStore')
 const questionStore = require('../store/questionStore')
@@ -130,15 +131,21 @@ const spawnRun = (sessionId, action, { mode, prompt, images, promptProvenance, a
     require('fs').rmSync(paths.controlFile(sessionId, config.writeDir), { force: true })
     if (allowQueued && runAfter.cancelled(sessionId)) throw stopped()
     const createRun = () => sessionStore.createRun(sessionId, { mode, prompt, images, promptProvenance, handoff, plugin, delegationDelivery, queuedMessage, userSentAt }, config.writeDir)
-    const run = mode === 'epic' ? require('./epicExecutionStore').startPreparation(sessionId, plugin?.options?.prompt || prompt, createRun) : createRun()
+    const epic = mode === 'epic' ? require('./epicExecutionStore') : null
+    const preparationPrompt = plugin?.options?.prompt || prompt
+    const run = epic ? epic.startPreparation(sessionId, preparationPrompt, createRun) : createRun()
     onPrepared?.(run)
     if (promptProvenance.promptAutomationId && !prompt.trim() && !images.length) {
       return sessionStore.updateRun(sessionId, run.id, { status: 'completed', endedAt: Date.now(), result: '' }, config.writeDir)
     }
     const naming = autoName && firstUnnamedRun && prepareChatName(prompt)
+    // Capture older task launches before a follow-up clears their progress state.
+    const cardIds = kanbanCardIds(session.kanbanCardIds, session.kanbanTask?.itemId,
+      kanbanTask?.itemId, session.epicJob?.ticketId, epic?.preparationEpicId(preparationPrompt))
     sessionStore.updateSession(sessionId, {
       status: 'running',
       ...(naming ? { name: naming.name, autoNamePending: true } : {}),
+      ...(cardIds.length ? { kanbanCardIds: cardIds } : {}),
       ...(kanbanTask ? { kanbanTask: { ...kanbanTask, runId: run.id } }
         : session.kanbanTask && !delegationDelivery ? { kanbanTask: null } : {}),
     }, config.writeDir)

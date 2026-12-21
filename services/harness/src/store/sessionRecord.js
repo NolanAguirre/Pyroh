@@ -3,6 +3,7 @@ const crypto = require('crypto')
 const paths = require('./paths')
 const workspaceStore = require('./workspaceStore')
 const sessionIndex = require('./sessionIndex')
+const kanbanCardIds = require('./kanbanCardIds')
 const { writeLineage } = require('./groups/relationships')
 const { notifyIdle, notifyFinish, notifyWork } = require('../harness/agentEvents')
 const { readJson, readJsonAsync, writeJson, ensureDir } = require('./jsonFile')
@@ -160,7 +161,7 @@ const createSession = ({ workspaceId, provider, model, codex, grok, claude, summ
     ...(briefingPrune ? { internalRole: 'harness-briefing-prune', internalReadOnly: true, mode: 'ask' } : {}),
     ...(briefingSource ? { briefingSource } : {}),
     ...(kanbanTarget ? { internalRole: 'kanban-assistant', kanbanTarget } : {}),
-    ...(epicJob ? { epicJob, mode: 'agent' } : {}),
+    ...(epicJob ? { epicJob, mode: 'agent', kanbanCardIds: kanbanCardIds(epicJob.ticketId) } : {}),
     ...providerOptions,
     cwd: workspace.cwd,
     ...(continuationSource ? { continuationSource, sourceSessionId: continuationSource.sessionId } : {}),
