@@ -26,7 +26,6 @@ const writeExpandedEpics = (ids) => {
   } catch { /* Storage is optional. */ }
 }
 
-const activeCards = (column) => column.cardsByColumnId.nodes.filter((card) => !card.archivedAt)
 const isEpicRow = (card) => card.epic && !card.parentId
 
 const TaskTitle = ({ card, hierarchy, busy, onOpenCard }) => {
@@ -70,6 +69,7 @@ const KanbanRows = ({ board, compact, hierarchy, busy, searching, matchesCard, g
   useEffect(() => { writeExpandedEpics(expandedEpicIds) }, [expandedEpicIds])
   const { dragged, dragRef, clearDrag, getDragProps } = useCardDrag(busy, () => setDropTarget(null))
   const columns = board.boardColumnsByBoardId.nodes
+  const activeCards = (column) => column.cardsByColumnId.nodes.filter((card) => !card.archivedAt && !(card.parentId && hierarchy.getCard(card.parentId)?.archivedAt))
   const cards = columns.flatMap(activeCards)
   const rowIds = new Set(cards.flatMap((card) => isEpicRow(card) ? [card.id] : card.parentId ? [card.parentId] : []))
   const rowOrder = new Map((board.epicRowsByBoardId?.nodes || []).map((row, index) => [row.epicId, index]))
@@ -141,10 +141,10 @@ const KanbanRows = ({ board, compact, hierarchy, busy, searching, matchesCard, g
           className={`kanban__epic-heading${dropTarget === `row:${rowKey}` ? ' kanban__drop-before' : ''}`} onDragOver={(event) => dragOver(event, `row:${rowKey}`, 'epic')} onDrop={(event) => dropEpic(event, epic?.id || null)}
           heading={epic ? <DevScope id="c27knaq" state={{ card: epic.id }}><AttachmentDropCard as="div" cardId={epic.id} busy={busy} className={`kanban__task-card kanban__epic-card${dragged?.id === epic.id ? ' kanban__dragging' : ''}`} {...getDragProps({ id: epic.id, kind: 'epic' })}>
               <CardReference card={epic} />
-              <button className="kanban__card-content" draggable={!busy} disabled={busy} onClick={() => onOpenCard(epic.boardId, epic)}><small>Epic{epic.boardId !== board.id ? ` · ${epic.boardTitle}` : ''}{epic.archivedAt ? ' · Archived' : ''}</small><span>{epic.title}</span><BlockerBadge count={hierarchy.getBlockerCount(epic.id)} />{epic.description && <small>{epic.description}</small>}</button>
-              {epic.boardId === board.id && !epic.archivedAt && <CardStatus card={epic} columns={columns} busy={busy} onMove={columnId => onMoveCard(epic.id, columnId, null)} />}
+              <button className="kanban__card-content" draggable={!busy} disabled={busy} onClick={() => onOpenCard(epic.boardId, epic)}><small>Epic{epic.boardId !== board.id ? ` · ${epic.boardTitle}` : ''}</small><span>{epic.title}</span><BlockerBadge count={hierarchy.getBlockerCount(epic.id)} />{epic.description && <small>{epic.description}</small>}</button>
+              {epic.boardId === board.id && <CardStatus card={epic} columns={columns} busy={busy} onMove={columnId => onMoveCard(epic.id, columnId, null)} />}
               <CardRelationships card={epic} hierarchy={hierarchy} busy={busy} onOpenCard={onOpenCard} />
-              <div className="kanban__card-footer"><span className="kanban__card-hint">Drag to order epics</span><span className="kanban__card-actions"><EpicModeActions devId="dzs2yn1" card={epic} childCount={hierarchy.getChildren(epic.id).length} modes={getEpicModes(epic)} busy={busy} onRun={onRunEpic} />{childCount > 0 && <button className="kanban__icon-button" disabled={busy} aria-expanded={!childrenCollapsed} aria-label={`${childrenCollapsed ? 'Expand' : 'Collapse'} tasks under ${epic.title}`} onClick={() => toggleEpic(epic.id)}>{childrenCollapsed ? 'Expand' : 'Collapse'}</button>}{epic.boardId === board.id && <button className="kanban__icon-button" disabled={busy} aria-label={`${epic.archivedAt ? 'Restore' : 'Archive'} ${epic.title}`} onClick={() => onArchive(epic)}>{epic.archivedAt ? 'Restore' : 'Archive'}</button>}<OrderDisplay id={epic.id} order={epics.findIndex((item) => item.id === epic.id) + 1} totalCount={epics.length} updating={busy} move={reorderEpic} /></span></div>
+              <div className="kanban__card-footer"><span className="kanban__card-hint">Drag to order epics</span><span className="kanban__card-actions"><EpicModeActions devId="dzs2yn1" card={epic} childCount={hierarchy.getChildren(epic.id).length} modes={getEpicModes(epic)} busy={busy} onRun={onRunEpic} />{childCount > 0 && <button className="kanban__icon-button" disabled={busy} aria-expanded={!childrenCollapsed} aria-label={`${childrenCollapsed ? 'Expand' : 'Collapse'} tasks under ${epic.title}`} onClick={() => toggleEpic(epic.id)}>{childrenCollapsed ? 'Expand' : 'Collapse'}</button>}{epic.boardId === board.id && <button className="kanban__icon-button" disabled={busy} aria-label={`Archive ${epic.title}`} onClick={() => onArchive(epic)}>Archive</button>}<OrderDisplay id={epic.id} order={epics.findIndex((item) => item.id === epic.id) + 1} totalCount={epics.length} updating={busy} move={reorderEpic} /></span></div>
             </AttachmentDropCard></DevScope> : <span>Standalone tasks</span>}>
           {columns.map((column) => {
             const cellKey = `${rowKey}:${column.id}`

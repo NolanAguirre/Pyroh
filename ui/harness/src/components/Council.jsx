@@ -57,7 +57,6 @@ const Council = ({ devId, workspace, onOpenSession }) => {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [loadRevision, setLoadRevision] = useState(0)
-  const [pollRevision, setPollRevision] = useState(0)
   const [pending, setPending] = useState(null)
   const actionLock = useRef(false)
   const mounted = useRef(true)
@@ -104,7 +103,7 @@ const Council = ({ devId, workspace, onOpenSession }) => {
   const updateHistory = useCallback(current => {
     setRuns(previous => [{ ...current, prompt: current.prompt.slice(0, 200) }, ...previous.filter(item => item.id !== current.id)])
   }, [])
-  const { run, error: pollError } = useRunDetails(api.getCouncilRun, selectedId, { revision: pollRevision, onLoad: updateHistory })
+  const { run, error: pollError, refreshRun } = useRunDetails(api.getCouncilRun, selectedId, { onLoad: updateHistory })
 
   const act = async (action) => {
     if (actionLock.current) return
@@ -133,7 +132,7 @@ const Council = ({ devId, workspace, onOpenSession }) => {
     setRuns(previous => [created, ...previous.filter(item => item.id !== created.id)])
     setSelectedId(created.id)
     setHistoryRevision(value => value + 1)
-    setPollRevision(value => value + 1)
+    refreshRun()
   })
   const save = () => act(async () => {
     const result = await api.saveCouncilConfig(workspace.id, configuration)
@@ -143,13 +142,13 @@ const Council = ({ devId, workspace, onOpenSession }) => {
   })
   const refresh = () => {
     setHistoryRevision(value => value + 1)
-    setPollRevision(value => value + 1)
+    refreshRun()
   }
   const stop = () => act(async () => {
     await api.stopCouncilRun(selectedId)
     if (mounted.current) {
       setNotice('Stop requested. Waiting for the council to finish stopping.')
-      setPollRevision(value => value + 1)
+      refreshRun()
     }
   })
   const updateMember = (id, member) => setDraft(previous => ({ ...previous,
@@ -245,7 +244,7 @@ const Council = ({ devId, workspace, onOpenSession }) => {
         <CouncilHistory workspaceId={workspace.id} devId="16bynng" />
         {historyError && <p className="hint hint--error" role="alert">Could not load saved runs. {historyError}</p>}
         <div className="council__row row">
-          <Button onClick={refresh} devId="cvxv88g">Refresh saved runs</Button>
+          <Button disabled={busy} onClick={refresh} devId="cvxv88g">Refresh saved runs</Button>
         </div>
         <DevScope id="6ywn9g9" state={{ selected: selectedId || undefined }}>
           <label className="field">
@@ -258,7 +257,10 @@ const Council = ({ devId, workspace, onOpenSession }) => {
         </DevScope>
         {pollError && <DevScope id="c6gjgpv"><p className="hint hint--error" role="alert">Status unavailable: {pollError}. Retrying.</p></DevScope>}
         {run && run.workspaceId !== workspace.id && <DevScope id="f5143wm"><p className="hint hint--error" role="alert">This council belongs to another workspace.</p></DevScope>}
-        {run && run.workspaceId === workspace.id && <CouncilResult workspaceId={workspace.id} run={run} onOpenSession={onOpenSession} busy={busy} onStop={stop} />}
+        {run && run.workspaceId === workspace.id && (
+          <CouncilResult workspaceId={workspace.id} run={run} onOpenSession={onOpenSession} busy={busy} onStop={stop}
+            onRefresh={refreshRun} onBusyChange={setBusy} />
+        )}
       </div>
     </DevScope>
   )

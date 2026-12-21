@@ -24,13 +24,18 @@ const deferUnused = (round, included, reason) => {
   }
 }
 
-module.exports = async ({ run, turn, reviewer, prepareHistory, save, check }) => {
+module.exports = async ({ run, turn, reviewer, prepareHistory, save, check, resume = false }) => {
   const { members, vision, configuration } = run
   const memberIds = members.map(member => member.id)
+  const interrupted = resume ? run.phase : null
+  let skipping = resume
   const phase = name => {
     check()
+    if (skipping && name !== interrupted) return false
+    skipping = false
     run.phase = name
     save()
+    return true
   }
   const batch = async (items, action) => {
     const results = await Promise.allSettled(items.map(action))
@@ -45,6 +50,16 @@ Return only the specified JSON object without markdown fences or commentary. Put
 
 ${JSON.stringify(data)}`
     const name = run.phase
+    // A batch settles every seat before it can fail. Keep successful peers'
+    // answers only for this exact phase, revalidating against the same data.
+    const prior = member.turns?.at(-1)
+    if (name === interrupted && prior?.phase === name && prior.status === 'completed') {
+      try { return parse(prior.result) }
+      catch (error) {
+        member.error = errorText(error)
+        throw error
+      }
+    }
     let correction = ''
     for (const retry of [false, true]) {
       check()
@@ -54,65 +69,74 @@ ${JSON.stringify(data)}`
         return parse(raw)
       } catch (error) {
         const issue = errorText(error).slice(0, 500)
-        if (retry) throw new Error(`${member.id} returned an invalid ${name} response twice. ${issue}`)
+        if (retry) {
+          member.error = `${member.id} returned an invalid ${name} response twice. ${issue}`
+          throw new Error(member.error)
+        }
         correction = `\n\nYour previous response was invalid. Correct it once using the same data. Validation error: ${issue}`
       }
     }
   }
 
-  run.reviews = []
-  run.questions = []
-  run.escalations = []
-  phase('answer')
-  const answers = await batch(members, async member => {
-    const answer = await ask(member, `Answer the request independently. Give exactly one proposal as {"text":"complete answer","rationale":"why this is the right approach"}. Your private brief is for your use alone.${vision ? ' Provide the full requested Vision handoff in text. If there is no useful implementable step, begin text with USER INPUT NEEDED on its own line, then explain progress and concrete questions. This is a concern for peer clarification only.' : ''}`,
-      { request: run.prompt, memberId: member.id, privateBrief: member.brief }, raw => validate.answer(raw, vision))
-    member.answer = answer.text
-    save()
-    return { ...answer, memberId: member.id }
-  })
-  const concerns = answers.filter(item => item.concern).map(({ memberId, text }) => ({ memberId, text }))
-  run.proposals = answers.filter(item => !item.concern).map(({ memberId, text, rationale }) => ({
-    id: crypto.randomUUID(), text, sha256: digest(text), proposerId: memberId, origin: 'member', rationale,
-  }))
-  phase('match')
-  await prepareHistory()
-  check()
+  if (phase('answer')) {
+    run.reviews = []
+    run.questions = []
+    run.escalations = []
+    const answers = await batch(members, async member => {
+      const answer = await ask(member, `Answer the request independently. Give exactly one proposal as {"text":"complete answer","rationale":"why this is the right approach"}. Your private brief is for your use alone.${vision ? ' Provide the full requested Vision handoff in text. If there is no useful implementable step, begin text with USER INPUT NEEDED on its own line, then explain progress and concrete questions. This is a concern for peer clarification only.' : ''}`,
+        { request: run.prompt, memberId: member.id, privateBrief: member.brief }, raw => validate.answer(raw, vision))
+      member.answer = answer.text
+      save()
+      return { ...answer, memberId: member.id }
+    })
+    run.concerns = answers.filter(item => item.concern).map(({ memberId, text }) => ({ memberId, text }))
+    run.proposals = answers.filter(item => !item.concern).map(({ memberId, text, rationale }) => ({
+      id: crypto.randomUUID(), text, sha256: digest(text), proposerId: memberId, origin: 'member', rationale,
+    }))
+    phase('match')
+    await prepareHistory()
+    check()
+  }
 
   const { proposals } = run
+  const concerns = run.concerns || members.filter(member => vision && /^\s*USER INPUT NEEDED\s*$/im.test(member.answer))
+    .map(member => ({ memberId: member.id, text: member.answer }))
   const ids = proposals.map(item => item.id)
   const discussion = { request: run.prompt, memberIds, proposals, concerns }
-  phase('review')
-  const reviewers = members.map(member => reviewer(member))
-  run.reviews = await batch(reviewers, async session => {
-    const { memberId } = session
-    const peers = proposals.filter(item => item.proposerId !== memberId)
-    const assessments = await ask(session, `Independently evaluate every supplied proposal once, including any from Harness, in one batch. Explain evidence, merits, risks, dependencies, conflicts and specific points to clarify. Do not vote or contact anyone. Return {"assessments":[{"proposalId":"id","reason":"assessment"}]}. Use an empty array if none.`,
-      { request: run.prompt, proposals: peers }, raw => validate.review(JSON.parse(raw), peers.map(item => item.id)))
-    return { memberId, assessments }
-  })
+  if (phase('review')) {
+    const reviewers = members.map(member => reviewer(member))
+    run.reviews = await batch(reviewers, async session => {
+      const { memberId } = session
+      const peers = proposals.filter(item => item.proposerId !== memberId)
+      const assessments = await ask(session, `Independently evaluate every supplied proposal once, including any from Harness, in one batch. Explain evidence, merits, risks, dependencies, conflicts and specific points to clarify. Do not vote or contact anyone. Return {"assessments":[{"proposalId":"id","reason":"assessment"}]}. Use an empty array if none.`,
+        { request: run.prompt, proposals: peers }, raw => validate.review(JSON.parse(raw), peers.map(item => item.id)))
+      return { memberId, assessments }
+    })
+  }
 
-  phase('clarify')
-  const targets = concerns.length ? [...ids, null] : ids
-  const questions = await batch(members, async (member, index) => {
-    const peers = memberIds.filter(id => id !== member.id)
-    const directed = await ask(member, `Consider your reviewer's assessments and all concerns. Resolve uncertainty with peers before considering user input. Address each necessary question to one specific peer from the supplied peers, never Harness, yourself or the user. Ask peers about concerns even when there is no proposal. Return {"questions":[{"to":"peer id","proposalId":"id","text":"specific question"}]}.${concerns.length ? ' Use proposalId null for a concern without a proposal.' : ''} Use [] when nothing needs clarification.`,
-      { ...discussion, peers, assessments: run.reviews[index].assessments },
-      raw => validate.clarify(JSON.parse(raw), peers, targets))
-    return directed.map(question => ({ id: crypto.randomUUID(), from: member.id, ...question, answer: null }))
-  })
-  run.questions = questions.flat()
+  if (phase('clarify')) {
+    const targets = concerns.length ? [...ids, null] : ids
+    const questions = await batch(members, async (member, index) => {
+      const peers = memberIds.filter(id => id !== member.id)
+      const directed = await ask(member, `Consider your reviewer's assessments and all concerns. Resolve uncertainty with peers before considering user input. Address each necessary question to one specific peer from the supplied peers, never Harness, yourself or the user. Ask peers about concerns even when there is no proposal. Return {"questions":[{"to":"peer id","proposalId":"id","text":"specific question"}]}.${concerns.length ? ' Use proposalId null for a concern without a proposal.' : ''} Use [] when nothing needs clarification.`,
+        { ...discussion, peers, assessments: run.reviews[index].assessments },
+        raw => validate.clarify(JSON.parse(raw), peers, targets))
+      return directed.map(question => ({ id: crypto.randomUUID(), from: member.id, ...question, answer: null }))
+    })
+    run.questions = questions.flat()
+  }
 
-  phase('investigate')
-  await batch(members, async member => {
-    const inbox = run.questions.filter(question => question.to === member.id)
-    if (!inbox.length) return
-    const replies = await ask(member, `Investigate all questions addressed to you in one batch using available evidence. Answer each exactly once. Explain what remains unknown and why. All members will receive these answers. Return {"answers":[{"id":"question id","answer":"findings"}]}.`,
-      { ...discussion, questions: inbox }, raw => validate.investigate(JSON.parse(raw), inbox.map(item => item.id)))
-    const byId = new Map(replies.map(item => [item.id, item.answer]))
-    for (const item of inbox) item.answer = byId.get(item.id)
-    save()
-  })
+  if (phase('investigate')) {
+    await batch(members, async member => {
+      const inbox = run.questions.filter(question => question.to === member.id)
+      if (!inbox.length) return
+      const replies = await ask(member, `Investigate all questions addressed to you in one batch using available evidence. Answer each exactly once. Explain what remains unknown and why. All members will receive these answers. Return {"answers":[{"id":"question id","answer":"findings"}]}.`,
+        { ...discussion, questions: inbox }, raw => validate.investigate(JSON.parse(raw), inbox.map(item => item.id)))
+      const byId = new Map(replies.map(item => [item.id, item.answer]))
+      for (const item of inbox) item.answer = byId.get(item.id)
+      save()
+    })
+  }
 
   const vote = async (member, previous) => ask(member, `Consider all peer findings and reconsider previous votes in light of feedback. Vote exactly once on every proposal including your own and Harness proposals. Only original members vote. Use approve for work you endorse, defer for potentially useful work blocked or better left for later, and deny to reject. Explain each decision. List other proposal IDs only. dependsOn gives necessary prerequisites, conflictsWith gives alternatives that cannot be combined, and compatibleWith identifies related work that belongs together in one coherent answer. Omit unrelated IDs. Supply all three arrays even when empty. Defer work needing user input while independently evaluating everything else. Restate any user questions that still block work, including after a rejected final response. ${userInput}
 Return {"votes":[{"proposalId":"id","decision":"approve","reason":"why","dependsOn":[],"conflictsWith":[],"compatibleWith":[]}],"humanRequired":false,"questions":[],"reason":""}. If there are no proposals use votes [] and address unresolved concerns.`,
@@ -141,20 +165,26 @@ Return {"votes":[{"proposalId":"id","decision":"approve","reason":"why","depends
     if (response.humanRequired) run.escalations.push({ memberId, questions: response.questions, reason: response.reason })
   }
 
+  const interruptedRound = resume ? run.rounds.at(-1) : null
   for (const number of Array.from({ length: configuration.maxRounds }, (_, index) => index + 1)) {
+    if (interruptedRound && number < interruptedRound.number) continue
     check()
-    const previous = feedback(run.rounds.at(-1))
-    const round = { number, startedAt: Date.now(), endedAt: null, votes: [], resolutions: [], proposal: null, ballots: [] }
-    run.rounds.push(round)
+    const previous = feedback(run.rounds[number - 2])
+    const round = run.rounds[number - 1] || { number, startedAt: Date.now(), votes: [], resolutions: [], proposal: null, ballots: [] }
+    if (round !== interruptedRound) run.rounds.push(round)
+    round.endedAt = null
     try {
-      phase(`vote_${number}`)
-      const responses = await batch(members, member => vote(member, previous))
-      run.escalations = []
-      responses.forEach((response, index) => {
-        const memberId = members[index].id
-        escalate(memberId, response)
-        round.votes.push(...response.votes.map(item => ({ memberId, ...item })))
-      })
+      let responses
+      if (phase(`vote_${number}`)) {
+        responses = await batch(members, member => vote(member, previous))
+        run.escalations = []
+        round.votes = []
+        responses.forEach((response, index) => {
+          const memberId = members[index].id
+          escalate(memberId, response)
+          round.votes.push(...response.votes.map(item => ({ memberId, ...item })))
+        })
+      }
       const selection = resolve(proposals, round.votes)
       round.resolutions = selection.resolutions
       if (!selection.options.length) {
@@ -164,9 +194,10 @@ Return {"votes":[{"proposalId":"id","decision":"approve","reason":"why","depends
         continue
       }
 
-      phase(`proposal_${number}`)
-      const composer = members[(number - 1) % members.length]
-      round.proposal = await compose(composer, round, selection, previous)
+      if (phase(`proposal_${number}`)) {
+        const composer = members[(number - 1) % members.length]
+        round.proposal = await compose(composer, round, selection, previous)
+      }
       phase(`ballot_${number}`)
       round.ballots = await batch(members, member => ratify(member, round.proposal))
       for (const ballot of round.ballots) escalate(ballot.memberId, ballot)

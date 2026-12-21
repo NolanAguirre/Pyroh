@@ -37,7 +37,7 @@ const CouncilCycles = ({ visionId, councilId, onOpenCouncil }) => {
 const CouncilRunView = ({ councilId, workspaceId, sessions, onOpenCouncil, onNewCouncil, onOpenSession, onClose }) => {
   const { machine } = splitId(workspaceId)
   const runId = tagId(councilId, machine)
-  const { run, error } = useRunDetails(api.getCouncilRun, runId)
+  const { run, error, refreshRun } = useRunDetails(api.getCouncilRun, runId)
   const paths = run?.sidebarPaths ?? sessions.flatMap(session =>
     session.workspaceId === workspaceId ? session.sidebarPaths || [session.sidebarPath || []] : [])
   const pathVisionId = paths.find(path => path.some(entry => entry.kind === 'vision') &&
@@ -62,7 +62,7 @@ const CouncilRunView = ({ councilId, workspaceId, sessions, onOpenCouncil, onNew
           {run && !available && <p className="hint hint--error" role="alert">This council belongs to another workspace.</p>}
           {available && visionId && <CouncilCycles visionId={tagId(visionId, machine)} councilId={runId} onOpenCouncil={onOpenCouncil} />}
           {available && <CouncilHistory workspaceId={workspaceId} />}
-          {available && <CouncilResult workspaceId={workspaceId} run={run} onOpenSession={onOpenSession} />}
+          {available && <CouncilResult workspaceId={workspaceId} run={run} onOpenSession={onOpenSession} onRefresh={refreshRun} />}
         </div>
       </section>
     </DevScope>

@@ -393,6 +393,11 @@ const createApi = scope => ({
     return post(at(machine, `/api/council/runs/${encodeURIComponent(id)}/stop`))
       .then(data => ({ run: tagCouncil(data.run, machine) }))
   },
+  retryCouncilRun: (runId, body) => {
+    const { id, machine } = splitId(runId)
+    return post(at(machine, `/api/council/runs/${encodeURIComponent(id)}/retry`), body)
+      .then(data => ({ run: tagCouncil(data.run, machine) }))
+  },
   getVisionModeSettings: (workspaceId, { signal } = {}) =>
     fetch(at(splitId(workspaceId).machine, '/api/vision-mode/settings'), { signal, cache: 'no-store' }).then(json),
   saveVisionModeSettings: (workspaceId, settings) =>
@@ -415,6 +420,11 @@ const createApi = scope => ({
   stopVisionModeRun: (runId) => {
     const { id, machine } = splitId(runId)
     return post(at(machine, `/api/vision-mode/runs/${encodeURIComponent(id)}/stop`))
+      .then(data => ({ run: tagVisionMode(data.run, machine) }))
+  },
+  retryVisionModeRun: (runId, body) => {
+    const { id, machine } = splitId(runId)
+    return post(at(machine, `/api/vision-mode/runs/${encodeURIComponent(id)}/retry`), body)
       .then(data => ({ run: tagVisionMode(data.run, machine) }))
   },
   answerVisionModeRun: (runId, answer) => {

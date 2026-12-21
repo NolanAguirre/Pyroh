@@ -1,11 +1,20 @@
 import { useEffect, useState } from 'react'
 
-const useRunDetails = (getRun, id, { revision = 0, onLoad } = {}) => {
+const useRunDetails = (getRun, id, { onLoad } = {}) => {
   const [run, setRun] = useState(null)
   const [error, setError] = useState('')
+  const [revision, setRevision] = useState(0)
+
+  const refreshRun = current => {
+    if (current) {
+      setRun(current)
+      onLoad?.(current)
+    }
+    setRevision(value => value + 1)
+  }
 
   useEffect(() => {
-    setRun(null)
+    setRun(previous => previous?.id === id ? previous : null)
     setError('')
     if (!id) return
     const controller = new AbortController()
@@ -31,7 +40,7 @@ const useRunDetails = (getRun, id, { revision = 0, onLoad } = {}) => {
     }
   }, [getRun, id, revision, onLoad])
 
-  return { run: run?.id === id ? run : null, error }
+  return { run: run?.id === id ? run : null, error, refreshRun }
 }
 
 export default useRunDetails
