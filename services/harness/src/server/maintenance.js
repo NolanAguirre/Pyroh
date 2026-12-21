@@ -5,6 +5,7 @@ const { createRunLifecycleConsumer } = require('../harness/runLifecycleConsumer'
 const { createLifecycleJobs } = require('./lifecycleJobs')
 const { createAgentEvents } = require('../harness/agentEvents')
 const epicScheduler = require('../harness/epicScheduler')
+const kanbanProgress = require('../harness/kanbanProgress')
 const transport = require('../harness/spawnConfig')
 const { archiveEmptyChats, FIVE_MINUTES } = require('../store/emptyChats')
 
@@ -147,6 +148,9 @@ const runMaintenance = () => {
     if (stopping) return
     const session = require('../store/sessionStore').loadSession(sessionId, writeDir)
     const parent = parentSessionId || session?.parentSessionId
+    if (session?.kanbanTask) {
+      kanbanProgress.onIdle(session)?.catch(error => process.stderr.write(`Kanban task ${session.kanbanTask.itemId}: ${error.message}\n`))
+    }
     if (parent && session?.stopRequestedAt && session.stopRequestedAt + 10000 >= Date.now()) {
       const at = session.stopRequestedAt + 10001
       cancellations.set(sessionId, { at, parent })

@@ -10,9 +10,12 @@ const { UUID } = require('./epicPlan')
 const directory = () => path.join(config.writeDir, 'epic-executions')
 const preparationDirectory = () => path.join(directory(), 'preparations')
 const preparationFile = (sessionId, runId) => path.join(preparationDirectory(), `${sessionId}-${runId}.json`)
-const startPreparation = (sessionId, prompt, createRun) => {
+const preparationEpicId = prompt => {
   const id = /^Epic card ([0-9a-f-]+):/i.exec(prompt)?.[1]
-  const epicId = id && UUID.test(id) ? id.toLowerCase() : null
+  return id && UUID.test(id) ? id.toLowerCase() : null
+}
+const startPreparation = (sessionId, prompt, createRun) => {
+  const epicId = preparationEpicId(prompt)
   let lock
   try {
     if (epicId) {
@@ -91,4 +94,4 @@ const withLock = async callback => {
   finally { lock.release() }
 }
 
-module.exports = { forWorkspace, get, save, list, replay, withLock, startPreparation, preparations, finishPreparation, legacy: runs.legacy }
+module.exports = { forWorkspace, get, save, list, replay, withLock, preparationEpicId, startPreparation, preparations, finishPreparation, legacy: runs.legacy }

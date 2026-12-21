@@ -582,7 +582,8 @@ const createApi = scope => ({
     }
     return post(url, body, signal).then(({ submission }) => ({ submission: tagSubmission(submission, machine) }))
   },
-  run: (id, { prompt, images, mode, provider, model, codex, grok, claude, runAfterSessionId }) => sessionPost(id, '/run', {
+  run: (id, { prompt, images, mode, provider, model, codex, grok, claude, runAfterSessionId, kanbanTask }) => sessionPost(id, '/run', {
+    ...(kanbanTask ? { kanbanTask } : {}),
     prompt,
     images,
     mode,

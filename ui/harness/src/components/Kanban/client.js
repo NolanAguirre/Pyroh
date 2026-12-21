@@ -63,5 +63,5 @@ export const createClient = url => {
     return data
   }
   const refresh = () => Promise.all([...queries.values()].filter(entry => entry.active()).map(entry => entry.load(true)))
-  return { query, mutate, refresh }
+  return { query, mutate, refresh, read: (document, variables) => request(url, document, variables) }
 }

@@ -94,7 +94,7 @@ const assertManualTurn = session => {
   }
 }
 
-const spawnRun = (sessionId, action, { mode, prompt, images, promptProvenance, autoName = false, handoff, plugin, onPrepared, allowQueued = false, delegationDelivery, queuedMessage, forkStart = false, userSentAt, epicLaunchToken }) => {
+const spawnRun = (sessionId, action, { mode, prompt, images, promptProvenance, autoName = false, handoff, plugin, onPrepared, allowQueued = false, delegationDelivery, queuedMessage, forkStart = false, userSentAt, epicLaunchToken, kanbanTask }) => {
   const prepared = require('../store/promptAutomations').prepare(sessionId, require('../prompt/provenance').supplied(prompt, promptProvenance), config.writeDir)
   prompt = prepared.prompt.text
   promptProvenance = prepared.prompt
@@ -138,6 +138,8 @@ const spawnRun = (sessionId, action, { mode, prompt, images, promptProvenance, a
     sessionStore.updateSession(sessionId, {
       status: 'running',
       ...(naming ? { name: naming.name, autoNamePending: true } : {}),
+      ...(kanbanTask ? { kanbanTask: { ...kanbanTask, runId: run.id } }
+        : session.kanbanTask && !delegationDelivery ? { kanbanTask: null } : {}),
     }, config.writeDir)
     if (allowQueued && runAfter.cancelled(sessionId)) throw stopped()
     const pid = requestSpawn([action, sessionId, '--run-id', run.id], lock)
@@ -428,7 +430,7 @@ const resumeInput = (session, mode, prompt, promptProvenance) => {
 }
 
 // Every mode is looked up in the registry, which also enforces deny rules.
-const run = async (sessionId, input = {}) => {
+const run = async (sessionId, input = {}, kanbanTask) => {
   const source = sessionStore.loadSession(sessionId, config.writeDir)
   if (!source) throw Object.assign(new Error(`session not found: ${sessionId}`), { status: 404 })
   assertManualTurn(source)
@@ -474,7 +476,7 @@ const run = async (sessionId, input = {}) => {
     return runPlugin(source, entry, harness, { ...options, mode })
   }
   if (!source.mode) sessionStore.updateSession(sessionId, { mode }, config.writeDir)
-  return spawnRun(sessionId, mode === 'plan' ? 'plan' : 'run', { mode, prompt, images, promptProvenance, autoName: entry.autoName })
+  return spawnRun(sessionId, mode === 'plan' ? 'plan' : 'run', { mode, prompt, images, promptProvenance, autoName: entry.autoName, kanbanTask })
 }
 
 const plan = (sessionId, { prompt, images }) => run(sessionId, { mode: 'plan', prompt, images })

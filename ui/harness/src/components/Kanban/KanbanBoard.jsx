@@ -1,4 +1,4 @@
-import { BOARDS_QUERY, useKanbanApi } from './api'
+import { BOARDS_QUERY, BOARD_STATUS_QUERY, useKanbanApi } from './api'
 import { Children, useEffect, useMemo, useRef, useState } from 'react'
 import { kanbanId } from 'prompt-triggers'
 import { readRoute, routeUrl } from './navigation'
@@ -20,6 +20,7 @@ import { useWorkspaceApi } from '../../common/workspaceApi'
 import { Icon, ICONS } from '../Session/icons'
 import KanbanQuery from './KanbanQuery'
 import KanbanRows from './KanbanRows'
+import { statusClass, statusKey } from './statusClass'
 import KanbanAssistant from './KanbanAssistant'
 import useCardDrag from './useCardDrag'
 import AttachmentDropCard, { rejectFileDrop } from './AttachmentDropCard'
@@ -52,6 +53,12 @@ const Editor = ({ devId, compact, user, editor, boards, hierarchy, busy, error, 
   }
   const [boardId, setBoardId] = useState(editor.boardId || '')
   const [columnId, setColumnId] = useState(editor.item.columnId || '')
+  const savedColumnId = useRef(editor.item.columnId)
+  useEffect(() => {
+    const previous = savedColumnId.current
+    savedColumnId.current = editor.item.columnId
+    setColumnId(current => current === previous ? editor.item.columnId : current)
+  }, [editor.item.columnId])
   const [parentId, setParentId] = useState(editor.item.parentId || '')
   const [epic, setEpic] = useState(Boolean(editor.item.epic))
   const dictation = useAudioDictation({
@@ -135,7 +142,7 @@ const Editor = ({ devId, compact, user, editor, boards, hierarchy, busy, error, 
                   }}>
                     {boards.map((board) => <option key={board.id} value={board.id}>{board.title}</option>)}
                   </select></DevScope></label>
-                  <label>Column<DevScope id="ntbho75"><select required disabled={!columns.length} value={validColumn ? columnId : ''} onChange={(event) => setColumnId(event.target.value)}>
+                  <label>Column<DevScope id="ntbho75"><select className={statusClass(columns.find(column => column.id === columnId)?.title)} required disabled={!columns.length} value={validColumn ? columnId : ''} onChange={(event) => setColumnId(event.target.value)}>
                     {!validColumn && <option value="">{columns.length ? 'Choose a column' : 'No columns available'}</option>}
                     {columns.map((column) => <option key={column.id} value={column.id}>{column.title}</option>)}
                   </select></DevScope></label>
@@ -192,7 +199,7 @@ const ProjectMatrix = ({ devId, boards, hierarchy, busy, matchesCard, searching,
       // Insert custom stages before the next shared stage when possible.
       const next = boardColumns.slice(index + 1).find((item) => seen.has(columnKey(item)))
       const position = next ? columns.findIndex((item) => item.id === columnKey(next)) : columns.length
-      columns.splice(position, 0, { id, title: column.title })
+      columns.splice(position, 0, { id, title: <span className={statusClass(column.title)}>{column.title}</span> })
       seen.add(id)
     }
   }
@@ -262,6 +269,9 @@ const BoardLayout = ({ scoped, compact, menuRef, label, children }) => {
   return <SplitPane devId="7tb882x" defaultSize={236} minSize={200} maxSize={480} storageKey="kanban-sidebar-width" stackBelow={760} stackedSize="auto">{children}</SplitPane>
 }
 
+const cardPositions = board => board.boardColumnsByBoardId.nodes.map(column =>
+  [column.id, ...column.cardsByColumnId.nodes.map(card => card.id)].join(',')).join('|')
+
 const BoardWorkspace = ({ devId, user, onSwitchUser, allBoards, openBlockers, scopedBoardId = '', workspaceId, workspace, workspaces = [], providers = [], onCreated, onOpenSession }) => {
   const { client, archiveCard, mutate, moveCard, moveColumn, moveTask, moveEpicRow, restoreCard, saveCard } = useKanbanApi()
   const api = useWorkspaceApi()
@@ -308,6 +318,29 @@ const BoardWorkspace = ({ devId, user, onSwitchUser, allBoards, openBlockers, sc
     setNewCard(value?.item || {})
   }
   const mutationLock = useRef(false)
+  // Agent moves happen outside the browser. Only fetch full board data when cards move.
+  useEffect(() => {
+    if (!board || view === 'matrix') return
+    const saved = cardPositions(board)
+    let closed = false
+    let timer
+    const refreshMoves = async () => {
+      try {
+        if (document.hidden || mutationLock.current) return
+        const { boardById } = await client.read(BOARD_STATUS_QUERY, { id: board.id })
+        if (!closed && !mutationLock.current && boardById && cardPositions(boardById) !== saved) await client.refresh()
+      } catch {
+        // Keep the last board during a temporary connection failure.
+      } finally {
+        if (!closed) timer = setTimeout(refreshMoves, 4000)
+      }
+    }
+    timer = setTimeout(refreshMoves, epicRun || agentNotice ? 1000 : 4000)
+    return () => {
+      closed = true
+      clearTimeout(timer)
+    }
+  }, [client, board, view, epicRun, agentNotice])
   const columns = board?.boardColumnsByBoardId.nodes || []
   const task = route.taskId ? columns.flatMap((column) => column.cardsByColumnId.nodes).find((card) => card.id === route.taskId) : null
   const localItem = editorKind === 'board' ? boards.find((item) => item.id === editorId) : columns.find((item) => item.id === editorId)
@@ -405,23 +438,22 @@ const BoardWorkspace = ({ devId, user, onSwitchUser, allBoards, openBlockers, sc
     if (kind === 'card' && item.id) navigateTo({ boardId, taskId: item.id })
     else setEditor({ kind, item })
   }
-  const spawnDestination = (card, currentBoards) => {
+  const validateSpawn = (card, currentBoards) => {
     if (card.epic) throw new Error('Epic execution is not supported. Spawn an agent for a non-epic task.')
     const sourceBoard = currentBoards.find((item) => item.boardColumnsByBoardId.nodes.some((column) => column.id === card.columnId))
     if (!sourceBoard) throw new Error('The card’s board could not be found.')
     const sourceColumns = sourceBoard.boardColumnsByBoardId.nodes
     const source = sourceColumns.find((column) => column.id === card.columnId)
-    if (!['to do', 'todo'].includes(columnKey(source))) return null
-    const target = sourceColumns.find((column) => columnKey(column) === 'in progress')
+    if (statusKey(source.title) !== 'todo') return
+    const target = sourceColumns.find(column => statusKey(column.title) === 'progress')
     if (!target) throw new Error('Add an In progress column to this board before spawning an agent.')
-    return { boardId: sourceBoard.id, columnId: target.id }
   }
   const getSpawnContext = (savedCard) => {
     const current = currentData.current
     const card = current.hierarchy.getCard(savedCard.id)
     if (!card) throw new Error('The card could not be found.')
     if (!card.description?.trim()) throw new Error('Add and save a description before spawning an agent.')
-    spawnDestination(card, current.boards)
+    validateSpawn(card, current.boards)
     const board = current.boards.find((item) => item.id === card.boardId)
     const parent = current.hierarchy.getCard(card.parentId)
     return { card, board, parent }
@@ -433,20 +465,11 @@ const BoardWorkspace = ({ devId, user, onSwitchUser, allBoards, openBlockers, sc
     try {
       if (!workspace) throw new Error('Select a workspace to spawn an agent.')
       if (!card.description?.trim()) throw new Error('Add and save a description before spawning an agent.')
-      spawnDestination(card, boards)
+      validateSpawn(card, boards)
       setSpawnTarget({ card, workspace, providers })
     } catch (failure) {
       setError(failure.message)
     }
-  }
-  const markAgentStarted = async (savedCard) => {
-    const current = currentData.current
-    const card = current.hierarchy.getCard(savedCard.id)
-    if (!card) throw new Error('The card could not be found.')
-    const target = spawnDestination(card, current.boards)
-    if (!target) return
-    if (card.parentId) await moveTask(card.id, target.columnId, card.parentId, null, target.boardId)
-    else await moveCard(card.id, target.columnId, null, target.boardId)
   }
   const setAgentBusy = (value) => {
     mutationLock.current = value
@@ -595,7 +618,7 @@ const BoardWorkspace = ({ devId, user, onSwitchUser, allBoards, openBlockers, sc
             {editor ? <Editor devId="z22w4qd" compact={compact} user={user} key={`${editor.kind}-${editor.item.id || 'new'}`} editor={editor} boards={boards} hierarchy={hierarchy} busy={busy} error={error} workspace={workspace} epicModes={getEpicModes(editor.item)} epicWorkspace={epicOwner(editor.item)} epicRun={epicRun} onRunEpic={runEpic} onOpenSession={onOpenSession} onSave={save} onSaveAndSpawn={(values) => save(values, { spawn: true })} onDelete={() => remove(editor)} onArchive={() => toggleArchive(editor.item, { close: !editor.item.archivedAt })} onOpenCard={(boardId, item) => openEditor('card', item, boardId)} onCommentChange={change} /> : <span />}
           </PopupDisplay>
           <PopupDisplay devId="kbspawn" isOpen={Boolean(spawnTarget)} close={() => { if (!mutationLock.current) setSpawnTarget(null) }} lockScroll={!scopedBoardId} panelClassName="new-session-panel">
-            {spawnTarget ? <CardAgentForm key={`${spawnTarget.workspace.id}:${spawnTarget.card.id}`} {...spawnTarget} getSpawnContext={getSpawnContext} onStarted={markAgentStarted} onBusyChange={setAgentBusy} onCreated={(session) => {
+            {spawnTarget ? <CardAgentForm key={`${spawnTarget.workspace.id}:${spawnTarget.card.id}`} {...spawnTarget} getSpawnContext={getSpawnContext} onBusyChange={setAgentBusy} onCreated={(session) => {
               onCreated?.(session, { stay: true })
               setAgentNotice(`Agent started for ${spawnTarget.card.title}.`)
               setSpawnTarget(null)

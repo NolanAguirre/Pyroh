@@ -333,11 +333,16 @@ const tick = async (execution, all) => {
       // even on a crash. Never refund an uncertain launch.
       delete job.attempts.at(-1).unlaunched
       save(execution)
-      try { worker.launch(execution, ticket, job, () => save(execution)) }
+      let launched = false
+      try {
+        worker.launch(execution, ticket, job, () => save(execution))
+        launched = true
+      }
       catch (error) {
         job.reason = error.message
         save(execution)
       }
+      if (launched) await board().markLaunched(execution, ticket)
     }
     // A fast worker can finish during launch, after the ready list was built.
     const before = Object.values(execution.jobs).filter(active)

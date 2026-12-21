@@ -17,6 +17,13 @@ export const BOARDS_QUERY = `query Boards {
   allBoards(orderBy: [CREATED_AT_ASC, ID_ASC]) { nodes { ${BOARD_FIELDS} } }
   openBlockers: allCardComments(${OPEN_BLOCKERS}) { nodes { cardId } }
 }`
+export const BOARD_STATUS_QUERY = `query BoardStatus($id: UUID!) {
+  boardById(id: $id) {
+    boardColumnsByBoardId(orderBy: [POSITION_ASC, ID_ASC]) {
+      nodes { id cardsByColumnId(orderBy: [POSITION_ASC, ID_ASC]) { nodes { id } } }
+    }
+  }
+}`
 export const BLOCKERS_QUERY = `query CardBlockers($cardId: UUID!) {
   cardById(id: $cardId) {
     id ${BLOCKER_COMMENTS}

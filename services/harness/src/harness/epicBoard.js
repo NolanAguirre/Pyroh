@@ -27,6 +27,14 @@ const allPages = async (read, args) => {
   return items
 }
 const commentsFor = itemId => allPages(kanban.listItemComments, { itemId })
+const statusColumns = async boardId => {
+  const columns = await allPages(kanban.listColumns, { boardId })
+  const progress = columns.find(column => /^in progress$/i.test(column.title.trim())) ||
+    columns.find(column => continuation.inProgress(column.title))
+  const done = columns.find(column => /^done$/i.test(column.title.trim())) ||
+    columns.find(column => continuation.done(column.title))
+  return { columns, progress, done }
+}
 const childrenFor = async (boardId, epicId) => {
   const active = await allPages(kanban.listItems, { boardId, parentId: epicId, archived: 'active' })
   const archived = await allPages(kanban.listItems, { boardId, parentId: epicId, archived: 'archived' })
@@ -280,12 +288,15 @@ const moveOnce = async (execution, itemId, column, key, columns) => {
   executions.save(execution)
 }
 
+const markLaunched = async (execution, ticket) => {
+  const attempt = execution.jobs[ticket.id].attempts.at(-1)
+  const { columns, progress } = await statusColumns(execution.ready.boardId)
+  await moveOnce(execution, ticket.id, progress, `progress:${attempt.number}`, columns)
+}
+
 const project = async execution => {
   if (execution.state === 'staged' || execution.boardSettled) return
-  const columns = await allPages(kanban.listColumns, { boardId: execution.ready.boardId })
-  const progress = columns.find(column => continuation.inProgress(column.title))
-  const review = columns.find(column => /review/i.test(column.title))
-  const done = review || columns.find(column => continuation.done(column.title))
+  const { columns, progress, done } = await statusColumns(execution.ready.boardId)
   const statusUrl = `/api/epic-executions/${execution.id}`
   await commentOnce(execution, execution.ready.epicId, 'plan', 'EPIC PLAN', {
     preparationSessionId: execution.sourceSessionId, preparationRunId: execution.sourceRunId,
@@ -306,7 +317,7 @@ const project = async execution => {
       if (attempt.runId) await commentOnce(execution, ticket.id, `run:${attempt.number}`, 'EPIC WORKER', {
         ticketId: ticket.id, attempt: attempt.number, sessionId: attempt.sessionId, runId: attempt.runId, transcriptLink: link, statusUrl,
       })
-      if (execution.state === 'running') await moveOnce(execution, ticket.id, progress, `progress:${attempt.number}`, columns)
+      if (attempt.runId && execution.state === 'running') await moveOnce(execution, ticket.id, progress, `progress:${attempt.number}`, columns)
     }
     if (attempt?.settledAt && attempt.executionId === execution.id) {
       await commentOnce(execution, ticket.id, `result:${attempt.number}`, job.state === 'completed' ? 'EPIC DONE' : 'EPIC BLOCKED', {
@@ -335,4 +346,4 @@ const project = async execution => {
   }
 }
 
-module.exports = { readPreparation, assertCurrent, assertLaunch, project, commentsFor, columnFor, checkWorkers, latestPreparation }
+module.exports = { readPreparation, assertCurrent, assertLaunch, project, markLaunched, statusColumns, commentsFor, columnFor, checkWorkers, latestPreparation }

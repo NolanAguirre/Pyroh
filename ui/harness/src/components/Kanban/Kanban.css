@@ -230,6 +230,25 @@
 .kanban__task-title:disabled { opacity: 0.45; cursor: default; }
 .kanban__epic-status { display: grid; gap: .375rem; padding: 0 .875rem .75rem; font-size: .8125rem; color: #c5ccd6; }
 .kanban__epic-status select { width: 100%; padding: .375rem; border: .0625rem solid #5a6374; border-radius: .25rem; background: #252830; color: inherit; font: inherit; }
+.kanban__status--todo { --kanban-status: #ff9696; }
+.kanban__status--progress { --kanban-status: #f7d568; }
+.kanban__status--done { --kanban-status: #81dfa4; }
+.kanban__epic-table thead .kanban__status { border-top: .1875rem solid var(--kanban-status); }
+.kanban__status .kanban__column-heading h2,
+.kanban__status .kanban__column-collapsed,
+.kanban__status .kanban__cell-count,
+.kanban__project-matrix .kanban__status { color: var(--kanban-status); }
+.kanban__epic-cell.kanban__status :is(.kanban__task-title, .kanban__task-card) {
+  border-inline-start: .1875rem solid var(--kanban-status);
+}
+.kanban__epic-status select.kanban__status,
+.kanban__editor select.kanban__status {
+  color: var(--kanban-status);
+  border-color: var(--kanban-status);
+  background-color: color-mix(in srgb, var(--kanban-status) 10%, #20242c);
+  font-weight: 600;
+}
+select.kanban__status option { background: #252830; color: #f2f4f7; }
 .kanban__cell-count { display: block; text-align: center; font-size: .8125rem; color: #c5ccd6; padding-top: .5rem; }
 
 .kanban__file-card { position: relative; }

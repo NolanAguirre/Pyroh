@@ -27,7 +27,7 @@ const inputCommand = async (sessionId, { prompt, images, promptProvenance } = {}
   }
 }
 
-const startRun = async (sessionId, requested, { prompt, images, provider, model, codex, grok, claude, targetMode, runAfterSessionId, forkRetryKey, promptProvenance }) => {
+const startRun = async (sessionId, requested, { prompt, images, provider, model, codex, grok, claude, targetMode, runAfterSessionId, forkRetryKey, promptProvenance, kanbanTask }) => {
   const session = sessionStore.loadSession(sessionId, config.writeDir)
   if (!session) throw fail('session not found', 404)
   const mode = requested || Harness.replyMode(session)
@@ -35,11 +35,19 @@ const startRun = async (sessionId, requested, { prompt, images, provider, model,
   const inPlace = Harness.repliesInPlace(session, entry)
   if (prompt != null && typeof prompt !== 'string') throw fail('prompt must be a string')
   if (!prompt && !images.length && (inPlace || !entry.promptOptional)) throw fail('prompt is required')
+  if (kanbanTask !== undefined) {
+    const { UUID } = require('../harness/epicPlan')
+    if (mode !== 'agent' || runAfterSessionId || session.parentRunId || session.epicJob ||
+        ![kanbanTask?.boardId, kanbanTask?.itemId].every(id => typeof id === 'string' && UUID.test(id))) {
+      throw fail('Invalid Kanban task launch')
+    }
+    kanbanTask = { boardId: kanbanTask.boardId, itemId: kanbanTask.itemId }
+  }
   try {
     const corrected = promptProvenance?.speechToText ? prompt : await correctText(prompt)
     const run = await Harness.run(sessionId, {
       prompt: corrected, images, promptProvenance: typeof prompt === 'string' ? { ...userPrompt(corrected, prompt), speechToText: promptProvenance?.speechToText === true, triggerText: promptProvenance?.triggerText ?? prompt, promptAutomationId: promptProvenance?.promptAutomationId, promptAutomationsParsed: true } : undefined, mode, provider, model, codex, grok, claude, targetMode, runAfterSessionId, forkRetryKey,
-    })
+    }, kanbanTask)
     if (run && run.queued) return { status: 202, body: { session: run.session } }
     if (entry.pipeline) return { status: 202, body: run }
     return { status: 202, body: { run, ...(run.sessionId && run.sessionId !== sessionId

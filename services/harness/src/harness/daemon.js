@@ -247,6 +247,9 @@ const runDaemon = async ({ sessionId, runId, action, mode }) => {
   let result
   try {
     if (session.parentRunId && !terminating) require('./delegation').assertChildRun(session, driverMode)
+    if (!terminating && (sourceRun?.mode === 'epic' || session.kanbanTask?.runId === runId)) {
+      await require('./kanbanProgress').start(session, sourceRun, prompt)
+    }
     // Register the worker and its running status before snapshot work can block.
     if (!terminating && !require('./internalReadOnly').isReadOnly(session) && !['kanban-assistant', 'speech-rewrite'].includes(session.internalRole) && entry?.snapshot && (!session.parentRunId || session.childKind === 'workflow' || session.delegationDetached)) {
       const cwd = require('../store/workspaceStore').resolveSessionCwd(session, writeDir)
