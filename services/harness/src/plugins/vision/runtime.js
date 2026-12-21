@@ -6,6 +6,7 @@ const HARNESS_VISION_IMPLEMENT_TIMEOUT_MS = process.env.HARNESS_VISION_IMPLEMENT
 
 const SUMMARY_TIMEOUT_MS = 900000
 const STATUS_TIMEOUT_MS = 1800000
+const STATUS_LOCK_TIMEOUT_MS = 10000
 const IMPLEMENT_TIMEOUT_MS = Number(HARNESS_VISION_IMPLEMENT_TIMEOUT_MS) > 0 ? Number(HARNESS_VISION_IMPLEMENT_TIMEOUT_MS) : 21600000
 const MAX_BRIEF = 20000
 const MAX_RESULT = 50000
@@ -36,7 +37,8 @@ const createVisionRuntime = (host, definition) => {
   const config = require('../../config')
   const Harness = require('../../harness/Harness')
   const sessions = require('../../store/sessionStore')
-  const { identity, ownerAlive } = require('../../store/sessionLock')
+  const sessionLock = require('../../store/sessionLock')
+  const { identity, ownerAlive } = sessionLock
   const registry = require('../../registry')
   const { invokeInWorkspace } = require('../../harness/pluginRuntime')
   const canonical = require('../../registry/requestKey')
@@ -448,6 +450,42 @@ const createVisionRuntime = (host, definition) => {
     }
   }
 
+  const startRefresh = (run, cycle, definition, deadline) => {
+    const { sessionId, runId } = cycle.implementation
+    const { signal, stopFile, check } = waitOptions(run)
+    const lockDeadline = Math.min(deadline, Date.now() + STATUS_LOCK_TIMEOUT_MS)
+    return waitForChange({ signal, files: [stopFile] }, retry => {
+      check()
+      if (Date.now() >= lockDeadline) throw turnError('status refresh: timed out waiting for the session lock')
+
+      // spawnRun reuses our lease. Keep it from the ownership check through
+      // dispatch, and retry only acquisition, never a launch attempt.
+      let lock
+      try {
+        if (!sessionLock.holds(sessionId, host.writeDir)) lock = sessionLock.acquire(sessionId, host.writeDir)
+      } catch (error) {
+        if (error.status !== 409) throw error
+      }
+      if (!lock) {
+        requireLatest(sessionId, runId)
+        retry(Math.min(lockDeadline, Date.now() + 100))
+        return
+      }
+      try {
+        assertImplementer(run, sessionId)
+        requireLatest(sessionId, runId)
+        Harness.spawnRun(sessionId, 'run', {
+          mode: 'agent', prompt: promptFrom('refresh', () => definition.refresh({ ...contextFor(run, cycle), handoff: cycle.council.handoff })),
+          onPrepared: (record) => {
+            cycle.statusRefresh.runId = record.id
+            save(run)
+          },
+        })
+        return true
+      } finally { lock.release() }
+    })
+  }
+
   // The implementer's report is recorded as a report only. The cycle counts as
   // complete once the current-status document really changed, so the next
   // cycle's summarizers read status written after this implementation.
@@ -463,19 +501,13 @@ const createVisionRuntime = (host, definition) => {
     }
     save(run)
     try {
-      assertImplementer(run, sessionId)
-      requireLatest(sessionId, refresh.runId || cycle.implementation.runId)
-      if (!refresh.runId) {
-        Harness.spawnRun(sessionId, 'run', {
-          mode: 'agent', prompt: promptFrom('refresh', () => definition.refresh({ ...contextFor(run, cycle), handoff: cycle.council.handoff })),
-          onPrepared: (record) => {
-            refresh.runId = record.id
-            save(run)
-          },
-        })
-      }
+      const deadline = refresh.startedAt + STATUS_TIMEOUT_MS
+      if (refresh.runId) {
+        assertImplementer(run, sessionId)
+        requireLatest(sessionId, refresh.runId)
+      } else await startRefresh(run, cycle, definition, deadline)
       const latest = await awaitSettled({
-        sessionId, label: 'status refresh', deadline: refresh.startedAt + STATUS_TIMEOUT_MS,
+        sessionId, label: 'status refresh', deadline,
         ...waitOptions(run), fail: turnError,
       })
       requireLatest(sessionId, refresh.runId, latest)
