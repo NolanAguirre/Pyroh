@@ -1,6 +1,5 @@
 import { createVoiceClient } from 'component-library'
 import { at, base, splitId, tagId } from './common/serviceRoutes'
-import { sessionsForWorkspace } from './common/workspaceSessions'
 
 const fail = async (res) => {
   let body = null
@@ -83,6 +82,11 @@ const tagSession = (session, machine) => (machine && session ? {
   sourceSessionId: tagId(session.sourceSessionId, machine),
   parentSessionId: tagId(session.parentSessionId, machine),
   ...(session.parentWorkspaceId ? { parentWorkspaceId: tagId(session.parentWorkspaceId, machine) } : {}),
+  ...(session.epicJob?.executionWorkspaceId ? { epicJob: {
+    ...session.epicJob,
+    executionWorkspaceId: tagId(session.epicJob.executionWorkspaceId, machine),
+    preparationSessionId: tagId(session.epicJob.preparationSessionId, machine),
+  } } : {}),
   rootSessionId: tagId(session.rootSessionId, machine),
   sidebarSummarizerOf: tagId(session.sidebarSummarizerOf, machine),
   ...(Array.isArray(session.sidebarPath) ? {
@@ -541,11 +545,10 @@ const createApi = scope => ({
     if (active !== undefined) query.set('active', String(active))
     if (workspaceId) {
       const { id, machine } = splitId(workspaceId)
-      // Parent links can cross workspaces but stay on the session's machine.
-      const path = includeAttached ? '/api/sessions' : `/api/workspaces/${encodeURIComponent(id)}/sessions`
+      if (includeAttached) query.set('includeAttached', 'true')
+      const path = `/api/workspaces/${encodeURIComponent(id)}/sessions`
       const data = await fetch(at(machine, `${path}?${query}`)).then(json)
-      const rows = includeAttached ? sessionsForWorkspace(data.sessions, id) : data.sessions
-      return { ...data, sessions: rows.map(session => tagSession(session, machine)) }
+      return { ...data, sessions: data.sessions.map(session => tagSession(session, machine)) }
     }
     const lists = await eachMachine(async (machine) => {
       const { sessions } = await fetch(at(machine, `/api/sessions?${query}`)).then(json)

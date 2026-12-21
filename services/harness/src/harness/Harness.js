@@ -610,11 +610,11 @@ const status = async (sessionId) => {
 
 // Lists read the persisted index immediately. The maintenance process repairs
 // interrupted runs and reconciles file changes independently of page loads.
-const list = async (workspaceId, { includeArchived = false, orderBy = 'createdAt', order = 'desc', limit, active, fields } = {}) => {
+const list = async (workspaceId, { includeArchived = false, includeAttached = false, orderBy = 'createdAt', order = 'desc', limit, active, fields } = {}) => {
   await sessionIndex.whenReady()
   const workspaces = new Map((await workspaceStore.listWorkspacesAsync(config.writeDir))
     .map(workspace => [workspace.id, workspace]))
-  const sessions = sessionIndex.query({ workspaceId, includeArchived, active, orderBy, order, limit, fields })
+  const sessions = sessionIndex.query({ workspaceId, includeArchived, includeAttached, active, orderBy, order, limit, fields })
   const sidebars = require('./sidebarPath').forSessions(sessions)
   return Promise.all(sessions.map(async session => {
     const workspace = workspaces.get(session.workspaceId)

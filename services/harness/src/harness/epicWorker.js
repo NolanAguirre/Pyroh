@@ -147,7 +147,11 @@ const launch = (execution, ticket, job, save) => {
   const Harness = require('./Harness')
   const workspaceId = job.workspaceId ?? execution.workspaceId
   const epicJob = { executionId: execution.id, ticketId: ticket.id, attempt: job.attempts.length }
-  if (workspaceId !== execution.workspaceId) epicJob.executionWorkspaceId = execution.workspaceId
+  if (workspaceId !== execution.workspaceId) {
+    epicJob.executionWorkspaceId = execution.workspaceId
+    epicJob.preparationSessionId = execution.sourceSessionId
+    epicJob.epicTitle = execution.snapshot.epic.title
+  }
   const created = store.createSession({ ...execution.target, workspaceId, mode: 'agent', epicJob }, config.writeDir)
   if ((attempt.sessionId && attempt.sessionId !== created.id) || created.workspaceId !== workspaceId ||
       fs.realpathSync(created.cwd) !== (job.cwd ?? execution.cwd)) throw new Error('Epic worker session identity conflict')

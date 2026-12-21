@@ -184,6 +184,9 @@ const epicReferences = (locked, execution, writeDir, { previous, sessionId, gap,
   for (const [ticketId, job] of Object.entries(execution.jobs)) {
     for (const attempt of job.attempts) {
       if (sessionId && attempt.sessionId !== sessionId) continue
+      // A remote worker belongs to its own workspace. Its attempt and
+      // transcript link live in the execution, outside this local graph.
+      if (attempt.workspaceId && attempt.workspaceId !== execution.workspaceId) continue
       const fields = { epicId, ticketId, attempt: attempt.number, role: 'worker' }
       const hasSession = matches(attempt.sessionId, SESSION)
       const hasRun = matches(attempt.runId, RUN)

@@ -131,12 +131,28 @@ const listRow = (session) => {
   return row
 }
 
-const query = ({ workspaceId, includeArchived = false, active, statuses, provider, updatedSince, orderBy = 'createdAt', order = 'desc', limit, fields } = {}) => {
+// Project a sidebar branch across workspace boundaries without moving records
+// or widening the default workspace list. UNION also handles returning branches.
+const attachedTree = `
+  WITH RECURSIVE links(id, parent) AS MATERIALIZED (
+    SELECT session_id, json_extract(data, '$.parentSessionId') FROM main.session
+    WHERE json_extract(data, '$.parentSessionId') IS NOT NULL
+      AND COALESCE(json_extract(data, '$.childKind'), '') != 'fork'
+  ), tree(id) AS (
+    SELECT session_id FROM main.session
+    WHERE workspace_id = :workspaceId OR json_extract(data, '$.epicJob.executionWorkspaceId') = :workspaceId
+    UNION
+    SELECT links.id FROM links JOIN tree ON links.parent = tree.id
+  )
+`
+
+const query = ({ workspaceId, includeArchived = false, includeAttached = false, active, statuses, provider, updatedSince, orderBy = 'createdAt', order = 'desc', limit, fields } = {}) => {
   const db = open()
   const where = []
   const params = {}
+  const attached = workspaceId && includeAttached
   if (workspaceId) {
-    where.push('workspace_id = :workspaceId')
+    where.push(attached ? 'session_id IN (SELECT id FROM tree)' : 'workspace_id = :workspaceId')
     params.workspaceId = workspaceId
   }
   if (!includeArchived) where.push('archived = 0')
@@ -160,13 +176,20 @@ const query = ({ workspaceId, includeArchived = false, active, statuses, provide
   if (active === false) where.push(`COALESCE(status, '') NOT IN (${busy})`)
   const column = orderBy === 'updatedAt' ? 'COALESCE(updated_at, created_at)' : 'created_at'
   const direction = order === 'asc' ? 'ASC' : 'DESC'
-  let sql = `SELECT data FROM main.session${where.length ? ` WHERE ${where.join(' AND ')}` : ''}`
+  const columns = attached ? `s.data, CASE WHEN json_extract(s.data, '$.parentWorkspaceId') IS NOT NULL THEN
+    (SELECT p.name FROM main.session p WHERE p.session_id = json_extract(s.data, '$.parentSessionId'))
+    END AS parent_name` : 's.data'
+  let sql = `${attached ? attachedTree : ''}SELECT ${columns} FROM main.session s${where.length ? ` WHERE ${where.join(' AND ')}` : ''}`
   sql += ` ORDER BY ${column} ${direction}, session_id ${direction}`
   if (limit !== undefined) {
     sql += ' LIMIT :limit'
     params.limit = limit
   }
-  const sessions = db.prepare(sql).all(params).map((row) => JSON.parse(row.data))
+  const sessions = db.prepare(sql).all(params).map(row => {
+    const session = JSON.parse(row.data)
+    if (row.parent_name) session.parentSessionName = row.parent_name
+    return session
+  })
   return fields === 'list' ? sessions.map(listRow) : sessions
 }
 

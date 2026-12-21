@@ -159,11 +159,13 @@ const SessionRow = memo(({
 
   const isLive = session.status === 'running' || session.status === 'awaiting_input'
   const isSubagent = Boolean(session.parentSessionId) && session.childKind !== 'fork'
-  const crossWorkspace = isSubagent && parentWorkspaceId && (outsideWorkspace || parentWorkspaceId !== session.workspaceId)
+  const originId = session.parentSessionId || session.epicJob?.preparationSessionId
+  const crossWorkspace = (isSubagent || session.epicJob?.preparationSessionId) && parentWorkspaceId &&
+    (outsideWorkspace || parentWorkspaceId !== session.workspaceId)
   const selectSession = () => onSelect(session.id, session.workspaceId)
   const selectParent = event => {
     event.stopPropagation()
-    onSelect(session.parentSessionId, parentWorkspaceId, { revealParent: true })
+    onSelect(originId, parentWorkspaceId, { revealParent: true })
   }
   const countLabel = `${subagentCount} total subagent${subagentCount === 1 ? '' : 's'}`
   const role = session.sidebarPath?.at(-1)?.role
@@ -299,10 +301,10 @@ const SessionRow = memo(({
             <button
               type="button"
               className="session-row__parent"
-              title={`Open parent ${session.parentSessionId} in ${parentWorkspaceName || parentWorkspaceId}`}
+              title={`Open ${originId} in ${parentWorkspaceName || parentWorkspaceId}`}
               onClick={selectParent}
             >
-              Parent in {parentWorkspaceName || parentWorkspaceId} · {parentName || session.parentSessionId}
+              {isSubagent ? 'Parent' : 'Epic'} in {parentWorkspaceName || parentWorkspaceId} · {parentName || originId}
             </button>
           </div>
         )}

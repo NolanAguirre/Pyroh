@@ -377,8 +377,8 @@ const describeAsync = async (child, readQuestions = loadQuestionsAsync) => {
 }
 
 const ticketScope = (root, topLevel) => {
-  const { executionId, ticketId } = root.epicJob
-  const execution = require('./epicExecutionStore').get(executionId)
+  const { executionId, ticketId, executionWorkspaceId = root.workspaceId } = root.epicJob
+  const execution = require('./epicExecutionStore').forWorkspace(executionWorkspaceId).get(executionId)
   const ticket = execution?.plan.tickets.find(item => item.id === ticketId)
   if (!ticket || (ticket.workspaceId || execution.workspaceId) !== root.workspaceId) fail('The prepared epic ticket scope is unavailable')
   const { scope, constraints, exclusions } = execution.plan

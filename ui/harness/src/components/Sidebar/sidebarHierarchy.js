@@ -1,6 +1,13 @@
 const kinds = new Set(['vision', 'council', 'epic', 'session'])
 
 const pathFor = (session, ids, workspaceId) => {
+  const job = session.epicJob
+  if (job?.executionWorkspaceId && workspaceId === job.executionWorkspaceId) {
+    return [
+      { kind: 'session', id: job.preparationSessionId },
+      { kind: 'epic', id: job.executionId, role: 'worker', title: job.epicTitle },
+    ]
+  }
   const parent = session.childKind !== 'fork' && session.parentSessionId
   const parentWorkspaceId = ids.get(parent)?.workspaceId || session.parentWorkspaceId
   if (parent && parentWorkspaceId && (parentWorkspaceId !== session.workspaceId ||
@@ -71,6 +78,7 @@ export const sidebarHierarchy = (sessions, workspaceId) => {
   const canBulkArchive = session => {
     const root = byId.get(rootId(session))
     if (workspaceId && (session.workspaceId !== workspaceId || root.workspaceId !== workspaceId)) return false
+    if (root.epicJob?.executionWorkspaceId) return false
     return !root.parentWorkspaceId || root.parentWorkspaceId === root.workspaceId || root.childKind === 'fork'
   }
 

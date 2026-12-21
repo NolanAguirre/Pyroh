@@ -350,8 +350,8 @@ const SessionsSidebar = ({
   }
 
   const renderSession = ({ session, children, subagentCount, hasChildren }, parentId, branch) => {
-    const parent = sessionsById.get(session.parentSessionId)
-    const parentWorkspaceId = parent?.workspaceId || session.parentWorkspaceId
+    const parent = sessionsById.get(session.parentSessionId || session.epicJob?.preparationSessionId)
+    const parentWorkspaceId = parent?.workspaceId || session.parentWorkspaceId || session.epicJob?.executionWorkspaceId
     const waste = session.mode === 'token-waste' && session.sourceSessionId
     const childClasses = ['sidebar__child-session']
     if (session.sidebarSummarizerOf === parentId) childClasses.push('sidebar__child-session--summarizer')
@@ -369,7 +369,7 @@ const SessionsSidebar = ({
           session={session}
           outsideWorkspace={session.workspaceId !== workspace?.id}
           workspaceName={workspaceNames.get(session.workspaceId)}
-          parentName={parent?.name || session.parentSessionName}
+          parentName={parent?.name || session.parentSessionName || session.epicJob?.epicTitle}
           parentWorkspaceId={parentWorkspaceId}
           parentWorkspaceName={workspaceNames.get(parentWorkspaceId)}
           active={session.id === activeId}

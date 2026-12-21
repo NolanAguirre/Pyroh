@@ -87,7 +87,10 @@ router.put('/remotes', require('../routes/saveRemotes'))
 router.post('/sessions/:id/prompt-evaluation', require('../routes/evaluatePrompt'))
 
 const sendSessionList = async (req, res, workspaceId) => {
-  const { orderBy = 'createdAt', order = 'desc', limit, active } = req.query
+  const { orderBy = 'createdAt', order = 'desc', limit, active, includeAttached } = req.query
+  if (includeAttached !== undefined && !['true', 'false'].includes(includeAttached)) {
+    return res.status(400).json({ error: 'includeAttached must be true or false' })
+  }
   if (active !== undefined && !['true', 'false'].includes(active)) {
     return res.status(400).json({ error: 'active must be true or false' })
   }
@@ -104,6 +107,7 @@ const sendSessionList = async (req, res, workspaceId) => {
   }
   res.json({ sessions: await Harness.list(workspaceId, {
     includeArchived: req.query.includeArchived === 'true',
+    includeAttached: includeAttached === 'true',
     active: active === undefined ? undefined : active === 'true',
     orderBy,
     order,

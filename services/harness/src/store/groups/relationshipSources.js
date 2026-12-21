@@ -70,6 +70,7 @@ const createSources = (workspaceId, writeDir) => {
     }
     const record = run || owner
     const parentId = record.parentSessionId || started?.parentSessionId
+    if (parentId === owner.parentSessionId && owner.parentWorkspaceId && owner.parentWorkspaceId !== workspaceId) return
     const parentRun = record.parentRunId || (started?.parentSessionId === parentId && started?.parentRunId) ||
       (owner.parentSessionId === parentId && owner.parentRunId) || undefined
     if (!parentId) {
