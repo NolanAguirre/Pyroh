@@ -1,5 +1,5 @@
 import { Button, CheckboxDisplay, DevScope } from 'component-library'
-import { providerLabel } from '../common/providers'
+import ProviderOptions from '../common/ProviderOptions'
 import { modelLabel } from '../common/modelLabel'
 
 const isUnavailable = (item) => !item || item.implemented === false || Boolean(item.error)
@@ -27,9 +27,7 @@ const VisionModeSettings = ({ devId, settings, limits, providers, frozen, valid,
               <select className="vision-mode__input" value={implementer.provider} onChange={event => changeProvider(event.target.value)}>
                 {!implementer.provider ? <option value="" disabled>Choose a provider</option> : null}
                 {implementer.provider && !provider ? <option value={implementer.provider} disabled>{implementer.provider} (unavailable)</option> : null}
-                {providers.map(item => {
-                  return <option key={item.id} value={item.id} disabled={isUnavailable(item)}>{item.displayName || item.label || item.name || providerLabel(item.id)}{isUnavailable(item) ? ' (unavailable)' : ''}</option>
-                })}
+                <ProviderOptions providers={providers} selected={implementer.provider} isUnavailable={isUnavailable} />
               </select>
             </label>
           </DevScope>

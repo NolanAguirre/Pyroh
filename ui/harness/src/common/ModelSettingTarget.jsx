@@ -2,6 +2,7 @@ import CodexSettings from '../components/CodexSettings'
 import GrokSettings from '../components/GrokSettings'
 import ClaudeSettings from '../components/ClaudeSettings'
 import { providerLabel, providerModeError } from './providers'
+import ProviderOptions from './ProviderOptions'
 import { modelLabel } from './modelLabel'
 import { DEFAULT_CODEX_SETTINGS, DEFAULT_GROK_SETTINGS, DEFAULT_CLAUDE_SETTINGS } from '../newSessionDefaults'
 import '../styles/model-settings.css'
@@ -49,10 +50,7 @@ const ModelSettingTarget = ({ value, onChange, providers = [], allowInherit = fa
           {allowInherit ? <option value="inherit">Inherit from session</option> : null}
           {inherited && !allowInherit ? <option value="inherit" disabled>Inherit (not allowed)</option> : null}
           {!inherited && storedProviderUnavailable ? <option value={value.provider} disabled>{providerLabel(value.provider)} (unavailable)</option> : null}
-          {permittedProviders.map(item => {
-            const unavailable = item.implemented === false || Boolean(item.error)
-            return <option key={item.id} value={item.id} disabled={unavailable}>{item.displayName || item.label || item.name || providerLabel(item.id)}{unavailable ? ' (unavailable)' : ''}</option>
-          })}
+          <ProviderOptions providers={permittedProviders} selected={selection} />
         </select>
       </label>
       {!inherited && value?.provider ? (

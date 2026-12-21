@@ -1,5 +1,6 @@
 import { Button, DevScope, FormInput, FormTextarea } from 'component-library'
 import ModelPicker from '../common/ModelPicker'
+import ProviderOptions from '../common/ProviderOptions'
 import { providerLabel } from '../common/providers'
 import { defaultSessionModel } from '../newSessionDefaults'
 import CodexSettings from './CodexSettings'
@@ -50,7 +51,7 @@ const CouncilMemberSettings = ({ devId, member, providers, onChange, onRemove, r
             <span className="field__label">Provider</span>
             <select id={`council-provider-${member.id}`} className="council__input" value={member.provider} onChange={event => changeProvider(event.target.value)}>
               {!provider && <option value={member.provider}>{providerLabel(member.provider) || 'Select a provider'}</option>}
-              {providers.map(item => <option key={item.id} value={item.id} disabled={!item.implemented}>{providerLabel(item.id)}</option>)}
+              <ProviderOptions providers={providers} selected={member.provider} isUnavailable={item => !item.implemented} />
             </select>
           </label>
         </DevScope>

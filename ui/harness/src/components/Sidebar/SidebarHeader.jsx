@@ -11,6 +11,7 @@ import UiSettingsForm from '../UiSettingsForm'
 import HotkeySettings from '../HotkeySettings'
 import RemoteSettings from '../RemoteSettings'
 import ModelSettings from '../ModelSettings'
+import ProviderVisibilitySettings from '../ProviderVisibilitySettings'
 import SessionDefaultsSettings from '../SessionDefaultsSettings'
 import SidebarLayoutSettings, { resolveLayout } from './SidebarLayoutSettings'
 import { ICONS, Icon } from './icons'
@@ -283,6 +284,16 @@ const SidebarHeader = ({
       content: (
         <SettingsPanel title="Modes and nodes" hint="Saved for this workspace.">
           <DevScope id="qguhscm"><ModelSettings key={workspace?.id || 'global'} workspaceId={workspace?.id} /></DevScope>
+        </SettingsPanel>
+      ),
+    },
+    {
+      id: 'providers', label: 'Providers', description: 'Choose which providers appear first when selecting a model',
+      icon: 'M2 3h12M2 8h12M2 13h12M5 1.5v3M11 6.5v3M7 11.5v3',
+      buttonId: 'pv7j3m2', popupId: 'pv6h4t8', backDevId: 'pv5r9w2',
+      content: (
+        <SettingsPanel title="Providers" hint="Turn a provider off to move it to More in this browser. You can still select it and its models. The current selection stays visible.">
+          <ProviderVisibilitySettings />
         </SettingsPanel>
       ),
     },

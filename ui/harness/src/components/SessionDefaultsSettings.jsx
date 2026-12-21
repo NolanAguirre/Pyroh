@@ -3,7 +3,7 @@ import { Button, DropdownTypeahead, DropdownTypeaheadTrigger, DropdownTypeaheadM
 import { useWorkspaceApi, useWorkspaceId } from '../common/workspaceApi'
 import useProviders, { loadProviders } from '../useProviders'
 import ProviderPicker from '../common/ProviderPicker'
-import { providerLabel } from '../common/providers'
+import ProviderOptions from '../common/ProviderOptions'
 import { modelLabel } from '../common/modelLabel'
 import CodexSettings from './CodexSettings'
 import GrokSettings from './GrokSettings'
@@ -101,12 +101,14 @@ const SessionDefaultsSettings = () => {
                 <div className="field">
                   <span className="field__label">Edit provider settings</span>
                   <p className="hint">Editing settings does not change the default provider.</p>
-                  <DropdownTypeahead key={editingProvider} defaultValue={editingProvider}
-                    options={providers.map(item => ({ value: item.id, displayValue: item.displayName || item.label || item.name || providerLabel(item.id) }))}
-                    change={next => setEditing(previous => ({ ...previous, [context.id]: next }))}>
-                    <DropdownTypeaheadTrigger />
-                    <DropdownTypeaheadMenu />
-                  </DropdownTypeahead>
+                  <select className="text-input" aria-label="Edit provider settings" value={editingProvider}
+                    onChange={event => {
+                      const next = event.target.value
+                      setEditing(previous => ({ ...previous, [context.id]: next }))
+                    }}>
+                    {!provider && <option value={editingProvider} disabled>{editingProvider} (unavailable)</option>}
+                    <ProviderOptions providers={providers} selected={editingProvider} isUnavailable={() => false} />
+                  </select>
                 </div>
                 <div className="field">
                   <span className="field__label">Model</span>
