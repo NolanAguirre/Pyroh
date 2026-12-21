@@ -64,7 +64,7 @@ const createRun = (sessionId, { mode, prompt, images, promptProvenance, handoff,
   promptProvenance = prepared.prompt
   let session = loadSession(sessionId, writeDir)
   validateSpawnBatchDelivery(sessionId, delegationDelivery, writeDir)
-  if (isDelegatedChild(session) && !localCommand) {
+  if (isDelegatedChild(session) && !localCommand && !queuedMessage?.mcpSourceRunId) {
     const runs = listRuns(sessionId, writeDir).filter(run => !run.localCommand)
     if (runs.length && !delegationDelivery) {
       session = detachDelegation(session, runs, writeDir)

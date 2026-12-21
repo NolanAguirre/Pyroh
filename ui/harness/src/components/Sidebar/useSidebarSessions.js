@@ -5,7 +5,7 @@ const ARCHIVED_PAGE = 50
 
 const byLatest = (a, b) => (b.createdAt || 0) - (a.createdAt || 0) || String(a.id).localeCompare(String(b.id))
 
-const useSidebarSessions = ({ sessions, hierarchy, searchQuery, showArchived, workspaceId }) => {
+const useSidebarSessions = ({ sessions, hierarchy, searchQuery, showArchived, workspaceId, workspaceNames, activeId }) => {
   const [archivedLimit, setArchivedLimit] = useState(ARCHIVED_PAGE)
 
   useEffect(() => {
@@ -22,18 +22,25 @@ const useSidebarSessions = ({ sessions, hierarchy, searchQuery, showArchived, wo
         const model = (s.model || '').toLowerCase()
         const id = (s.id || '').toLowerCase()
         if (searchingSessionId) return id.includes(query)
+        if (s.parentWorkspaceId || s.workspaceId !== workspaceId) {
+          const labels = [workspaceNames.get(s.workspaceId), workspaceNames.get(s.parentWorkspaceId), s.parentSessionName]
+          if (labels.some(label => label?.toLowerCase().includes(query))) return true
+        }
         return name.includes(query) || provider.includes(query) || model.includes(query) || id.includes(query)
       })
       : sessions
     return [...matched].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)))
-  }, [sessions, searchQuery])
+  }, [sessions, searchQuery, workspaceId, workspaceNames])
 
   const { mainSessions, archivedSessions } = useMemo(() => ({
     mainSessions: filteredSessions.filter(s => s.pinned || !s.archived),
     archivedSessions: filteredSessions.filter(s => !s.pinned && s.archived),
   }), [filteredSessions])
-  const shownSessions = [...mainSessions, ...archivedSessions.slice(0, archivedLimit)]
-  const hiddenArchived = Math.max(0, archivedSessions.length - archivedLimit)
+  const selectedPath = new Set([activeId, ...hierarchy.ancestorIds(activeId)])
+  const visibleArchived = archivedSessions.filter((session, index) =>
+    index < archivedLimit || selectedPath.has(session.id))
+  const shownSessions = [...mainSessions, ...visibleArchived]
+  const hiddenArchived = archivedSessions.length - visibleArchived.length
 
   const sessionsToArchive = useMemo(() => {
     const unpinned = sessions

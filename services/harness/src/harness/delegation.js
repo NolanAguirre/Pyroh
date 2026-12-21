@@ -503,6 +503,7 @@ const spawn = (context, args) => withLock(context.sessionId, context.runId, (fil
       if (topLevel) child.transcriptLink = transcriptLink(session)
       writeJson(file, state)
       const ownership = topLevel ? {} : { parentSessionId: parent.id, parentRunId: context.runId,
+        ...(workspaceId !== parent.workspaceId ? { parentWorkspaceId: parent.workspaceId } : {}),
         ...(internalReadOnly.isReadOnly(parent) ? { internalReadOnly: true } : {}),
         rootSessionId: parent.rootSessionId || parent.id, childKind: 'delegation', delegationMode: target.mode }
       store.updateSession(session.id, { ...ownership, mode: target.mode,
@@ -867,7 +868,9 @@ const recover = ({ sessionIds } = {}) => {
 }
 
 // Cancellation must reach silent descendants even after their parent returned.
-const hasPendingChildren = (sessionId, options = {}) => statesFor(sessionId).some(({ state }) =>
+const hasPendingChildren = (sessionId, options = {}) =>
+  require('../store/queuedMessageStore').hasPendingMcp(sessionId, config.writeDir) ||
+  statesFor(sessionId).some(({ state }) =>
   Object.values(state.children || {}).some(child => child.childKind !== 'workflow' &&
     (options.includeSilent || !suppressesReturn(child)) && childPending(child, options)))
 
@@ -906,7 +909,7 @@ const childrenForAsync = async (sessionId, { readQuestions = loadQuestionsAsync 
 const assertChildRun = (session, mode, { userFollowup = false } = {}) => {
   internalReadOnly.assertMode(session, mode)
   if ((session?.epicJob && mode !== 'agent') || (userFollowup && isEpicTicket(session) && store.listRuns(session.id, config.writeDir).length)) {
-    fail('Epic ticket sessions can only continue through child delivery. Resolve or resume the durable epic execution instead.')
+    fail('Epic tickets only accept automatic child results and MCP continuations. Resolve or resume the epic execution instead.')
   }
   if (!session?.parentRunId || session.delegationDetached) return
   if (userFollowup && session.childKind !== 'workflow' && store.listRuns(session.id, config.writeDir).length) return

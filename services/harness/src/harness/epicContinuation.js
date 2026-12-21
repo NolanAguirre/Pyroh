@@ -20,20 +20,23 @@ const priorWork = (history, id, workspaceId) => {
     outcomes.find(item => item.jobs[id].handoff) || outcomes[0]
   const longest = records.reduce((best, item) => !best || item.jobs[id].attempts.length > best.jobs[id].attempts.length ? item : best, null)
   const attempts = (longest?.jobs[id].attempts || []).map(attempt => {
-    if (!workspaceId) return attempt
-    // A shared board can carry a retry budget across workspaces. Do not
-    // reinterpret another workspace's identifiers as local memberships.
     const owner = records.find(item => item.id === attempt.executionId)
     if (!owner) return attempt
-    const { outsideWorkspace, ...original } = attempt
-    return owner.workspaceId === workspaceId ? original : { ...original, outsideWorkspace: true }
+    const target = attempt.workspaceId ?? owner.jobs[id].workspaceId ?? owner.workspaceId
+    const original = { ...attempt, workspaceId: target }
+    if (!workspaceId) return original
+    // Shared boards can carry attempts across both execution and worker workspaces.
+    if (owner.workspaceId !== workspaceId || target !== workspaceId) original.outsideWorkspace = true
+    else delete original.outsideWorkspace
+    return original
   })
   const attempt = attempts.at(-1)
   const origin = records.find(item => item.id === attempt?.executionId) || longest
   const priorTicket = origin?.plan.tickets.find(ticket => ticket.id === id)
   const outcome = completed?.jobs[id]
   const handoff = outcome?.handoff || outcome?.attempts.at(-1)?.handoff
-  return { completed: Boolean(completed), handoff, attempts, priorTicket, previous: records[0]?.jobs[id],
+  const handoffWorkspaceId = outcome?.handoffWorkspaceId ?? outcome?.workspaceId ?? completed?.workspaceId
+  return { completed: Boolean(completed), handoff, handoffWorkspaceId, attempts, priorTicket, previous: records[0]?.jobs[id],
     blocker: origin?.jobs[id], executionId: completed?.id || origin?.id }
 }
 
@@ -50,7 +53,9 @@ const contextFor = (workspaceId, epicId) => {
     const work = priorWork(history, id)
     if (!work.previous) continue
     const attempt = work.attempts.at(-1)
-    const row = { id, state: work.completed ? 'completed' : work.previous.state, attempts: work.attempts.length,
+    const row = { id, workspaceId: work.handoffWorkspaceId ?? work.previous.workspaceId ?? workspaceId,
+      state: work.completed ? 'completed' : work.previous.state, attempts: work.attempts.length,
+      lastWorkerWorkspaceId: attempt?.workspaceId,
       lastWorker: attempt?.sessionId, settled: attempt ? Boolean(attempt.settledAt) : undefined,
       reason: (attempt?.reason || work.previous.reason)?.slice(0, 600), retryable: attempt?.handoff?.retryable,
       blocker: !work.completed && attempt ? (attempt.handoff?.handoff || attempt.handoff?.summary)?.slice(0, 1200) : undefined,
@@ -109,7 +114,8 @@ const reconcileTicket = (ticket, column, work, legacy) => {
     ticket.reason = reason
     ticket.handoff = summary
     const handoff = prior?.handoff || prior?.summary ? prior : summary ? { summary, prepared: true } : null
-    return { state: 'completed', attempts, reason, handoff }
+    return { state: 'completed', attempts, reason, handoff,
+      handoffWorkspaceId: work.handoffWorkspaceId ?? legacy.completedWorkspaceId }
   }
   if (ticket.disposition === 'included' && work.previous?.state === 'excluded') {
     ticket.disposition = 'excluded'

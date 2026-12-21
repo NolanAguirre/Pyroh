@@ -100,6 +100,7 @@ const checkWorkers = (comments, itemId) => {
   let attempts = 0
   let partial = ''
   let completed = null
+  let completedWorkspaceId
   for (const [index, comment] of comments.entries()) {
     if (!/^EPIC (WORKER|DONE|BLOCKED)(\s|$)/.test(comment.body)) continue
     let structured
@@ -109,7 +110,10 @@ const checkWorkers = (comments, itemId) => {
       if (structured?.ticketId === itemId && structured.state === 'completed' && result?.status === 'epic_ticket_result' &&
           result.outcome === 'completed' && result.ticketId === itemId && result.executionId === structured.executionId &&
           plans.UUID.test(result.executionId) && result.attempt === structured.attempt && [1, 2].includes(result.attempt) &&
-          typeof result.handoff === 'string' && result.handoff.trim()) completed = result
+          typeof result.handoff === 'string' && result.handoff.trim()) {
+        completed = result
+        completedWorkspaceId = structured.workspaceId
+      }
       continue
     }
     const blocked = comment.body.startsWith('EPIC BLOCKED')
@@ -121,7 +125,10 @@ const checkWorkers = (comments, itemId) => {
         if (structured.ticketId !== itemId) fail(`Worker identity does not match card ${itemId}`)
         const job = prior.jobs[structured.ticketId]
         if (!job || continuation.active(job)) fail(`Earlier durable ticket execution is still active or unresolved: ${itemId}`)
-        if (job.state === 'completed') completed = job.handoff || job.attempts.at(-1)?.handoff
+        if (job.state === 'completed') {
+          completed = job.handoff || job.attempts.at(-1)?.handoff
+          completedWorkspaceId = job.handoffWorkspaceId ?? job.workspaceId ?? prior.workspaceId
+        }
         attempts = Math.max(attempts, job.attempts.length)
         partial = JSON.stringify(job.handoff || job.attempts.at(-1)?.handoff || {}).slice(0, 6000)
         continue
@@ -148,7 +155,7 @@ const checkWorkers = (comments, itemId) => {
     attempts = Math.max(attempts, ...numbers)
     partial = blocked ? JSON.stringify(structured.handoff || structured.reason || '').slice(0, 6000) : comment.body.slice(0, 6000)
   }
-  return { attempts, partial, completed }
+  return { attempts, partial, completed, completedWorkspaceId }
 }
 
 const readPreparation = async (source, ready, history) => {
@@ -307,26 +314,27 @@ const project = async execution => {
   for (const ticket of execution.plan.tickets.filter(item => item.disposition === 'included')) {
     const job = execution.jobs[ticket.id]
     const attempt = job.attempts.at(-1)
-    const link = attempt?.sessionId ? `/?workspace=${execution.workspaceId}&session=${attempt.sessionId}` : null
+    const workspaceId = attempt?.workspaceId ?? job.workspaceId ?? execution.workspaceId
+    const link = attempt?.sessionId ? `/?workspace=${workspaceId}&session=${attempt.sessionId}` : null
     if (attempt?.executionId === execution.id && attempt.intentAt && !attempt.settledAt && continuation.active(job)) {
       await commentOnce(execution, ticket.id, `intent:${attempt.number}`, 'EPIC WORKER', {
-        ticketId: ticket.id, attempt: attempt.number, state: job.state, sessionId: attempt.sessionId || null,
+        ticketId: ticket.id, workspaceId, attempt: attempt.number, state: job.state, sessionId: attempt.sessionId || null,
         runId: attempt.runId || null, transcriptLink: link, statusUrl,
         model: execution.target.model, provider: execution.target.provider, mode: 'agent',
       })
       if (attempt.runId) await commentOnce(execution, ticket.id, `run:${attempt.number}`, 'EPIC WORKER', {
-        ticketId: ticket.id, attempt: attempt.number, sessionId: attempt.sessionId, runId: attempt.runId, transcriptLink: link, statusUrl,
+        ticketId: ticket.id, workspaceId, attempt: attempt.number, sessionId: attempt.sessionId, runId: attempt.runId, transcriptLink: link, statusUrl,
       })
       if (attempt.runId && execution.state === 'running') await moveOnce(execution, ticket.id, progress, `progress:${attempt.number}`, columns)
     }
     if (attempt?.settledAt && attempt.executionId === execution.id) {
       await commentOnce(execution, ticket.id, `result:${attempt.number}`, job.state === 'completed' ? 'EPIC DONE' : 'EPIC BLOCKED', {
-        ticketId: ticket.id, attempt: attempt.number, state: job.state, reason: job.reason,
+        ticketId: ticket.id, workspaceId, attempt: attempt.number, state: job.state, reason: job.reason,
         sessionId: attempt.sessionId, runId: attempt.finalRunId || attempt.runId, transcriptLink: link, statusUrl, handoff: attempt.handoff,
       })
     }
     if (['blocked', 'failed', 'paused'].includes(job.state)) await commentOnce(execution, ticket.id, `blocked:${digest(job.reason || '')}`, 'EPIC BLOCKED', {
-      ticketId: ticket.id, state: job.state, reason: job.reason, transcriptLink: link, statusUrl,
+      ticketId: ticket.id, workspaceId: job.workspaceId ?? execution.workspaceId, state: job.state, reason: job.reason, transcriptLink: link, statusUrl,
     }, job.reason?.trim())
     if (job.state === 'completed') await moveOnce(execution, ticket.id, done, 'completed', columns)
   }

@@ -235,6 +235,10 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
     }
     const selected = sessions.find(item => item.id === activeId)
     if (selected) {
+      if (selected.workspaceId && selected.workspaceId !== activeWorkspaceId) {
+        go(selected.workspaceId, selected.id, { replace: true, view: null })
+        return
+      }
       emptySelection.current = selected.status === 'idle' && !selected.archived && !selected.composerStarted &&
         selected.totals?.tokens?.total === 0 ? activeId : null
       return
@@ -288,7 +292,9 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
   const onSelectJob = (job) => openSession(job.workspaceId || activeWorkspaceId, job.id)
 
   const workspace = workspaces.find((item) => item.id === activeWorkspaceId) || null
-  const workspaceSessions = sessionsReadyFor === activeWorkspaceId ? sessions : []
+  const sidebarSessions = sessionsReadyFor === activeWorkspaceId ? sessions : []
+  const workspaceSessions = useMemo(() => sidebarSessions.filter(session =>
+    session.workspaceId === activeWorkspaceId), [sidebarSessions, activeWorkspaceId])
   const activeSession = workspaceSessions.find((s) => s.id === activeId) || null
   const runningCount = runningJobs.filter(ACTIVE_JOB).length
   const panelAllowed = (id) => registry.panels.some((panel) => panel.id === id && (!panel.needsWorkspace || workspace))
@@ -400,7 +406,7 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
       devId="hr5r1c6"
       workspaces={workspaces}
       workspace={workspace}
-      sessions={workspaceSessions.filter(session => searchingSessionId || showArchived || !session.archived)}
+      sessions={sidebarSessions.filter(session => searchingSessionId || showArchived || !session.archived)}
       searchQuery={sessionSearchQuery}
       onSearchQueryChange={setSessionSearchQuery}
       showArchived={showArchived}
@@ -420,7 +426,11 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
       activeCouncilId={councilId}
       onOpenCouncil={openCouncil}
       onSelectWorkspace={onSelectWorkspace}
-      onSelect={(id) => openSession(activeWorkspaceId, id)}
+      onSelect={(id, workspaceId = activeWorkspaceId, { revealParent } = {}) => {
+        if (!go(workspaceId, id, { view: null })) return
+        if (revealParent || workspaceId !== activeWorkspaceId) setSessionSearchQuery('')
+        showChat()
+      }}
       onRename={renameSession}
       onWorkspaceCreated={onWorkspaceCreated}
       onWorkspaceUpdated={putWorkspace}

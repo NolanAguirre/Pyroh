@@ -38,6 +38,7 @@ const ticketSource = async (item, history, columns, startedAt) => {
     source: attempt?.finalRunId || attempt?.runId || prior?.id || blocked.id,
     reason: reason || blocked.body, attempt: attempt?.number || legacy.attempts,
     handoff: attempt?.handoff || legacy.partial, constraints: planned?.constraints,
+    workspaceId: work.previous?.workspaceId ?? prior?.workspaceId, lastWorkerWorkspaceId: attempt?.workspaceId,
     ownership: planned?.ownedPaths, exclusions: planned?.excludedPaths,
   }
 }

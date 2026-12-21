@@ -75,6 +75,7 @@ const LastInteraction = memo(({ timestamp, provider, model }) => {
 
 const SessionRow = memo(({
   session,
+  outsideWorkspace,
   workspaceName,
   parentName,
   parentWorkspaceId,
@@ -96,6 +97,11 @@ const SessionRow = memo(({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const skipCommit = useRef(false)
+  const row = useRef(null)
+
+  useEffect(() => {
+    if (active) row.current?.scrollIntoView({ block: 'nearest' })
+  }, [active])
 
   const startEdit = (event) => {
     event.stopPropagation()
@@ -153,11 +159,11 @@ const SessionRow = memo(({
 
   const isLive = session.status === 'running' || session.status === 'awaiting_input'
   const isSubagent = Boolean(session.parentSessionId) && session.childKind !== 'fork'
-  const crossWorkspace = isSubagent && parentWorkspaceId && parentWorkspaceId !== session.workspaceId
+  const crossWorkspace = isSubagent && parentWorkspaceId && (outsideWorkspace || parentWorkspaceId !== session.workspaceId)
   const selectSession = () => onSelect(session.id, session.workspaceId)
   const selectParent = event => {
     event.stopPropagation()
-    onSelect(session.parentSessionId, parentWorkspaceId)
+    onSelect(session.parentSessionId, parentWorkspaceId, { revealParent: true })
   }
   const countLabel = `${subagentCount} total subagent${subagentCount === 1 ? '' : 's'}`
   const role = session.sidebarPath?.at(-1)?.role
@@ -170,6 +176,7 @@ const SessionRow = memo(({
   return (
     <DevScope id="hr1a5e8" state={{ session: session.id, active, editing, named: Boolean(session.name), pinned: Boolean(session.pinned) }}>
       <div
+        ref={row}
         className={`session-row${crossWorkspace ? ' session-row--cross-workspace' : ''}${councilRole ? ` session-row--${councilRole}` : ''}${active ? ' session-row--active' : ''}${session.archived ? ' session-row--archived' : ''}${session.pinned ? ' session-row--pinned' : ''}`}
         onClick={selectSession}
         role="button"

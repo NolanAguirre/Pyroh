@@ -132,6 +132,20 @@ const reconcile = (sessionId, state) => {
   return state
 }
 
+// Only registryOperations can enqueue an MCP request. Preserve its source
+// turn so activating tools cannot take over a delegated chat as a user.
+const launchFields = (session, message) => {
+  const queuedMessage = { messageId: message.id }
+  if (!message.mcpIncludes) return { queuedMessage }
+  queuedMessage.mcpIncludes = message.mcpIncludes
+  const ticket = require('./delegation').isEpicTicket(session)
+  if (!ticket && (!session.parentRunId || session.delegationDetached)) return { queuedMessage }
+  const source = message.mcpRequest?.runId && store.loadRun(session.id, message.mcpRequest.runId, config.writeDir)
+  if (!source || source.mode !== message.mode) fail('MCP activation requires its original session mode', 409)
+  queuedMessage.mcpSourceRunId = source.id
+  return { queuedMessage, ...(ticket ? { epicLaunchToken: require('./epicWorker').launchToken } : {}) }
+}
+
 const send = async (sessionId, messageId) => {
   loadSession(sessionId)
   const pending = () => {
@@ -154,7 +168,7 @@ const send = async (sessionId, messageId) => {
       resolve(session, message.mode)
       const run = require('./Harness').spawnRun(sessionId, prepared.mode === 'plan' ? 'plan' : 'run', {
         ...prepared,
-        queuedMessage: { messageId, ...(message.mcpIncludes ? { mcpIncludes: message.mcpIncludes } : {}) },
+        ...launchFields(session, message),
         onPrepared: run => {
           message.runId = run.id
           message.retryAt = Date.now() + 30000
@@ -208,7 +222,7 @@ const dispatchOne = async (sessionId) => {
       queue.save(sessionId, state)
       require('./Harness').spawnRun(sessionId, prepared.mode === 'plan' ? 'plan' : 'run', {
         ...prepared,
-        queuedMessage: { messageId: head.id, ...(head.mcpIncludes ? { mcpIncludes: head.mcpIncludes } : {}) },
+        ...launchFields(session, head),
         onPrepared: run => {
           head.runId = run.id
           queue.save(sessionId, state)

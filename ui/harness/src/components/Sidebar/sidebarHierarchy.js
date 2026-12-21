@@ -1,9 +1,10 @@
 const kinds = new Set(['vision', 'council', 'epic', 'session'])
 
-const pathFor = (session, ids) => {
+const pathFor = (session, ids, workspaceId) => {
   const parent = session.childKind !== 'fork' && session.parentSessionId
   const parentWorkspaceId = ids.get(parent)?.workspaceId || session.parentWorkspaceId
-  if (parent && parentWorkspaceId && parentWorkspaceId !== session.workspaceId) {
+  if (parent && parentWorkspaceId && (parentWorkspaceId !== session.workspaceId ||
+    (workspaceId && workspaceId !== session.workspaceId))) {
     // In its own workspace an attached child starts a new local branch.
     return ids.has(parent) ? [{ kind: 'session', id: parent }] : []
   }
@@ -25,7 +26,7 @@ export const sidebarHierarchy = (sessions, workspaceId) => {
   const links = new Map()
   const prefixes = new Map()
   for (const session of sessions) {
-    const path = pathFor(session, byId)
+    const path = pathFor(session, byId, workspaceId)
     const groups = []
     let parentId = null
     for (const entry of path) {
@@ -65,6 +66,8 @@ export const sidebarHierarchy = (sessions, workspaceId) => {
 
   const rootId = session => paths.get(session.id).root
   const isRoot = session => rootId(session) === session.id
+  const ancestorIds = id => (paths.get(id)?.ancestors || [])
+    .filter(entry => entry.kind === 'session').map(entry => entry.id)
   const canBulkArchive = session => {
     const root = byId.get(rootId(session))
     if (workspaceId && (session.workspaceId !== workspaceId || root.workspaceId !== workspaceId)) return false
@@ -132,5 +135,5 @@ export const sidebarHierarchy = (sessions, workspaceId) => {
     return roots
   }
 
-  return { rootId, isRoot, canBulkArchive, tree }
+  return { rootId, isRoot, ancestorIds, canBulkArchive, tree }
 }

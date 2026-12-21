@@ -59,6 +59,22 @@ const useStoredIds = (key) => {
 
 const groupLabels = { vision: 'Vision', council: 'Council', epic: 'Implementing Epic' }
 
+const findSelection = (nodes, id) => {
+  for (const node of nodes) {
+    if (node.session?.id === id) return []
+    const path = findSelection(node.children, id)
+    if (path) return [node, ...path]
+  }
+  return null
+}
+
+const withoutIds = (current, ids) => {
+  if (!ids.some(id => current.has(id))) return current
+  const next = new Set(current)
+  for (const id of ids) next.delete(id)
+  return next
+}
+
 const GroupHeading = ({ fold, kind, id, reference, title, count, activeCouncilId, onOpenCouncil }) => {
   const heading = (
     <span className="sidebar__group-heading" title={`${groupLabels[kind]} ${title} (${reference})`}>
@@ -110,9 +126,12 @@ const GroupActions = ({ kind, reference, title, archiveIds, archiveBusy, onArchi
   )
 }
 
-const SubagentList = ({ nodes, parentId, collapsedGroups, renderSessions }) => {
+const SubagentList = ({ nodes, parentId, collapsedGroups, renderSessions, selection }) => {
   const [limit, setLimit] = useState(SUBAGENT_PAGE_SIZE)
   const [collapsedBranches, setCollapsedBranches] = useState(() => new Set())
+  useEffect(() => {
+    if (selection) setCollapsedBranches(previous => withoutIds(previous, selection))
+  }, [selection])
   const toggleBranch = useCallback(id => {
     setCollapsedBranches(previous => {
       const next = new Set(previous)
@@ -232,6 +251,8 @@ const SessionsSidebar = ({
     searchQuery,
     showArchived,
     workspaceId: workspace?.id,
+    workspaceNames,
+    activeId,
   })
   const topLevelCount = sessions.filter(hierarchy.isRoot).length
 
@@ -245,6 +266,7 @@ const SessionsSidebar = ({
     onPin: (...args) => handlers.current.onPin(...args),
   }), [])
 
+  const tree = hierarchy.tree(shownSessions)
   const topAgentIds = useMemo(() => {
     const ids = []
     const walk = (nodes) => {
@@ -256,12 +278,32 @@ const SessionsSidebar = ({
         walk(node.children)
       }
     }
-    walk(hierarchy.tree(shownSessions))
+    walk(tree)
     return ids
-  }, [hierarchy, shownSessions])
+  }, [tree])
 
-  const [collapsedGroups, toggleGroup] = useStoredIds(COLLAPSED_KEY)
+  const [collapsedGroups, toggleGroup, setCollapsedGroups] = useStoredIds(COLLAPSED_KEY)
   const [expandedSessions, toggleSession, setExpandedSessions] = useStoredIds(EXPANDED_SESSIONS_KEY)
+  const [selection, setSelection] = useState(null)
+  const revealed = useRef(null)
+
+  // Reveal a navigation target once. Refreshes must respect later manual collapses.
+  useEffect(() => {
+    if (!activeId) {
+      revealed.current = null
+      return
+    }
+    if (revealed.current === activeId) return
+    const path = findSelection(tree, activeId)
+    if (!path) return
+    revealed.current = activeId
+    const groups = path.filter(node => !node.session).map(node => node.collapseId)
+    const ancestors = path.filter(node => node.session).map(node => node.session.id)
+    setCollapsedGroups(current => withoutIds(current, groups))
+    setSelection(ancestors)
+    const [root] = ancestors
+    if (root) setExpandedSessions(current => current.has(root) ? current : new Set([...current, root]))
+  }, [activeId, tree, setCollapsedGroups, setExpandedSessions])
 
   const renderSessions = (nodes, parentId = null, branch = null) => {
     return nodes.map(node => {
@@ -325,8 +367,9 @@ const SessionsSidebar = ({
       >
         <SessionRow
           session={session}
+          outsideWorkspace={session.workspaceId !== workspace?.id}
           workspaceName={workspaceNames.get(session.workspaceId)}
-          parentName={parent?.name}
+          parentName={parent?.name || session.parentSessionName}
           parentWorkspaceId={parentWorkspaceId}
           parentWorkspaceName={workspaceNames.get(parentWorkspaceId)}
           active={session.id === activeId}
@@ -347,6 +390,7 @@ const SessionsSidebar = ({
               nodes={children}
               parentId={session.id}
               collapsedGroups={collapsedGroups}
+              selection={selection?.[0] === session.id ? selection : null}
               renderSessions={renderSessions}
             />
         )}
@@ -513,7 +557,7 @@ const SessionsSidebar = ({
                 <p className="hint sidebar__empty-hint">No sessions match &ldquo;{searchQuery}&rdquo;</p>
               </DevScope>
             )}
-            {renderSessions(hierarchy.tree(shownSessions))}
+            {renderSessions(tree)}
             {hiddenArchived > 0 && (
               <DevScope id="m4r8s2v" state={{ hidden: hiddenArchived }}>
                 <div className="sidebar__show-more">

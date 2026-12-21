@@ -10,6 +10,8 @@ const started = run => Boolean(run && (run.pid || run.providerRunId || run.usage
 // delegationDelivery persists result IDs as "<spawning run>:<child key>".
 // All results in an automatic turn must trace to the same spawning turn.
 const deliverySource = run => {
+  const request = run?.queuedMessage
+  if (request?.mcpIncludes?.length && matches(request.mcpSourceRunId, RUN)) return request.mcpSourceRunId
   const receipt = run?.delegationDelivery
   const ids = receipt?.resultIds
   if (!receipt?.batchId || !Array.isArray(ids) || !ids.length ||

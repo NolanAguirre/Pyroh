@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import api from './api'
 import { splitId, tagId } from './common/serviceRoutes'
+import { descendantIds } from './common/workspaceSessions'
 
 const withScopedPaths = session => {
   if (!session.sidebarPaths) return session
@@ -12,6 +13,9 @@ const withScopedPaths = session => {
 }
 
 const sameSessionRow = (a, b) => a.updatedAt === b.updatedAt
+  && a.workspaceId === b.workspaceId
+  && a.parentWorkspaceId === b.parentWorkspaceId
+  && a.parentSessionName === b.parentSessionName
   && a.lastInteractionAt === b.lastInteractionAt
   && a.status === b.status
   && a.name === b.name
@@ -26,28 +30,37 @@ const sameSessionRow = (a, b) => a.updatedAt === b.updatedAt
   && Boolean(a.pinned) === Boolean(b.pinned)
   && Boolean(a.archived) === Boolean(b.archived)
 
-// Only the optimistic preview follows token-waste links. Those sessions need separate requests.
-const descendantIds = (sessions, rootIds, includeTokenWaste = false) => {
-  const children = new Map()
-  const addChild = (parentId, id) => {
-    if (!parentId) return
-    if (!children.has(parentId)) children.set(parentId, [])
-    children.get(parentId).push(id)
-  }
-  for (const item of sessions) {
-    if (item.childKind !== 'fork') addChild(item.parentSessionId, item.id)
-    if (includeTokenWaste && item.mode === 'token-waste') addChild(item.sourceSessionId, item.id)
-  }
-  const ids = new Set(rootIds)
-  const pending = [...ids]
-  while (pending.length) {
-    for (const childId of children.get(pending.pop()) || []) {
-      if (ids.has(childId)) continue
-      ids.add(childId)
-      pending.push(childId)
+// A restored child may be visible while its archived parent is omitted.
+// Resolve each missing parent once without adding it to the visible list.
+const useHiddenParents = sessions => {
+  const [parents, setParents] = useState(() => new Map())
+  const requested = useRef(new Set())
+  useEffect(() => {
+    const listed = new Set(sessions.map(session => session.id))
+    for (const session of sessions) {
+      const id = session.parentSessionId
+      if (!id || session.childKind === 'fork' || session.parentWorkspaceId || listed.has(id) || requested.current.has(id)) continue
+      requested.current.add(id)
+      api.getSession(id).then(({ session: parent }) => {
+        if (!parent) return
+        const link = { parentWorkspaceId: parent.workspaceId, parentSessionName: parent.name }
+        setParents(current => new Map(current).set(id, link))
+      }).catch(error => {
+        if (error.status !== 404) requested.current.delete(id)
+      })
     }
-  }
-  return ids
+  }, [sessions])
+
+  return useMemo(() => {
+    if (!parents.size) return sessions
+    const listed = new Set(sessions.map(session => session.id))
+    return sessions.map(session => {
+      const parent = parents.get(session.parentSessionId)
+      if (!parent || session.parentWorkspaceId || listed.has(session.parentSessionId) ||
+        session.childKind === 'fork' || parent.parentWorkspaceId === session.workspaceId) return session
+      return { ...session, ...parent }
+    })
+  }, [sessions, parents])
 }
 
 // Sessions for the active workspace plus rename, archive, and pin actions.
@@ -90,7 +103,7 @@ const useWorkspaceSessions = (activeWorkspaceId, activeId, leaveSession, searchi
     if (inFlight.current?.key === key) return inFlight.current.promise
     const request = ++sessionsRequest.current
     const promise = api
-      .listSessions(workspaceId, includeArchived)
+      .listSessions(workspaceId, includeArchived, { includeAttached: true })
       .then(({ sessions: list }) => {
         if (request !== sessionsRequest.current) return
         setSessions(prev => {
@@ -123,7 +136,8 @@ const useWorkspaceSessions = (activeWorkspaceId, activeId, leaveSession, searchi
     // Older list requests may not include the session just created.
     sessionsRequest.current += 1
     inFlight.current = null
-    setSessions((prev) => [session, ...prev.filter((item) => item.id !== session.id)])
+    setSessions((prev) => [session, ...(sessionsReadyFor === activeWorkspaceId ? prev : [])
+      .filter(item => item.id !== session.id)])
     setSessionsReadyFor(activeWorkspaceId)
   }
 
@@ -170,7 +184,7 @@ const useWorkspaceSessions = (activeWorkspaceId, activeId, leaveSession, searchi
               ? { ...item, ...byId.get(item.id), archived: true } : item)
           })
         }
-        pending = sessions.filter(item => item.mode === 'token-waste'
+        pending = sessions.filter(item => item.workspaceId === activeWorkspaceId && item.mode === 'token-waste'
           && archivedIds.has(item.sourceSessionId)
           && !archivedIds.has(item.id)
           && !requested.has(item.id)).map(item => item.id)
@@ -186,6 +200,7 @@ const useWorkspaceSessions = (activeWorkspaceId, activeId, leaveSession, searchi
 
   const archiveSessions = ids => changeArchive(ids, true)
   const archiveSession = (id, archived) => changeArchive([id], archived)
+  const sidebarSessions = useHiddenParents(optimisticSessions)
 
   const pinSession = async (id, pinned) => {
     if (pinBusy) return
@@ -199,7 +214,7 @@ const useWorkspaceSessions = (activeWorkspaceId, activeId, leaveSession, searchi
   }
 
   return {
-    sessions: optimisticSessions,
+    sessions: sidebarSessions,
     sessionsReadyFor,
     sessionsHaveArchived,
     showArchived,

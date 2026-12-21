@@ -17,6 +17,15 @@ const list = (sessionId, writeDir = config.writeDir) => pending(read(sessionId, 
 const listAsync = async (sessionId, writeDir = config.writeDir) =>
   pending(await readJsonAsync(fileFor(sessionId, writeDir), { messages: [] }))
 const hasWork = (sessionId, writeDir = config.writeDir) => read(sessionId, writeDir).messages.length > 0
+// A worker still owns its task until its requested tools have activated.
+const hasPendingMcp = (sessionId, writeDir = config.writeDir) => fs.existsSync(markerFor(sessionId, writeDir)) &&
+  read(sessionId, writeDir).messages.some(message => {
+    if (!message.mcpRequest) return false
+    if (!message.runId) return true
+    const run = readJson(paths.runFile(sessionId, message.runId, writeDir))
+    return !run?.queuedMessage?.attemptStartedAt && !run?.pid && !run?.providerRunId && !run?.providerAgentId &&
+      !['completed', 'cancelled'].includes(run?.status)
+  })
 const hasReadyWork = (sessionId, writeDir = config.writeDir) => {
   const head = read(sessionId, writeDir).messages[0]
   return Boolean(head && (!head.retryAt || head.retryAt <= Date.now()))
@@ -57,4 +66,4 @@ const sessions = async (writeDir = config.writeDir) => {
   } catch (err) { if (err.code === 'ENOENT') return []; throw err }
 }
 
-module.exports = { fileFor, read, save, enqueue, clear, list, listAsync, hasWork, hasReadyWork, sessions, publicMessage }
+module.exports = { fileFor, read, save, enqueue, clear, list, listAsync, hasWork, hasPendingMcp, hasReadyWork, sessions, publicMessage }

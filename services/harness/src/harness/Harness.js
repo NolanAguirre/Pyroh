@@ -107,8 +107,9 @@ const spawnRun = (sessionId, action, { mode, prompt, images, promptProvenance, a
   try {
     sessionStore.recoverSession(sessionId, config.writeDir)
     const session = sessionStore.loadSession(sessionId, config.writeDir)
+    const mcpContinuation = Boolean(queuedMessage?.mcpSourceRunId && queuedMessage.mcpIncludes?.length)
     if (require('./delegation').isEpicTicket(session) && (epicLaunchToken !== require('./epicWorker').launchToken ||
-        session.stopRequestedAt || session.status === 'stopped' || plugin || queuedMessage || handoff ||
+        session.stopRequestedAt || session.status === 'stopped' || plugin || (queuedMessage && !mcpContinuation) || handoff ||
         action !== (mode === 'plan' ? 'plan' : 'run'))) {
       throw Object.assign(new Error('Epic ticket sessions can only be launched by their durable execution'), { status: 409 })
     }
@@ -123,7 +124,7 @@ const spawnRun = (sessionId, action, { mode, prompt, images, promptProvenance, a
     }
     const runAfter = require('./runAfter')
     if (allowQueued && runAfter.cancelled(sessionId)) throw stopped()
-    require('./delegation').assertChildRun(session, mode, { userFollowup: !delegationDelivery })
+    require('./delegation').assertChildRun(session, mode, { userFollowup: !delegationDelivery && !mcpContinuation })
     const firstUnnamedRun = Boolean(session) && session.name == null &&
       sessionStore.listRuns(sessionId, config.writeDir).length === 0
     require('fs').rmSync(paths.controlFile(sessionId, config.writeDir), { force: true })

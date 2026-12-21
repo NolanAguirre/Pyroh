@@ -74,6 +74,7 @@ const readSessionScroll = (node) => {
 const SessionView = ({ devId, sessionId, initialSession, providers = [], workspaces = [], sessions = [], modes: registryModes, onChanged, onCreated, onOpenFile, transcriptFontSize, audioAutoSubmit = false }) => {
   const { events, session: liveSession, runs, children, queuedMessages, submissions, questions, pendingQuestions, answerQuestion, connected } = useSessionEvents(sessionId)
   const session = liveSession || initialSession
+  const parentWorkspaceId = session?.parentWorkspaceId || initialSession?.parentWorkspaceId || session?.workspaceId
   const compact = useMediaQuery(COMPACT_QUERY)
   const split = compact ? COMPACT_SPLIT : DESKTOP_SPLIT
   const [optionsOpen, setOptionsOpen] = useState(false)
@@ -574,8 +575,9 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
             {session.parentSessionId && (
               <p className="hint">
                 {session.childKind === 'workflow' && <>{session.name || `Workflow step${session.workflow?.phase ? ` · Phase ${session.workflow.phase}` : ''}${session.workflow?.step ? ` · ${session.workflow.step}` : ''}`} · </>}
-                <a href={urlWithSelection(new URL(window.location.href), session.workspaceId, session.parentSessionId, null, null, null).href}>
+                <a href={urlWithSelection(new URL(window.location.href), parentWorkspaceId, session.parentSessionId, null, null, null).href}>
                   {session.childKind === 'compaction' ? 'Summarized for session' : session.childKind === 'fork' ? 'Forked from' : session.childKind === 'workflow' ? 'Parent workflow' : 'Parent session'}{session.parentRunId ? ` · ${session.parentRunId}` : ''}
+                  {parentWorkspaceId !== session.workspaceId && ` · ${workspaces.find(item => item.id === parentWorkspaceId)?.name || parentWorkspaceId}`}
                 </a>
               </p>
             )}
