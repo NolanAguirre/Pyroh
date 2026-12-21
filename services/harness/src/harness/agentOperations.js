@@ -80,7 +80,8 @@ const isReadOnly = context => context.toolScope === 'briefing-prune'
 const availableOperations = context => {
   const kanbanNames = Object.keys(kanbanHandlers)
   const session = sessionStore.loadSession(context.sessionId, config.writeDir)
-  const delegationNames = context.delegationAllowed === false ? [] : Object.keys(delegationHandlers)
+  const delegationNames = context.epicPreparation ? ['workspace_list']
+    : context.delegationAllowed === false ? [] : Object.keys(delegationHandlers)
     .filter(name => name === 'workspace_list' ? delegation.canSelectWorkspace(session)
       : name !== 'spawn' || delegation.canSpawn(session))
   const operations = context.toolScope === 'kanban' ? kanbanNames.filter(name => agentScope.available(name))

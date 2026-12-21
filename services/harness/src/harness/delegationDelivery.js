@@ -200,6 +200,7 @@ const recoverParent = (sessionId, { withLock, statesFor, describe, retryableDeli
     const mode = source?.mode || parent.mode || 'agent'
     const results = pending.map(result => ({
       task: result.task,
+      workspaceId: result.workspaceId, transcriptLink: result.transcriptLink,
       spawnBatchId: result.spawnBatchId,
       sessionId: result.sessionId, runId: result.runId, latestRunId: result.latestRunId,
       depth: result.depth, lineage: result.lineage,

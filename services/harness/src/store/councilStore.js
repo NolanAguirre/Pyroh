@@ -24,7 +24,7 @@ const withLock = (id, action) => {
   catch (error) { throw settings.fail(`Council run is busy: ${error.message}`, 503) }
   try { return action() } finally { lock.release() }
 }
-const readConfig = () => readJson(path.join(root(), 'config.json'), settings.defaults())
+const readConfig = () => settings.savedConfig(readJson(path.join(root(), 'config.json'), settings.defaults()))
 const saveConfig = (value) => {
   const normalized = settings.normalize(value)
   ensureDir(root())

@@ -58,9 +58,11 @@ const briefs = (value, members) => {
   keys(value, members.map(member => member.id), 'briefs')
   return Object.fromEntries(members.map(member => [member.id, text(value[member.id], `brief for ${member.id}`, 50000)]))
 }
-const defaults = () => ({ members: [], maxRounds: 3, timeoutMs: 1800000, turnTimeoutMs: 300000 })
+const defaults = () => ({ members: [], maxRounds: 3 })
+// Older saved settings and failed runs can still contain both time limits.
+const savedConfig = ({ timeoutMs, turnTimeoutMs, ...configuration }) => configuration
 const normalize = (value) => {
-  keys(value, ['members', 'maxRounds', 'timeoutMs', 'turnTimeoutMs'], 'council configuration')
+  keys(value, ['members', 'maxRounds'], 'council configuration')
   if (!Array.isArray(value.members) || value.members.length < 2 || value.members.length > 10) {
     throw fail('A council needs between 2 and 10 members')
   }
@@ -70,9 +72,7 @@ const normalize = (value) => {
   return {
     members,
     maxRounds: integer(settings.maxRounds, 'maxRounds', 1, 10),
-    timeoutMs: integer(settings.timeoutMs, 'timeoutMs', 1000, 7200000),
-    turnTimeoutMs: integer(settings.turnTimeoutMs, 'turnTimeoutMs', 1000, 1800000),
   }
 }
 
-module.exports = { defaults, normalize, fail, keys, text, briefs, memberName }
+module.exports = { defaults, savedConfig, normalize, fail, keys, text, briefs, memberName }

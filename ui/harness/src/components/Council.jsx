@@ -40,7 +40,7 @@ const Council = ({ devId, workspace, onOpenSession }) => {
   const providers = useProviders(workspace.id)
   const [draft, setDraft] = useState(null)
   const configuration = draft && {
-    ...draft,
+    maxRounds: draft.maxRounds,
     members: draft.members.map(member => {
       if (member.model?.trim()) return member
       const provider = providers.find(item => item.id === member.provider)
@@ -202,7 +202,7 @@ const Council = ({ devId, workspace, onOpenSession }) => {
             </div>
             <DevScope id="tsijo58" state={{ members: configuration.members.length }}>
               <fieldset id="council-members" tabIndex={-1} className="council__settings column" disabled={frozen} inert={frozen}>
-                <legend>Members and limits</legend>
+                <legend>Members and voting rounds</legend>
                 <div className="council__members">
                   {configuration.members.map(member => (
                     <CouncilMemberSettings key={member.id} devId="pfy01no" member={member} providers={providers}
@@ -220,20 +220,6 @@ const Council = ({ devId, workspace, onOpenSession }) => {
                       <span className="field__label">Maximum rounds</span>
                       <input className="council__input" type="number" min={1} max={10} value={configuration.maxRounds}
                         onChange={event => setDraft(previous => ({ ...previous, maxRounds: Number(event.target.value) }))} />
-                    </label>
-                  </DevScope>
-                  <DevScope id="wuurqbg">
-                    <label className="field">
-                      <span className="field__label">Total time limit (seconds)</span>
-                      <input className="council__input" type="number" min={1} max={7200} value={configuration.timeoutMs / 1000}
-                        onChange={event => setDraft(previous => ({ ...previous, timeoutMs: Number(event.target.value) * 1000 }))} />
-                    </label>
-                  </DevScope>
-                  <DevScope id="k1er4rm">
-                    <label className="field">
-                      <span className="field__label">Each turn (seconds)</span>
-                      <input className="council__input" type="number" min={1} max={1800} value={configuration.turnTimeoutMs / 1000}
-                        onChange={event => setDraft(previous => ({ ...previous, turnTimeoutMs: Number(event.target.value) * 1000 }))} />
                     </label>
                   </DevScope>
                 </div>

@@ -66,7 +66,7 @@ test('git shows a clean workspace on main', async ({ page, openScreen }) => {
 test('council loads workspace settings and the prompt', async ({ page, openScreen }) => {
   await mockProviders(page)
   await mockGet(page, 'council/config', {
-    config: { members: [], maxRounds: 3, timeoutMs: 600000, turnTimeoutMs: 120000 },
+    config: { members: [], maxRounds: 3 },
   })
   await mockGet(page, 'council/runs', { runs: [] }, { workspaceId })
 

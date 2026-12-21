@@ -37,6 +37,11 @@ const parse = (body, ready) => {
   for (const ticket of plan.tickets) {
     if (!ticket || typeof ticket.id !== 'string' || !UUID.test(ticket.id) || ticket.id === plan.epicId || byId.has(ticket.id)) fail('invalid or repeated ticket identity')
     byId.set(ticket.id, ticket)
+    if (ticket.workspaceId !== undefined) {
+      text(ticket.workspaceId, 'ticket workspace ID')
+      if (ticket.workspaceId !== ticket.workspaceId.trim()) fail(`invalid workspace ID: ${ticket.id}`)
+    }
+    if (ticket.cwd !== undefined || ticket.workspacePath !== undefined) fail('use a registered workspaceId for ticket placement')
     text(ticket.title, 'ticket title')
     text(ticket.description, 'ticket description', false)
     text(ticket.reason, 'inclusion reason', ticket.disposition !== 'included')

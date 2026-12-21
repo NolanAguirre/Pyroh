@@ -1,13 +1,18 @@
 const kinds = new Set(['vision', 'council', 'epic', 'session'])
 
 const pathFor = (session, ids) => {
+  const parent = session.childKind !== 'fork' && session.parentSessionId
+  const parentWorkspaceId = ids.get(parent)?.workspaceId || session.parentWorkspaceId
+  if (parent && parentWorkspaceId && parentWorkspaceId !== session.workspaceId) {
+    // In its own workspace an attached child starts a new local branch.
+    return ids.has(parent) ? [{ kind: 'session', id: parent }] : []
+  }
   const path = Array.isArray(session.sidebarPath) && session.sidebarPath.filter(entry =>
     kinds.has(entry?.kind) && typeof entry.id === 'string' && entry.id.trim()
     && !(entry.kind === 'session' && entry.id === session.id))
   if (path?.length) return path
 
   const waste = session.mode === 'token-waste' && session.sourceSessionId
-  const parent = session.childKind !== 'fork' && session.parentSessionId
   const id = [waste, parent].find(value => value !== session.id && ids.has(value))
   return id ? [{ kind: 'session', id }] : []
 }
@@ -15,7 +20,7 @@ const pathFor = (session, ids) => {
 const entryKey = entry => `${entry.kind}:${entry.id}`
 
 // Resolve sources before filtering so a hidden source can still supply its groups.
-export const sidebarHierarchy = sessions => {
+export const sidebarHierarchy = (sessions, workspaceId) => {
   const byId = new Map(sessions.map(session => [session.id, session]))
   const links = new Map()
   const prefixes = new Map()
@@ -60,6 +65,11 @@ export const sidebarHierarchy = sessions => {
 
   const rootId = session => paths.get(session.id).root
   const isRoot = session => rootId(session) === session.id
+  const canBulkArchive = session => {
+    const root = byId.get(rootId(session))
+    if (workspaceId && (session.workspaceId !== workspaceId || root.workspaceId !== workspaceId)) return false
+    return !root.parentWorkspaceId || root.parentWorkspaceId === root.workspaceId || root.childKind === 'fork'
+  }
 
   const tree = shown => {
     const rows = new Map(shown.map(session => [session.id, { session, children: [], subagentCount: 0 }]))
@@ -99,7 +109,7 @@ export const sidebarHierarchy = sessions => {
         }
         group.title ||= entry.title
         if (sessionRow) group.count += 1
-        if (!session.archived) group.archiveIds.push(session.id)
+        if (!session.archived && canBulkArchive(session)) group.archiveIds.push(session.id)
         children = group.children
         scope = `${group.collapseId}/`
       }
@@ -122,5 +132,5 @@ export const sidebarHierarchy = sessions => {
     return roots
   }
 
-  return { rootId, isRoot, tree }
+  return { rootId, isRoot, canBulkArchive, tree }
 }

@@ -56,6 +56,44 @@
   opacity: 0.7;
 }
 
+.session-row--cross-workspace {
+  --attachment-color: #c4a5ff;
+  outline: 0.125rem solid var(--attachment-color);
+  outline-offset: -0.1875rem;
+}
+
+.session-row--cross-workspace:focus-visible {
+  outline-offset: 0.125rem;
+}
+
+.session-row__attachment {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  color: var(--attachment-color);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.session-row__parent {
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  color: var(--text);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 0.125rem;
+  text-decoration-color: var(--attachment-color);
+}
+
+.session-row__parent:hover {
+  color: var(--attachment-color);
+}
+
 .session-row__top {
   display: flex;
   align-items: center;

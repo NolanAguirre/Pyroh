@@ -126,9 +126,6 @@ const validateOperation = (operation, args) => {
     if (!Object.hasOwn(args, key)) throw invalid(`${key} is required`)
   }
   for (const [key, value] of Object.entries(args)) validateValue(properties[key], value, key)
-  if (operation === 'spawn' && !args.topLevel && args.agents.some(agent => Object.hasOwn(agent, 'workspaceId'))) {
-    throw invalid('workspaceId requires topLevel: true')
-  }
 }
 
 const validateRequest = body => {

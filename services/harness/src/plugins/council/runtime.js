@@ -97,7 +97,6 @@ const createCouncilRuntime = host => {
     if (run.status !== 'running') throw interrupted(run.reason || 'Council stopped')
     if (closing) throw interrupted('API server is shutting down')
     if (store.stopRequested(run.id)) throw interrupted('Council stopped by the user')
-    if (Date.now() >= run.deadlineAt) throw interrupted('Council deadline exceeded')
   }
   const turn = async (run, member, prompt, phase) => {
     check(run)
@@ -130,11 +129,10 @@ const createCouncilRuntime = host => {
           save(run)
         },
       })
-      const deadline = Math.min(run.deadlineAt, attempt.startedAt + run.configuration.turnTimeoutMs)
       const result = await awaitTurn({
         sessionId: member.sessionId, runId: started.id, label: settings.memberName(member), startedAt: attempt.startedAt,
         stopFile: store.stopFile(run.id), signal: controllers.get(run).signal,
-        deadline, check: () => check(run), fail: interrupted,
+        check: () => check(run), fail: interrupted,
         maxAnswer: !run.epicBlocker && phase.startsWith('proposal_') ? MAX_ANSWER * run.members.length : MAX_ANSWER,
         followDelegation: !run.epicBlocker && (phase === 'investigate' || phase === 'review'),
       })
@@ -201,7 +199,7 @@ const createCouncilRuntime = host => {
     try {
       return await matchIdeas(run, prompt)
     } catch (error) {
-      // Match failures can fall back to exact wording. Cancellation and run deadlines still apply.
+      // Fall back to exact wording only if the council is still running.
       check(run)
       run.matchWarning = `Using exact matches only for remaining ideas. ${errorText(error)}`
       save(run)
@@ -348,20 +346,20 @@ const createCouncilRuntime = host => {
       run.retired.push(reviewer)
       return false
     })
-    run.configuration.members = members
+    run.configuration = { ...settings.savedConfig(run.configuration), members }
+    delete run.deadlineAt
     run.retries = (run.retries || 0) + 1
     run.owner = owner
     run.status = 'running'
     run.reason = null
     run.endedAt = null
-    run.deadlineAt = Date.now() + run.configuration.timeoutMs
     save(run)
     launch(run, true)
     return store.publicRun(run)
   })
   const startRun = (workspace, body, epicBlocker = false, sidebarOrigin = {}) => {
     if (closing) throw settings.fail('Council service is shutting down', 503)
-    settings.keys(body, ['id', 'workspaceId', 'sourceSessionId', 'prompt', 'members', 'maxRounds', 'timeoutMs', 'turnTimeoutMs', 'briefs', 'guidance'], 'council request')
+    settings.keys(body, ['id', 'workspaceId', 'sourceSessionId', 'prompt', 'members', 'maxRounds', 'briefs', 'guidance'], 'council request')
     if (body.workspaceId !== workspace.id) throw settings.fail('workspaceId does not match the runtime workspace')
     const id = store.validId(body.id === undefined ? crypto.randomUUID() : body.id)
     const { id: suppliedId, ...request } = body
@@ -383,7 +381,7 @@ const createCouncilRuntime = host => {
       const prompt = settings.text(body.prompt, 'prompt', 50000)
       try { if (!fs.statSync(workspace.cwd).isDirectory()) throw new Error('not a directory') }
       catch { throw settings.fail('Workspace directory is unavailable') }
-      const overrides = Object.fromEntries(['members', 'maxRounds', 'timeoutMs', 'turnTimeoutMs'].filter(key => body[key] !== undefined).map(key => [key, body[key]]))
+      const overrides = Object.fromEntries(['members', 'maxRounds'].filter(key => body[key] !== undefined).map(key => [key, body[key]]))
       const configuration = settings.normalize({ ...store.readConfig(), ...overrides })
       requireMembers(workspace, configuration.members)
       const guidance = body.guidance === undefined ? null : settings.text(body.guidance, 'guidance', 10000)
@@ -398,7 +396,7 @@ const createCouncilRuntime = host => {
         id, request: requestKey, owner, workspaceId: workspace.id, prompt, guidance, configuration,
         sidebarOrigin: sourceSessionId ? { sessionId: sourceSessionId } : sidebarOrigin,
         status: 'running', phase: 'answers', message: null, reason: null,
-        createdAt: Date.now(), deadlineAt: Date.now() + configuration.timeoutMs,
+        createdAt: Date.now(),
         members: configuration.members.map(member => ({ ...member, brief: briefs ? briefs[member.id] : null, sessionId: null, answer: null, turns: [] })), rounds: [],
       }
       save(run)

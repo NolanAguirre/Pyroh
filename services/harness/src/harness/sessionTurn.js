@@ -27,7 +27,7 @@ const observe = ({ sessionId, deadline, check, signal, stopFile }, inspect) => w
   check()
   const pid = await Harness.daemonPidOfAsync(sessionId)
   check()
-  retry(deadline)
+  if (deadline !== undefined) retry(deadline)
   return inspect(pid, retry)
 })
 
@@ -57,7 +57,7 @@ const awaitTurn = options => {
     if (record.status !== 'running' && record.status !== 'completed') {
       throw fail(`${label}: ${record.status}: ${record.error || 'member turn failed'}`)
     }
-    if (Date.now() >= deadline) throw fail(`${label}: turn timed out`)
+    if (deadline !== undefined && Date.now() >= deadline) throw fail(`${label}: turn timed out`)
     if (followDelegation && current.status === 'subagent') return
     if (['stopped', 'paused', 'error', 'disconnected', 'subagent', 'queued'].includes(current.status)) {
       throw fail(`${label}: unexpected session state ${current.status}`)

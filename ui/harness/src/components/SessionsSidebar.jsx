@@ -223,7 +223,9 @@ const SessionsSidebar = ({
   onOpenRecording,
 }) => {
   const epics = useSidebarEpics(workspace?.id, sessions)
-  const hierarchy = useMemo(() => sidebarHierarchy(sessions, epics), [sessions, epics])
+  const hierarchy = useMemo(() => sidebarHierarchy(sessions, workspace?.id), [sessions, workspace?.id])
+  const workspaceNames = useMemo(() => new Map(workspaces.map(item => [item.id, item.name])), [workspaces])
+  const sessionsById = useMemo(() => new Map(sessions.map(item => [item.id, item])), [sessions])
   const { filteredSessions, shownSessions, hiddenArchived, sessionsToArchive, showMoreArchived } = useSidebarSessions({
     sessions,
     hierarchy,
@@ -306,6 +308,8 @@ const SessionsSidebar = ({
   }
 
   const renderSession = ({ session, children, subagentCount, hasChildren }, parentId, branch) => {
+    const parent = sessionsById.get(session.parentSessionId)
+    const parentWorkspaceId = parent?.workspaceId || session.parentWorkspaceId
     const waste = session.mode === 'token-waste' && session.sourceSessionId
     const childClasses = ['sidebar__child-session']
     if (session.sidebarSummarizerOf === parentId) childClasses.push('sidebar__child-session--summarizer')
@@ -321,6 +325,10 @@ const SessionsSidebar = ({
       >
         <SessionRow
           session={session}
+          workspaceName={workspaceNames.get(session.workspaceId)}
+          parentName={parent?.name}
+          parentWorkspaceId={parentWorkspaceId}
+          parentWorkspaceName={workspaceNames.get(parentWorkspaceId)}
           active={session.id === activeId}
           onSelect={rowHandlers.onSelect}
           onRename={rowHandlers.onRename}
