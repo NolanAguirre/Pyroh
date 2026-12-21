@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Button, DevScope, Fold, FoldContent, FoldTrigger, OrderDisplay } from 'component-library'
 import CardRelationships from './CardRelationships'
 import CardReference from './CardReference'
@@ -10,6 +10,44 @@ import useCardDrag from './useCardDrag'
 import AttachmentDropCard, { rejectFileDrop } from './AttachmentDropCard'
 
 const EXPANDED_EPICS_KEY = 'harness.kanban.expanded-epics'
+
+const useBoardScroll = (boardId, searching) => {
+  const canvasRef = useRef(null)
+  useLayoutEffect(() => {
+    if (searching) return
+    const canvas = canvasRef.current
+    const key = `harness.kanban.scroll:${boardId}`
+    try {
+      const position = JSON.parse(localStorage.getItem(key))
+      if (Number.isFinite(position?.top)) canvas.scrollTop = position.top
+      if (Number.isFinite(position?.left)) canvas.scrollLeft = position.left
+    } catch { /* Storage is optional. */ }
+
+    let timer
+    let pending
+    const save = () => {
+      clearTimeout(timer)
+      if (!pending) return
+      try {
+        localStorage.setItem(key, JSON.stringify(pending))
+      } catch { /* Storage is optional. */ }
+      pending = null
+    }
+    const onScroll = () => {
+      pending = { top: canvas.scrollTop, left: canvas.scrollLeft }
+      clearTimeout(timer)
+      timer = setTimeout(save, 150)
+    }
+    canvas.addEventListener('scroll', onScroll)
+    window.addEventListener('pagehide', save)
+    return () => {
+      canvas.removeEventListener('scroll', onScroll)
+      window.removeEventListener('pagehide', save)
+      save()
+    }
+  }, [boardId, searching])
+  return canvasRef
+}
 
 const readExpandedEpics = () => {
   try {
@@ -63,6 +101,7 @@ const EpicRow = ({ compact, columnCount, heading, children, ...props }) => {
 }
 
 const KanbanRows = ({ board, compact, hierarchy, busy, searching, matchesCard, getEpicModes, onRunEpic, onOpenCard, onSpawn, onNewCard, onEditColumn, onNewColumn, onMoveColumn, onArchive, onMoveCard, onMoveTask, onMoveEpic }) => {
+  const canvasRef = useBoardScroll(board.id, searching)
   const [collapsedIds, setCollapsedIds] = useState([])
   const [expandedEpicIds, setExpandedEpicIds] = useState(readExpandedEpics)
   const [dropTarget, setDropTarget] = useState(null)
@@ -121,7 +160,7 @@ const KanbanRows = ({ board, compact, hierarchy, busy, searching, matchesCard, g
   }
   const addEpic = <Button variant="ghost" size="sm" disabled={busy || !columns.length} onClick={() => onNewCard({ columnId: columns[0]?.id, epic: true })}>+ Add epic</Button>
   const addColumn = <Button variant="secondary" disabled={busy} onClick={onNewColumn}>+ Add column</Button>
-  return <div className="kanban__board-canvas kanban__board-canvas--rows" aria-busy={busy}>
+  return <div ref={canvasRef} className="kanban__board-canvas kanban__board-canvas--rows" aria-busy={busy}>
     {compact && <div className="kanban__board-actions row">{addEpic}{addColumn}</div>}
     <table className="kanban__epic-table" aria-label={`${board.title}: epics and tasks by status`}>
       <thead><tr>
@@ -168,7 +207,9 @@ const KanbanRows = ({ board, compact, hierarchy, busy, searching, matchesCard, g
       <tfoot><tr>{!compact && <th scope="row" className="kanban__epic-heading">Archived</th>}{columns.map((column) => {
         const archived = column.cardsByColumnId.nodes.filter((card) => card.archivedAt && matchesCard(card)).sort((a, b) => b.archivedAt.localeCompare(a.archivedAt))
         return <td key={column.id} className={`kanban__epic-cell${collapsed(column) ? ' kanban__epic-cell--collapsed' : ''}`}>
-          {collapsed(column) ? <span className="kanban__cell-count">{archived.length || ''}</span> : archived.length > 0 && <Fold><FoldTrigger>Archived {archived.length}</FoldTrigger><FoldContent><ul className="kanban__archived-cards">{archived.map((card) => <DevScope key={card.id} id="ho9jawc" state={{ card: card.id }}><AttachmentDropCard as="li" cardId={card.id} busy={busy} className="kanban__archived-card"><div className="kanban__archived-details"><CardReference card={card} /><button className="kanban__archived-title" disabled={busy} onClick={() => onOpenCard(board.id, card)}>{card.title}</button><CardRelationships card={card} hierarchy={hierarchy} busy={busy} onOpenCard={onOpenCard} /></div><Button variant="ghost" size="sm" disabled={busy} onClick={() => onArchive(card)} aria-label={`Restore ${card.title}`}>Restore</Button></AttachmentDropCard></DevScope>)}</ul></FoldContent></Fold>}
+          {collapsed(column) ? <span className="kanban__cell-count">{archived.length || ''}</span> : archived.length > 0 && <Fold><FoldTrigger>Archived {archived.length}</FoldTrigger><FoldContent><ul className="kanban__archived-cards">{archived.map((card) => <DevScope key={card.id} id="ho9jawc" state={{ card: card.id }}><AttachmentDropCard as="li" cardId={card.id} busy={busy} className="kanban__archived-card"><div className="kanban__archived-details"><CardReference card={card} /><button className="kanban__archived-title" disabled={busy} onClick={() => onOpenCard(board.id, card)}>{card.title}</button><CardRelationships card={card} hierarchy={hierarchy} busy={busy} onOpenCard={onOpenCard} /></div>{hierarchy.getCard(card.parentId)?.archivedAt
+            ? <span>Restore epic first</span>
+            : <Button variant="ghost" size="sm" disabled={busy} onClick={() => onArchive(card)} aria-label={`Restore ${card.title}`}>Restore</Button>}</AttachmentDropCard></DevScope>)}</ul></FoldContent></Fold>}
         </td>
       })}</tr></tfoot>
     </table>

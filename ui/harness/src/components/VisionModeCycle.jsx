@@ -13,9 +13,9 @@ const ballotLabel = (ballot) => (!ballot.valid ? 'invalid ballot' : ballot.human
 const roundCount = (rounds) => (Array.isArray(rounds) ? rounds.length : rounds)
 const proposalText = (proposal) => (proposal && typeof proposal === 'object' && typeof proposal.text === 'string' ? proposal.text : asText(proposal))
 
-const CycleCouncil = ({ runId, workspaceId, onOpenSession }) => {
+const CycleCouncil = ({ runId, status, workspaceId, onOpenSession }) => {
   const [expanded, setExpanded] = useState(false)
-  const { run, error } = useRunDetails(api.getCouncilRun, expanded ? runId : null)
+  const { run, error } = useRunDetails(api.getCouncilRun, expanded ? runId : null, { parentStatus: status })
   return (
     <details className="vision-mode__council" onToggle={event => setExpanded(event.currentTarget.open)}>
       <summary>Full council details</summary>
@@ -87,7 +87,7 @@ const VisionModeCycle = ({ devId, cycle, open, active, workspaceId, onOpenSessio
                 </div>
               ))}
               {expanded && council.runId && (
-                <CycleCouncil key={council.runId} runId={council.runId} workspaceId={workspaceId} onOpenSession={onOpenSession} />
+                <CycleCouncil key={council.runId} runId={council.runId} status={council.status} workspaceId={workspaceId} onOpenSession={onOpenSession} />
               )}
             </div>
           )}

@@ -11,11 +11,14 @@ const failedSeats = run => {
   if (run?.status !== 'failed' || run.epicBlocker || !run.cycleKey) return []
   if (!/^(answer|review|clarify|investigate|(vote|proposal|ballot)_\d+)$/.test(run.phase)) return []
   return run.members.flatMap(member => {
-    const participant = run.phase === 'review'
+    const participant = run.phase === 'review' && !member.error
       ? run.reviewers.find(item => item.memberId === member.id)
       : member
-    if (!participant?.error) return []
-    return [seat(member, run.phase, participant.error)]
+    if (!participant) return []
+    // Earlier coordinators only recorded a repeated parse failure on the run.
+    const invalid = run.reason?.startsWith(`${participant.id} returned an invalid ${run.phase} response twice.`)
+    const error = participant.error || (invalid && run.reason)
+    return error ? [seat(member, run.phase, error)] : []
   })
 }
 

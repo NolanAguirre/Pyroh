@@ -23,6 +23,7 @@ export const createCardHierarchy = (boards, openBlockers = []) => {
       column.cardsByColumnId.nodes.filter(card => !card.archivedAt).map(card => card.parentId || card.id))))
     return [...rows].reduce((total, id) => total + getBlockerCount(id), 0)
   }
-  const getParents = (id) => getChildren(id).length ? [] : cards.filter((card) => card.id !== id && card.epic && !card.parentId)
+  const getParents = (id) => getChildren(id).length ? [] : cards.filter((card) =>
+    card.id !== id && card.epic && !card.parentId && (!card.archivedAt || card.id === getCard(id)?.parentId))
   return { getCard, getChildren, getParents, getBlockerCount, getBoardBlockerCount }
 }

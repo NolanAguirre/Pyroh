@@ -17,3 +17,4 @@ v1.012.0 [v1.011.0] 2026-11-26T04:44:18Z nolan <nolan@nolan> # Indexed fuzzy car
 v1.013.0 [v1.012.0] 2026-12-02T00:00:00Z Nolan <nolan@localhost> # Transactional integration journal and durable plugin checkpoints
 v1.014.0 [v1.013.0] 2026-12-14T00:00:00Z Nolan <nolan@localhost> # Permanent human-readable card references
 v1.015.0 [v1.014.0] 2026-12-14T00:00:01Z Nolan <nolan@localhost> # Comment blockers and current scheduler ticket holds
+v1.016.0 [v1.015.0] 2026-12-20T00:00:00Z Nolan <nolan@localhost> # Archive tasks with their epic across boards

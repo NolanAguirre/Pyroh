@@ -69,6 +69,7 @@ const Editor = ({ devId, compact, user, editor, boards, hierarchy, busy, error, 
   const children = hierarchy.getChildren(editor.item.id)
   const epicLocked = children.length > 0
   const parents = hierarchy.getParents(editor.item.id)
+  const restoreEpicFirst = editor.item.archivedAt && hierarchy.getCard(editor.item.parentId)?.archivedAt
   const unavailableParent = parentId && !parents.some((card) => card.id === parentId)
   const noun = editor.kind === 'boardColumn' ? 'column' : editor.kind
   // Modes run the saved card, so an unsaved epic has nothing to run yet.
@@ -151,7 +152,7 @@ const Editor = ({ devId, compact, user, editor, boards, hierarchy, busy, error, 
         <div className="kanban__editor-actions">
           <div className="kanban__editor-options">
             {editor.item.id && <Button type="button" variant="danger" size="sm" onClick={onDelete} devId="ce03obf">Delete {noun}</Button>}
-            {editor.kind === 'card' && editor.item.id && <Button type="button" variant="secondary" size="sm" onClick={onArchive} devId="ilzmmz9">{editor.item.archivedAt ? 'Restore card' : 'Archive card'}</Button>}
+            {editor.kind === 'card' && editor.item.id && <Button type="button" variant="secondary" size="sm" disabled={Boolean(restoreEpicFirst)} onClick={onArchive} devId="ilzmmz9">{restoreEpicFirst ? 'Restore epic first' : editor.item.archivedAt ? 'Restore card' : children.length ? 'Archive epic and tasks' : 'Archive card'}</Button>}
             {editor.kind === 'card' && !epicLocked && !epic && <Button type="button" variant="secondary" size="sm" disabled={descriptionBlocked || !workspace || !title.trim() || !description.trim() || !validColumn} onClick={() => onSaveAndSpawn({ title: title.trim(), description, columnId, parentId: parentId || null, epic: epicLocked || epic })} devId="kw8vfw0">Save and spawn agent</Button>}
             {editor.kind === 'card' && savedEpic && <EpicModeActions devId="gnue29t" card={editor.item} childCount={children.length} modes={epicModes} busy={busy} onRun={onRunEpic} />}
           </div>

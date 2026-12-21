@@ -11,12 +11,17 @@ const saveConfig = body => configuration().saveConfig(null, body)
 const invoke = (workspaceId, operation, input) => runtime.invokeInWorkspace(workspaceId, 'council', operation, input)
 const start = body => invoke(body?.workspaceId, 'start', body)
 const history = (workspaceId, offset) => invoke(workspaceId, 'history', { offset })
-const forRun = (id, operation) => {
+const forRun = (id, operation, body) => {
   const run = store.read(id)
   if (!run) return null
-  return invoke(run.workspaceId, operation, { id: run.id, navigation: true })
+  return invoke(run.workspaceId, operation, { id: run.id, navigation: true, body })
 }
 const get = id => forRun(id, 'get')
+const retry = (id, body) => {
+  const run = forRun(id, 'retry', body)
+  if (!run) throw Object.assign(new Error('Council run not found'), { status: 404 })
+  return run
+}
 const stop = id => {
   const run = forRun(id, 'stop')
   if (!run) throw Object.assign(new Error('Council run not found'), { status: 404 })
@@ -35,4 +40,4 @@ const list = workspaceId => {
   }).sort((a, b) => b.createdAt - a.createdAt).slice(0, 50)
 }
 
-module.exports = { readConfig, saveConfig, start, get, list, stop, history }
+module.exports = { readConfig, saveConfig, start, get, list, stop, retry, history }

@@ -89,7 +89,8 @@ const councilReferences = (locked, run, writeDir, { sessionId, gap } = {}) => {
       return
     }
     for (const round of run.rounds || []) {
-      if (round.proposal?.proposerId === member.id && round.proposal.runId) {
+      if (round.proposal?.proposerId === member.id && round.proposal.runId &&
+          (!run.retired?.length || member.turns.some(turn => turn.runId === round.proposal.runId))) {
         record(round.proposal.runId, 'proposal', round.number)
       }
       for (const ballot of round.ballots || []) {
@@ -102,6 +103,10 @@ const councilReferences = (locked, run, writeDir, { sessionId, gap } = {}) => {
   }
   for (const member of run.members || []) participant(member, 'member', 'answer')
   for (const reviewer of run.reviewers || []) participant(reviewer, 'reviewer', 'review')
+  for (const member of run.retired || []) {
+    if (member.memberId) participant(member, 'reviewer', 'review')
+    else participant(member, 'member', 'answer')
+  }
   if (run.matcher) participant(run.matcher, 'matcher', 'match')
 }
 

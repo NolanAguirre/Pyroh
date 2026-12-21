@@ -5,11 +5,12 @@ import { asText, formatTime, hasText, statusLabel, targetLabel } from '../common
 import useRegistry from '../useRegistry'
 import RunAnalyticsAction from './RunAnalytics/RunAnalyticsAction'
 import RunReference from './RunReference'
+import RunRecovery from './RunRecovery'
 import VisionModeCycle from './VisionModeCycle'
 
 const ANSWER_LIMIT = 20000
 
-const VisionModeRun = ({ devId, run, busy, onStop, onAnswer, onOpenSession }) => {
+const VisionModeRun = ({ devId, run, busy, onStop, onAnswer, onOpenSession, onRefresh, onBusyChange }) => {
   const { modes } = useRegistry(run.workspaceId)
   const [answer, setAnswer] = useState('')
   const awaiting = run.status === 'awaiting_user'
@@ -43,6 +44,9 @@ const VisionModeRun = ({ devId, run, busy, onStop, onAnswer, onOpenSession }) =>
           {run.implementer ? ` · implementer ${targetLabel(run.implementer)}` : ''}
         </p>
         {stopReason && !(awaiting && !questions.length) && <p role="status">Stopping reason: {stopReason.message} ({stopReason.code})</p>}
+        {run.recovery && (
+          <RunRecovery key={run.recovery.token} run={run} vision busy={busy} onRefresh={onRefresh} onBusyChange={onBusyChange} />
+        )}
         {awaiting && (
           <DevScope id="k0s5ewp" state={{ members: questions.length }}>
             <section className="vision-mode__questions column" aria-label="Questions for you">

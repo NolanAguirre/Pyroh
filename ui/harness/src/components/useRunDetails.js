@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 
-const useRunDetails = (getRun, id, { onLoad } = {}) => {
+const useRunDetails = (getRun, id, { onLoad, parentStatus } = {}) => {
   const [run, setRun] = useState(null)
   const [error, setError] = useState('')
   const [revision, setRevision] = useState(0)
@@ -38,7 +38,7 @@ const useRunDetails = (getRun, id, { onLoad } = {}) => {
       controller.abort()
       clearTimeout(timer)
     }
-  }, [getRun, id, revision, onLoad])
+  }, [getRun, id, revision, onLoad, parentStatus])
 
   return { run: run?.id === id ? run : null, error, refreshRun }
 }

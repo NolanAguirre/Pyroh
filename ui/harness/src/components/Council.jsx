@@ -53,7 +53,9 @@ const Council = ({ devId, workspace, onOpenSession }) => {
   const [historyError, setHistoryError] = useState('')
   const [historyRevision, setHistoryRevision] = useState(0)
   const [selectedId, setSelectedId] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [acting, setActing] = useState(false)
+  const [retrying, setRetrying] = useState(false)
+  const busy = acting || retrying
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [loadRevision, setLoadRevision] = useState(0)
@@ -108,14 +110,14 @@ const Council = ({ devId, workspace, onOpenSession }) => {
   const act = async (action) => {
     if (actionLock.current) return
     actionLock.current = true
-    setBusy(true)
+    setActing(true)
     setError('')
     setNotice('')
     try { await action() }
     catch (cause) { if (mounted.current) setError(cause.message) }
     finally {
       actionLock.current = false
-      if (mounted.current) setBusy(false)
+      if (mounted.current) setActing(false)
     }
   }
   const startRun = () => act(async () => {
@@ -193,7 +195,7 @@ const Council = ({ devId, workspace, onOpenSession }) => {
             {pending && <DevScope id="mkve8l2"><p className="hint">Request {pending.id} is pending. Retry uses the same request and cannot create a duplicate run.</p></DevScope>}
             {startIssue && <p className="hint" id="council-start-hint" role="status">{startIssue.message}</p>}
             <div className="council__row row">
-              <Button variant="primary" loading={busy} disabled={busy}
+            <Button variant="primary" loading={acting} disabled={busy}
                 aria-describedby={startIssue ? 'council-start-hint' : undefined} onClick={start} devId="qch6kdi">
                 {pending ? 'Retry start' : 'Start council'}
               </Button>
@@ -259,7 +261,7 @@ const Council = ({ devId, workspace, onOpenSession }) => {
         {run && run.workspaceId !== workspace.id && <DevScope id="f5143wm"><p className="hint hint--error" role="alert">This council belongs to another workspace.</p></DevScope>}
         {run && run.workspaceId === workspace.id && (
           <CouncilResult workspaceId={workspace.id} run={run} onOpenSession={onOpenSession} busy={busy} onStop={stop}
-            onRefresh={refreshRun} onBusyChange={setBusy} />
+            onRefresh={refreshRun} onBusyChange={setRetrying} />
         )}
       </div>
     </DevScope>

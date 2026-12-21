@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button, DevScope } from 'component-library'
 import { runReference } from 'prompt-triggers'
 import { splitId, tagId } from '../common/serviceRoutes'
@@ -47,7 +47,9 @@ const VisionMode = ({ devId, workspace, visionId, onSelectVision, onOpenSession 
     onSelectVision?.(id)
   }
   const [run, setRun] = useState(null)
-  const [busy, setBusy] = useState(false)
+  const [acting, setActing] = useState(false)
+  const [retrying, setRetrying] = useState(false)
+  const busy = acting || retrying
   const [error, setError] = useState('')
   const [pollError, setPollError] = useState('')
   const [runError, setRunError] = useState('')
@@ -84,6 +86,18 @@ const VisionMode = ({ devId, workspace, visionId, onSelectVision, onOpenSession 
     return () => controller.abort()
   }, [workspace.id, loadRevision])
 
+  const updateRun = useCallback(current => {
+    setRun(current)
+    setPollError('')
+    setRuns(previous => (previous.some(item => item.id === current.id)
+      ? previous.map(item => (item.id === current.id ? toSummary(current) : item))
+      : [toSummary(current), ...previous]))
+  }, [])
+  const refreshRun = current => {
+    if (current) updateRun(current)
+    setPollRevision(value => value + 1)
+  }
+
   useEffect(() => {
     // Keep the shown run while it reloads; clear it only when another run is selected.
     setRun(previous => (previous?.id === selectedId ? previous : null))
@@ -100,11 +114,7 @@ const VisionMode = ({ devId, workspace, visionId, onSelectVision, onOpenSession 
           setRunError('This Vision mode run belongs to another workspace.')
           return
         }
-        setRun(current)
-        setPollError('')
-        setRuns(previous => (previous.some(item => item.id === current.id)
-          ? previous.map(item => (item.id === current.id ? toSummary(current) : item))
-          : [toSummary(current), ...previous]))
+        updateRun(current)
         if (current.status === 'running') timer = setTimeout(load, 1500)
       } catch (cause) {
         if (controller.signal.aborted) return
@@ -121,13 +131,13 @@ const VisionMode = ({ devId, workspace, visionId, onSelectVision, onOpenSession 
       controller.abort()
       clearTimeout(timer)
     }
-  }, [selectedId, pollRevision, workspace.id, ready])
+  }, [selectedId, pollRevision, workspace.id, ready, updateRun])
 
   // Runs one action at a time and resolves to whether it succeeded.
   const act = async (action, failure) => {
     if (actionLock.current) return false
     actionLock.current = true
-    setBusy(true)
+    setActing(true)
     setError('')
     setNotice('')
     try {
@@ -138,7 +148,7 @@ const VisionMode = ({ devId, workspace, visionId, onSelectVision, onOpenSession 
       return false
     } finally {
       actionLock.current = false
-      if (mounted.current) setBusy(false)
+      if (mounted.current) setActing(false)
     }
   }
   const start = () => act(async () => {
@@ -217,7 +227,7 @@ const VisionMode = ({ devId, workspace, visionId, onSelectVision, onOpenSession 
             {!visionExists && <p className="hint hint--warn" role="status">The vision document is missing. An agent must create it through the Vision MCP before Vision mode can start.</p>}
             {pending && <p className="hint">Request {pending.id} is pending. Retry uses the same request and cannot create a duplicate run.</p>}
             <div className="vision-mode__row row">
-              <Button variant="primary" loading={busy} disabled={busy || (!pending && (!visionExists || running))} onClick={start} devId="o6e2ziw">
+              <Button variant="primary" loading={acting} disabled={busy || (!pending && (!visionExists || running))} onClick={start} devId="o6e2ziw">
                 {pending ? 'Retry start' : 'Start Vision mode'}
               </Button>
               <Button disabled={busy} onClick={refresh} devId="b3u8kxm">Refresh</Button>
@@ -236,7 +246,10 @@ const VisionMode = ({ devId, workspace, visionId, onSelectVision, onOpenSession 
         </DevScope>
         {pollError && <DevScope id="c7n1rgs"><p className="hint hint--error" role="alert">Status unavailable: {pollError}. Retrying.</p></DevScope>}
         {runError && <p className="hint hint--error" role="alert">{runError}</p>}
-        {run && run.id === selectedId && !runError && <VisionModeRun key={run.id} devId="f4z9tqe" run={run} busy={busy} onStop={stop} onAnswer={answer} onOpenSession={onOpenSession} />}
+        {run && run.id === selectedId && !runError && (
+          <VisionModeRun key={run.id} devId="f4z9tqe" run={run} busy={busy} onStop={stop} onAnswer={answer}
+            onOpenSession={onOpenSession} onRefresh={refreshRun} onBusyChange={setRetrying} />
+        )}
       </div>
     </DevScope>
   )

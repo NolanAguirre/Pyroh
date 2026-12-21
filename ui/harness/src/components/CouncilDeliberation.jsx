@@ -74,13 +74,20 @@ const CouncilDeliberation = ({ run, memberName, proposalName, onOpenSession }) =
           <summary>Deliberation sessions</summary>
           <div className="council__sessions row">
             {matcher?.id && <Button size="sm" onClick={() => onOpenSession(run.workspaceId, matcher.id)} devId="ii7nqk8">Open matcher</Button>}
-            {reviewers.map(session => (
-              <DevScope key={session.id} id="x15jsrk" state={{ session: session.id, member: session.memberId }}>
-                <Button size="sm" onClick={() => onOpenSession(run.workspaceId, session.id)}>
-                  Open reviewer for {memberName(session.memberId)}
-                </Button>
-              </DevScope>
-            ))}
+            {reviewers.map(session => {
+              const name = memberName(session.memberId)
+              const error = session.error || run.recovery?.seats.find(seat => seat.memberId === session.memberId && seat.phase === 'review')?.error
+              return (
+                <DevScope key={session.id || session.memberId} id="x15jsrk" state={{ session: session.id, member: session.memberId }}>
+                  <div className="council__reviewer column">
+                    {session.id ? (
+                      <Button size="sm" onClick={() => onOpenSession(run.workspaceId, session.id)}>Open reviewer for {name}</Button>
+                    ) : <strong>Reviewer for {name}</strong>}
+                    {error && <p className="hint hint--error">{asText(error)}</p>}
+                  </div>
+                </DevScope>
+              )
+            })}
             {reporterId && <Button size="sm" onClick={() => onOpenSession(run.workspaceId, reporterId)} devId="xv6rw42">Open reporter</Button>}
           </div>
         </details>

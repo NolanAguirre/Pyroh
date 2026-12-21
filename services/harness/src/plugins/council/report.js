@@ -83,6 +83,11 @@ const collect = (state, group, warnings) => {
       if (!['proposal', 'ballot'].includes(item.phase) && turn.status === 'completed') item.recorded = true
     }
   }
+  // Merge earlier turns under the same seat before applying its current status.
+  for (const saved of list(state.retired)) {
+    if (saved.memberId) session(saved, 'reviewer', saved.memberId)
+    else session(saved, 'member', saved.id)
+  }
   for (const saved of list(state.members)) session(saved, 'member', saved.id)
   for (const saved of list(state.reviewers)) session(saved, 'reviewer', saved.memberId)
   if (state.matcher) session(state.matcher, 'matcher')

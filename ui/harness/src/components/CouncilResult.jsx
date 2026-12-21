@@ -1,11 +1,12 @@
 import { Badge, Button, DevScope } from 'component-library'
 import { councilStage, decisionSummary } from '../common/councilFormat'
 import CopyButton from '../common/CopyButton'
-import { formatTime, statusLabel, targetLabel } from '../common/visionModeFormat'
+import { asText, formatTime, statusLabel, targetLabel } from '../common/visionModeFormat'
 import useRegistry from '../useRegistry'
 import CouncilDeliberation, { ProposalVotes } from './CouncilDeliberation'
 import RunAnalyticsAction from './RunAnalytics/RunAnalyticsAction'
 import RunReference, { getRunReference } from './RunReference'
+import RunRecovery from './RunRecovery'
 import './Council.css'
 
 const voteStatus = (ballot, pending) => {
@@ -83,7 +84,7 @@ const CouncilRound = ({ run, round, latest, deliberation, memberName, proposalNa
   )
 }
 
-const CouncilResult = ({ workspaceId, run, onOpenSession, busy, onStop }) => {
+const CouncilResult = ({ workspaceId, run, onOpenSession, busy, onStop, onRefresh, onBusyChange }) => {
   const { modes } = useRegistry(workspaceId)
   const reference = getRunReference('council', run.id)
   const running = run.status === 'running'
@@ -111,6 +112,9 @@ const CouncilResult = ({ workspaceId, run, onOpenSession, busy, onStop }) => {
         </p>
         {(onStop || reference) && <p className="hint">Run <RunReference kind="council" id={run.id} /></p>}
         {run.reason && <DevScope id="3emfcwc"><p role="status">{run.reason}</p></DevScope>}
+        {onRefresh && run.recovery && (
+          <RunRecovery key={`${run.id}:${run.recovery.token}`} run={run} busy={busy} onRefresh={onRefresh} onBusyChange={onBusyChange} />
+        )}
         <DevScope id="tn0lta7">
           <details><summary>Original prompt</summary><pre className="council__text">{run.prompt}</pre></details>
         </DevScope>
@@ -127,19 +131,22 @@ const CouncilResult = ({ workspaceId, run, onOpenSession, busy, onStop }) => {
             memberName={memberName} proposalName={proposalName} onOpenSession={onOpenSession} />
         ))}
         <h3>Independent answers</h3>
-        {run.members.map(member => (
-          <DevScope key={member.id} id="2e7oa1u" state={{ member: member.id }}>
-            <details>
-              <summary className="council__member-name" title={member.id}>
-                {memberName(member.id)} · {targetLabel(member)}{member.error ? ' · failed' : member.answer ? ' · answered' : running ? ' · pending' : ' · no answer'}
-              </summary>
-              {member.sessionId && <Button variant="ghost" size="sm" onClick={() => onOpenSession(run.workspaceId, member.sessionId)} devId="aguz22u">Open session {member.sessionId}</Button>}
-              {member.error && <p className="hint hint--error">{member.error}</p>}
-              {member.stopError && <p className="hint hint--error">Could not stop member: {member.stopError}</p>}
-              {member.answer && <pre className="council__text">{member.answer}</pre>}
-            </details>
-          </DevScope>
-        ))}
+        {run.members.map(member => {
+          const error = member.error || run.recovery?.seats.find(seat => seat.memberId === member.id && seat.phase === 'answer')?.error
+          return (
+            <DevScope key={member.id} id="2e7oa1u" state={{ member: member.id }}>
+              <details>
+                <summary className="council__member-name" title={member.id}>
+                  {memberName(member.id)} · {targetLabel(member)}{error ? ' · failed' : member.answer ? ' · answered' : running ? ' · pending' : ' · no answer'}
+                </summary>
+                {member.sessionId && <Button variant="ghost" size="sm" onClick={() => onOpenSession(run.workspaceId, member.sessionId)} devId="aguz22u">Open session {member.sessionId}</Button>}
+                {error && <p className="council__text hint--error">{asText(error)}</p>}
+                {member.stopError && <p className="hint hint--error">Could not stop member: {member.stopError}</p>}
+                {member.answer && <pre className="council__text">{member.answer}</pre>}
+              </details>
+            </DevScope>
+          )
+        })}
       </section>
     </DevScope>
   )

@@ -7,6 +7,7 @@ const { identity, ownerAlive } = require('../../store/sessionLock')
 const registry = require('../../registry')
 const store = require('../../store/councilStore')
 const settings = require('./config')
+const { failedSeats, recovery, retryMembers } = require('./recovery')
 const blocker = require('./epicBlocker')
 const { awaitTurn, delegatedTurn } = require('../../harness/sessionTurn')
 const { resolveModelSetting } = require('../../store/modelSettings')
@@ -101,6 +102,10 @@ const createCouncilRuntime = host => {
   const turn = async (run, member, prompt, phase) => {
     check(run)
     const memberPrompt = member.turns.length === 0 && member.prompt ? `\n\n${member.prompt}` : ''
+    const context = member.turns.length === 0 && member.answer && phase !== 'answer'
+      ? `\n\nYou are taking over this seat. Treat the prior work as private evidence only.\n${JSON.stringify({
+        memberId: member.id, privateBrief: member.brief, earlierAnswer: member.answer,
+      })}` : ''
     const guidance = phase !== 'match' && run.guidance ? `\n\n${run.guidance}` : ''
     const attempt = { phase, startedAt: Date.now(), runId: null, status: 'running' }
     member.turns.push(attempt)
@@ -108,10 +113,17 @@ const createCouncilRuntime = host => {
     try {
       const session = sessions.loadSession(member.sessionId, config.writeDir)
       if (!session || !['idle', 'completed'].includes(session.status)) throw interrupted(`${settings.memberName(member)}: session is not idle`)
+      if (run.retries) {
+        const last = member.turns.at(-2)
+        const runs = sessions.listRuns(member.sessionId, config.writeDir)
+        if (last ? !delegatedTurn(runs, last.runId) : runs.length) {
+          throw interrupted(`${settings.memberName(member)}: session changed while the council was paused`)
+        }
+      }
       host.assertMode(run.workspaceId, savedMode(run), member.provider)
       registry.requireMode(host.workspaces.inspect(run.workspaceId), 'ask', { provider: member.provider })
       const started = Harness.spawnRun(member.sessionId, 'run', {
-        mode: 'ask', prompt: `${instructions(run, phase)}${memberPrompt}${guidance}\n\n${prompt}`,
+        mode: 'ask', prompt: `${instructions(run, phase)}${memberPrompt}${guidance}${context}\n\n${prompt}`,
         onPrepared: (record) => {
           attempt.runId = record.id
           member.activeRunId = record.id
@@ -145,12 +157,17 @@ const createCouncilRuntime = host => {
   }
   const openSession = (run, member) => {
     check(run)
-    const session = Harness.createSession({ ...member, workspaceId: run.workspaceId })
-    member.sessionId = session.id
-    sessions.updateSession(session.id, {
-      name: `Council ${run.id.slice(0, 8)} / ${settings.memberName(member)}`, mode: 'ask',
-      ...(run.epicBlocker ? { epicBlockerCouncil: true } : {}),
-    }, config.writeDir)
+    try {
+      const session = Harness.createSession({ ...member, workspaceId: run.workspaceId })
+      member.sessionId = session.id
+      sessions.updateSession(session.id, {
+        name: `Council ${run.id.slice(0, 8)} / ${settings.memberName(member)}`, mode: 'ask',
+        ...(run.epicBlocker ? { epicBlockerCouncil: true } : {}),
+      }, config.writeDir)
+    } catch (error) {
+      member.error = errorText(error)
+      throw error
+    }
     save(run)
     return member
   }
@@ -246,13 +263,16 @@ const createCouncilRuntime = host => {
     }
     finish(run, 'cannot_agree', 'Round limit reached without unanimous valid approval')
   }
-  const execute = async run => {
+  const execute = async (run, resume = false) => {
     try {
       check(run)
-      for (const member of run.members) openSession(run, member)
+      if (!run.epicBlocker && !resume) run.phase = 'answer'
+      for (const member of run.members) {
+        if (!member.sessionId) openSession(run, member)
+      }
       if (run.epicBlocker) return await executeBlocker(run)
       const result = await deliberate({
-        run,
+        run, resume,
         turn: (member, prompt, phase) => turn(run, member, prompt, phase),
         reviewer: member => reviewerFor(run, member),
         prepareHistory: () => prepareHistory(run),
@@ -281,6 +301,9 @@ const createCouncilRuntime = host => {
       return latest
     })
     const result = store.publicRun(run)
+    if (result && !run.vision && run.status === 'failed' && !store.stopRequested(run.id)) {
+      result.recovery = recovery(run, failedSeats(run))
+    }
     if (navigation && result) result.sidebarPaths = require('../../harness/sidebarPath').councilPaths(run)
     return result
   }
@@ -291,6 +314,51 @@ const createCouncilRuntime = host => {
       .sort((a, b) => b.createdAt - a.createdAt).slice(0, 50)
       .map(({ id, workspaceId, status, phase, reason, createdAt, endedAt, prompt }) => ({ id, workspaceId, status, phase, reason, createdAt, endedAt, prompt: prompt.slice(0, 200) }))
   }
+  const launch = (run, resume = false) => {
+    controllers.set(run, new AbortController())
+    active.set(run.id, run)
+    if (run.epicBlocker) return
+    setImmediate(() => execute(run, resume).catch(error => {
+      process.stderr.write(`Council ${run.id}: ${errorText(error)}\n`)
+      stopMembers(run)
+      active.delete(run.id)
+    }))
+  }
+  const retry = (workspace, id, body, cycleKey = null) => store.withLock(id, () => {
+    if (closing) throw settings.fail('Council service is shutting down', 503)
+    const run = store.forWorkspace(workspace.id).read(store.validId(id))
+    if (!run) throw settings.fail('Council run not found', 404)
+    authorize(run, workspace.id)
+    if (run.vision ? cycleKey !== run.cycleKey : cycleKey !== null) {
+      throw settings.fail('Retry this council from its owning run', 409)
+    }
+    if (store.stopRequested(run.id) || active.has(run.id)) throw settings.fail('Council is stopped or active', 409)
+    const seats = failedSeats(run)
+    const members = retryMembers(run.configuration.members, recovery(run, seats), body)
+    requireMembers(workspace, members)
+    const failed = new Set(seats.map(item => item.memberId))
+    run.retired ||= []
+    run.members = run.members.map((member, index) => {
+      if (!failed.has(member.id)) return member
+      run.retired.push(member)
+      return { ...members[index], brief: member.brief, answer: member.answer, sessionId: null, turns: [] }
+    })
+    run.reviewers = run.reviewers.filter(reviewer => {
+      if (run.phase !== 'review' || !failed.has(reviewer.memberId)) return true
+      run.retired.push(reviewer)
+      return false
+    })
+    run.configuration.members = members
+    run.retries = (run.retries || 0) + 1
+    run.owner = owner
+    run.status = 'running'
+    run.reason = null
+    run.endedAt = null
+    run.deadlineAt = Date.now() + run.configuration.timeoutMs
+    save(run)
+    launch(run, true)
+    return store.publicRun(run)
+  })
   const startRun = (workspace, body, epicBlocker = false, sidebarOrigin = {}) => {
     if (closing) throw settings.fail('Council service is shutting down', 503)
     settings.keys(body, ['id', 'workspaceId', 'sourceSessionId', 'prompt', 'members', 'maxRounds', 'timeoutMs', 'turnTimeoutMs', 'briefs', 'guidance'], 'council request')
@@ -333,14 +401,8 @@ const createCouncilRuntime = host => {
         members: configuration.members.map(member => ({ ...member, brief: briefs ? briefs[member.id] : null, sessionId: null, answer: null, turns: [] })), rounds: [],
       }
       save(run)
-      controllers.set(run, new AbortController())
-      active.set(id, run)
+      launch(run)
       if (epicBlocker) return run
-      setImmediate(() => execute(run).catch(error => {
-        process.stderr.write(`Council ${id}: ${errorText(error)}\n`)
-        stopMembers(run)
-        active.delete(id)
-      }))
       return store.publicRun(run)
     })
   }
@@ -406,8 +468,13 @@ const createCouncilRuntime = host => {
     operations: {
       readConfig: () => store.readConfig(),
       saveConfig: (_, body) => store.saveConfig(body),
-      members: ({ workspace }) => configuredMembers(workspace),
+      members: ({ workspace }, input) => input?.members
+        ? requireMembers(workspace, settings.normalize({ members: input.members }).members)
+        : configuredMembers(workspace),
       start: ({ workspace }, body) => startRun(workspace, body),
+      retry: ({ workspace }, { id, body }) => retry(workspace, id, body),
+      retryVision: ({ workspace }, { id, body, visionId, cycleNumber }) =>
+        retry(workspace, id, body, `${visionId}:${cycleNumber}`),
       startVision: ({ workspace }, { visionId, cycleNumber, sourceSessionId, ...body }) =>
         startRun(workspace, { ...body, workspaceId: workspace.id }, false, { visionId, cycleNumber, sessionId: sourceSessionId || null }),
       deliberateBlocker,
