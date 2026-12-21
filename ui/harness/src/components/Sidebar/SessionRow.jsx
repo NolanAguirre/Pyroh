@@ -75,6 +75,10 @@ const LastInteraction = memo(({ timestamp, provider, model }) => {
 
 const SessionRow = memo(({
   session,
+  workspaceName,
+  parentName,
+  parentWorkspaceId,
+  parentWorkspaceName,
   active,
   onSelect,
   onRename,
@@ -149,6 +153,12 @@ const SessionRow = memo(({
 
   const isLive = session.status === 'running' || session.status === 'awaiting_input'
   const isSubagent = Boolean(session.parentSessionId) && session.childKind !== 'fork'
+  const crossWorkspace = isSubagent && parentWorkspaceId && parentWorkspaceId !== session.workspaceId
+  const selectSession = () => onSelect(session.id, session.workspaceId)
+  const selectParent = event => {
+    event.stopPropagation()
+    onSelect(session.parentSessionId, parentWorkspaceId)
+  }
   const countLabel = `${subagentCount} total subagent${subagentCount === 1 ? '' : 's'}`
   const role = session.sidebarPath?.at(-1)?.role
   const councilRole = session.childKind === 'compaction' || session.sidebarSummarizerOf || role === 'summarizer'
@@ -160,12 +170,12 @@ const SessionRow = memo(({
   return (
     <DevScope id="hr1a5e8" state={{ session: session.id, active, editing, named: Boolean(session.name), pinned: Boolean(session.pinned) }}>
       <div
-        className={`session-row${councilRole ? ` session-row--${councilRole}` : ''}${active ? ' session-row--active' : ''}${session.archived ? ' session-row--archived' : ''}${session.pinned ? ' session-row--pinned' : ''}`}
-        onClick={() => onSelect(session.id)}
+        className={`session-row${crossWorkspace ? ' session-row--cross-workspace' : ''}${councilRole ? ` session-row--${councilRole}` : ''}${active ? ' session-row--active' : ''}${session.archived ? ' session-row--archived' : ''}${session.pinned ? ' session-row--pinned' : ''}`}
+        onClick={selectSession}
         role="button"
         tabIndex={0}
         onKeyDown={(e) => {
-          if (e.target === e.currentTarget && e.key === 'Enter') onSelect(session.id)
+          if (e.target === e.currentTarget && e.key === 'Enter') selectSession()
         }}
       >
         <div className="session-row__top">
@@ -275,6 +285,20 @@ const SessionRow = memo(({
             </div>
           </DevScope>
         </div>
+
+        {crossWorkspace && (
+          <div className="session-row__attachment">
+            <span title={session.workspaceId}>Workspace {workspaceName || session.workspaceId}</span>
+            <button
+              type="button"
+              className="session-row__parent"
+              title={`Open parent ${session.parentSessionId} in ${parentWorkspaceName || parentWorkspaceId}`}
+              onClick={selectParent}
+            >
+              Parent in {parentWorkspaceName || parentWorkspaceId} · {parentName || session.parentSessionId}
+            </button>
+          </div>
+        )}
 
         <DevScope id="z4n0t7u" state={{ provider: session.provider, model: session.model || '' }}>
           <div className="session-row__info">
