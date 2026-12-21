@@ -100,7 +100,7 @@ const Editor = ({ devId, compact, user, editor, boards, hierarchy, busy, error, 
         <label className={editor.kind === 'card' ? 'kanban__editor-title' : undefined}>Title<DevScope id="ox3tq2n"><input autoFocus={!compact || !editor.item.id} required maxLength={200} value={title} onChange={(event) => setTitle(event.target.value)} /></DevScope></label>
         {editor.kind === 'card' && <>
           {editor.item.id && <CardSessions card={editor.item} />}
-          {editor.item.id && <CardBlockers card={editor.item} busy={busy} onChange={onCommentChange} onOpenCard={onOpenCard} />}
+          {editor.item.id && <CardBlockers card={editor.item} user={user} busy={busy} onChange={onCommentChange} onOpenCard={onOpenCard} />}
           {savedEpic && epicWorkspace?.id && <EpicExecution key={`${epicWorkspace.id}:${editor.boardId}:${editor.item.id}`} workspaceId={epicWorkspace.id} modes={epicModes} epicId={editor.item.id} boardId={editor.boardId} onOpenSession={onOpenSession} />}
           <DevScope id="dw8r404"><label>Description<textarea rows={7} maxLength={20000} placeholder="Add a little more detail…" value={description} onChange={(event) => setDescription(event.target.value)} /></label></DevScope>
           <div className="kanban__description-actions row">
@@ -188,7 +188,7 @@ const rememberedBoard = () => {
 const activeCards = (column) => column.cardsByColumnId.nodes.filter((card) => !card.archivedAt)
 const columnKey = (column) => column.title.trim().toLowerCase()
 
-const ProjectMatrix = ({ devId, boards, hierarchy, busy, matchesCard, searching, getEpicModes, onRunEpic, onSelectBoard, onOpenCard, onSpawn, onMoveCard }) => {
+const ProjectMatrix = ({ devId, boards, hierarchy, busy, matchesCard, searching, getEpicModes, onRunEpic, onSelectBoard, onOpenCard, onReviewBlockers, onSpawn, onMoveCard }) => {
   const [dropTarget, setDropTarget] = useState(null)
   const { dragged, dragRef, clearDrag, getDragProps } = useCardDrag(busy, () => setDropTarget(null))
   const columns = []
@@ -247,8 +247,9 @@ const ProjectMatrix = ({ devId, boards, hierarchy, busy, matchesCard, searching,
           <AttachmentDropCard cardId={card.id} busy={busy} className={`kanban__task-card ${dragged?.id === card.id ? 'kanban__dragging' : ''} ${dropTarget === card.id ? 'kanban__drop-before' : ''}`} {...getDragProps({ id: card.id, boardId: project.id, columnId: card.columnId, card })} onDragOver={(event) => dragOver(event, card.id, project.id)} onDrop={(event) => dropCard(event, project, column, card.id)}>
             <CardReference card={card} />
             <DevScope id="20wmwyd">
-              <button className="kanban__card-content" draggable={!busy} disabled={busy} onClick={() => onOpenCard(project.id, card)}><span>{card.title}</span><BlockerBadge count={hierarchy.getBlockerCount(card.id)} />{card.description && <small>{card.description}</small>}<small>By {card.userByAuthorId?.name || 'Unknown author'}</small></button>
+              <button className="kanban__card-content" draggable={!busy} disabled={busy} onClick={() => onOpenCard(project.id, card)}><span>{card.title}</span>{card.description && <small>{card.description}</small>}<small>By {card.userByAuthorId?.name || 'Unknown author'}</small></button>
             </DevScope>
+            <BlockerBadge card={card} count={hierarchy.getBlockerCount(card.id)} busy={busy} onReview={onReviewBlockers} />
             <CardSessions card={card} />
             <CardRelationships card={card} hierarchy={hierarchy} busy={busy} onOpenCard={onOpenCard} />
             <div className="kanban__card-actions"><SpawnAgentButton card={card} busy={busy} onSpawn={onSpawn} /><EpicModeActions devId="8qmap3v" card={card} childCount={hierarchy.getChildren(card.id).length} modes={getEpicModes(card)} busy={busy} onRun={onRunEpic} /></div>
@@ -304,6 +305,7 @@ const BoardWorkspace = ({ devId, user, onSwitchUser, allBoards, openBlockers, sc
     setRefreshing(false)
   }
   const [spawning, setSpawning] = useState(false)
+  const [reviewCard, setReviewCard] = useState(null)
   const [spawnTarget, setSpawnTarget] = useState(null)
   const [agentNotice, setAgentNotice] = useState('')
   const [epicRun, setEpicRun] = useState(null)
@@ -388,6 +390,7 @@ const BoardWorkspace = ({ devId, user, onSwitchUser, allBoards, openBlockers, sc
   }, [url.href, board?.id, route.invalid, route.boardId, view, navigate, scopedBoardId])
   useEffect(() => {
     setEditor(null)
+    setReviewCard(null)
     setError('')
   }, [url.href])
   const navigateTo = (state, options) => {
@@ -435,6 +438,11 @@ const BoardWorkspace = ({ devId, user, onSwitchUser, allBoards, openBlockers, sc
   }
   const selectBoard = (id) => {
     navigateTo({ boardId: id, view: 'board' })
+  }
+  const reviewBlockers = card => {
+    if (mutationLock.current) return
+    setError('')
+    setReviewCard(card)
   }
   const openEditor = (kind, item = {}, boardId = activeId) => {
     setError('')
@@ -562,7 +570,7 @@ const BoardWorkspace = ({ devId, user, onSwitchUser, allBoards, openBlockers, sc
         <div className="kanban__workspace">
           <BoardLayout scoped={Boolean(scopedBoardId)} compact={compact} menuRef={menuRef} label={view === 'matrix' ? 'Matrix' : board?.title || 'Choose a board'}>
           <DevScope id="j56xrh1">
-          <aside className="kanban__sidebar" inert={Boolean(editor || spawnTarget)}>
+          <aside className="kanban__sidebar" inert={Boolean(editor || spawnTarget || reviewCard)}>
             <div className="kanban__brand"><span aria-hidden="true">▥</span> Kanban</div>
             <div className="kanban__board-views" role="group" aria-label="Workspace view">
               <Button variant={view === 'board' ? 'primary' : 'ghost'} size="sm" aria-pressed={view === 'board'} disabled={busy} onClick={() => navigateTo({ view: 'board' })} devId="707ej5f">Board</Button>
@@ -590,7 +598,7 @@ const BoardWorkspace = ({ devId, user, onSwitchUser, allBoards, openBlockers, sc
             <div className="kanban__sidebar-footer"><span>Signed in as <strong>{user.name}</strong></span><Button variant="secondary" size="sm" disabled={busy} onClick={onSwitchUser} devId="yen2yfb">Switch user</Button></div>
           </aside>
           </DevScope>
-          <main className="kanban__main" inert={Boolean(editor || spawnTarget)} onDragOver={rejectFileDrop} onDrop={rejectFileDrop}>
+          <main className="kanban__main" inert={Boolean(editor || spawnTarget || reviewCard)} onDragOver={rejectFileDrop} onDrop={rejectFileDrop}>
             <DevScope id="u4npszy"><header className="kanban__board-header">
               <div className="kanban__eyebrow">{scopedBoardId ? board?.title || 'Workspace board' : `MY WORKSPACE / ${view === 'matrix' ? 'MATRIX' : 'BOARD'}`}</div>
               <DevScope id="86i9hrw"><FormInput type="search" className="kanban__search" field={{ value: search, onChange: (event) => setSearch(event.target.value) }} aria-label={view === 'matrix' ? 'Search cards across all projects' : 'Search cards on this board'} placeholder={view === 'matrix' ? 'Search all projects’ cards…' : 'Search this board’s cards…'} /></DevScope>
@@ -601,16 +609,16 @@ const BoardWorkspace = ({ devId, user, onSwitchUser, allBoards, openBlockers, sc
               {scopedBoardId && <Button devId="u0xllzl" variant="ghost" size="sm" disabled={busy} onClick={onSwitchUser}>Switch user</Button>}
               {scopedBoardId && board && <DevScope id="2nhp82l"><a className="kanban__expand" href={fullPageUrl.href} aria-label={`Open ${board.title} full page`}>Full page <span aria-hidden="true">↗</span></a></DevScope>}
             </header></DevScope>
-            {error && !editor && <div className="kanban__error-banner" role="alert">{error}<Button variant="secondary" size="sm" disabled={busy} onClick={() => setError('')} devId="vva6h9m">Dismiss</Button></div>}
+            {error && !editor && !reviewCard && <div className="kanban__error-banner" role="alert">{error}<Button variant="secondary" size="sm" disabled={busy} onClick={() => setError('')} devId="vva6h9m">Dismiss</Button></div>}
             <CardSessionsWarning />
             {agentNotice && <p role="status">{agentNotice}</p>}
             {!editor && <EpicRunNotice devId="2ipxb5p" run={epicRun} onOpenSession={onOpenSession} />}
             {routeError && <div className="kanban__error-banner" role="alert">{routeError}</div>}
             {query && matchingCount === 0 && <p className="kanban__search-empty" role="status">No matching cards. Try another search or clear the search.</p>}
             {!board && !error && !routeError && <div className="kanban__empty-state"><span aria-hidden="true">▥</span><h2>A little space to get things done.</h2><p>Create a board for your next project.</p><Button onClick={() => openEditor('board')} devId="gh69869">Create a board</Button></div>}
-            {view === 'matrix' && boards.length > 0 && <ProjectMatrix devId="dg0n347" boards={boards} hierarchy={hierarchy} busy={busy} matchesCard={matchesCard} searching={Boolean(query)} getEpicModes={getEpicModes} onRunEpic={runEpic} onSelectBoard={selectBoard} onSpawn={openSpawn} onOpenCard={(boardId, item) => openEditor('card', item, boardId)} onMoveCard={(cardId, columnId, beforeCardId, boardId) => change(() => moveCard(cardId, columnId, beforeCardId, boardId))} />}
+            {view === 'matrix' && boards.length > 0 && <ProjectMatrix devId="dg0n347" boards={boards} hierarchy={hierarchy} busy={busy} matchesCard={matchesCard} searching={Boolean(query)} getEpicModes={getEpicModes} onRunEpic={runEpic} onReviewBlockers={reviewBlockers} onSelectBoard={selectBoard} onSpawn={openSpawn} onOpenCard={(boardId, item) => openEditor('card', item, boardId)} onMoveCard={(cardId, columnId, beforeCardId, boardId) => change(() => moveCard(cardId, columnId, beforeCardId, boardId))} />}
             {view === 'board' && board && <KanbanRows key={board.id} board={board} compact={compact} hierarchy={hierarchy} busy={busy} searching={Boolean(query)} matchesCard={matchesCard}
-              getEpicModes={getEpicModes} onRunEpic={runEpic}
+              getEpicModes={getEpicModes} onRunEpic={runEpic} onReviewBlockers={reviewBlockers}
               onSpawn={openSpawn} onOpenCard={(boardId, item) => openEditor('card', item, boardId)} onNewCard={(item) => openEditor('card', item)}
               onEditColumn={(column) => openEditor('boardColumn', column)} onNewColumn={() => openEditor('boardColumn')}
               onMoveColumn={(columnId, beforeColumnId) => change(() => moveColumn(columnId, beforeColumnId, activeId))} onArchive={toggleArchive}
@@ -621,6 +629,9 @@ const BoardWorkspace = ({ devId, user, onSwitchUser, allBoards, openBlockers, sc
           </BoardLayout>
           <PopupDisplay backdropDevId="v3varah" closeDevId="dhzhr12" contentDevId="tsk9wm9" devId="2foeazy" isOpen={Boolean(editor)} close={() => { if (!busy) closeEditor() }} lockScroll={!scopedBoardId} panelClassName="kanban__editor">
             {editor ? <Editor devId="z22w4qd" compact={compact} user={user} key={`${editor.kind}-${editor.item.id || 'new'}`} editor={editor} boards={boards} hierarchy={hierarchy} busy={busy} error={error} workspace={workspace} epicModes={getEpicModes(editor.item)} epicWorkspace={epicOwner(editor.item)} epicRun={epicRun} onRunEpic={runEpic} onOpenSession={onOpenSession} onSave={save} onSaveAndSpawn={(values) => save(values, { spawn: true })} onDelete={() => remove(editor)} onArchive={() => toggleArchive(editor.item, { close: !editor.item.archivedAt })} onOpenCard={(boardId, item) => openEditor('card', item, boardId)} onCommentChange={change} /> : <span />}
+          </PopupDisplay>
+          <PopupDisplay devId="kbreview" isOpen={Boolean(reviewCard)} close={() => reviewBlockers(null)} lockScroll={!scopedBoardId} panelClassName="kanban__editor kanban__review-panel">
+            {reviewCard && <CardBlockers card={reviewCard} user={user} busy={busy} error={error} onChange={change} />}
           </PopupDisplay>
           <PopupDisplay devId="kbspawn" isOpen={Boolean(spawnTarget)} close={() => { if (!mutationLock.current) setSpawnTarget(null) }} lockScroll={!scopedBoardId} panelClassName="new-session-panel">
             {spawnTarget ? <CardAgentForm key={`${spawnTarget.workspace.id}:${spawnTarget.card.id}`} {...spawnTarget} getSpawnContext={getSpawnContext} onBusyChange={setAgentBusy} onCreated={(session) => {

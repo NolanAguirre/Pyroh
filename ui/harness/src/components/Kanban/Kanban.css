@@ -165,6 +165,9 @@
 .kanban__editor .kanban__blocker-toggle input { width: 1rem; height: 1rem; margin: 0; accent-color: #ffcd83; }
 .kanban__blocker-badge, .kanban__blocker-closed { display: inline-block; width: fit-content; border-radius: .375rem; padding: .1875rem .5rem; font-size: .8125rem; font-weight: 600; line-height: 1.4; }
 .kanban__blocker-badge { background: #543716; color: #ffda9f; border: .0625rem solid #b37c39; }
+.kanban button.kanban__blocker-badge { display: block; margin: 0 .875rem .625rem; color: #ffda9f; }
+.kanban .kanban__task-summary button.kanban__blocker-badge { margin: 0 .5rem .25rem; }
+.kanban button.kanban__blocker-badge:is(:hover, :focus-visible) { background: #69451d; border-color: #ffcd83; text-decoration: underline; }
 .kanban__blocker-closed { background: #23423c; color: #ade5cf; }
 .kanban__task-comment time + strong { margin-left: .625rem; }
 .kanban__blockers-empty { font-size: .875rem; margin: .75rem 0 0; color: #c5ccd6; }
@@ -178,6 +181,16 @@
 .kanban__blocker-list li { display: flex; flex-wrap: wrap; align-items: flex-start; gap: .5rem 1rem; }
 .kanban__blocker-list li + li { margin-top: .75rem; }
 .kanban__blocker-list .kanban__comment-body { margin: 0; flex: 1 1 24rem; min-width: 0; }
+.popup__panel.kanban__review-panel { width: 42rem; }
+.kanban__review-panel h2 { margin: 0 0 .5rem; overflow-wrap: anywhere; }
+.kanban__review { display: flex; flex-direction: column; gap: .875rem; min-width: 0; overflow-wrap: anywhere; }
+.kanban__review-nav, .kanban__review-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.kanban__review-nav strong { margin-right: auto; }
+.kanban__review .kanban__blockers { margin: 0; }
+.kanban__review .kanban__comment-body { max-height: min(30dvh, 16rem); overflow-y: auto; }
+.kanban__editor .kanban__review label { margin: 0; }
+.kanban__review-hint { color: #c5ccd6; font-size: .875rem; line-height: 1.5; margin: 0; }
+.kanban__review-status { margin: 0; color: #ade5cf; font-size: .875rem; }
 .kanban__attachments { margin-top: 1.75rem; padding-top: 1.25rem; border-top: 0.0625rem solid #5a6374; }
 .kanban__attachments h3 { margin: 0 0 1rem; font-size: 1rem; }
 .kanban__attachments-hint, .kanban__attachment-meta { color: #c5ccd6; font-size: 0.8125rem; line-height: 1.5; }
@@ -336,6 +349,8 @@ select.kanban__status option { background: #252830; color: #f2f4f7; }
   .kanban__task-card .order__btn { font-size: .875rem; }
   .kanban__task-card > .card-reference { padding: .125rem .625rem 0; }
   .kanban__task-card > .kanban__sessions { padding: 0 .625rem .25rem; }
+  .kanban button.kanban__blocker-badge { margin: 0 .625rem .5rem; min-height: 2.75rem; }
+  .kanban__review-actions .button { flex: 1 1 auto; }
   .kanban__session-link { line-height: 2.25rem; }
   .kanban__card-content { gap: .25rem; padding: .25rem .625rem .5rem; }
   .kanban__epic-status { grid-template-columns: auto minmax(0, 1fr); align-items: center; padding: .25rem .625rem; }

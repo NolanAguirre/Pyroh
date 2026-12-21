@@ -26,7 +26,7 @@ export const BOARD_STATUS_QUERY = `query BoardStatus($id: UUID!) {
 }`
 export const BLOCKERS_QUERY = `query CardBlockers($cardId: UUID!) {
   cardById(id: $cardId) {
-    id ${BLOCKER_COMMENTS}
+    id referenceNumber title ${BLOCKER_COMMENTS}
     cardsByParentId(condition: { archivedAt: null }, orderBy: [POSITION_ASC, ID_ASC]) {
       nodes { id referenceNumber title boardColumnByColumnId { boardId } ${BLOCKER_COMMENTS} }
     }
