@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { ReactFlowProvider } from '@xyflow/react'
 import { Button, DevScope } from 'component-library'
 import { Icon, ICONS } from '../components/Sidebar/icons'
@@ -31,9 +31,9 @@ const DiagramEditor = ({ workspace, modes, onBack, navigationGuard, library }) =
   const labelRef = useRef(null)
   const node = flow.nodes.find(item => item.selected)
   const edge = flow.edges.find(item => item.selected)
-  const data = toDiagram(flow)
-  const baseline = saved ? fromDiagram(saved) : file.initial
-  const dirty = JSON.stringify(data) !== JSON.stringify(toDiagram(baseline))
+  const data = useMemo(() => toDiagram(flow), [flow])
+  const baseline = useMemo(() => JSON.stringify(toDiagram(saved ? fromDiagram(saved) : file.initial)), [file])
+  const dirty = JSON.stringify(data) !== baseline
   const invalid = !data.title.trim() || data.nodes.some(item => !item.label.trim())
   const canSave = !busy && !invalid && (!saved || dirty)
   const status = busy ? `${busy}…` : dirty ? 'Unsaved changes' : saved ? 'Saved' : file.example ? 'Example' : 'New diagram'
@@ -63,6 +63,7 @@ const DiagramEditor = ({ workspace, modes, onBack, navigationGuard, library }) =
     finishEdit()
     save(data, copy)
   }
+  const setField = (field, value) => change(() => ({ [field]: value }), field === 'title' ? field : null)
   const onKeyDown = event => {
     if (busy || event.defaultPrevented || event.nativeEvent.isComposing) return
     const modifier = event.metaKey || event.ctrlKey
@@ -118,12 +119,12 @@ const DiagramEditor = ({ workspace, modes, onBack, navigationGuard, library }) =
             <label className="column">
               Diagram title
               <input maxLength={120} value={flow.title} aria-invalid={!flow.title.trim()}
-                onChange={event => change(() => ({ title: event.target.value }), 'title')} onBlur={finishEdit}
+                onChange={event => setField('title', event.target.value)} onBlur={finishEdit}
                 onFocus={event => event.target.select()} />
             </label>
             <label className="column">
               Mode
-              <select value={flow.modeId} onChange={event => change(() => ({ modeId: event.target.value }))}>
+              <select value={flow.modeId} onChange={event => setField('modeId', event.target.value)}>
                 <option value="">No linked mode</option>
                 {flow.modeId && !modes.some(mode => mode.id === flow.modeId) && <option value={flow.modeId}>{flow.modeId} (unavailable)</option>}
                 {modes.map(mode => <option key={mode.id} value={mode.id}>{mode.label || mode.id}</option>)}

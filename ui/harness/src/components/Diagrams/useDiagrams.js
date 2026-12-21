@@ -71,10 +71,11 @@ const useDiagrams = () => {
     const saved = copy ? null : file.saved
     const { diagram } = await api.saveDiagram(workspaceId, saved?.id, {
       ...data,
-      title: data.title.trim(),
+      title: copy ? `${data.title.slice(0, 113)} (copy)` : data.title,
       revision: saved?.revision,
     })
-    setFile(current => ({ ...current, saved: diagram, example: false }))
+    if (copy) replace(fromDiagram(diagram), diagram)
+    else setFile(current => ({ ...current, saved: diagram, example: false }))
     setList(current => [summary(diagram), ...current.filter(item => item.id !== diagram.id)])
   })
 

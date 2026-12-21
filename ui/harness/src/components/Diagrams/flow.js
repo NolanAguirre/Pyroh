@@ -57,10 +57,10 @@ export const fromDiagram = ({ title, modeId, nodes, edges }) => ({
 
 // Measurements, focus and selection belong to the canvas only.
 export const toDiagram = ({ title, modeId, nodes, edges }) => ({
-  title, modeId,
-  nodes: nodes.map(({ id, data, position }) => ({ id, ...data, ...position })),
+  title: title.trim(), modeId,
+  nodes: nodes.map(({ id, data: { kind, label }, position: { x, y } }) => ({ id, kind, label: label.trim(), x, y })),
   edges: edges.map(({ id, source, target, sourceHandle, targetHandle, label }) => ({
-    id, source, target, sourceHandle, targetHandle, label,
+    id, source, target, sourceHandle, targetHandle, label: label.trim(),
   })),
 })
 
