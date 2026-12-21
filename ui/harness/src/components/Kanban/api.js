@@ -76,6 +76,8 @@ const createKanbanApi = base => {
   }
   const markBlocker = (id, isBlocker) => updateBlocker(id, { isBlocker, blockerResolved: false })
   const resolveBlocker = (id, blockerResolved) => updateBlocker(id, { blockerResolved })
+  const reviewBlocker = (blockerCommentId, reviewAction, reviewFeedback, reviewAuthorId) =>
+    mutate('reviewBlocker', 'ReviewBlockerInput', { blockerCommentId, reviewAction, reviewFeedback, reviewAuthorId }, 'cardComment { id }')
   const addReply = async (commentId, body, authorId) => client.mutate({
     mutation: `mutation AddReply($input: CreateCommentReplyInput!, $commentId: UUID!) {
       createCommentReply(input: $input) { __typename
@@ -97,7 +99,7 @@ const createKanbanApi = base => {
 
   return {
     client, ...createAttachmentApi(base), signIn, getOrCreateBoard, mutate, moveCard, moveTask,
-    moveEpicRow, moveColumn, archiveCard, restoreCard, saveCard, addComment, addReply, markBlocker, resolveBlocker,
+    moveEpicRow, moveColumn, archiveCard, restoreCard, saveCard, addComment, addReply, markBlocker, resolveBlocker, reviewBlocker,
   }
 }
 

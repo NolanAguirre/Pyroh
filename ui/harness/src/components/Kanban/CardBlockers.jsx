@@ -72,7 +72,7 @@ const BlockerReview = ({ groups, startId, user, busy, onChange, onDone }) => {
   const respond = async action => {
     if (busy || (action === 'keep' && !feedback.trim())) return
     setNotice('')
-    const saved = await onChange(() => reviewBlocker(comment, action, reason, feedback.trim(), user.id))
+    const saved = await onChange(() => reviewBlocker(comment.id, action, feedback.trim(), user.id))
     if (!saved) return
     setReviewed(current => [...current, comment.id])
     setSelectedId(remaining[index + 1]?.comment.id || remaining[0].comment.id)
