@@ -120,6 +120,10 @@ const GroupActions = ({ group, workspaceId, reference, title, archiveBusy, onArc
   const { kind, id, archiveIds, resume } = group
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
+
+  // FoldDisplay clones each direct child, so hide brief actions inside this component.
+  if (kind === 'briefs') return null
+
   const canResume = kind === 'vision' && resume && resume.workspaceId === splitId(workspaceId).id
   const resumeLabel = resume?.step === 'status'
     ? `Resume Vision ${title} at the current-status refresh`
@@ -374,17 +378,15 @@ const SessionsSidebar = ({
               activeCouncilId={activeCouncilId}
               onOpenCouncil={onOpenCouncil}
             />
-            {kind !== 'briefs' && (
-              <GroupActions
-                key={node.resume?.token}
-                group={node}
-                workspaceId={workspace?.id}
-                reference={reference}
-                title={title}
-                archiveBusy={archiveBusy}
-                onArchiveSessions={onArchiveSessions}
-              />
-            )}
+            <GroupActions
+              key={node.resume?.token}
+              group={node}
+              workspaceId={workspace?.id}
+              reference={reference}
+              title={title}
+              archiveBusy={archiveBusy}
+              onArchiveSessions={onArchiveSessions}
+            />
             <FoldContent>
               {!collapsed && (
                 <div className="sidebar__group-members">
