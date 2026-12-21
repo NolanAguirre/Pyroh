@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Button, DevScope } from 'component-library'
 import { councilStage } from '../common/councilFormat'
-import { asText, formatTime, hasText, statusLabel, targetLabel } from '../common/visionModeFormat'
+import { asText, cycleProgress, formatTime, hasText, statusLabel, targetLabel } from '../common/visionModeFormat'
 import useRegistry from '../useRegistry'
 import RunAnalyticsAction from './RunAnalytics/RunAnalyticsAction'
 import RunReference from './RunReference'
@@ -16,6 +16,7 @@ const VisionModeRun = ({ devId, run, busy, onStop, onAnswer, onOpenSession, onRe
   const awaiting = run.status === 'awaiting_user'
   const active = run.status === 'running' || awaiting
   const { stopReason } = run
+  const visionComplete = stopReason?.code === 'vision_complete'
   const questions = (run.questions || []).filter(item => item && ((item.questions || []).length || hasText(item.reason)))
   const userInput = run.userInput || []
   // Stable keys from the original order, then newest first.
@@ -36,14 +37,19 @@ const VisionModeRun = ({ devId, run, busy, onStop, onAnswer, onOpenSession, onRe
           {active && <Button disabled={busy} onClick={onStop} devId="a8f2lmi">Stop Vision mode</Button>}
         </div>
         <p className="vision-mode__progress">
-          Cycle {run.cycle ?? 0} of {run.cycleCount ?? 'unknown'} · {run.phase ? statusLabel(run.phase) : 'No active phase'}
+          Cycle {cycleProgress(run)} · {run.phase ? statusLabel(run.phase) : 'No active phase'}
           {active && council?.status === 'running' && council.phase && ` · ${councilStage(council.phase)}`}
         </p>
         <p className="hint">
           Run <RunReference kind="vision" id={run.id} /> · started {formatTime(run.createdAt)}{run.endedAt ? ` · ended ${formatTime(run.endedAt)}` : ''}
           {run.implementer ? ` · implementer ${targetLabel(run.implementer)}` : ''}
         </p>
-        {stopReason && !(awaiting && !questions.length) && <p role="status">Stopping reason: {stopReason.message} ({stopReason.code})</p>}
+        {stopReason && !(awaiting && !questions.length) && (
+          <p role="status">{visionComplete ? 'Vision complete' : 'Stopping reason'}{stopReason.message && ` · ${stopReason.message}`} ({stopReason.code})</p>
+        )}
+        {!active && hasText(run.reason) && run.reason !== stopReason?.message && (
+          <p className="vision-mode__text" role="status">{asText(run.reason)}</p>
+        )}
         {run.recovery && (
           <RunRecovery key={run.recovery.token} run={run} vision busy={busy} onRefresh={onRefresh} onBusyChange={onBusyChange} />
         )}
@@ -88,7 +94,7 @@ const VisionModeRun = ({ devId, run, busy, onStop, onAnswer, onOpenSession, onRe
         {!cycles.length && <p className="hint">No cycle has started yet.</p>}
         {cycles.map(({ cycle, key }, index) => (
           <VisionModeCycle key={key} devId="n7q1xdu" cycle={cycle} open={index === 0} active={active && index === 0}
-            workspaceId={run.workspaceId} onOpenSession={onOpenSession} />
+            visionComplete={visionComplete && index === 0} workspaceId={run.workspaceId} onOpenSession={onOpenSession} />
         ))}
       </section>
     </DevScope>

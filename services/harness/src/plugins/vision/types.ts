@@ -16,6 +16,7 @@ export interface CycleContext {
   workspace: Workspace
   cycle: number
   cycleCount: number
+  completeVision: boolean
   userInput: CycleUserInput[]
   earlier: { cycle: number, step: string }[]
 }

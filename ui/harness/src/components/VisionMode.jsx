@@ -4,7 +4,7 @@ import { runReference } from 'prompt-triggers'
 import { splitId, tagId } from '../common/serviceRoutes'
 import api from '../api'
 import useProviders from '../useProviders'
-import { formatTime, hasText, statusLabel } from '../common/visionModeFormat'
+import { cycleProgress, formatTime, hasText, statusLabel } from '../common/visionModeFormat'
 import VisionModeSettings from './VisionModeSettings'
 import CouncilHistory from './CouncilHistory'
 import VisionModeRun from './VisionModeRun'
@@ -18,9 +18,10 @@ const REJECTED_START = [400, 404, 409, 413, 415, 422]
 const toDraft = (value) => ({
   implementer: { provider: value?.implementer?.provider || '', model: value?.implementer?.model || '' },
   cycleCount: value?.cycleCount ?? DEFAULT_LIMITS.minimum,
+  completeVision: value?.completeVision ?? false,
 })
-const toSummary = ({ id, workspaceId, status, phase, cycle, cycleCount, stopReason, createdAt, endedAt }) => ({
-  id, workspaceId, status, phase, cycle, cycleCount, stopReason, createdAt, endedAt,
+const toSummary = ({ id, workspaceId, status, phase, cycle, cycleCount, completeVision, stopReason, createdAt, endedAt }) => ({
+  id, workspaceId, status, phase, cycle, cycleCount, completeVision, stopReason, createdAt, endedAt,
 })
 const isActive = (item) => item.status === 'running' || item.status === 'awaiting_user'
 const documentState = (documents, name) => {
@@ -170,6 +171,7 @@ const VisionMode = ({ devId, workspace, visionId, onSelectVision, onOpenSession 
     const result = await api.saveVisionModeSettings(workspace.id, {
       implementer: { provider: settings.implementer.provider, model: settings.implementer.model.trim() },
       cycleCount: settings.cycleCount,
+      completeVision: settings.completeVision,
     })
     if (!mounted.current) return
     const draft = toDraft(result.settings)
@@ -205,7 +207,8 @@ const VisionMode = ({ devId, workspace, visionId, onSelectVision, onOpenSession 
   const valid = Boolean(settings && settings.implementer.provider && settings.implementer.model.trim()
     && Number.isInteger(settings.cycleCount) && settings.cycleCount >= limits.minimum && settings.cycleCount <= limits.maximum)
   const dirty = Boolean(settings && saved && (settings.implementer.provider !== saved.implementer.provider
-    || settings.implementer.model !== saved.implementer.model || settings.cycleCount !== saved.cycleCount))
+    || settings.implementer.model !== saved.implementer.model || settings.cycleCount !== saved.cycleCount
+    || settings.completeVision !== saved.completeVision))
 
   return (
     <DevScope id={devId} state={{ selected: selectedId || undefined, busy: busy || undefined }}>
@@ -240,7 +243,7 @@ const VisionMode = ({ devId, workspace, visionId, onSelectVision, onOpenSession 
             <span className="field__label">Saved runs for {workspace.name}</span>
             <select className="vision-mode__input" value={selectedId} disabled={busy} onChange={event => selectRun(event.target.value)}>
               <option value="">Select a run</option>
-              {runs.map(item => <option key={item.id} value={item.id}>{formatTime(item.createdAt)} · {statusLabel(item.status)} · cycle {item.cycle ?? 0} of {item.cycleCount ?? 'unknown'}</option>)}
+              {runs.map(item => <option key={item.id} value={item.id}>{formatTime(item.createdAt)} · {statusLabel(item.status)} · cycle {cycleProgress(item)}</option>)}
             </select>
           </label>
         </DevScope>

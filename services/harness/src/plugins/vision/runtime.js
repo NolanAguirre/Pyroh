@@ -134,8 +134,10 @@ const createVisionRuntime = (host, definition) => {
   }
   const contextFor = (run, cycle) => ({
     workspace: requireWorkspace(run.workspaceId), cycle: cycle.number, cycleCount: run.cycleCount,
+    completeVision: run.completeVision === true,
     userInput: run.userInput.map(({ cycle: number, answer, questions }) => ({ cycle: number, answer, questions })),
-    earlier: run.cycles.filter(item => item.outcome === 'implemented').map(item => ({ cycle: item.number, step: item.council.title || '' })),
+    earlier: run.cycles.filter(item => item.outcome === 'implemented').slice(-settings.limits.cycleCount.maximum)
+      .map(item => ({ cycle: item.number, step: item.council.title || '' })),
   })
   const assertIdle = (workspaceId, exceptId) => {
     const busy = store.forWorkspace(workspaceId).list().find(run => run.id !== exceptId && run.status === 'running')
@@ -275,7 +277,7 @@ const createVisionRuntime = (host, definition) => {
         const request = hook('deliberate', () => definition.deliberate(contextFor(run, cycle)))
         if (!request || typeof request.prompt !== 'string' || !request.prompt.trim()) throw halt('failed', 'configuration', "The mode's deliberate hook returned no prompt")
         deliberation = council(run.workspaceId, 'startVision', {
-          ...origin, sourceSessionId: run.sourceSessionId,
+          ...origin, sourceSessionId: run.sourceSessionId, completeVision: run.completeVision === true,
           members: cycle.members, prompt: request.prompt,
           ...(typeof request.guidance === 'string' && request.guidance.trim() ? { guidance: request.guidance } : {}),
           briefs: Object.fromEntries(cycle.summaries.map(summary => [summary.memberId, summary.brief])),
@@ -338,6 +340,19 @@ const createVisionRuntime = (host, definition) => {
       throw halt('stopped', 'cannot_agree', result.reason || 'The council could not agree on an implementation handoff.')
     }
     if (result.status === 'human_required') {
+      const requests = result.escalations || []
+      if (run.completeVision && requests.length === cycle.members.length && cycle.members.every(member =>
+        requests.some(request => request.memberId === member.id && request.visionComplete === true))) {
+        cycle.revisions.end = revisions(run.workspaceId)
+        if (canonical(cycle.revisions.start) !== canonical(cycle.revisions.end)) {
+          cycle.outcome = 'documents_changed'
+          cycle.endedAt = Date.now()
+          save(run)
+          return
+        }
+        run.questions = userQuestions(result, decision.ballots)
+        throw halt('completed', 'vision_complete', 'The council unanimously agreed that the vision is complete. What should the vision cover next?')
+      }
       run.questions = userQuestions(result, decision.ballots)
       if (run.questions.length) {
         const names = run.questions.map(({ memberId }) => memberName(cycle.members.find(member => member.id === memberId) || { id: memberId }))
@@ -531,11 +546,12 @@ const createVisionRuntime = (host, definition) => {
           await deliberate(run, cycle, definition)
         }
         retryBody = null
+        if (cycle.outcome === 'documents_changed') continue
         await implement(run, cycle, definition)
         await refreshStatus(run, cycle, definition)
         cycle.outcome = 'implemented'
         cycle.endedAt = Date.now()
-        if (run.cycle >= run.cycleCount) {
+        if (!run.completeVision && run.cycle >= run.cycleCount) {
           finish(run, 'completed', 'cycle_limit', `Completed ${run.cycleCount} of ${run.cycleCount} cycles`)
           return
         }
@@ -626,12 +642,12 @@ const createVisionRuntime = (host, definition) => {
   }
   const list = (workspaceId) => store.forWorkspace(workspaceId).listIds().map(id => ownedRun(id, workspaceId)).filter(Boolean)
     .sort((a, b) => b.createdAt - a.createdAt).slice(0, 50)
-    .map(({ id, workspaceId: workspace, mode, status, phase, cycle, cycleCount, stopReason, createdAt, endedAt }) => ({
-      id, workspaceId: workspace, mode, status, phase, cycle, cycleCount, stopReason, createdAt, endedAt,
+    .map(({ id, workspaceId: workspace, mode, status, phase, cycle, cycleCount, completeVision = false, stopReason, createdAt, endedAt }) => ({
+      id, workspaceId: workspace, mode, status, phase, cycle, cycleCount, completeVision, stopReason, createdAt, endedAt,
     }))
   const start = (body, workspaceId, sourceSessionId) => {
     if (closing) throw store.fail('Vision mode is shutting down', 503)
-    plain(body, ['id', 'workspaceId', 'sourceSessionId', 'mode', 'direction', 'implementer', 'cycleCount'], 'vision mode request')
+    plain(body, ['id', 'workspaceId', 'sourceSessionId', 'mode', 'direction', 'implementer', 'cycleCount', 'completeVision'], 'vision mode request')
     if (body.workspaceId !== workspaceId) throw store.fail('workspaceId does not match the runtime workspace')
     const id = store.validId(body.id === undefined ? crypto.randomUUID() : body.id)
     const { id: suppliedId, ...request } = body
@@ -655,6 +671,10 @@ const createVisionRuntime = (host, definition) => {
       const saved = settings.read()
       const implementer = settings.normalizeImplementer(body.implementer === undefined ? saved.implementer : body.implementer)
       const cycleCount = settings.normalizeCycleCount(body.cycleCount === undefined ? saved.cycleCount : body.cycleCount)
+      // An explicit count from an older client still requests a bounded run.
+      const completeVision = settings.normalizeCompleteVision(body.completeVision === undefined
+        ? body.cycleCount === undefined && saved.completeVision
+        : body.completeVision)
       host.assertMode(workspace.id, descriptor, implementer.provider)
       registry.requireMode(workspace, 'agent', { provider: implementer.provider })
       // Membership and the vision are checked again at the start of each cycle.
@@ -665,7 +685,7 @@ const createVisionRuntime = (host, definition) => {
         id, request: requestKey, owner, workspaceId: workspace.id, mode,
         sourceSessionId: sourceSessionId || require('../../harness/sidebarSource')(body.sourceSessionId, workspace.id, host.writeDir),
         plugin: descriptor.manifest ? { id: descriptor.manifest.id, version: descriptor.manifest.version } : null,
-        status: 'running', phase: null, cycle: 1, cycleCount, implementer, stopReason: null, questions: [],
+        status: 'running', phase: null, cycle: 1, cycleCount, completeVision, implementer, stopReason: null, questions: [],
         userInput: direction ? [{ cycle: 1, code: 'direction', questions: [], answer: direction, at: Date.now() }] : [],
         cycles: [],
         recoveries: 0, createdAt: Date.now(), pausedAt: null, endedAt: null,

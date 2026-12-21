@@ -27,10 +27,11 @@ const CycleCouncil = ({ runId, status, workspaceId, onOpenSession }) => {
   )
 }
 
-const VisionModeCycle = ({ devId, cycle, open, active, workspaceId, onOpenSession }) => {
+const VisionModeCycle = ({ devId, cycle, open, active, visionComplete, workspaceId, onOpenSession }) => {
   const [expanded, setExpanded] = useState(open)
   const summaries = cycle.summaries || []
   const { council, implementation, statusRefresh } = cycle
+  const request = council?.request || (visionComplete && (council?.handoff || council?.proposal))
   const ballots = council?.ballots || []
   const rounds = roundCount(council?.rounds)
   const stage = council?.phase && council.status === 'running' ? councilStage(council.phase) : ''
@@ -66,13 +67,19 @@ const VisionModeCycle = ({ devId, cycle, open, active, workspaceId, onOpenSessio
                 )}
               </p>
               {hasText(council.reason) && <p className="vision-mode__text">{asText(council.reason)}</p>}
-              {hasText(council.handoff) && (
+              {request && (
+                <>
+                  <h4>Council request</h4>
+                  <pre className="vision-mode__text">{proposalText(request)}</pre>
+                </>
+              )}
+              {hasText(council.handoff) && council.handoff !== request && (
                 <>
                   <h4>Agreed handoff</h4>
                   <pre className="vision-mode__text">{asText(council.handoff)}</pre>
                 </>
               )}
-              {council.status !== 'agreed' && hasText(council.proposal) && (
+              {council.status !== 'agreed' && hasText(council.proposal) && council.proposal !== request && (
                 <details><summary>Last proposal</summary><pre className="vision-mode__text">{proposalText(council.proposal)}</pre></details>
               )}
               {council.status !== 'agreed' && ballots.map((ballot, index) => (

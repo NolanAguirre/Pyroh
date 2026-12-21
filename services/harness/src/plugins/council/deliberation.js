@@ -138,10 +138,13 @@ ${JSON.stringify(data)}`
     })
   }
 
-  const vote = async (member, previous) => ask(member, `Consider all peer findings and reconsider previous votes in light of feedback. Vote exactly once on every proposal including your own and Harness proposals. Only original members vote. Use approve for work you endorse, defer for potentially useful work blocked or better left for later, and deny to reject. Explain each decision. List other proposal IDs only. dependsOn gives necessary prerequisites, conflictsWith gives alternatives that cannot be combined, and compatibleWith identifies related work that belongs together in one coherent answer. Omit unrelated IDs. Supply all three arrays even when empty. Defer work needing user input while independently evaluating everything else. Restate any user questions that still block work, including after a rejected final response. ${userInput}
-Return {"votes":[{"proposalId":"id","decision":"approve","reason":"why","dependsOn":[],"conflictsWith":[],"compatibleWith":[]}],"humanRequired":false,"questions":[],"reason":""}. If there are no proposals use votes [] and address unresolved concerns.`,
+  const completionVote = run.completeVision
+    ? ' Set visionComplete true only if every requirement of the nonempty vision is fulfilled and choosing further work requires new direction from the user. In that case deny any remaining proposals, set humanRequired true, explain the evidence in reason and ask what outcome to pursue next in questions. For incomplete, blocked, ambiguous or empty visions set visionComplete false.'
+    : ''
+  const vote = async (member, previous) => ask(member, `Consider all peer findings and reconsider previous votes in light of feedback. Vote exactly once on every proposal including your own and Harness proposals. Only original members vote. Use approve for work you endorse, defer for potentially useful work blocked or better left for later, and deny to reject. Explain each decision. List other proposal IDs only. dependsOn gives necessary prerequisites, conflictsWith gives alternatives that cannot be combined, and compatibleWith identifies related work that belongs together in one coherent answer. Omit unrelated IDs. Supply all three arrays even when empty. Defer work needing user input while independently evaluating everything else. Restate any user questions that still block work, including after a rejected final response. ${userInput}${completionVote}
+Return {"votes":[{"proposalId":"id","decision":"approve","reason":"why","dependsOn":[],"conflictsWith":[],"compatibleWith":[]}],${run.completeVision ? '"visionComplete":false,' : ''}"humanRequired":false,"questions":[],"reason":""}. If there are no proposals use votes [] and address unresolved concerns.`,
     { ...discussion, questions: run.questions, previous, escalations: run.escalations },
-    raw => validate.vote(JSON.parse(raw), ids))
+    raw => validate.vote(JSON.parse(raw), ids, run.completeVision))
 
   const compose = async (member, round, selection, previous) => {
     const eligible = selection.options.map(item => item.proposalId)
@@ -162,7 +165,10 @@ Return {"votes":[{"proposalId":"id","decision":"approve","reason":"why","depends
   }
 
   const escalate = (memberId, response) => {
-    if (response.humanRequired) run.escalations.push({ memberId, questions: response.questions, reason: response.reason })
+    if (response.humanRequired) run.escalations.push({
+      memberId, questions: response.questions, reason: response.reason,
+      ...(run.completeVision && { visionComplete: response.visionComplete === true }),
+    })
   }
 
   const interruptedRound = resume ? run.rounds.at(-1) : null
@@ -188,6 +194,13 @@ Return {"votes":[{"proposalId":"id","decision":"approve","reason":"why","depends
       const selection = resolve(proposals, round.votes)
       round.resolutions = selection.resolutions
       if (!selection.options.length) {
+        if (run.completeVision && responses.some(item => item.visionComplete)) {
+          if (responses.every(item => item.visionComplete)) {
+            return { status: 'human_required', reason: 'Every member agrees the vision is complete and needs new direction', message: null }
+          }
+          // Give members another round to reconcile conflicting assessments of completion.
+          continue
+        }
         const blocked = new Set(responses.filter(item => item.humanRequired)
           .flatMap(item => item.votes.filter(vote => vote.decision === 'defer').map(vote => vote.proposalId)))
         if (round.resolutions.every(item => item.outcome === 'deny' || blocked.has(item.proposalId))) break
@@ -211,6 +224,8 @@ Return {"votes":[{"proposalId":"id","decision":"approve","reason":"why","depends
       save()
     }
   }
+  // A minority request for new direction cannot pause the run as a user blocker.
+  if (run.completeVision) run.escalations = run.escalations.filter(item => !item.visionComplete)
   if (run.escalations.length) return { status: 'human_required', reason: 'Peer clarification left decisions for the user', message: null }
   return { status: 'cannot_agree', reason: 'No proposal reached unanimous ratification', message: null }
 }

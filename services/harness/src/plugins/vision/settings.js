@@ -7,7 +7,7 @@ const { listProviders } = require('../../agents/driver')
 // agreed step and how many complete cycles one run may perform.
 const createVisionModeSettings = (dbPath = config.dbPath) => {
   const limits = { cycleCount: { minimum: 1, maximum: 20 } }
-  const defaults = () => ({ implementer: { provider: 'codex', model: 'gpt-6-astra' }, cycleCount: 3 })
+  const defaults = () => ({ implementer: { provider: 'codex', model: 'gpt-6-astra' }, cycleCount: 3, completeVision: false })
   const fail = (message, status = 400) => Object.assign(new Error(message), { status })
   let db = null
 
@@ -59,17 +59,27 @@ const createVisionModeSettings = (dbPath = config.dbPath) => {
     return value
   }
 
+  const normalizeCompleteVision = (value = false) => {
+    if (typeof value !== 'boolean') throw fail('completeVision must be a boolean')
+    return value
+  }
+
   const normalize = (value) => {
-    plain(value, ['implementer', 'cycleCount'], 'vision mode settings')
-    return { implementer: normalizeImplementer(value.implementer), cycleCount: normalizeCycleCount(value.cycleCount) }
+    plain(value, ['implementer', 'cycleCount', 'completeVision'], 'vision mode settings')
+    return {
+      implementer: normalizeImplementer(value.implementer),
+      cycleCount: normalizeCycleCount(value.cycleCount),
+      completeVision: normalizeCompleteVision(value.completeVision),
+    }
   }
 
   const read = () => query((database) => {
-    const row = database.prepare('SELECT implementer_provider, implementer_model, cycle_count FROM main.vision_mode_setting LIMIT 1').get()
+    const row = database.prepare('SELECT implementer_provider, implementer_model, cycle_count, complete_vision FROM main.vision_mode_setting LIMIT 1').get()
     if (!row) return defaults()
     return {
       implementer: { provider: row.implementer_provider, model: row.implementer_model },
       cycleCount: Number(row.cycle_count),
+      completeVision: Boolean(row.complete_vision),
     }
   })
 
@@ -84,14 +94,14 @@ const createVisionModeSettings = (dbPath = config.dbPath) => {
         if (existing) {
           database.prepare(`
             UPDATE main.vision_mode_setting
-            SET implementer_provider = ?, implementer_model = ?, cycle_count = ?, updated_at = ?
+            SET implementer_provider = ?, implementer_model = ?, cycle_count = ?, complete_vision = ?, updated_at = ?
             WHERE id = ?
-          `).run(provider, model, settings.cycleCount, Date.now(), existing.id)
+          `).run(provider, model, settings.cycleCount, Number(settings.completeVision), Date.now(), existing.id)
         } else {
           database.prepare(`
-            INSERT INTO main.vision_mode_setting (id, implementer_provider, implementer_model, cycle_count, created_at)
-            VALUES (?, ?, ?, ?, ?)
-          `).run(crypto.randomUUID(), provider, model, settings.cycleCount, Date.now())
+            INSERT INTO main.vision_mode_setting (id, implementer_provider, implementer_model, cycle_count, complete_vision, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+          `).run(crypto.randomUUID(), provider, model, settings.cycleCount, Number(settings.completeVision), Date.now())
         }
         database.exec('COMMIT')
       } catch (error) {
@@ -107,7 +117,7 @@ const createVisionModeSettings = (dbPath = config.dbPath) => {
     db = null
   }
 
-  return { defaults, limits, normalize, normalizeImplementer, normalizeCycleCount, read, save, close }
+  return { defaults, limits, normalize, normalizeImplementer, normalizeCycleCount, normalizeCompleteVision, read, save, close }
 }
 
 module.exports = createVisionModeSettings

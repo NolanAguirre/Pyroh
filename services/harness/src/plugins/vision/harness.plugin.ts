@@ -12,7 +12,10 @@ const USER_INPUT_BUDGET = 24000
 
 const documentRules = 'Read documents only through the Vision MCP (server "vision"). Call discover first. read returns one page at a time: keep calling read with the returned next cursor until next is null, and restart that document if a cursor is reported stale. Never work from a partial read.'
 
-const summarize = ({ member, cycle, cycleCount }: CycleContext & { member: CycleMember }): string => `You are the document summarizer paired with council member "${member.id}" in Harness Vision mode, cycle ${cycle} of ${cycleCount}. You run on the same provider and model as that member (${member.provider} / ${member.model}) and your only output is a compact brief for that member alone. Keep all work read-only and independent of other council members.
+const cycleLabel = ({ cycle, cycleCount, completeVision }: CycleContext): string =>
+  completeVision ? `cycle ${cycle} (Complete vision)` : `cycle ${cycle} of ${cycleCount}`
+
+const summarize = (context: CycleContext & { member: CycleMember }): string => `You are the document summarizer paired with council member "${context.member.id}" in Harness Vision mode, ${cycleLabel(context)}. You run on the same provider and model as that member (${context.member.provider} / ${context.member.model}) and your only output is a compact brief for that member alone. Keep all work read-only and independent of other council members.
 
 ${documentRules}
 Read the complete vision document and the complete current-status document. If current-status does not exist, say so and treat progress as unrecorded.
@@ -22,7 +25,7 @@ The member will use your brief to propose related ideas for the next implementat
 - Focus on what remains: unmet requirements, dependencies and ordering, blockers, uncertainty, and anything recorded as unverified.
 - Include completed work only as far as needed to avoid redoing it or to build on it, one line per item.
 - Suggest the work supported by the vision, including related ideas that could ship together. Give each idea's intended outcome, rationale, prerequisites and any conflicts. Do not limit scope by idea count, effort or session size.
-- Say plainly if the vision looks substantially fulfilled, ambiguous, or in need of a user decision, and list the concrete questions that would unblock it.
+- ${context.completeVision ? 'Account for every vision requirement. Identify evidence for completion, any remaining work, or missing user decisions. Distinguish a fulfilled vision needing new direction from one that is empty, unclear or blocked.' : 'Say plainly if the vision looks substantially fulfilled, ambiguous, or in need of a user decision, and list the concrete questions that would unblock it.'}
 - Reference sources so details can be looked up: the document name plus a heading or a short quoted phrase.
 - Do not copy the documents. Mark your own inferences as inferences.
 - Use at most 6000 characters of plain text or simple markdown.
@@ -57,13 +60,15 @@ const priorInput = (userInput: CycleUserInput[]): string => {
   return `\n\nDirection and answers the user gave in this run, oldest first${omitted ? ` (${omitted} older omitted)` : ''}. Treat them as decisions already made, and do not ask them again:\n${kept.join('\n')}`
 }
 
-const deliberate = ({ cycle, cycleCount, earlier, userInput }: CycleContext): { prompt: string, guidance: string } => ({
+const deliberate = (context: CycleContext): { prompt: string, guidance: string } => ({
   guidance,
-  prompt: `Vision mode, cycle ${cycle} of ${cycleCount}. Choose the next coherent set of work toward this workspace's vision.
+  prompt: `Vision mode, ${cycleLabel(context)}. Choose the next coherent set of work toward this workspace's vision.
 
 Each member has a private brief written from the complete vision and current-status documents by a summarizer running on that member's own provider and model. Share conclusions and references only. Keep briefs and document text out of the discussion. Investigate specific details read-only in the workspace or through the Vision MCP. ${documentRules}
 
-Use the Vision MCP as the authoritative vision. Never substitute a local vision file. If the vision is empty or substantially fulfilled, explain the current progress and ask what outcome the user wants next. Escalate other blocking decisions only when council clarification and investigation cannot resolve them.
+Use the Vision MCP as the authoritative vision. Never substitute a local vision file. ${context.completeVision
+    ? 'Continue while any useful work remains within the vision. Only vote for completion when every requirement is fulfilled and further work needs new user direction. Explain the evidence and ask for that direction through USER INPUT NEEDED. An empty vision or a blocker needs clarification and cannot count as completion.'
+    : 'If the vision is empty or substantially fulfilled, explain the current progress and ask what outcome the user wants next.'} Escalate other blocking decisions only when council clarification and investigation cannot resolve them.
 
 - In your independent answer give one complete handoff proposal and its rationale. Include related ideas that advance the same outcome, without a size or count limit. Do not split work to fit one agent or session.
 - If there is no useful implementable step, start the answer text with "USER INPUT NEEDED" on its own line, followed by progress and concrete questions for peer clarification. This concern cannot be ratified.
@@ -81,7 +86,7 @@ NEXT STEP: <one line title>
 ## Relevant context
 <completed work to build on, constraints, references to the source documents>
 ## Out of scope
-<nearby work to leave alone>${earlier.length ? `\n\nSteps already taken in this run: ${JSON.stringify(earlier)}` : ''}${priorInput(userInput)}`,
+<nearby work to leave alone>${context.earlier.length ? `\n\nRecent steps already taken in this run: ${JSON.stringify(context.earlier)}` : ''}${priorInput(context.userInput)}`,
 })
 
 const actionable = (text: string): boolean => /^[#*\s]*NEXT STEP:[*\s]*\S/i.test(text) &&
@@ -89,10 +94,10 @@ const actionable = (text: string): boolean => /^[#*\s]*NEXT STEP:[*\s]*\S/i.test
 
 const title = (handoff: string): string => (/NEXT STEP:[*\s]*(.*)/i.exec(handoff)?.[1] || '').replace(/[*\s]+$/, '').slice(0, 200)
 
-const implement = ({ cycle, cycleCount, handoff, workspace, userInput }: CycleContext & { handoff: string }): string => `You are the implementation agent in Harness Vision mode, cycle ${cycle} of ${cycleCount}. The council unanimously ratified the handoff below. Implement its entire scope exactly in the existing working directory of workspace "${workspace.name || workspace.id}" (${workspace.cwd}).
+const implement = (context: CycleContext & { handoff: string }): string => `You are the implementation agent in Harness Vision mode, ${cycleLabel(context)}. The council unanimously ratified the handoff below. Implement its entire scope exactly in the existing working directory of workspace "${context.workspace.name || context.workspace.id}" (${context.workspace.cwd}).
 
 Agreed handoff, verbatim:
-${handoff}
+${context.handoff}
 
 Rules:
 - Use subagents to explore and implement independent parts of the agreed scope in parallel, then integrate their work.
@@ -102,7 +107,7 @@ Rules:
 - Do not edit the vision document. You will be asked to refresh the current-status document in the next turn, so leave it for now.
 - If you are blocked or the handoff cannot be done as written, stop and say so instead of doing different work.
 
-Finish with a factual report: what you changed and where, each acceptance criterion with whether it is implemented and whether you actually checked it and how, what remains, and anything uncertain. Do not claim verification you did not perform.${priorInput(userInput)}`
+Finish with a factual report: what you changed and where, each acceptance criterion with whether it is implemented and whether you actually checked it and how, what remains, and anything uncertain. Do not claim verification you did not perform.${priorInput(context.userInput)}`
 
 const refresh = ({ cycle, userInput }: CycleContext & { handoff: string }): string => `Vision mode, cycle ${cycle}: now refresh the current-status document so the next cycle decides from the real state.
 

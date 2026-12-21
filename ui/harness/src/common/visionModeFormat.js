@@ -3,6 +3,10 @@ import { modelLabel } from './modelLabel'
 // Text helpers shared by the Vision mode components.
 export const statusLabel = (status) => String(status || 'unknown').replaceAll('_', ' ')
 
+export const cycleProgress = ({ cycle, cycleCount, completeVision }) => (
+  completeVision ? `${cycle ?? 0} · Complete vision` : `${cycle ?? 0} of ${cycleCount ?? 'unknown'}`
+)
+
 // Agent output is normally text; anything else is shown as JSON.
 export const asText = (value) => (typeof value === 'string' ? value : JSON.stringify(value, null, 2))
 

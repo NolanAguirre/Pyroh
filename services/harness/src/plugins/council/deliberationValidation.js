@@ -84,8 +84,10 @@ const escalation = value => {
   else requireValue(typeof value.reason === 'string' && value.reason.length <= 10000, 'reason must be text of at most 10000 characters')
 }
 
-const vote = (value, ids) => {
-  keys(value, ['votes', 'humanRequired', 'questions', 'reason'], 'voting response')
+const vote = (value, ids, completeVision = false) => {
+  const fields = ['votes', 'humanRequired', 'questions', 'reason']
+  if (completeVision) fields.push('visionComplete')
+  keys(value, fields, 'voting response')
   complete(value.votes, ids, 'proposalId', 'votes', item => {
     keys(item, ['proposalId', 'decision', 'reason', 'dependsOn', 'conflictsWith', 'compatibleWith'], 'vote')
     requireValue(['approve', 'defer', 'deny'].includes(item.decision), 'Choose approve, defer or deny')
@@ -101,7 +103,14 @@ const vote = (value, ids) => {
     }
   }
   escalation(value)
-  requireValue(!value.humanRequired || !ids.length || value.votes.some(item => item.decision === 'defer'),
+  if (completeVision) {
+    requireValue(typeof value.visionComplete === 'boolean', 'visionComplete must be a boolean')
+    if (value.visionComplete) {
+      requireValue(value.humanRequired && value.votes.every(item => item.decision === 'deny'),
+        'Completion requires a request for new direction and no approved or deferred work')
+    }
+  }
+  requireValue(value.visionComplete || !value.humanRequired || !ids.length || value.votes.some(item => item.decision === 'defer'),
     'Defer work that needs a user decision')
   return value
 }

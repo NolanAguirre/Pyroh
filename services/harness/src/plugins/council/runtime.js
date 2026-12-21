@@ -366,8 +366,9 @@ const createCouncilRuntime = host => {
     const id = store.validId(body.id === undefined ? crypto.randomUUID() : body.id)
     const { id: suppliedId, ...request } = body
     const vision = Boolean(sidebarOrigin.visionId)
+    const completeVision = vision && sidebarOrigin.completeVision === true
     const cycleKey = vision ? `${sidebarOrigin.visionId}:${sidebarOrigin.cycleNumber}` : id
-    const requestKey = store.canonical(vision ? { ...request, cycleKey } : request)
+    const requestKey = store.canonical(vision ? { ...request, cycleKey, ...(completeVision && { completeVision }) } : request)
     // Recover first, then serialize receipt creation across API processes.
     get(id, workspace.id)
     return store.withLock(id, () => {
@@ -391,7 +392,7 @@ const createCouncilRuntime = host => {
       const sourceSessionId = require('../../harness/sidebarSource')(body.sourceSessionId, workspace.id, config.writeDir)
       const run = {
         ...(epicBlocker ? { epicBlocker: true } : {
-          cycleKey, vision, proposals: [], reviewers: [], reviews: [], questions: [], escalations: [],
+          cycleKey, vision, completeVision, proposals: [], reviewers: [], reviews: [], questions: [], escalations: [],
         }),
         mode: host.mode, plugin: host.descriptor.manifest,
         id, request: requestKey, owner, workspaceId: workspace.id, prompt, guidance, configuration,
@@ -475,8 +476,8 @@ const createCouncilRuntime = host => {
       retry: ({ workspace }, { id, body }) => retry(workspace, id, body),
       retryVision: ({ workspace }, { id, body, visionId, cycleNumber }) =>
         retry(workspace, id, body, `${visionId}:${cycleNumber}`),
-      startVision: ({ workspace }, { visionId, cycleNumber, sourceSessionId, ...body }) =>
-        startRun(workspace, { ...body, workspaceId: workspace.id }, false, { visionId, cycleNumber, sessionId: sourceSessionId || null }),
+      startVision: ({ workspace }, { visionId, cycleNumber, completeVision, sourceSessionId, ...body }) =>
+        startRun(workspace, { ...body, workspaceId: workspace.id }, false, { visionId, cycleNumber, completeVision, sessionId: sourceSessionId || null }),
       deliberateBlocker,
       get: ({ workspace }, { id, navigation }) => get(id, workspace.id, navigation),
       list: ({ workspace }) => list(workspace.id),

@@ -71,6 +71,14 @@
   gap: 1rem;
 }
 
+.vision-mode__cycles > .field {
+  flex: 1 1 6rem;
+}
+
+.vision-mode__cycles input:disabled {
+  opacity: 0.6;
+}
+
 .vision-mode__input {
   font: inherit;
   color: inherit;

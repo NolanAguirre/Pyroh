@@ -1,4 +1,4 @@
-import { Button, DevScope } from 'component-library'
+import { Button, CheckboxDisplay, DevScope } from 'component-library'
 import { providerLabel } from '../common/providers'
 import { modelLabel } from '../common/modelLabel'
 
@@ -47,13 +47,19 @@ const VisionModeSettings = ({ devId, settings, limits, providers, frozen, valid,
             </label>
           </DevScope>
           <DevScope id="w1d7zok">
-            <label className="field">
-              <span className="field__label">Cycles per run ({limits.minimum} to {limits.maximum})</span>
-              <input className="vision-mode__input" type="number" step={1} min={limits.minimum} max={limits.maximum} value={settings.cycleCount}
-                onChange={event => onChange({ ...settings, cycleCount: Number(event.target.value) })} />
-            </label>
+            <div className="vision-mode__cycles vision-mode__row row">
+              <label className="field">
+                <span className="field__label">Cycles per run ({limits.minimum} to {limits.maximum})</span>
+                <input className="vision-mode__input" type="number" step={1} min={limits.minimum} max={limits.maximum}
+                  value={settings.cycleCount} disabled={settings.completeVision}
+                  onChange={event => onChange({ ...settings, cycleCount: Number(event.target.value) })} />
+              </label>
+              <CheckboxDisplay label="Complete vision" checked={settings.completeVision} disabled={frozen}
+                toggle={() => onChange({ ...settings, completeVision: !settings.completeVision })} />
+            </div>
           </DevScope>
         </div>
+        {settings.completeVision && <p className="hint">Cycles continue without a fixed limit until the council agrees the vision is complete.</p>}
         {loaded && implementer.provider && providerUnavailable ? <p className="hint hint--warn">{provider?.error || `${implementer.provider} is unavailable.`} The stored choice is preserved.</p> : null}
         {loaded && !providerUnavailable && missingModel ? <p className="hint hint--warn">The stored model is unavailable. Choose another model or keep the stored choice.</p> : null}
         {loaded && !providerUnavailable && !implementer.model ? <p className="hint hint--warn">Choose an implementer model.</p> : null}

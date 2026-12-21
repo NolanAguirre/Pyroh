@@ -139,7 +139,7 @@ const report = async ctx => {
   // Failure messages can contain provider diagnostics. Use the saved reason
   // code for failures and include the coordinator's normal stop message.
   const reason = state.stopReason
-  const message = ['cycle_limit', 'stopped', 'cannot_agree', 'not_actionable'].includes(reason?.code)
+  const message = ['cycle_limit', 'vision_complete', 'stopped', 'cannot_agree', 'not_actionable'].includes(reason?.code)
     ? reason.message : null
   return {
     key: 'vision', label: 'Vision', outcome: group.status || 'unknown', metrics, warnings, sections,
