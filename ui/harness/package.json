@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@xterm/xterm": "^5.5.0",
+    "@xyflow/react": "^12.12.1",
     "component-library": "file:../../component-library",
     "mermaid": "^11.17.2",
     "react": "^19.2.8",

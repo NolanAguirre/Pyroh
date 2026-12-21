@@ -222,6 +222,12 @@ const listQuery = (req) => ({
 
 const sendError = (res, err) => res.status(err.status || 400).json({ error: err && err.message ? err.message : String(err) })
 
+router.get('/workspaces/:id/diagrams', require('../routes/listDiagrams'))
+router.post('/workspaces/:id/diagrams', require('../routes/createDiagram'))
+router.get('/workspaces/:id/diagrams/:diagramId', require('../routes/getDiagram'))
+router.put('/workspaces/:id/diagrams/:diagramId', require('../routes/updateDiagram'))
+router.delete('/workspaces/:id/diagrams/:diagramId', require('../routes/deleteDiagram'))
+
 router.get('/workspaces/:id/modes/:mode/reports/:groupId', require('../routes/getModeReport'))
 
 // Allowed modes for the workspace, built-ins included.

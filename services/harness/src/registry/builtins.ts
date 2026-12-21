@@ -86,6 +86,7 @@ export const PANELS: Panel[] = [
   { id: 'council', label: 'Council', title: 'Configure and run a council', icon: 'council', placement: 'main', needsWorkspace: true },
   { id: 'vision', label: 'Vision mode', title: 'Turn the workspace vision into agreed implementation steps', icon: 'council', placement: 'main', needsWorkspace: true },
   { id: 'kanban', label: 'Kanban', title: 'Open workspace board', icon: 'kanban', placement: 'page', needsWorkspace: false },
+  { id: 'diagrams', label: 'Diagrams', title: 'Draw flow diagrams for workspace modes', icon: 'diagrams', placement: 'page', needsWorkspace: true },
   { id: 'editor', label: 'Editor', title: 'Open the file editor for this workspace', icon: 'editor', placement: 'page', needsWorkspace: true },
   { id: 'terminal', label: 'Terminal', title: 'Open a terminal for this workspace', icon: 'terminal', placement: 'page', needsWorkspace: true },
   { id: 'git', label: 'Git', title: 'Open git for this workspace', icon: 'git', placement: 'page', needsWorkspace: true },

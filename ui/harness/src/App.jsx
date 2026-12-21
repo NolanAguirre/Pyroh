@@ -329,6 +329,7 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
   const PANEL_COMPONENTS = createPanelComponents({
     workspaces,
     workspace,
+    modes: registry.modes,
     workspaceId: activeWorkspaceId,
     visionId,
     onSelectVision: id => go(activeWorkspaceId, activeId, { replace: true, visionId: splitId(id).id || null }),

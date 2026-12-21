@@ -35,6 +35,12 @@ const send = (method, url, body, signal) =>
 
 const post = (url, body, signal) => send('POST', url, body, signal).then(json)
 
+const diagramsUrl = (workspaceId, diagramId) => {
+  const { machine, id } = splitId(workspaceId)
+  const path = `/api/workspaces/${encodeURIComponent(id)}/diagrams`
+  return at(machine, diagramId ? `${path}/${encodeURIComponent(diagramId)}` : path)
+}
+
 // Multi-machine: ids from a remote machine carry an `@<machine>` suffix and
 // their requests go through nginx at /m/<machine>/. No machines = local only.
 let machinesRequest = null
@@ -506,6 +512,14 @@ const createApi = scope => ({
     return fetch(at(machine, `/api/workspaces/${encodeURIComponent(id)}/registry`)).then(json)
   },
   // Allowed modes offered on one surface, such as kanban-epic.
+  listDiagrams: (workspaceId, signal) =>
+    fetch(diagramsUrl(workspaceId), { signal, cache: 'no-store' }).then(json),
+  getDiagram: (workspaceId, id, signal) =>
+    fetch(diagramsUrl(workspaceId, id), { signal, cache: 'no-store' }).then(json),
+  saveDiagram: (workspaceId, id, data) =>
+    send(id ? 'PUT' : 'POST', diagramsUrl(workspaceId, id), data).then(json),
+  deleteDiagram: (workspaceId, id, revision) =>
+    fetch(`${diagramsUrl(workspaceId, id)}?revision=${encodeURIComponent(revision)}`, { method: 'DELETE' }).then(empty),
   getModes: (workspaceId, { surface, signal } = {}) => {
     const { id, machine } = splitId(workspaceId)
     const query = surface ? `?${new URLSearchParams({ surface })}` : ''

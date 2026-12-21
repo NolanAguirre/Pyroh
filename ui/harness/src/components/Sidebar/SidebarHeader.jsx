@@ -19,6 +19,7 @@ import { ICONS, Icon } from './icons'
 
 // Header buttons come from registry panels; these are their DevScope ids.
 const PANEL_DEV_IDS = {
+  diagrams: 'diagrams-menu',
   kanban: '8j9wmbj',
   editor: 'f2a6rat',
   terminal: 'gh4tt4y',
@@ -33,7 +34,7 @@ const PANEL_DEV_IDS = {
   vision: 'e2r8vbc',
 }
 
-const MENU_PANEL_IDS = ['council', 'vision', 'code-stats', 'usage', 'scheduler', 'memories', 'registry']
+const MENU_PANEL_IDS = ['council', 'vision', 'diagrams', 'code-stats', 'usage', 'scheduler', 'memories', 'registry']
 const GENERAL_SETTINGS_LABELS = Object.values(uiSettingsLabels)
 
 const shouldFocusSearch = () => !window.matchMedia(COMPACT_QUERY).matches

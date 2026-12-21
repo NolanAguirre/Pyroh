@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react'
 import EditorView from './Editor/EditorView'
 import TerminalView from './Terminal/TerminalView'
 import GitView from './Git/GitView'
@@ -12,6 +13,8 @@ import VisionModeView from '../pages/VisionModeView'
 import UsageView from '../pages/UsageView'
 import SchedulerView from '../pages/SchedulerView'
 
+const DiagramsView = lazy(() => import('../pages/DiagramsView'))
+
 // Panels come from the registry; `?view=` holds the open panel id.
 export const EDITOR_PANEL = 'editor'
 // Extra URL changes when a panel opens or closes.
@@ -22,6 +25,7 @@ export const PANEL_CLOSE_PARAMS = { terminal: { term: null }, git: { file: null 
 export const createPanelComponents = ({
   workspaces,
   workspace,
+  modes,
   workspaceId,
   visionId,
   onSelectVision,
@@ -40,6 +44,13 @@ export const createPanelComponents = ({
   expandPanel,
   editorNavigationGuard,
 }) => ({
+  diagrams: () => {
+    return (
+      <Suspense fallback={<p className="hint">Loading diagrams…</p>}>
+        <DiagramsView key={workspaceId} workspace={workspace} modes={modes} navigationGuard={editorNavigationGuard} onBack={() => closePanel('diagrams')} />
+      </Suspense>
+    )
+  },
   council: () => {
     return <CouncilView workspace={workspace} onOpenSession={onOpenSession} onBack={() => closePanel('council')} />
   },
