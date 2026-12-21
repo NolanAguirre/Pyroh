@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Button, FormRange } from 'component-library'
+import { uiSettingsLabels } from '../common/uiSettingsLabels'
 import './WavenetSettings.css'
 
 const WavenetSettings = ({ client, disabled = false }) => {
@@ -63,11 +64,11 @@ const WavenetSettings = ({ client, disabled = false }) => {
 
   return (
     <div className="wavenet-settings column" aria-busy={saving}>
-      <h3 className="wavenet-settings__title">WaveNet settings</h3>
+      <h3 className="wavenet-settings__title">{uiSettingsLabels.wavenet}</h3>
       <label className="wavenet-settings__field column">
         <span>Pitch: {pitch > 0 ? '+' : ''}{pitch} semitones</span>
         <FormRange min={-20} max={20} step={0.5} showValue={false} disabled={locked}
-          aria-label="WaveNet pitch" aria-valuetext={`${pitch} semitones`}
+          aria-label={uiSettingsLabels.pitch} aria-valuetext={`${pitch} semitones`}
           field={{ name: `${id}-pitch`, value: pitch, onChange: event => {
             setPitch(Number(event.target.value))
             setStatus('')
@@ -75,7 +76,7 @@ const WavenetSettings = ({ client, disabled = false }) => {
         <span className="wavenet-settings__hint">0 is the normal pitch. Negative values lower the voice; positive values raise it.</span>
       </label>
       <div className="wavenet-settings__field column">
-        <h4 className="wavenet-settings__title">Pronunciation dictionary</h4>
+        <h4 className="wavenet-settings__title">{uiSettingsLabels.pronunciation}</h4>
         <p className="wavenet-settings__hint" id={`${id}-dictionary-help`}>Use ordinary spoken words. For example, word or phrase “SQL” and say as “sequel”. Only WaveNet uses these replacements. Voice, pitch, and dictionary are shared by Harness and GPT; each keeps its own speed.</p>
         <p className="wavenet-settings__hint">Matches are case-sensitive whole phrases. Longer phrases win; replacements are read once. Up to 50 rows, 120 characters per field, and 4096 characters total.</p>
         {rows.map((row, index) => (

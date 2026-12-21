@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { DevScope, FormRange, FormToggle } from 'component-library'
 import { useWorkspaceApi } from '../common/workspaceApi'
+import { uiSettingsLabels } from '../common/uiSettingsLabels'
 import TtsVoiceSettings from '../common/TtsVoiceSettings'
 import { getTtsMode, getTtsSelection } from '../common/ttsMode'
 import WavenetSettings from './WavenetSettings'
@@ -176,9 +177,9 @@ const UiSettingsForm = ({ devId, transcriptFontSize, onTranscriptFontSize, maxSu
         <div className="ui-settings__general">
         <PushNotificationSettings />
         {toolSettings && <label className="field ui-settings__card">
-          <span className="field__label">Open tools in the right sidebar</span>
+          <span className="field__label">{uiSettingsLabels.inPageTools}</span>
           <FormToggle
-            aria-label="Open tools in the right sidebar"
+            aria-label={uiSettingsLabels.inPageTools}
             disabled={toolSettings.inPageToolsSaving}
             field={{ value: toolSettings.inPageTools, onChange: (event) => toolSettings.onInPageTools(event.target.checked) }}
           />
@@ -186,9 +187,9 @@ const UiSettingsForm = ({ devId, transcriptFontSize, onTranscriptFontSize, maxSu
         </label>}
         <DevScope id="p4c8n2s" state={{ spellcheckAvailable, spellcheckEnabled }}>
           <label className="field ui-settings__card">
-            <span className="field__label">Spellcheck</span>
+            <span className="field__label">{uiSettingsLabels.spellcheck}</span>
             <FormToggle
-              aria-label="Spellcheck"
+              aria-label={uiSettingsLabels.spellcheck}
               disabled={spellcheckEnabled == null || spellcheckSaving}
               field={{ value: spellcheckEnabled ?? true, onChange: (event) => changeSpellcheck(event.target.checked) }}
             />
@@ -199,9 +200,9 @@ const UiSettingsForm = ({ devId, transcriptFontSize, onTranscriptFontSize, maxSu
         </DevScope>
         <DevScope id="s5k9w3m" state={{ namingAvailable, sessionNaming }}>
           <label className="field ui-settings__card">
-            <span className="field__label">Session naming</span>
+            <span className="field__label">{uiSettingsLabels.sessionNaming}</span>
             <FormToggle
-              aria-label="Session naming"
+              aria-label={uiSettingsLabels.sessionNaming}
               disabled={!namingAvailable || briefingSettingsLoading || namingSaving}
               field={{ value: sessionNaming, onChange: (event) => changeSessionNaming(event.target.checked) }}
             />
@@ -209,18 +210,18 @@ const UiSettingsForm = ({ devId, transcriptFontSize, onTranscriptFontSize, maxSu
           </label>
         </DevScope>
         <label className="field ui-settings__card">
-          <span className="field__label">Briefing agents</span>
+          <span className="field__label">{uiSettingsLabels.briefingAgents}</span>
           <FormToggle
-            aria-label="Briefing agents"
+            aria-label={uiSettingsLabels.briefingAgents}
             disabled={briefingAgentsEnabled == null || briefingSettingsSaving}
             field={{ value: briefingAgentsEnabled, onChange: (event) => changeBriefingSetting('briefingAgentsEnabled', event.target.checked) }}
           />
           <span className="hint">Turn off to pause new session summaries, memory writes, briefs, and digests. Running jobs can finish. Saved briefs and memories stay available.</span>
         </label>
         <label className="field ui-settings__card">
-          <span className="field__label">Briefing system prompts</span>
+          <span className="field__label">{uiSettingsLabels.briefingSystemPrompts}</span>
           <FormToggle
-            aria-label="Briefing system prompts"
+            aria-label={uiSettingsLabels.briefingSystemPrompts}
             disabled={!briefingAgentsEnabled || briefingSettingsLoading || briefingSettingsSaving}
             field={{ value: briefingSystemPrompts, onChange: (event) => changeBriefingSetting('briefingSystemPrompts', event.target.checked) }}
           />
@@ -229,9 +230,9 @@ const UiSettingsForm = ({ devId, transcriptFontSize, onTranscriptFontSize, maxSu
         {briefingSettingsError && <p className="hint hint--error" role="alert">{briefingSettingsError}</p>}
         <DevScope id="g7p2k4r" state={{ groupIncludedPrompts }}>
           <label className="field ui-settings__card">
-            <span className="field__label">Group included prompts</span>
+            <span className="field__label">{uiSettingsLabels.groupIncludedPrompts}</span>
             <FormToggle
-              aria-label="Group included prompts"
+              aria-label={uiSettingsLabels.groupIncludedPrompts}
               disabled={groupingSaving}
               field={{ value: groupIncludedPrompts, onChange: (event) => changeGroupIncludedPrompts(event.target.checked) }}
             />
@@ -240,9 +241,9 @@ const UiSettingsForm = ({ devId, transcriptFontSize, onTranscriptFontSize, maxSu
           </label>
         </DevScope>
         <label className="field ui-settings__card">
-          <span className="field__label">Show plugin-disabled prompts</span>
+          <span className="field__label">{uiSettingsLabels.showPluginDisabledPrompts}</span>
           <FormToggle
-            aria-label="Show plugin-disabled prompts"
+            aria-label={uiSettingsLabels.showPluginDisabledPrompts}
             disabled={showPluginDisabledPrompts == null || promptVisibilitySaving}
             field={{ value: showPluginDisabledPrompts ?? false, onChange: event => changePromptVisibility(event.target.checked) }}
           />
@@ -250,22 +251,22 @@ const UiSettingsForm = ({ devId, transcriptFontSize, onTranscriptFontSize, maxSu
           {promptVisibilityError && <span className="hint hint--error" role="alert">{promptVisibilityError}</span>}
         </label>
         <label className="field ui-settings__card">
-          <span className="field__label">Audio auto-submit</span>
+          <span className="field__label">{uiSettingsLabels.audioAutoSubmit}</span>
           <FormToggle
-            aria-label="Audio auto-submit"
+            aria-label={uiSettingsLabels.audioAutoSubmit}
             disabled={audioAutoSubmitSaving}
             field={{ value: audioAutoSubmit, onChange: (event) => onAudioAutoSubmit(event.target.checked) }}
           />
           <span className="hint">Send the prompt, including existing text, after recording finishes transcribing.</span>
         </label>
         <label className="field ui-settings__card">
-          <span className="field__label">Text-to-speech speed: {ttsSpeed}×</span>
+          <span className="field__label">{uiSettingsLabels.ttsSpeed}: {ttsSpeed}×</span>
           <FormRange
             min={0.5}
             max={2}
             step={0.1}
             showValue={false}
-            aria-label="Text-to-speech speed"
+            aria-label={uiSettingsLabels.ttsSpeed}
             aria-valuetext={`${ttsSpeed} times normal speed`}
             field={{ name: 'ttsSpeed', value: ttsSpeed, onChange: (event) => onTtsSpeed(event.target.value) }}
           />
@@ -275,7 +276,7 @@ const UiSettingsForm = ({ devId, transcriptFontSize, onTranscriptFontSize, maxSu
           {voiceConfig?.wavenetAvailable === true && <label className="field">
             <span className="field__label">Text-to-speech: {effectiveTtsMode === 'cloud' ? 'Cloud' : 'Local'}</span>
             <FormToggle
-              aria-label="Cloud text-to-speech"
+              aria-label={uiSettingsLabels.cloudTts}
               disabled={ttsSelectionSaving}
               field={{ value: effectiveTtsMode === 'cloud', onChange: event => onTtsMode(event.target.checked ? 'cloud' : 'local') }}
             />
@@ -289,12 +290,12 @@ const UiSettingsForm = ({ devId, transcriptFontSize, onTranscriptFontSize, maxSu
         </div>
         <DevScope id="d8w1j4r" state={{ transcriptFontSize }}>
           <label className="field ui-settings__card">
-            <span className="field__label">Transcript and prompt text size</span>
+            <span className="field__label">{uiSettingsLabels.transcriptFontSize}</span>
             <FormRange
               min={MIN_TRANSCRIPT_FONT_SIZE}
               max={MAX_TRANSCRIPT_FONT_SIZE}
               step={1}
-              aria-label="Transcript and prompt text size"
+              aria-label={uiSettingsLabels.transcriptFontSize}
               field={{
                 name: 'transcriptFontSize',
                 value: transcriptFontSize,
@@ -305,12 +306,12 @@ const UiSettingsForm = ({ devId, transcriptFontSize, onTranscriptFontSize, maxSu
         </DevScope>
         <DevScope id="q6n2s8d" state={{ maxSubagentDepth }}>
           <label className="field ui-settings__card">
-            <span className="field__label">Maximum subagent depth: {maxSubagentDepth}</span>
+            <span className="field__label">{uiSettingsLabels.maxSubagentDepth}: {maxSubagentDepth}</span>
             <FormRange
               min={0}
               max={10}
               step={1}
-              aria-label="Maximum subagent depth"
+              aria-label={uiSettingsLabels.maxSubagentDepth}
               field={{
                 name: 'maxSubagentDepth',
                 value: maxSubagentDepth,

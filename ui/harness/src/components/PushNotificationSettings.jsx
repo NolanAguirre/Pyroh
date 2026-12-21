@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button } from 'component-library'
 import { useWorkspaceApi } from '../common/workspaceApi'
+import { uiSettingsLabels } from '../common/uiSettingsLabels'
 import { applicationServerKey, keyMatches, pushUnavailableReason, registerPushWorker } from '../common/pushNotifications'
 
 const PushNotificationSettings = () => {
@@ -84,7 +85,7 @@ const PushNotificationSettings = () => {
   const enabled = device?.enabled && !denied && keyMatches(device.subscription, device.config.publicKey)
   return (
     <div className="field ui-settings__card">
-      <span className="field__label">Browser completion notifications</span>
+      <span className="field__label">{uiSettingsLabels.notifications}</span>
       <span className="hint">Allows alerts for sessions where you choose “Notify me when this task finishes”. Alerts include the session name and a short outcome. Push may work while Harness is closed.</span>
       {unavailable ? <span className="hint">{unavailable}</span> : <>
         <span className="hint" role="status">{busy ? 'Saving…' : enabled ? 'Enabled for this browser.' : device ? 'Disabled for this browser.' : 'Loading…'}</span>

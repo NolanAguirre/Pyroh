@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from 'react'
 import { Button, FormLabel, FormSelect } from 'component-library'
+import { uiSettingsLabels } from './uiSettingsLabels'
 
 const VoiceSelect = ({ label, value, options, onChange, disabled }) => {
   const name = useId()
@@ -59,9 +60,9 @@ const TtsVoiceSettings = ({ client, voice = '', speakerId = '', onChange, disabl
 
   return (
     <div className="column" aria-busy={loading}>
-      <VoiceSelect label="Text-to-speech voice" value={voice} options={options} disabled={disabled || loading}
+      <VoiceSelect label={uiSettingsLabels.ttsVoice} value={voice} options={options} disabled={disabled || loading}
         onChange={next => onChange({ ttsVoice: next, ttsSpeakerId: '' })} />
-      {catalog?.available && speakers.length > 1 && <VoiceSelect label="Narrator" value={narrator}
+      {catalog?.available && speakers.length > 1 && <VoiceSelect label={uiSettingsLabels.narrator} value={narrator}
         options={narratorOptions} disabled={disabled || loading}
         onChange={next => onChange({ ttsVoice: voice, ttsSpeakerId: next })} />}
       {loading && <p className="hint" role="status">Loading voices…</p>}

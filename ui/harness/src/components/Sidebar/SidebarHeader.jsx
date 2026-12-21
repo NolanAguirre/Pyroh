@@ -2,6 +2,7 @@ import { COMPACT_QUERY } from '../../useAppViewport'
 import { cloneElement, useState } from 'react'
 import { useWorkspaceId } from '../../common/workspaceApi'
 import { splitId } from '../../common/serviceRoutes'
+import { uiSettingsLabels } from '../../common/uiSettingsLabels'
 import { Popup, Button, DevScope, FormSearch, TabsDisplay, TabList, Tab, TabPanel } from 'component-library'
 import NewSessionForm from '../NewSessionForm'
 import NewWorkspaceForm from '../NewWorkspaceForm'
@@ -33,6 +34,7 @@ const PANEL_DEV_IDS = {
 }
 
 const MENU_PANEL_IDS = ['council', 'vision', 'code-stats', 'usage', 'scheduler', 'memories', 'registry']
+const GENERAL_SETTINGS_LABELS = Object.values(uiSettingsLabels)
 
 const shouldFocusSearch = () => !window.matchMedia(COMPACT_QUERY).matches
 
@@ -127,7 +129,12 @@ const MoreMenu = ({ popup, items, layoutSettings, workspace }) => {
   const [tab, setTab] = useState(0)
   const needle = query.trim().toLowerCase()
   const visible = items
-    .filter(({ label, description }) => `${label} ${description || ''}`.toLowerCase().includes(needle))
+    .flatMap(action => {
+      const { label, description, settingLabels } = action
+      if (`${label} ${description || ''}`.toLowerCase().includes(needle)) return [action]
+      const match = settingLabels?.find(name => name.toLowerCase().includes(needle))
+      return match ? [{ ...action, description: match }] : []
+    })
     .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' }))
   const hasDictionary = items.some(item => item.id === 'dictionary')
 
@@ -248,6 +255,7 @@ const SidebarHeader = ({
     },
     {
       id: 'settings', label: 'General settings', description: 'Appearance, audio, and defaults', icon: ICONS.settings,
+      settingLabels: GENERAL_SETTINGS_LABELS,
       buttonId: 'k4m8q2w', popupId: 'n7p3v6c', backDevId: 'q9m4t2h',
       content: <UiSettingsForm devId="b2x9t5h" {...settings} toolSettings={toolSettings} error={settingsError} />,
     },
