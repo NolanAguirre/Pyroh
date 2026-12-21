@@ -4,6 +4,7 @@ import { ChevronIcon, PinIcon, RestoreIcon, TrashIcon } from './icons'
 import { formatCompactNumber, formatDuration } from '../../format'
 import { providerLabel } from '../../common/providers'
 import { STATUS_VARIANT } from '../../common/sessionStatus'
+import { sidebarName } from './visionLabels'
 
 const interactionVariant = (provider, model, elapsedMs) => {
   const providerName = (provider || '').toLowerCase()
@@ -236,7 +237,7 @@ const SessionRow = memo(({
                   className={`session-row__name${session.name ? '' : ' session-row__name--empty'}`}
                   title={session.name || session.id}
                 >
-                  {session.name || (session.childKind === 'compaction' ? 'Chat summarizer' : 'Untitled session')}
+                  {sidebarName(session) || (session.childKind === 'compaction' ? 'Chat summarizer' : 'Untitled session')}
                 </ScrollingText>
               </DevScope>
               <DevScope id="i5a8p1o">

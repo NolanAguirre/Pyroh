@@ -17,6 +17,7 @@ import { splitId } from '../common/serviceRoutes'
 import NewSessionForm from './NewSessionForm'
 import { getRunReference } from './RunReference'
 import { sidebarHierarchy } from './Sidebar/sidebarHierarchy'
+import { cycleLabel } from './Sidebar/visionLabels'
 import useSidebarEpics from './Sidebar/useSidebarEpics'
 import SessionRow from './Sidebar/SessionRow'
 import SidebarHeader from './Sidebar/SidebarHeader'
@@ -59,7 +60,14 @@ const useStoredIds = (key) => {
   return [ids, toggle, setIds]
 }
 
-const groupLabels = { vision: 'Vision', council: 'Council', epic: 'Implementing Epic' }
+const groupLabels = { vision: 'Vision', council: 'Council', briefs: 'Council briefs', epic: 'Implementing Epic' }
+
+const groupTitle = (node, epics) => {
+  if (node.kind === 'briefs') return cycleLabel(node)
+  const title = node.title || (node.kind === 'epic' && epics.get(node.id)?.title) || node.id.slice(0, 8)
+  if (node.kind === 'council' && node.cycle) return `${title} · ${cycleLabel(node)}`
+  return title
+}
 
 const findSelection = (nodes, id) => {
   for (const node of nodes) {
@@ -78,8 +86,11 @@ const withoutIds = (current, ids) => {
 }
 
 const GroupHeading = ({ fold, kind, id, reference, title, count, activeCouncilId, onOpenCouncil }) => {
+  const description = kind === 'briefs'
+    ? 'Read-only summaries of the vision and current status for council members'
+    : `${groupLabels[kind]} ${title} (${reference})`
   const heading = (
-    <span className="sidebar__group-heading" title={`${groupLabels[kind]} ${title} (${reference})`}>
+    <span className="sidebar__group-heading" title={description}>
       <span>{groupLabels[kind]}</span>
       <span className="sidebar__group-title">{title}</span>
       <Badge size="small" variant="neutral">{count}</Badge>
@@ -324,16 +335,18 @@ const SessionsSidebar = ({
   const [selection, setSelection] = useState(null)
   const revealed = useRef(null)
 
-  // Reveal a navigation target once. Refreshes must respect later manual collapses.
+  // A selected brief moves under its member when the council opens. Reveal it
+  // once per path so ordinary refreshes still respect manual collapses.
   useEffect(() => {
     if (!activeId) {
       revealed.current = null
       return
     }
-    if (revealed.current === activeId) return
     const path = findSelection(tree, activeId)
     if (!path) return
-    revealed.current = activeId
+    const target = JSON.stringify([activeId, ...path.map(node => node.session?.id || node.collapseId)])
+    if (revealed.current === target) return
+    revealed.current = target
     const groups = path.filter(node => !node.session).map(node => node.collapseId)
     const ancestors = path.filter(node => node.session).map(node => node.session.id)
     setCollapsedGroups(current => withoutIds(current, groups))
@@ -347,7 +360,7 @@ const SessionsSidebar = ({
       if (node.session) return renderSession(node, parentId, branch)
       const { collapseId, kind, id, children, count } = node
       const reference = getRunReference(kind, id) ?? id
-      const title = node.title || (kind === 'epic' && epics.get(id)?.title) || id.slice(0, 8)
+      const title = groupTitle(node, epics)
       const collapsed = collapsedGroups.has(collapseId)
       const row = (
         <div className={`sidebar__session-group sidebar__session-group--${kind}${parentId ? ' sidebar__child-session' : ''}`}>
@@ -361,15 +374,17 @@ const SessionsSidebar = ({
               activeCouncilId={activeCouncilId}
               onOpenCouncil={onOpenCouncil}
             />
-            <GroupActions
-              key={node.resume?.token}
-              group={node}
-              workspaceId={workspace?.id}
-              reference={reference}
-              title={title}
-              archiveBusy={archiveBusy}
-              onArchiveSessions={onArchiveSessions}
-            />
+            {kind !== 'briefs' && (
+              <GroupActions
+                key={node.resume?.token}
+                group={node}
+                workspaceId={workspace?.id}
+                reference={reference}
+                title={title}
+                archiveBusy={archiveBusy}
+                onArchiveSessions={onArchiveSessions}
+              />
+            )}
             <FoldContent>
               {!collapsed && (
                 <div className="sidebar__group-members">

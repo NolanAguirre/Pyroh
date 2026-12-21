@@ -724,6 +724,20 @@
   border-left-color: #ec4899;
 }
 
+.sidebar__session-group--briefs > .fold > .fold__trigger {
+  grid-column: 1 / -1;
+  border-radius: 0.5rem;
+  color: #14b8a6;
+}
+
+.sidebar__session-group--briefs > .fold > .fold__trigger:focus-visible {
+  outline-color: #14b8a6;
+}
+
+.sidebar__session-group--briefs > .fold > .fold__content > .fold__content-inner > .sidebar__group-members {
+  border-left-color: #14b8a6;
+}
+
 .sidebar__session-group--epic > .fold > .fold__trigger {
   padding: 0.25rem 0.375rem;
   font-size: 0.75rem;

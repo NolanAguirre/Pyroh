@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { sidebarName } from './visionLabels'
 
 export const LATEST_KEPT = 10
 const ARCHIVED_PAGE = 50
@@ -27,6 +28,7 @@ const useSidebarSessions = ({ sessions, hierarchy, searchQuery, showArchived, wo
           if (labels.some(label => label?.toLowerCase().includes(query))) return true
         }
         return name.includes(query) || provider.includes(query) || model.includes(query) || id.includes(query)
+          || sidebarName(s)?.toLowerCase().includes(query)
       })
       : sessions
     return [...matched].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)))

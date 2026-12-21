@@ -44,13 +44,13 @@ SOURCES vision@<revision> current-status@<revision or missing>
 If the Vision MCP tools are unavailable to you, or the vision document does not exist, reply with only this line: VISION UNAVAILABLE: <reason>`
 
 // Each turn has its own response format. Only ratification approves the handoff.
-const guidance = `Follow the current Council phase and its required output format. Keep each member's brief private. Evaluate ideas individually, including their dependencies, conflicts and compatibility. Related ideas can ship together regardless of size. Only ratify a complete, exact implementation handoff covering the selected ideas, beginning with "NEXT STEP:" and containing "## Scope" and "## Acceptance criteria". Never ratify a request for user input. Direct questions about proposals to the council. Escalate only concrete questions requiring the user's decision, with the reason and progress already made. Disagreement, deferred work and operational failures are not requests for user input. Do not invent work to continue.`
+const guidance = `Follow the current Council phase and its required output format. Keep your brief private. Evaluate ideas individually, including their dependencies, conflicts and compatibility. Related ideas can ship together regardless of size. Only ratify a complete, exact implementation handoff covering the selected ideas, beginning with "NEXT STEP:" and containing "## Scope" and "## Acceptance criteria". Never ratify a request for user input. Direct questions about proposals to the council. Escalate only concrete questions requiring the user's decision, with the reason and progress already made. Disagreement, deferred work and operational failures are not requests for user input. Do not invent work to continue.`
 
-const priorInput = (userInput: CycleUserInput[]): string => {
+const priorInput = (userInput: CycleUserInput[], includeCycle = true): string => {
   const kept: string[] = []
   let used = 0
   for (const entry of [...userInput].reverse()) {
-    const text = JSON.stringify({ cycle: entry.cycle, questions: entry.questions, answer: entry.answer })
+    const text = JSON.stringify({ cycle: includeCycle ? entry.cycle : undefined, questions: entry.questions, answer: entry.answer })
     if (used + text.length > USER_INPUT_BUDGET) break
     kept.unshift(text)
     used += text.length
@@ -62,9 +62,9 @@ const priorInput = (userInput: CycleUserInput[]): string => {
 
 const deliberate = (context: CycleContext): { prompt: string, guidance: string } => ({
   guidance,
-  prompt: `Vision mode, ${cycleLabel(context)}. Choose the next coherent set of work toward this workspace's vision.
+  prompt: `Choose the next coherent set of work toward this workspace's vision.
 
-Each member has a private brief written from the complete vision and current-status documents by a summarizer running on that member's own provider and model. Share conclusions and references only. Keep briefs and document text out of the discussion. Investigate specific details read-only in the workspace or through the Vision MCP. ${documentRules}
+Use your private brief on the vision and current-status documents. Share only conclusions and references. Keep the brief and document text out of the discussion. Investigate specific details read-only in the workspace or through the Vision MCP. ${documentRules}
 
 Use the Vision MCP as the authoritative vision. Never substitute a local vision file. ${context.completeVision
     ? 'Continue while any useful work remains within the vision. Only vote for completion when every requirement is fulfilled and further work needs new user direction. Explain the evidence and ask for that direction through USER INPUT NEEDED. An empty vision or a blocker needs clarification and cannot count as completion.'
@@ -72,7 +72,7 @@ Use the Vision MCP as the authoritative vision. Never substitute a local vision 
 
 - In your independent answer give one complete handoff proposal and its rationale. Include related ideas that advance the same outcome, without a size or count limit. Do not split work to fit one agent or session.
 - If there is no useful implementable step, start the answer text with "USER INPUT NEEDED" on its own line, followed by progress and concrete questions for peer clarification. This concern cannot be ratified.
-- Review the proposals, clarify questions with other members and investigate uncertainty. Vote to approve, defer or deny each idea on its merits. Explain dependencies, conflicts and compatible combinations. Apply the same criteria to ideas resurfaced from history.
+- Review the proposals, ask clarifying questions and investigate uncertainty. Vote to approve, defer or deny each idea on its merits. Explain dependencies, conflicts and compatible combinations. Apply the same criteria to ideas resurfaced from history.
 - Build on recorded progress. Do not redo completed work. Treat work recorded as unverified as unverified.
 - Respect dependencies. Include necessary prerequisites in scope.
 - Leave both documents unchanged during deliberation.
@@ -86,7 +86,7 @@ NEXT STEP: <one line title>
 ## Relevant context
 <completed work to build on, constraints, references to the source documents>
 ## Out of scope
-<nearby work to leave alone>${context.earlier.length ? `\n\nRecent steps already taken in this run: ${JSON.stringify(context.earlier)}` : ''}${priorInput(context.userInput)}`,
+<nearby work to leave alone>${context.earlier.length ? `\n\nRecent steps already taken in this run: ${JSON.stringify(context.earlier.map(entry => entry.step))}` : ''}${priorInput(context.userInput, false)}`,
 })
 
 const actionable = (text: string): boolean => /^[#*\s]*NEXT STEP:[*\s]*\S/i.test(text) &&

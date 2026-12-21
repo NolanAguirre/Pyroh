@@ -18,7 +18,16 @@ const pathFor = (session, ids, workspaceId) => {
   const path = Array.isArray(session.sidebarPath) && session.sidebarPath.filter(entry =>
     kinds.has(entry?.kind) && typeof entry.id === 'string' && entry.id.trim()
     && !(entry.kind === 'session' && entry.id === session.id))
-  if (path?.length) return path
+  if (path?.length) {
+    // Preparation can stop before a council starts. Keep those briefs together
+    // without assigning them to a different attempt of the same cycle.
+    const last = path.at(-1)
+    if (last.kind === 'vision' && last.role === 'summarizer') {
+      const { id, cycle, attempt = 1 } = last
+      path.push({ kind: 'briefs', id: `${id}:${cycle}:${attempt}`, cycle, attempt })
+    }
+    return path
+  }
 
   const waste = session.mode === 'token-waste' && session.sourceSessionId
   const id = [waste, parent].find(value => value !== session.id && ids.has(value))

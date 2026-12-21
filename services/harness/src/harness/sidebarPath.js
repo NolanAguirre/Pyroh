@@ -72,15 +72,18 @@ const resolver = graph => {
     child.type === 'session' && ['source', 'preparation'].includes(entry.role))?.child.id
 
   const summarize = (vision, entry) => {
-    if (!entry.memberId || entry.cycle == null) return []
+    if (entry.cycle == null) return []
+    let council
     for (const edge of members(vision)) {
       if (edge.child.type !== 'council' || edge.entry.role !== 'council' ||
           edge.entry.cycle !== entry.cycle || edge.entry.attempt !== entry.attempt) continue
-      const member = members(edge.child).find(({ child, entry: item }) =>
+      council = { kind: 'council', id: edge.child.id }
+      const member = entry.memberId && members(edge.child).find(({ child, entry: item }) =>
         child.type === 'session' && item.role === 'member' && item.memberId === entry.memberId)
-      if (member) return [{ kind: 'council', id: edge.child.id }, sessionEntry(member.child.id)]
+      if (member) return [council, sessionEntry(member.child.id)]
     }
-    return []
+    // The council can exist before its member sessions have opened.
+    return council ? [{ ...council, role: 'summarizer' }] : []
   }
 
   return session => {
