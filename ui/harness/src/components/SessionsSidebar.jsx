@@ -12,6 +12,8 @@ import {
   Tooltip,
 } from 'component-library'
 import CopyButton from '../common/CopyButton'
+import api from '../api'
+import { splitId } from '../common/serviceRoutes'
 import NewSessionForm from './NewSessionForm'
 import { getRunReference } from './RunReference'
 import { sidebarHierarchy } from './Sidebar/sidebarHierarchy'
@@ -103,26 +105,61 @@ const GroupHeading = ({ fold, kind, id, reference, title, count, activeCouncilId
   )
 }
 
-const GroupActions = ({ kind, reference, title, archiveIds, archiveBusy, onArchiveSessions }) => {
+const GroupActions = ({ group, workspaceId, reference, title, archiveBusy, onArchiveSessions }) => {
+  const { kind, id, archiveIds, resume } = group
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState('')
+  const canResume = kind === 'vision' && resume && resume.workspaceId === splitId(workspaceId).id
+  const resumeLabel = resume?.step === 'status'
+    ? `Resume Vision ${title} at the current-status refresh`
+    : `Resume Vision ${title} with the original providers and models for failed seats`
+  const resumeRun = async () => {
+    if (!canResume || pending || archiveBusy) return
+    setPending(true)
+    setError('')
+    try {
+      const { run } = await api.resumeVisionModeRun(id, workspaceId, resume.token)
+      if (run?.workspaceId !== workspaceId || splitId(run.id).id !== id) throw new Error('Unexpected Vision run returned.')
+      window.dispatchEvent(new CustomEvent('pyroh:vision-resumed', { detail: run }))
+    } catch (cause) {
+      setError(cause.message)
+      setPending(false)
+    }
+  }
   const count = archiveIds.length
   const label = count
     ? `Archive all sessions in ${groupLabels[kind]} ${title} (${count})`
     : `All sessions in ${groupLabels[kind]} ${title} are archived`
 
   return (
-    <div className="sidebar__group-actions">
-      <CopyButton text={reference} label={`Copy ${kind} id`} className="sidebar__group-action" />
-      <button
-        type="button"
-        className="sidebar__group-action sidebar__group-action--delete"
-        title={label}
-        aria-label={label}
-        disabled={archiveBusy || !count || !onArchiveSessions}
-        onClick={() => onArchiveSessions(archiveIds)}
-      >
-        <TrashIcon />
-      </button>
-    </div>
+    <>
+      <div className="sidebar__group-actions">
+        {canResume && (
+          <button
+            type="button"
+            className="sidebar__group-action sidebar__group-action--resume"
+            title={resumeLabel}
+            aria-label={resumeLabel}
+            disabled={archiveBusy || pending}
+            onClick={resumeRun}
+          >
+            {pending ? 'Resuming…' : 'Resume'}
+          </button>
+        )}
+        <CopyButton text={reference} label={`Copy ${kind} id`} className="sidebar__group-action" />
+        <button
+          type="button"
+          className="sidebar__group-action sidebar__group-action--delete"
+          title={label}
+          aria-label={label}
+          disabled={pending || archiveBusy || !count || !onArchiveSessions}
+          onClick={() => onArchiveSessions(archiveIds)}
+        >
+          <TrashIcon />
+        </button>
+      </div>
+      {error && <p className="sidebar__resume-error hint hint--error" role="alert">{error}</p>}
+    </>
   )
 }
 
@@ -325,10 +362,11 @@ const SessionsSidebar = ({
               onOpenCouncil={onOpenCouncil}
             />
             <GroupActions
-              kind={kind}
+              key={node.resume?.token}
+              group={node}
+              workspaceId={workspace?.id}
               reference={reference}
               title={title}
-              archiveIds={node.archiveIds}
               archiveBusy={archiveBusy}
               onArchiveSessions={onArchiveSessions}
             />

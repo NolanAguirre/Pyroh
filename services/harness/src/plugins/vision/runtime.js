@@ -1,6 +1,7 @@
 const crypto = require('crypto')
 const fs = require('fs')
-const { seat, failedSeats, recovery, retryMembers } = require('../council/recovery')
+const { retryMembers } = require('../council/recovery')
+const { resumePoint, seatRecovery } = require('./recovery')
 
 const HARNESS_VISION_IMPLEMENT_TIMEOUT_MS = process.env.HARNESS_VISION_IMPLEMENT_TIMEOUT_MS
 
@@ -38,6 +39,8 @@ const createVisionRuntime = (host, definition) => {
   const Harness = require('../../harness/Harness')
   const sessions = require('../../store/sessionStore')
   const sessionLock = require('../../store/sessionLock')
+  const queuedMessages = require('../../store/queuedMessageStore')
+  const delegation = require('../../harness/delegation')
   const { identity, ownerAlive } = sessionLock
   const registry = require('../../registry')
   const { invokeInWorkspace } = require('../../harness/pluginRuntime')
@@ -141,9 +144,13 @@ const createVisionRuntime = (host, definition) => {
     earlier: run.cycles.filter(item => item.outcome === 'implemented').slice(-settings.limits.cycleCount.maximum)
       .map(item => ({ cycle: item.number, step: item.council.title || '' })),
   })
-  const assertIdle = (workspaceId, exceptId) => {
-    const busy = store.forWorkspace(workspaceId).list().find(run => run.id !== exceptId && run.status === 'running')
+  const assertIdle = (workspaceId, exceptId, failedAt) => {
+    const others = store.forWorkspace(workspaceId).list().filter(run => run.id !== exceptId)
+    const busy = others.find(run => run.status === 'running')
     if (busy) throw store.fail(`Vision mode run ${busy.id} is already active in this workspace`, 409)
+    if (failedAt && others.some(run => run.updatedAt > failedAt)) {
+      throw store.fail('Another Vision run has progressed since this failure.', 409)
+    }
   }
 
   const beginCycle = (run) => {
@@ -372,6 +379,7 @@ const createVisionRuntime = (host, definition) => {
     if (!visionAccess.writableFor({ ...session, mode: 'agent' })) {
       throw new Error('The implementer no longer has writable Vision MCP access. Check its sandbox and permission settings.')
     }
+    return session
   }
 
   const implement = async (run, cycle, definition) => {
@@ -450,6 +458,39 @@ const createVisionRuntime = (host, definition) => {
     }
   }
 
+  // The recorded result belongs to the last automatic delivery, which may
+  // differ from the original implementation turn. Never adopt a later message.
+  const assertRefreshResume = (run, cycle, session) => {
+    const implementation = cycle.implementation
+    const { sessionId, runId } = implementation
+    if (session.id !== sessionId || session.workspaceId !== run.workspaceId || session.mode !== 'agent' ||
+        session.provider !== implementation.provider || session.model !== implementation.model ||
+        session.parentSessionId || session.archived || session.stopRequestedAt || !session.providerAgentId) {
+      throw store.fail('The original Vision implementer session is no longer available.', 409)
+    }
+    if (!['idle', 'completed', 'finished'].includes(session.status) || queuedMessages.hasWork(sessionId, host.writeDir) ||
+        delegation.hasPendingChildren(sessionId, { includeSilent: true })) {
+      throw store.fail('The Vision implementer still has active or queued work.', 409)
+    }
+    const turns = sessions.listRuns(sessionId, host.writeDir)
+    const latest = turns.at(-1)
+    if (turns[0]?.id !== runId || turnChain(turns, runId).length !== turns.length ||
+        turns.some(turn => turn.sessionId !== sessionId || turn.mode !== 'agent' || turn.status !== 'completed' ||
+          !turn.endedAt || turn.endedAt > implementation.endedAt || (turn.workspaceId && turn.workspaceId !== run.workspaceId)) ||
+        (latest.providerAgentId && latest.providerAgentId !== session.providerAgentId) ||
+        clip(latest.result) !== implementation.result) {
+      throw store.fail('The session history no longer matches the completed Vision implementation.', 409)
+    }
+    const decision = council(run.workspaceId, 'get', { id: cycle.council.runId })
+    if (!decision?.vision || decision.workspaceId !== run.workspaceId || decision.cycleKey !== `${run.id}:${cycle.number}` ||
+        decision.status !== 'agreed' || decision.message !== cycle.council.handoff) {
+      throw store.fail('The original Council agreement could not be confirmed.', 409)
+    }
+    if (canonical(cycle.revisions.beforeImplementation) !== canonical(revisions(run.workspaceId))) {
+      throw store.fail('The Vision documents have changed since implementation began.', 409)
+    }
+  }
+
   const startRefresh = (run, cycle, definition, deadline) => {
     const { sessionId, runId } = cycle.implementation
     const { signal, stopFile, check } = waitOptions(run)
@@ -471,9 +512,10 @@ const createVisionRuntime = (host, definition) => {
         retry(Math.min(lockDeadline, Date.now() + 100))
         return
       }
-      try {
-        assertImplementer(run, sessionId)
-        requireLatest(sessionId, runId)
+      const dispatch = () => {
+        const session = assertImplementer(run, sessionId)
+        if (cycle.statusRefresh.resumed) assertRefreshResume(run, cycle, session)
+        else requireLatest(sessionId, runId)
         Harness.spawnRun(sessionId, 'run', {
           mode: 'agent', prompt: promptFrom('refresh', () => definition.refresh({ ...contextFor(run, cycle), handoff: cycle.council.handoff })),
           onPrepared: (record) => {
@@ -482,6 +524,11 @@ const createVisionRuntime = (host, definition) => {
           },
         })
         return true
+      }
+      try {
+        return cycle.statusRefresh.resumed
+          ? delegation.withDeliveryLock(sessionId, dispatch, { nonblock: true })
+          : dispatch()
       } finally { lock.release() }
     })
   }
@@ -489,16 +536,15 @@ const createVisionRuntime = (host, definition) => {
   // The implementer's report is recorded as a report only. The cycle counts as
   // complete once the current-status document really changed, so the next
   // cycle's summarizers read status written after this implementation.
+  const newRefresh = () => ({
+    runId: null, status: 'running', updated: false, visionChanged: false, result: null, error: null, startedAt: Date.now(), endedAt: null,
+  })
   const refreshStatus = async (run, cycle, definition) => {
     check(run)
     if (cycle.statusRefresh?.status === 'completed') return
     run.phase = 'status'
     const { sessionId } = cycle.implementation
-    let refresh = cycle.statusRefresh
-    if (!refresh) {
-      refresh = { runId: null, status: 'running', updated: false, visionChanged: false, result: null, error: null, startedAt: Date.now(), endedAt: null }
-      cycle.statusRefresh = refresh
-    }
+    const refresh = cycle.statusRefresh ??= newRefresh()
     save(run)
     try {
       const deadline = refresh.startedAt + STATUS_TIMEOUT_MS
@@ -651,25 +697,13 @@ const createVisionRuntime = (host, definition) => {
     authorize(run)
     return run
   }
-  const recoveryFor = run => {
-    if (run.status !== 'failed') return null
-    const cycle = run.cycles.at(-1)
-    if (!cycle || cycle.number !== run.cycle || cycle.implementation || cycle.council?.handoff) return null
-    if (cycle.outcome === 'summary_failed') {
-      const seats = cycle.summaries.filter(summary => summary.status === 'failed').map(summary =>
-        seat(cycle.members.find(member => member.id === summary.memberId), 'summarizing', summary.error))
-      return recovery(run, seats)
-    }
-    if (cycle.outcome !== 'council_failed' || !cycle.council?.runId) return null
-    const child = council(run.workspaceId, 'get', { id: cycle.council.runId })
-    if (!child?.vision || child.cycleKey !== `${run.id}:${cycle.number}`) return null
-    return recovery(child, failedSeats(child))
-  }
+  const recoveryFor = run => seatRecovery(run, id => council(run.workspaceId, 'get', { id }))
   const get = (id, workspaceId) => {
     const run = ownedRun(id, workspaceId)
     if (!run) return null
     const result = store.publicRun(run)
     result.recovery = recoveryFor(run)
+    result.resume = resumePoint(run, result.recovery)
     return result
   }
   const list = (workspaceId) => store.forWorkspace(workspaceId).listIds().map(id => ownedRun(id, workspaceId)).filter(Boolean)
@@ -744,24 +778,58 @@ const createVisionRuntime = (host, definition) => {
     })
     return get(id, workspaceId)
   }
-  const retry = (id, body, workspaceId) => {
+  const restart = (run, retryBody) => {
+    run.retries = (run.retries || 0) + 1
+    run.stopReason = null
+    run.endedAt = null
+    run.owner = owner
+    run.status = 'running'
+    save(run)
+    launch(run, retryBody)
+    return store.publicRun(run)
+  }
+  const resumeRefresh = run => {
+    const cycle = run.cycles.at(-1)
+    const { sessionId } = cycle.implementation
+    const lock = sessionLock.acquire(sessionId, host.writeDir, { exclusive: true })
+    try {
+      return delegation.withDeliveryLock(sessionId, () => {
+        assertRefreshResume(run, cycle, assertImplementer(run, sessionId))
+        // Reopen just this attempt. execute skips the ratified handoff and
+        // completed implementation, including after coordinator adoption.
+        cycle.endedAt = null
+        cycle.outcome = null
+        cycle.statusRefresh = { ...newRefresh(), resumed: true }
+        return restart(run)
+      }, { nonblock: true })
+    } finally { lock.release() }
+  }
+  const retry = (id, body, workspaceId, resume = false) => {
     if (closing) throw store.fail('Vision mode is shutting down', 503)
     return store.withWorkspaceLock(workspaceId, () => store.withLock(id, () => {
       const run = ownedRun(id, workspaceId)
       if (!run) throw store.fail('Vision mode run not found', 404)
+      if (active.has(run.id) || store.stopRequested(id)) throw store.fail('This Vision run is active or stopped.', 409)
       const info = recoveryFor(run)
-      if (!info || store.stopRequested(id)) throw store.fail('This run has no failed seats to retry', 409)
-      assertIdle(workspaceId, run.id)
+      if (resume) {
+        plain(body, ['workspaceId', 'token'], 'vision resume request')
+        const point = resumePoint(run, info)
+        if (!point || point.workspaceId !== body.workspaceId || point.token !== body.token) {
+          throw store.fail('This Vision failure is no longer current or has no safe restart point.', 409)
+        }
+        assertIdle(workspaceId, run.id, run.updatedAt)
+        if (point.step === 'status') return resumeRefresh(run)
+        if (canonical(run.cycles.at(-1).revisions.start) !== canonical(revisions(workspaceId))) {
+          throw store.fail('The Vision documents have changed. Review the run before retrying failed seats.', 409)
+        }
+        body = { token: info.token, replacements: [] }
+      } else {
+        if (!info) throw store.fail('This run has no failed seats to retry', 409)
+        assertIdle(workspaceId, run.id)
+      }
       const members = retryMembers(run.cycles.at(-1).members, info, body)
       run.retryMembers = resolveMembers(requireWorkspace(workspaceId), members)
-      run.retries = (run.retries || 0) + 1
-      run.stopReason = null
-      run.endedAt = null
-      run.owner = owner
-      run.status = 'running'
-      save(run)
-      launch(run, body)
-      return store.publicRun(run)
+      return restart(run, body)
     }))
   }
   // Resumes a paused run once the user has answered. The interrupted cycle is
@@ -822,6 +890,7 @@ const createVisionRuntime = (host, definition) => {
       stop: ({ workspace }, { id }) => stop(id, workspace.id),
       answer: ({ workspace }, { id, body }) => answer(id, body, workspace.id),
       retry: ({ workspace }, { id, body }) => retry(id, body, workspace.id),
+      resume: ({ workspace }, { id, body }) => retry(id, body, workspace.id, true),
     },
   }
 }

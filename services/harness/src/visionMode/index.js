@@ -49,4 +49,10 @@ const retry = (id, body) => {
   return forRun(run, 'retry', { id: run.id, body })
 }
 
-module.exports = { start, get, list, stop, answer, retry }
+const resume = (id, body) => {
+  const run = store.read(id)
+  if (!run || run.workspaceId !== body?.workspaceId) throw store.fail('Vision mode run not found', 404)
+  return forRun(run, 'resume', { id: run.id, body })
+}
+
+module.exports = { start, get, list, stop, answer, retry, resume }

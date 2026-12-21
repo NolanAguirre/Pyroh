@@ -1,6 +1,7 @@
 const sessionIndex = require('../store/sessionIndex')
 const { createRelationshipIndex } = require('../store/groups/relationships')
 const { SESSION, matches } = require('../store/groups/layout')
+const { resumePoint, seatRecovery } = require('../plugins/vision/recovery')
 
 const sessionEntry = id => ({ kind: 'session', id })
 const sessionNode = id => ({ type: 'session', id })
@@ -22,12 +23,13 @@ const inWorkspace = (workspaceId, visit) => {
   return createRelationshipIndex(workspaceId).navigation(contains, visit)
 }
 
-const describe = (graph, { parent, entry }) => {
+const describe = (graph, { parent, entry }, resume) => {
   const { role, memberId, cycle, attempt } = entry
   const state = parent.type === 'epic' && graph.state(parent)
   const title = state?.snapshot?.epic?.title
   return {
     kind: parent.type, id: state?.id || parent.id,
+    ...(resume && { resume }),
     ...(role && { role }), ...(memberId && { memberId }),
     ...(cycle != null && { cycle }), ...(attempt != null && { attempt }),
     ...(entry.kind === 'prior' && { prior: true }),
@@ -41,6 +43,23 @@ const compare = (a, b) => a.rank - b.rank || b.path.length - a.path.length ||
 
 const resolver = graph => {
   const links = new Map()
+  const resumes = new Map()
+  const describeEdge = edge => {
+    const { parent } = edge
+    if (parent.type !== 'vision') return describe(graph, edge)
+    if (!resumes.has(parent.id)) {
+      const run = graph.state(parent)
+      let point = null
+      try {
+        if (run?.status === 'failed') {
+          const seats = seatRecovery(run, id => graph.state({ type: 'council', id }))
+          point = resumePoint(run, seats)
+        }
+      } catch { /* Incomplete recovery data must not hide the group. */ }
+      resumes.set(parent.id, point)
+    }
+    return describe(graph, edge, resumes.get(parent.id))
+  }
   const members = node => {
     const key = node.type + ':' + node.id
     if (!links.has(key)) links.set(key, graph.members(node).paths.map(([edge]) => edge))
@@ -77,7 +96,7 @@ const resolver = graph => {
     for (const trail of result.paths) {
       const [{ parent, entry }] = trail
       const outer = trail.at(-1).parent
-      const path = trail.map(edge => describe(graph, edge)).reverse()
+      const path = trail.map(describeEdge).reverse()
       const context = trail.some(({ entry }) => entry.kind === 'prior' ||
         ['source', 'preparation'].includes(entry.role) || entry.childKind === 'fork' || entry.detached)
       const origin = outer.type !== 'session' && source(outer)

@@ -100,6 +100,16 @@ const VisionMode = ({ devId, workspace, visionId, onSelectVision, onOpenSession 
   }
 
   useEffect(() => {
+    const resumed = ({ detail }) => {
+      if (detail.workspaceId !== workspace.id) return
+      if (detail.id === selectedId) setPollRevision(value => value + 1)
+      setRuns(previous => previous.map(item => item.id === detail.id ? toSummary(detail) : item))
+    }
+    window.addEventListener('pyroh:vision-resumed', resumed)
+    return () => window.removeEventListener('pyroh:vision-resumed', resumed)
+  }, [selectedId, workspace.id])
+
+  useEffect(() => {
     // Keep the shown run while it reloads; clear it only when another run is selected.
     setRun(previous => (previous?.id === selectedId ? previous : null))
     setPollError('')

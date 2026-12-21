@@ -437,6 +437,11 @@ const createApi = scope => ({
     return post(at(machine, `/api/vision-mode/runs/${encodeURIComponent(id)}/retry`), body)
       .then(data => ({ run: tagVisionMode(data.run, machine) }))
   },
+  resumeVisionModeRun: (runId, workspaceId, token) => {
+    const { id, machine } = splitId(workspaceId)
+    return post(at(machine, `/api/vision-mode/runs/${encodeURIComponent(splitId(runId).id)}/resume`), { workspaceId: id, token })
+      .then(data => ({ run: tagVisionMode(data.run, machine) }))
+  },
   answerVisionModeRun: (runId, answer) => {
     const { id, machine } = splitId(runId)
     return post(at(machine, `/api/vision-mode/runs/${encodeURIComponent(id)}/answer`), { answer })
