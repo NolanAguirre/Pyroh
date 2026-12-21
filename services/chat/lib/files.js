@@ -3,18 +3,21 @@ import { createHash, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { createSerial, failure } from './errors.js'
 import { searchFiles, searchLimits } from './file-search.js'
-import { createWorkspacePaths, isPrivateName, TEMP_PREFIX } from './file-paths.js'
+import { checkRegular, createWorkspacePaths, isPrivateName, TEMP_PREFIX } from './file-paths.js'
 import { openExclusive, windows } from './storage.js'
 
 const FILE_LIMIT = 1024 * 1024
 const LIST_LIMIT = 100
 const SCAN_LIMIT = 1000
+const CURSOR_LIMIT = 64
+const CURSOR_TTL = 60_000
 const BATCH_LIMIT = 100
 // Allow a full file with JSON escaping and batch metadata.
 const BATCH_INPUT_LIMIT = 3 * 1024 * 1024
 const BATCH_RESULT_LIMIT = 3 * 1024 * 1024
 const digest = value => createHash('sha256').update(value).digest('hex')
-const invalid = message => failure(400, message, 'file_error')
+const invalid = (message, readCode = 'invalid_path') => Object.assign(failure(400, message, 'file_error'), { readCode })
+const tooLarge = () => invalid('Files are limited to 1 MiB', 'file_too_large')
 const conflict = () => failure(409, 'The file changed or no longer exists. Reload it before saving again.', 'file_conflict')
 
 const properties = {
@@ -89,15 +92,16 @@ const pathParts = (path, rootAllowed = false) => {
   if (rootAllowed && path === '') return []
   const parts = path.split('/')
   if (windows && parts.some(unsafeWindowsName)) throw invalid('Invalid Windows filename')
-  if (parts.length > 16 || parts.some(part => !part || part === '.' || part === '..' || isPrivateName(part) || Buffer.byteLength(part) > 255)) throw invalid('Invalid relative file path')
+  if (parts.some(part => part === '..' || isPrivateName(part))) throw invalid('Invalid relative file path', 'file_denied')
+  if (parts.length > 16 || parts.some(part => !part || part === '.' || Buffer.byteLength(part) > 255)) throw invalid('Invalid relative file path')
   return parts
 }
 
 const textBuffer = content => {
-  if (typeof content !== 'string') throw invalid('File content must be UTF-8 text')
+  if (typeof content !== 'string') throw invalid('File content must be UTF-8 text', 'unsupported_text')
   const buffer = Buffer.from(content, 'utf8')
-  if (buffer.length > FILE_LIMIT) throw invalid('Files are limited to 1 MiB')
-  if (buffer.toString('utf8') !== content || /[\u0000-\u0008\u000b\u000e-\u001f\u007f]/.test(content)) throw invalid('Only regular UTF-8 text files are supported')
+  if (buffer.length > FILE_LIMIT) throw tooLarge()
+  if (buffer.toString('utf8') !== content || /[\u0000-\u0008\u000b\u000e-\u001f\u007f]/.test(content)) throw invalid('Only regular UTF-8 text files are supported', 'unsupported_text')
   return buffer
 }
 
@@ -106,7 +110,7 @@ const decode = buffer => {
   try {
     content = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(buffer)
   } catch {
-    throw invalid('The file is not valid UTF-8 text')
+    throw invalid('The file is not valid UTF-8 text', 'unsupported_text')
   }
   textBuffer(content)
   return content
@@ -122,15 +126,105 @@ const fileError = error => {
   return 'The file operation could not be completed'
 }
 
+const changed = () => failure(409, 'The file or directory changed. Reload it and try again.', 'file_changed')
+const readFailure = error => {
+  switch (error.readCode ?? error.code) {
+    case 'invalid_path':
+    case 'ENAMETOOLONG':
+      return failure(400, 'Use a valid relative workspace path.', 'invalid_path')
+    case 'invalid_cursor':
+    case 'stale_cursor':
+      return error
+    case 'file_denied':
+    case 'ELOOP':
+    case 'EACCES':
+    case 'EPERM':
+      return failure(403, 'Access to this workspace path is denied.', 'file_denied')
+    case 'ENOENT':
+      return failure(404, 'The file or directory does not exist.', 'file_not_found')
+    case 'file_changed':
+    case 'ESTALE':
+      return changed()
+    case 'file_too_large':
+      return failure(413, 'Files are limited to 1 MiB.', 'file_too_large')
+    case 'unsupported_text':
+      return failure(415, 'Only UTF-8 text documents are supported.', 'unsupported_text')
+    case 'unsupported_file_type':
+    case 'EISDIR':
+    case 'ENOTDIR':
+      return failure(415, 'This file type is not supported for this operation.', 'unsupported_file_type')
+    default:
+      return failure(500, 'The file operation could not be completed.', 'file_error')
+  }
+}
+
+// Keep only the open directory stream and one lookahead entry between requests.
+// A token is consumed before any asynchronous work so it cannot advance twice.
+const createDirectoryCursors = () => {
+  const pending = new Map()
+  const remove = token => {
+    const page = pending.get(token)
+    pending.delete(token)
+    clearTimeout(page.timer)
+    return page
+  }
+  const discard = token => remove(token).listing.close().catch(() => {})
+  const keep = page => {
+    if (pending.size >= CURSOR_LIMIT) discard(pending.keys().next().value)
+    const token = randomUUID().replaceAll('-', '')
+    page.timer = setTimeout(() => discard(token), CURSOR_TTL).unref()
+    pending.set(token, page)
+    return token
+  }
+  const take = (token, scope) => {
+    const invalidCursor = () => failure(400, 'Invalid directory cursor.', 'invalid_cursor')
+    if (typeof token !== 'string' || !/^[0-9a-f]{32}$/.test(token)) throw invalidCursor()
+    const page = pending.get(token)
+    if (!page) throw failure(409, 'This listing expired. Start again without a cursor.', 'stale_cursor')
+    if (page.scope !== scope) throw invalidCursor()
+    return remove(token)
+  }
+  return { keep, take }
+}
+
+const version = target => digest(JSON.stringify([target.signature, target.stat.mtimeMs, target.stat.ctimeMs]))
+
+const recheck = async target => {
+  try {
+    await target.revalidate(async current => {
+      if (version(current) !== version(target)) throw changed()
+    })
+  } catch (error) {
+    if (['ENOENT', 'ENOTDIR'].includes(error.code)) throw changed()
+    throw error
+  }
+}
+
+const appendEntry = async (entries, parts, name, access, signal) => {
+  const requested = [...parts, name]
+  const path = requested.join('/')
+  try {
+    pathParts(path)
+    await access(requested, { intent: 'inspect' }, async next => {
+      const stat = next.stat
+      entries.push({ path, absolute: await realpath(next.path), type: stat.isDirectory() ? 'directory' : 'file', mtime: stat.mtimeMs, ...(stat.isFile() ? { bytes: stat.size } : {}) })
+    })
+  } catch (error) {
+    signal.throwIfAborted()
+    if (!error.safe && !['ENOENT', 'ENOTDIR', 'ELOOP', 'EACCES', 'EPERM', 'EINVAL'].includes(error.code)) throw error
+  }
+}
+
 export const createFiles = root => {
   const serial = createSerial()
   const within = createWorkspacePaths(root)
+  const cursors = createDirectoryCursors()
 
   const read = async ({ handle }, signal) => {
-    if (!handle) throw invalid('Only regular files without hard links are supported')
+    if (!handle) throw invalid('Only regular files without hard links are supported', 'unsupported_file_type')
     const stat = await handle.stat()
-    if (!stat.isFile() || stat.nlink !== 1) throw invalid('Only regular files without hard links are supported')
-    if (stat.size > FILE_LIMIT) throw invalid('Files are limited to 1 MiB')
+    checkRegular(stat)
+    if (stat.size > FILE_LIMIT) throw tooLarge()
     const buffer = Buffer.alloc(FILE_LIMIT + 1)
     let length = 0
     while (length < buffer.length) {
@@ -140,9 +234,9 @@ export const createFiles = root => {
       length += bytesRead
     }
     signal.throwIfAborted()
-    if (length > FILE_LIMIT) throw invalid('Files are limited to 1 MiB')
+    if (length > FILE_LIMIT) throw tooLarge()
     const after = await handle.stat()
-    if (!after.isFile() || after.nlink !== 1 || after.size !== stat.size || after.mtimeMs !== stat.mtimeMs || after.ctimeMs !== stat.ctimeMs) throw invalid('The file changed while it was being read')
+    if (!after.isFile() || after.nlink !== 1 || after.size !== stat.size || after.mtimeMs !== stat.mtimeMs || after.ctimeMs !== stat.ctimeMs) throw invalid('The file changed while it was being read', 'file_changed')
     const bytes = buffer.subarray(0, length)
     return { content: decode(bytes), bytes }
   }
@@ -171,6 +265,67 @@ export const createFiles = root => {
 
   const createSession = (accountId, workspaceId = null) => {
     const reads = new Map()
+    const readOnly = async (signal, operation) => serial.run(accountId, async () => {
+      try {
+        signal.throwIfAborted()
+        return await operation()
+      } catch (error) {
+        if (signal.aborted) throw failure(408, 'The file request was interrupted.', 'file_timeout')
+        throw readFailure(error)
+      }
+    })
+
+    const listDirectory = async (path, cursor, signal) => readOnly(signal, async () => {
+      const parts = pathParts(path, true)
+      const scope = JSON.stringify([accountId, workspaceId, path])
+      let page = cursor === undefined ? null : cursors.take(cursor, scope)
+      try {
+        const entries = []
+        const truncated = await within(accountId, workspaceId, parts, false, signal, async (target, access) => {
+          if (page && page.version !== version(target)) throw changed()
+          page ??= { scope, version: version(target), listing: await opendir(target.path) }
+          // Count even private and skipped names. At the scan boundary the next page may be empty.
+          let scanned = 0
+          while (scanned < SCAN_LIMIT) {
+            signal.throwIfAborted()
+            const entry = page.buffered ?? await page.listing.read()
+            if (!entry) break
+            if (entries.length === LIST_LIMIT) {
+              page.buffered = entry
+              break
+            }
+            page.buffered = null
+            scanned += 1
+            if (!isPrivateName(entry.name)) await appendEntry(entries, parts, entry.name, access, signal)
+          }
+          await recheck(target)
+          return Boolean(page.buffered) || scanned === SCAN_LIMIT
+        }, false)
+        signal.throwIfAborted()
+        entries.sort((left, right) => left.path.localeCompare(right.path))
+        const next = truncated ? cursors.keep(page) : null
+        if (next) page = null
+        return { path, entries, truncated, next }
+      } catch (error) {
+        // A new workspace has no storage directory until its first write.
+        if (!page && path === '' && error.code === 'ENOENT') return { path, entries: [], truncated: false, next: null }
+        if (page && ['ENOENT', 'ENOTDIR'].includes(error.code)) throw changed()
+        throw error
+      } finally {
+        await page?.listing.close().catch(() => {})
+      }
+    })
+
+    // HTTP reads must never populate the tool's read-before-replace or delete state.
+    const readDocument = async (path, signal) => readOnly(signal, async () => {
+      const parts = pathParts(path)
+      return await within(accountId, workspaceId, parts, false, signal, async target => {
+        const { content, bytes } = await read(target, signal)
+        await recheck(target)
+        return { path, content, bytes: bytes.length, revision: digest(bytes) }
+      }, false, 'read')
+    })
+
     const executeItem = async (name, args, signal) => {
       signal.throwIfAborted()
       try {
@@ -255,20 +410,7 @@ export const createFiles = root => {
                 truncated = true
                 break
               }
-              try {
-                pathParts([...parts, entry.name].join('/'))
-              } catch {
-                continue
-              }
-              try {
-                await access([...parts, entry.name], { intent: 'inspect' }, async next => {
-                  const stat = next.stat
-                  entries.push({ path: [...parts, entry.name].join('/'), absolute: await realpath(next.path), type: stat.isDirectory() ? 'directory' : 'file', mtime: stat.mtimeMs, ...(stat.isFile() ? { bytes: stat.size } : {}) })
-                })
-              } catch (error) {
-                signal.throwIfAborted()
-                if (!error.safe && !['ENOENT', 'ENOTDIR', 'ELOOP', 'EACCES', 'EPERM', 'EINVAL'].includes(error.code)) throw error
-              }
+              await appendEntry(entries, parts, entry.name, access, signal)
             }
             entries.sort((left, right) => left.path.localeCompare(right.path))
             return { ok: true, path: args.path, entries, truncated }
@@ -364,7 +506,7 @@ export const createFiles = root => {
       }
       return { ok: results.every(result => result.ok), results }
     })
-    return { execute }
+    return { execute, listDirectory, readDocument }
   }
 
   // HTTP revisions never seed the model session's read-before-replace state.

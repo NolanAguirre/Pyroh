@@ -13,7 +13,13 @@ export const isPrivateName = name => {
 const LINK_LIMIT = 40
 const STEP_LIMIT = 1024
 const PATH_LIMIT = 16384
-const invalid = message => failure(400, message, 'file_error')
+// Preserve the tool and save errors while distinguishing failures for read-only requests.
+const invalid = (message, readCode = 'file_denied') => Object.assign(failure(400, message, 'file_error'), { readCode })
+export const checkRegular = stat => {
+  if (!stat.isFile() || stat.nlink !== 1) {
+    throw invalid('Only regular files without hard links are supported', stat.isFile() ? 'file_denied' : 'unsupported_file_type')
+  }
+}
 const loop = () => Object.assign(new Error('Too many symbolic links'), { code: 'ELOOP' })
 const outside = () => invalid('The symlink target is outside this workspace')
 const identity = stat => `${stat.dev}:${stat.ino}`
@@ -123,7 +129,7 @@ export const createWorkspacePaths = root => {
               owned.delete(target.handle)
             }
             return access(requested, { ...options, createParents: false }, async current => {
-              if (current.signature !== signature) throw invalid('The file path changed during this operation. Read it again before retrying.')
+              if (current.signature !== signature) throw invalid('The file path changed during this operation. Read it again before retrying.', 'file_changed')
               if (check) return await check(current)
             })
           }
@@ -133,7 +139,7 @@ export const createWorkspacePaths = root => {
         try {
           if (windows) {
             const current = await openDirectory(workspace.path, owned)
-            if (identity(current.stat) !== identity(workspace.stat)) throw invalid('The workspace directory changed during this operation')
+            if (identity(current.stat) !== identity(workspace.stat)) throw invalid('The workspace directory changed during this operation', 'file_changed')
           }
           while (pending.length) {
             accessSignal.throwIfAborted()
@@ -175,11 +181,11 @@ export const createWorkspacePaths = root => {
                 trace.push(['target', name, identity(target.stat)])
                 return await finish({ ...target, directory, basename: name })
               }
-              if (stat && (!stat.isFile() || stat.nlink !== 1)) throw invalid('Only regular files without hard links are supported')
+              if (stat) checkRegular(stat)
               const handle = await openRead(path)
               owned.add(handle)
               const actual = await handle.stat()
-              if (!actual.isFile() || actual.nlink !== 1) throw invalid('Only regular files without hard links are supported')
+              checkRegular(actual)
               trace.push(['target', name, identity(actual)])
               return await finish({ directory, path, basename: name, handle, stat: actual })
             }
