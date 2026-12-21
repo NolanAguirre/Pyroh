@@ -23,13 +23,13 @@ const inWorkspace = (workspaceId, visit) => {
   return createRelationshipIndex(workspaceId).navigation(contains, visit)
 }
 
-const describe = (graph, { parent, entry }, resume) => {
+const describe = (graph, { parent, entry }, vision) => {
   const { role, memberId, cycle, attempt } = entry
   const state = parent.type === 'epic' && graph.state(parent)
   const title = state?.snapshot?.epic?.title
   return {
     kind: parent.type, id: state?.id || parent.id,
-    ...(resume && { resume }),
+    ...vision,
     ...(role && { role }), ...(memberId && { memberId }),
     ...(cycle != null && { cycle }), ...(attempt != null && { attempt }),
     ...(entry.kind === 'prior' && { prior: true }),
@@ -43,11 +43,11 @@ const compare = (a, b) => a.rank - b.rank || b.path.length - a.path.length ||
 
 const resolver = graph => {
   const links = new Map()
-  const resumes = new Map()
+  const visionDetails = new Map()
   const describeEdge = edge => {
     const { parent } = edge
     if (parent.type !== 'vision') return describe(graph, edge)
-    if (!resumes.has(parent.id)) {
+    if (!visionDetails.has(parent.id)) {
       const run = graph.state(parent)
       let point = null
       try {
@@ -56,9 +56,12 @@ const resolver = graph => {
           point = resumePoint(run, seats)
         }
       } catch { /* Incomplete recovery data must not hide the group. */ }
-      resumes.set(parent.id, point)
+      visionDetails.set(parent.id, {
+        ...(Number.isFinite(run?.createdAt) && { createdAt: run.createdAt }),
+        ...(point && { resume: point }),
+      })
     }
-    return describe(graph, edge, resumes.get(parent.id))
+    return describe(graph, edge, visionDetails.get(parent.id))
   }
   const members = node => {
     const key = node.type + ':' + node.id

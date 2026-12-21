@@ -78,7 +78,7 @@ export interface Session {
   provider: string
   model?: string | null
   mode?: string | null
-  sidebarPath?: Array<{ kind: 'vision' | 'council' | 'epic' | 'session', id: string, title?: string }>
+  sidebarPath?: Array<{ kind: 'vision' | 'council' | 'epic' | 'session', id: string, title?: string, createdAt?: number }>
   sidebarSummarizerOf?: string
   [key: string]: unknown
 }

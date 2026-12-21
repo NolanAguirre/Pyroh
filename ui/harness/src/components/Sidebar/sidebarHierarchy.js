@@ -27,6 +27,9 @@ const pathFor = (session, ids, workspaceId) => {
 
 const entryKey = entry => `${entry.kind}:${entry.id}`
 
+const section = session => session.pinned ? 0 : session.archived ? 2 : 1
+const sortTime = (node, session) => node.kind === 'vision' ? node.createdAt ?? session.createdAt : session.createdAt
+
 // Resolve sources before filtering so a hidden source can still supply its groups.
 export const sidebarHierarchy = (sessions, workspaceId) => {
   const byId = new Map(sessions.map(session => [session.id, session]))
@@ -86,6 +89,7 @@ export const sidebarHierarchy = (sessions, workspaceId) => {
     const rows = new Map(shown.map(session => [session.id, { session, children: [], subagentCount: 0 }]))
     const roots = []
     const groups = new Map()
+    const firstMember = new Map()
     // Build visible groups first, then include search-hidden members in their archive actions.
     const hidden = sessions.filter(session => !session.archived && !rows.has(session.id))
     for (const session of [...shown, ...hidden]) {
@@ -110,6 +114,7 @@ export const sidebarHierarchy = (sessions, workspaceId) => {
         if (!siblings.has(key)) {
           if (!sessionRow) break
           const group = { ...entry, collapseId: scope + key, children: [], count: 0, archiveIds: [] }
+          firstMember.set(group, session)
           siblings.set(key, group)
           children.push(group)
         }
@@ -125,6 +130,15 @@ export const sidebarHierarchy = (sessions, workspaceId) => {
         scope = `${group.collapseId}/`
       }
       if (sessionRow) children.push(sessionRow)
+    }
+    // A new cycle can add sessions long after the Vision run started.
+    for (const [children, siblings] of groups) {
+      if (![...siblings.values()].some(group => group.kind === 'vision')) continue
+      children.sort((a, b) => {
+        const left = a.session || firstMember.get(a)
+        const right = b.session || firstMember.get(b)
+        return section(left) - section(right) || sortTime(b, right) - sortTime(a, left)
+      })
     }
     // Keep the existing newest-first order even when a member was created
     // later during recovery. Leave unnumbered and standalone rows in place.
