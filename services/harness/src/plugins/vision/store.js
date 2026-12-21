@@ -5,6 +5,9 @@ const fileLock = require('../../store/fileLock')
 const { createModeRuns } = require('../../store/groups/modeRuns')
 const { visionReferences } = require('../../store/groups/modeReferences')
 
+const isActive = run => run.status === 'running' || run.status === 'awaiting_user'
+const activeFirst = (a, b) => Number(isActive(b)) - Number(isActive(a)) || b.createdAt - a.createdAt
+
 // Run records for the recursive Vision mode. The documents themselves belong
 // to visionStore and are only reached through the Vision MCP or its store.
 const createVisionModeStore = (writeDir) => {
@@ -42,7 +45,7 @@ const createVisionModeStore = (writeDir) => {
     return result
   }
 
-  return { ...runs, runDir, stopFile, fail, validId, withLock, withWorkspaceLock, requestStop, stopRequested, clearStop, publicRun }
+  return { ...runs, isActive, activeFirst, runDir, stopFile, fail, validId, withLock, withWorkspaceLock, requestStop, stopRequested, clearStop, publicRun }
 }
 
 module.exports = createVisionModeStore

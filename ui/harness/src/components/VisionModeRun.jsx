@@ -10,7 +10,7 @@ import VisionModeCycle from './VisionModeCycle'
 
 const ANSWER_LIMIT = 20000
 
-const VisionModeRun = ({ devId, run, busy, onStop, onAnswer, onOpenSession, onRefresh, onBusyChange }) => {
+const VisionModeRun = ({ devId, run, busy, blocked, onStop, onAnswer, onOpenSession, onRefresh, onBusyChange }) => {
   const { modes } = useRegistry(run.workspaceId)
   const [answer, setAnswer] = useState('')
   const awaiting = run.status === 'awaiting_user'
@@ -50,8 +50,11 @@ const VisionModeRun = ({ devId, run, busy, onStop, onAnswer, onOpenSession, onRe
         {!active && hasText(run.reason) && run.reason !== stopReason?.message && (
           <p className="vision-mode__text" role="status">{asText(run.reason)}</p>
         )}
+        {blocked && (run.recovery || awaiting) && (
+          <p className="hint" role="status">Another Vision run is active in this workspace. Wait for it to finish or stop it before resuming this run.</p>
+        )}
         {run.recovery && (
-          <RunRecovery key={run.recovery.token} run={run} vision busy={busy} onRefresh={onRefresh} onBusyChange={onBusyChange} />
+          <RunRecovery key={run.recovery.token} run={run} vision busy={busy || blocked} onRefresh={onRefresh} onBusyChange={onBusyChange} />
         )}
         {awaiting && (
           <DevScope id="k0s5ewp" state={{ members: questions.length }}>
@@ -74,7 +77,7 @@ const VisionModeRun = ({ devId, run, busy, onStop, onAnswer, onOpenSession, onRe
                   onChange={event => setAnswer(event.target.value)} />
               </label>
               <div className="vision-mode__row row">
-                <Button variant="primary" disabled={busy || !answer.trim()} onClick={send} devId="t3g9cvj">Send answers and resume</Button>
+                <Button variant="primary" disabled={busy || blocked || !answer.trim()} onClick={send} devId="t3g9cvj">Send answers and resume</Button>
               </div>
             </section>
           </DevScope>

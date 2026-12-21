@@ -212,6 +212,7 @@ const VisionMode = ({ devId, workspace, visionId, onSelectVision, onOpenSession 
   }, 'Answers were not sent')
 
   const running = runs.some(isActive)
+  const otherActive = runs.find(item => item.id !== selectedId && isActive(item))
   const frozen = busy || Boolean(pending)
   const visionExists = documents.find(item => item.document === 'vision')?.exists === true
   const valid = Boolean(settings && settings.implementer.provider && settings.implementer.model.trim()
@@ -244,6 +245,7 @@ const VisionMode = ({ devId, workspace, visionId, onSelectVision, onOpenSession 
                 {pending ? 'Retry start' : 'Start Vision mode'}
               </Button>
               <Button disabled={busy} onClick={refresh} devId="b3u8kxm">Refresh</Button>
+              {otherActive && <Button disabled={busy} onClick={() => selectRun(otherActive.id)}>View active run</Button>}
             </div>
           </>
         )}
@@ -260,7 +262,7 @@ const VisionMode = ({ devId, workspace, visionId, onSelectVision, onOpenSession 
         {pollError && <DevScope id="c7n1rgs"><p className="hint hint--error" role="alert">Status unavailable: {pollError}. Retrying.</p></DevScope>}
         {runError && <p className="hint hint--error" role="alert">{runError}</p>}
         {run && run.id === selectedId && !runError && (
-          <VisionModeRun key={run.id} devId="f4z9tqe" run={run} busy={busy} onStop={stop} onAnswer={answer}
+          <VisionModeRun key={run.id} devId="f4z9tqe" run={run} busy={busy} blocked={Boolean(otherActive)} onStop={stop} onAnswer={answer}
             onOpenSession={onOpenSession} onRefresh={refreshRun} onBusyChange={setRetrying} />
         )}
       </div>

@@ -146,7 +146,7 @@ const createVisionRuntime = (host, definition) => {
   })
   const assertIdle = (workspaceId, exceptId, failedAt) => {
     const others = store.forWorkspace(workspaceId).list().filter(run => run.id !== exceptId)
-    const busy = others.find(run => run.status === 'running')
+    const busy = others.find(store.isActive)
     if (busy) throw store.fail(`Vision mode run ${busy.id} is already active in this workspace`, 409)
     if (failedAt && others.some(run => run.updatedAt > failedAt)) {
       throw store.fail('Another Vision run has progressed since this failure.', 409)
@@ -664,6 +664,21 @@ const createVisionRuntime = (host, definition) => {
   const adopt = (id, workspaceId) => store.withLock(id, () => {
     const run = store.forWorkspace(workspaceId).read(id)
     if (!run || (run.mode || DEFAULT_MODE) !== host.mode || !abandoned(run)) return
+    if (store.stopRequested(id)) {
+      cancelWork(run)
+      finish(run, 'stopped', 'stopped', 'Stopped by the user')
+      return
+    }
+    // Let the watcher retry conflicts. If several runs were interrupted,
+    // choose one consistently so they never wait on each other.
+    const blocked = store.forWorkspace(workspaceId).list().some(other => {
+      if (other.id === id || !store.isActive(other)) return false
+      if (other.status === 'awaiting_user') return true
+      const sameMode = (other.mode || DEFAULT_MODE) === host.mode
+      if (sameMode ? !abandoned(other) : ownerAlive(other.owner)) return true
+      return other.createdAt < run.createdAt || (other.createdAt === run.createdAt && other.id < id)
+    })
+    if (blocked) return
     try { definitionFor(run) }
     catch (error) {
       cancelWork(run)
@@ -683,7 +698,7 @@ const createVisionRuntime = (host, definition) => {
   const recover = run => {
     if (closing || (run.mode || DEFAULT_MODE) !== host.mode) return false
     if (!abandoned(run)) return true
-    adopt(run.id, run.workspaceId)
+    store.withWorkspaceLock(run.workspaceId, () => adopt(run.id, run.workspaceId))
     return !active.has(run.id) && store.forWorkspace(run.workspaceId).read(run.id)?.status === 'running'
   }
 
@@ -707,7 +722,7 @@ const createVisionRuntime = (host, definition) => {
     return result
   }
   const list = (workspaceId) => store.forWorkspace(workspaceId).listIds().map(id => ownedRun(id, workspaceId)).filter(Boolean)
-    .sort((a, b) => b.createdAt - a.createdAt).slice(0, 50)
+    .sort(store.activeFirst).slice(0, 50)
     .map(({ id, workspaceId: workspace, mode, status, phase, cycle, cycleCount, completeVision = false, stopReason, createdAt, endedAt }) => ({
       id, workspaceId: workspace, mode, status, phase, cycle, cycleCount, completeVision, stopReason, createdAt, endedAt,
     }))

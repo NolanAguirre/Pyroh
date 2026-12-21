@@ -30,7 +30,7 @@ const list = (workspaceId) => {
   const records = workspaceId ? store.forWorkspace(workspaceId).list() : store.listIds().map(store.read).filter(Boolean)
   const groups = new Map(records.map(run => [JSON.stringify([run.workspaceId, run.mode || 'vision']), run]))
   return [...groups.values()].flatMap(run => forRun(run, 'list', {}))
-    .sort((a, b) => b.createdAt - a.createdAt).slice(0, 50)
+    .sort(store.activeFirst).slice(0, 50)
 }
 const stop = (id) => {
   const run = store.read(id)
