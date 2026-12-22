@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button, DevScope } from 'component-library'
 import api from '../api'
 import useProviders, { loadProviders } from '../useProviders'
+import { defaultSessionModel } from '../newSessionDefaults'
 import CouncilMemberSettings from './CouncilMemberSettings'
 import CouncilHistory from './CouncilHistory'
 import CouncilResult from './CouncilResult'
@@ -10,7 +11,7 @@ import './Council.css'
 
 const MAX_MEMBERS = 10
 const makeMember = (provider, id) => ({
-  id, provider: provider?.id || 'codex', model: provider?.models?.[0]?.id || '',
+  id, provider: provider?.id || 'codex', model: defaultSessionModel(provider)?.id || '',
   ...(provider?.id === 'codex' ? { codex: { sandbox: 'read-only', approvalPolicy: 'never', webSearch: 'cached' } } : {}),
 })
 const statusLabel = (status) => status.replaceAll('_', ' ')

@@ -5,7 +5,6 @@ import {
   DropdownTypeaheadMenu,
   Button,
   DevScope,
-  fuzzyScore,
 } from 'component-library'
 import { apiFor } from '../api'
 import useProviders from '../useProviders'
@@ -13,17 +12,8 @@ import CodexSettings from './CodexSettings'
 import GrokSettings from './GrokSettings'
 import ClaudeSettings from './ClaudeSettings'
 import ProviderPicker from '../common/ProviderPicker'
-import { DEFAULT_PROVIDER, DEFAULT_CODEX_SETTINGS, DEFAULT_GROK_SETTINGS, DEFAULT_CLAUDE_SETTINGS, providerSessionDefaults } from '../newSessionDefaults'
-
-const filterModels = (options, query) => {
-  const normalizedQuery = query.trim()
-  if (!normalizedQuery) return options
-  return options
-    .map(option => ({ option, score: fuzzyScore(option.displayValue, normalizedQuery) }))
-    .filter(({ score }) => score !== null)
-    .sort((a, b) => Number(b.option.favorite) - Number(a.option.favorite) || b.score - a.score)
-    .map(({ option }) => option)
-}
+import ModelPicker from '../common/ModelPicker'
+import { DEFAULT_PROVIDER, DEFAULT_CODEX_SETTINGS, DEFAULT_GROK_SETTINGS, DEFAULT_CLAUDE_SETTINGS, defaultSessionModel, providerSessionDefaults } from '../newSessionDefaults'
 
 const NewSessionForm = ({
   devId,
@@ -120,12 +110,6 @@ const NewSessionForm = ({
 
   const providerFavorites = modelFavorites[provider] || []
   const modelFavorite = Boolean(model && providerFavorites.includes(model))
-  const modelOptions = [
-    { value: '', displayValue: 'Provider default' },
-    ...(model && !current?.models?.some(entry => entry.id === model) ? [{ value: model, displayValue: model }] : []),
-    ...(current?.models || []).map(entry => ({ value: entry.id, displayValue: entry.displayName || entry.id })),
-  ].map(option => ({ ...option, favorite: Boolean(option.value && providerFavorites.includes(option.value)) }))
-    .sort((a, b) => Number(b.favorite) - Number(a.favorite))
 
   const toggleModelFavorite = async () => {
     if (!model || !favoritesReady || favoriteLock.current || submissionLock.current || !defaultsReady || createdSession) return
@@ -146,12 +130,8 @@ const NewSessionForm = ({
     }
   }
 
-  const defaultModelId = provider === 'cursor'
-    ? (current?.models?.find((entry) => entry.id === 'grok-4.7')?.id || current?.models?.[0]?.id || '')
-    : (current?.models?.find(entry => entry.isDefault)?.id || current?.models?.[0]?.id || '')
-
   const implemented = Boolean(current?.implemented)
-  const selectedModel = current?.models?.find((entry) => entry.id === model) || current?.models?.find((entry) => entry.id === defaultModelId) || current?.models?.[0]
+  const selectedModel = current?.models?.find(entry => entry.id === model) || defaultSessionModel(current)
 
   const changeSetting = (setValue, value) => {
     if (submissionLock.current || !defaultsReady || createdSession) return
@@ -290,13 +270,12 @@ const NewSessionForm = ({
             <span className="field__label">Model</span>
             <div className="row new-session__model-selector">
             <div className="new-session__model-picker">
-            <DropdownTypeahead
-              key={`${provider}:${model || ''}`}
-              filter
-              filterOptions={filterModels}
-              defaultValue={model || ''}
-              options={modelOptions}
-              change={(value) => {
+            <ModelPicker
+              provider={current}
+              value={model}
+              favorites={providerFavorites}
+              allowDefault
+              onChange={(value) => {
                 if (submissionLock.current || !defaultsReady || createdSession) return
                 setError(null)
                 setModel(value)
@@ -304,10 +283,7 @@ const NewSessionForm = ({
                 setGrok((prev) => ({ ...prev, reasoningEffort: '' }))
                 setClaude((prev) => ({ ...prev, reasoningEffort: '' }))
               }}
-            >
-              <DropdownTypeaheadTrigger />
-              <DropdownTypeaheadMenu />
-            </DropdownTypeahead>
+            />
             </div>
             <Button
               type="button"

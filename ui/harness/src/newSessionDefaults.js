@@ -3,6 +3,14 @@ export const DEFAULT_CODEX_SETTINGS = { reasoningEffort: 'high', sandbox: 'dange
 export const DEFAULT_GROK_SETTINGS = { reasoningEffort: '' }
 export const DEFAULT_CLAUDE_SETTINGS = { reasoningEffort: '', permissionMode: 'bypassPermissions' }
 
+export const defaultSessionModel = (provider) => {
+  const models = provider?.models || []
+  const preferred = provider?.id === 'cursor'
+    ? models.find(model => model.id === 'grok-4.7')
+    : models.find(model => model.isDefault)
+  return preferred || models[0]
+}
+
 export const providerSessionDefaults = (context, provider, catalog = []) => {
   if (context?.providers?.[provider]) return context.providers[provider]
   if (context?.provider === provider) return context

@@ -1,4 +1,6 @@
 import { Button, DevScope, FormInput, FormTextarea } from 'component-library'
+import ModelPicker from '../common/ModelPicker'
+import { defaultSessionModel } from '../newSessionDefaults'
 import CodexSettings from './CodexSettings'
 import GrokSettings from './GrokSettings'
 import ClaudeSettings from './ClaudeSettings'
@@ -6,14 +8,22 @@ import ClaudeSettings from './ClaudeSettings'
 const CouncilMemberSettings = ({ devId, member, providers, onChange, onRemove, removable }) => {
   const provider = providers.find(item => item.id === member.provider)
   const model = provider?.models?.find(item => item.id === member.model)
-  const modelList = `council-models-${member.id}`
+  const hasModels = Boolean(provider?.models?.length)
+  const modelInputId = `council-model-${member.id}`
   const nameHintId = `council-name-hint-${member.id}`
   const promptHintId = `council-prompt-hint-${member.id}`
+  const changeModel = (value, providerId = member.provider) => {
+    if (providerId === member.provider && value === member.model) return
+    const settings = member[providerId] || (providerId === 'codex'
+      ? { sandbox: 'read-only', approvalPolicy: 'never', webSearch: 'cached' }
+      : null)
+    onChange({ ...member, provider: providerId, model: value,
+      ...(settings ? { [providerId]: { ...settings, reasoningEffort: '' } } : {}),
+    })
+  }
   const changeProvider = (value) => {
     const next = providers.find(item => item.id === value)
-    onChange({ ...member, provider: value, model: next?.models?.[0]?.id || '',
-      ...(value === 'codex' ? { codex: member.codex || { sandbox: 'read-only', approvalPolicy: 'never', webSearch: 'cached' } } : {}),
-    })
+    changeModel(defaultSessionModel(next)?.id || '', value)
   }
 
   return (
@@ -43,16 +53,15 @@ const CouncilMemberSettings = ({ devId, member, providers, onChange, onRemove, r
           </label>
         </DevScope>
         <DevScope id="prw6isl">
-          <label className="field">
-            <span className="field__label">Model</span>
-            <input className="council__input" list={modelList} value={member.model} maxLength={200}
-              onChange={event => onChange({ ...member, model: event.target.value,
-                ...(member[member.provider] ? { [member.provider]: { ...member[member.provider], reasoningEffort: '' } } : {}),
-              })} />
-            <datalist id={modelList}>
-              {(provider?.models || []).map(item => <option key={item.id} value={item.id}>{item.displayName || item.id}</option>)}
-            </datalist>
-          </label>
+          <div className="field">
+            <label className="field__label" htmlFor={modelInputId}>Model</label>
+            {hasModels ? (
+              <ModelPicker id={modelInputId} provider={provider} value={member.model} onChange={changeModel} />
+            ) : (
+              <input id={modelInputId} className="council__input" value={member.model} maxLength={200}
+                onChange={event => changeModel(event.target.value)} />
+            )}
+          </div>
         </DevScope>
         {member.provider === 'codex' && <CodexSettings devId="9onmlps" value={member.codex || {}} model={model} onChange={codex => onChange({ ...member, codex })} />}
         {member.provider === 'grok' && <GrokSettings devId="92e3afc" value={member.grok || {}} model={model} onChange={grok => onChange({ ...member, grok })} />}
@@ -67,7 +76,7 @@ const CouncilMemberSettings = ({ devId, member, providers, onChange, onRemove, r
             <span id={promptHintId} className="hint">Sent once at the start of each member session. Leave blank for no added prompt.</span>
           </label>
         </DevScope>
-        {provider?.error && <DevScope id="l607d0e"><p className="hint">{provider.error} You can enter a model id directly.</p></DevScope>}
+        {provider?.error && <DevScope id="l607d0e"><p className="hint">{provider.error}{!hasModels && ' You can enter a model id directly.'}</p></DevScope>}
       </div>
     </DevScope>
   )
