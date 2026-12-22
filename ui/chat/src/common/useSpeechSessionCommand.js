@@ -11,7 +11,7 @@ const save = (key, value) => {
   else sessionStorage.removeItem(key)
 }
 
-const useSpeechSessionCommand = ({ draft, scope, onSubmitted, onNavigate, defaultWorkspace = null }) => {
+const useSpeechSessionCommand = ({ draft, scope, onSubmitted, onNavigate, defaultWorkspace = null, disabled = false }) => {
   const key = `chatgpt.speechCommand.${scope}`
   const mounted = useRef(false)
   useEffect(() => {
@@ -20,7 +20,7 @@ const useSpeechSessionCommand = ({ draft, scope, onSubmitted, onNavigate, defaul
   }, [])
   const [, setRevision] = useState(0)
   const state = useRef(null)
-  if (state.current?.key !== key) state.current = { key, saved: readSaved(key), busy: false }
+  if (state.current?.key !== key) state.current = { key, saved: disabled ? null : readSaved(key), busy: false }
   const current = state.current
   const [catalog, setCatalog] = useState(null)
   const [registry, setRegistry] = useState(null)
@@ -41,7 +41,7 @@ const useSpeechSessionCommand = ({ draft, scope, onSubmitted, onNavigate, defaul
   }
 
   const markSpeech = () => {
-    if (current.saved?.pending) return
+    if (disabled || current.saved?.pending) return
     current.saved = { speech: true }
     try { save(key, current.saved) } catch { /* Submission requires durable storage before creating a session. */ }
     setRevision(value => value + 1)
@@ -49,7 +49,7 @@ const useSpeechSessionCommand = ({ draft, scope, onSubmitted, onNavigate, defaul
   }
 
   const dismiss = () => {
-    if (current.busy) return
+    if (disabled || current.busy) return
     try { save(key, null) } catch { /* Keep ordinary chat usable when browser storage is unavailable. */ }
     current.saved = null
     setRevision(value => value + 1)

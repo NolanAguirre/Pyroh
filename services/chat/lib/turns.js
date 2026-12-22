@@ -116,7 +116,7 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
       const lock = await connection.query('SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS acquired', [`chatgpt.turn.${id}`])
       if (!lock.rows[0].acquired) throw failure(409, 'This conversation is busy')
       locked = true
-      await conversations.get(account.id, id, connection)
+      const conversation = await conversations.get(account.id, id, connection)
       const history = await conversations.messages(id, connection)
       assistant = history.find(message => message.id === job.assistantId && message.role === 'assistant' && message.status === 'pending')
       const user = history.find(message => message.id === job.userId && message.role === 'user' && message.status === 'completed')
@@ -154,7 +154,7 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
         model: job.settings.model,
         signal: controller.signal,
         accountId: account.id,
-        workspaceId: job.settings.workspaceId,
+        workspaceId: conversation.workspace_id,
         filesEnabled: job.settings.filesEnabled,
         instructions: providerState.instructions,
         reasoningEffort: job.settings.reasoningEffort
@@ -166,7 +166,7 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
         ...options,
         input,
         spawn: subagents?.spawn,
-        chatReader: createChatReader({ conversations, accountId: account.id, workspaceId: job.settings.workspaceId, conversationId: id }),
+        chatReader: createChatReader({ conversations, accountId: account.id, workspaceId: conversation.workspace_id, conversationId: id }),
         onDelta: async delta => {
           partial += delta
           await persistPartial(false)

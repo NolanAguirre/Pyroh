@@ -24,11 +24,19 @@ const createFilesApi = (accountId, workspaceId = null, conversationId = null) =>
     return result
   }
 
-  const list = (path = '', signal) => {
+  const list = async (path = '', signal) => {
     const query = new URLSearchParams({ account_id: accountId, path })
     if (workspaceId) query.set('workspace_id', workspaceId)
-    if (conversationId) query.set('conversation_id', conversationId)
-    return request(`/files?${query}`, { signal })
+    if (embedded && conversationId) query.set('conversation_id', conversationId)
+    let page = await request(`/files?${query}`, { signal })
+    if (!embedded) return page
+    const entries = [...page.entries]
+    while (page.next) {
+      query.set('cursor', page.next)
+      page = await request(`/files?${query}`, { signal })
+      entries.push(...page.entries)
+    }
+    return { ...page, entries }
   }
 
   const read = (path, signal) => {
@@ -53,7 +61,8 @@ const createFilesApi = (accountId, workspaceId = null, conversationId = null) =>
         }),
         signal
       })
-      if (embedded && (token.path !== target || !token.url?.startsWith('/uploads/'))) throw blockScope()
+      const uploadPath = target.split('/').map(encodeURIComponent).join('/')
+      if (embedded && (token.path !== target || !token.url?.startsWith(`/uploads/${uploadPath}?token=`))) throw blockScope()
       await request(token.url, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/octet-stream' },

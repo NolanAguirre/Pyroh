@@ -10,6 +10,7 @@ import { chatMachine, voiceBase } from './common/chatRoutes'
 import createChatApi from './common/chatApi.js'
 import NavigationMenu from './common/NavigationMenu.jsx'
 import { readChatSelection, writeChatSelection } from './common/chatSelection.js'
+import { embedded, matchesLocation, scopeSignal, blockScope } from './common/embeddedChat.js'
 
 const HARNESS_WORKSPACE = { name: 'harness', cwdPatterns: [/\/harness\/?$/], label: 'harness' }
 const harnessPlugin = createHarnessPlugin({ baseUrl: at(chatMachine, '/api'), voiceBaseUrl: voiceBase(chatMachine), workspace: HARNESS_WORKSPACE, uiName: 'Chat' })
@@ -34,6 +35,7 @@ const AccountWorkspace = ({ auth, setAuth }) => {
   const [menuOpen, setMenuOpen] = useState(false)
   const [navigationTarget, setNavigationTarget] = useState(null)
   const [selectionTarget, setSelectionTarget] = useState(null)
+  const [workspaceName, setWorkspaceName] = useState('')
   const workspaceId = selectionTarget?.workspaceId || null
   const currentSelection = useRef(null)
   const selectionVersion = useRef(0)
@@ -97,6 +99,12 @@ const AccountWorkspace = ({ auth, setAuth }) => {
         if (controller.signal.aborted || version !== selectionVersion.current) return
         if (result.account_id !== accountId) throw new Error('The selected account changed. Reload the page.')
         const restored = readChatSelection(accountId)
+        if (embedded) {
+          setWorkspaceName(available.workspaces[0].name)
+          applySelection(restored)
+          setReady(true)
+          return
+        }
         const next = { ...restored, workspaceId: restored.workspaceId === undefined ? result.settings.default_workspace_id || null : restored.workspaceId }
         if (next.workspaceId && !available.workspaces.some(workspace => workspace.id === next.workspaceId)) {
           next.workspaceId = null
@@ -114,12 +122,20 @@ const AccountWorkspace = ({ auth, setAuth }) => {
 
   useEffect(() => {
     const apply = () => {
+      if (embedded && !matchesLocation()) {
+        blockScope()
+        return
+      }
       setTab(tabFromPath(window.location.pathname))
       setMenuOpen(false)
       if (!accountId) return
       const nextSelection = readChatSelection(accountId)
       const current = currentSelection.current
       if (nextSelection.workspaceId !== current?.workspaceId || nextSelection.chatId !== current?.chatId) {
+        if (embedded && current) {
+          applySelection(nextSelection)
+          return
+        }
         selectionVersion.current += 1
         setReload(value => value + 1)
       }
@@ -132,6 +148,10 @@ const AccountWorkspace = ({ auth, setAuth }) => {
   }, [accountId])
 
   const selectTab = next => {
+    if (embedded && !matchesLocation()) {
+      blockScope()
+      return false
+    }
     if (next !== tab && !beforeAccountChange()) return false
     setTab(next)
     setMenuOpen(false)
@@ -141,7 +161,7 @@ const AccountWorkspace = ({ auth, setAuth }) => {
   }
 
   const selectWorkspace = next => {
-    if (next === workspaceId || chatBusy || !beforeAccountChange()) return
+    if (embedded || next === workspaceId || chatBusy || !beforeAccountChange()) return
     selectionVersion.current += 1
     applySelection({ workspaceId: next, chatId: null })
   }
@@ -158,22 +178,22 @@ const AccountWorkspace = ({ auth, setAuth }) => {
                 selectTab(name)
               }}>{name === 'chat' ? 'Chat' : name === 'files' ? 'Files' : 'Settings'}</a></DevScope>)}
             </nav>
-            {accountId && ready && <WorkspacePicker devId="5v41utr" accountId={accountId} workspaceId={workspaceId} onWorkspaceChange={selectWorkspace} disabled={chatBusy} />}
+            {!embedded && accountId && ready && <WorkspacePicker devId="5v41utr" accountId={accountId} workspaceId={workspaceId} onWorkspaceChange={selectWorkspace} disabled={chatBusy} />}
             <div className="navigation-menu__chats" ref={setNavigationTarget} />
             {!ready && <p className="chatgpt__hint" role="status">Chats will be available when the workspace finishes loading.</p>}
           </NavigationMenu>
           <div className="chatgpt__header-title row">
-            <strong>Chat</strong>
+            <strong>{workspaceName || 'Chat'}</strong>
             <span>{tab === 'chat' ? 'Chat' : tab === 'files' ? 'Files' : 'Settings'}</span>
           </div>
         </header>
       </DevScope>
-      {!ready && tab !== 'settings' && (
+      {!ready && (embedded || tab !== 'settings') && (
         <div className="chatgpt-settings column">
           {error ? <>
             <p className="chatgpt-settings__error" role="alert">{error}</p>
-            <Button type="button" variant="secondary" onClick={() => setReload(current => current + 1)}>Retry loading default workspace</Button>
-          </> : <p role="status">Loading default workspace…</p>}
+            <Button type="button" variant="secondary" onClick={() => setReload(current => current + 1)}>Retry loading workspace</Button>
+          </> : <p role="status">Loading workspace…</p>}
         </div>
       )}
       {ready && <>
@@ -184,15 +204,40 @@ const AccountWorkspace = ({ auth, setAuth }) => {
           <FilesPage active={tab === 'files'} accountId={accountId} workspaceId={workspaceId} navigationGuard={fileNavigationGuard} />
         </div>
       </>}
-      {tab === 'settings' && <div className="chatgpt__pane chatgpt__pane--settings"><SettingsPage accountId={accountId} auth={auth} modelCatalog={modelCatalog} onRefreshConnection={refreshConnection} workspaceId={workspaceId} onDefaultsSaved={() => setDefaultsVersion(current => current + 1)} /></div>}
+      {tab === 'settings' && (!embedded || ready) && <div className="chatgpt__pane chatgpt__pane--settings"><SettingsPage accountId={accountId} auth={auth} modelCatalog={modelCatalog} onRefreshConnection={refreshConnection} workspaceId={workspaceId} onDefaultsSaved={() => setDefaultsVersion(current => current + 1)} /></div>}
     </div>
   )
 }
 
 const App = () => {
   const [auth, setAuth] = useState(null)
+  const [error, setError] = useState('')
   const [speechCommands] = useState(() => new URLSearchParams(window.location.search).get('speech') === 'commands')
   const accountId = auth?.authenticated ? auth.account?.id : null
+
+  useEffect(() => {
+    if (!embedded) return
+    if (!matchesLocation()) {
+      setError('This Chat link needs a valid account and workspace. Reopen Chat from VPR.')
+      return
+    }
+    const controller = new AbortController()
+    const onBlocked = () => setError(scopeSignal.reason.message)
+    scopeSignal.addEventListener('abort', onBlocked)
+    api.get('/auth', { signal: controller.signal }).then(session => {
+      if (!controller.signal.aborted) setAuth(session)
+    }).catch(failure => {
+      if (!controller.signal.aborted) setError(failure.message)
+    })
+    return () => {
+      controller.abort()
+      scopeSignal.removeEventListener('abort', onBlocked)
+    }
+  }, [])
+
+  if (embedded && error) return <p className="chatgpt-settings__error card-section" role="alert">{error}</p>
+  if (embedded && !accountId) return <p className="card-section" role="status">Checking Chat account…</p>
+  if (embedded) return <AccountWorkspace key={accountId} auth={auth} setAuth={setAuth} />
 
   return (
     <DevInspector enabled={import.meta.env.DEV} forms={harnessPlugin.forms} views={harnessPlugin.views}>

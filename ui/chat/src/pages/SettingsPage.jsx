@@ -7,6 +7,7 @@ import AudioAutoSend from '../components/AudioAutoSend.jsx'
 import WorkspaceDefaults from '../components/WorkspaceDefaults.jsx'
 import ClaudeConnection from '../components/ClaudeConnection.jsx'
 import { REASONING_EFFORTS, getReasoningEfforts, modelOptions } from '../common/chatDefaults.js'
+import { embedded } from '../common/embeddedChat.js'
 
 const api = createChatApi()
 
@@ -172,7 +173,7 @@ const SettingsPage = ({ accountId, workspaceId: selectedWorkspaceId, onDefaultsS
       <section className="chatgpt-settings column" aria-label="Settings">
         <header className="chatgpt-settings__header column">
           <h2>Settings</h2>
-          <p className="chatgpt-settings__hint">Chat and account preferences.</p>
+          <p className="chatgpt-settings__hint">{embedded ? 'Chat preferences and workspace defaults.' : 'Chat and account preferences.'}</p>
         </header>
         <DevScope id="b7k3nqp" state={{ fontSize }}>
           <Card>
@@ -195,6 +196,7 @@ const SettingsPage = ({ accountId, workspaceId: selectedWorkspaceId, onDefaultsS
         </DevScope>
         {!accountId ? <DevScope id="j2ygkzl"><p>Choose an account in Chat to manage settings.</p></DevScope> : (
           <>
+          {embedded ? error && <p className="chatgpt-settings__error" role="alert">{error}</p> : <>
           <div id="claude-connection">
             <ClaudeConnection accountId={accountId} connection={auth?.connections?.claude} canManage={Boolean(auth?.account?.id === accountId)} onRefresh={refreshConnection} />
           </div>
@@ -271,6 +273,7 @@ const SettingsPage = ({ accountId, workspaceId: selectedWorkspaceId, onDefaultsS
               </CardSection>
             </Card>
           </DevScope>
+          </>}
           <WorkspaceDefaults
             key={`${accountId}:${selectedWorkspaceId || '_default'}`}
             accountId={accountId}

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import AttachmentList from './AttachmentList.jsx'
 import { ATTACHMENT_ACCEPT, attachmentType } from '../../../../services/chat/lib/attachmentTypes.js'
 import { AudioDictationRecovery, Button, DevScope, TextArea } from 'component-library'
+import { embedded } from './embeddedChat.js'
 
 const PlayIcon = () => {
   return <svg className="composer__action-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 2.5v11l10-5.5z" /></svg>
@@ -83,7 +84,7 @@ const Composer = ({
           <span className="composer__shortcut">Enter to send · Shift+Enter for newline</span>
         </div>
         <DevScope id="cr6tudl">
-          <TextArea id="chat-message" className="composer__input" value={draft} highlights={speechCommand?.highlights} onChange={event => onDraft(event.target.value)} onSubmit={send} placeholder={planEnabled ? 'Ask anything or reference workspace files…' : 'Connect a model to chat, or dictate a new Harness session…'} rows={3} maxLength={100000} disabled={disabled || sending || speechCommand?.locked} />
+          <TextArea id="chat-message" className="composer__input" value={draft} highlights={speechCommand?.highlights} onChange={event => onDraft(event.target.value)} onSubmit={send} placeholder={planEnabled ? 'Ask anything or reference workspace files…' : embedded ? 'Choose an available model to chat…' : 'Connect a model to chat, or dictate a new Harness session…'} rows={3} maxLength={100000} disabled={disabled || sending || speechCommand?.locked} />
         </DevScope>
         {speechCommand?.active && <div className="composer__command column">
           <p className="composer__command-status" role="status">{speechCommand.busy ? 'Starting Harness session…' : speechCommand.feedback || speechCommand.summary}</p>

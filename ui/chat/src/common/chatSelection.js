@@ -35,10 +35,12 @@ export const writeChatSelection = (accountId, selection) => {
       blockScope()
       return
     }
-  } else try {
-    localStorage.setItem(selectionKey(accountId), JSON.stringify(selection))
-  } catch {
-    // URL persistence still works when browser storage is unavailable.
+  } else {
+    try {
+      localStorage.setItem(selectionKey(accountId), JSON.stringify(selection))
+    } catch {
+      // URL persistence still works when browser storage is unavailable.
+    }
   }
   const url = new URL(window.location.href)
   // Empty values explicitly select the default workspace and a new chat.

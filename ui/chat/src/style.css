@@ -1937,6 +1937,13 @@ select:focus,
   min-width: 0;
 }
 
+.chatgpt__header-title strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .chatgpt__header-title span {
   color: var(--text-muted);
   font-size: 0.8125rem;

@@ -29,7 +29,8 @@ export const matchesLocation = () => {
 
 export const requireScope = (value = {}) => {
   if (!embedded) return
-  if (!matchesLocation() || Object.keys(pins).some(key => key in value && value[key] !== pins[key])) throw blockScope()
+  if (!matchesLocation() || !value || typeof value !== 'object'
+    || Object.keys(pins).some(key => key in value && value[key] !== pins[key])) throw blockScope()
 }
 
 export const scopedPath = path => {
@@ -56,7 +57,7 @@ const requireConversation = (chat, id) => {
   }
 }
 
-export const checkChatResult = (path, result) => {
+export const checkChatResult = (path, result, method = 'GET') => {
   if (!embedded) return result
   requireScope(result)
   const [, resource, id, action] = path.split('?')[0].split('/')
@@ -71,7 +72,8 @@ export const checkChatResult = (path, result) => {
   }
   if (resource === 'settings' && (result.account_id !== pins.account_id || result.workspace_id !== pins.workspace_id)) throw blockScope()
   if (resource === 'conversations') {
-    if (result.conversations) {
+    if (!id && method === 'GET') {
+      if (!Array.isArray(result.conversations)) throw blockScope()
       for (const chat of result.conversations) requireConversation(chat)
     } else if (action === 'metrics') {
       if (result.metrics?.conversationId !== id) throw blockScope()

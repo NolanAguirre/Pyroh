@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Button, Card, CardHeader, CardSection, SelectDisplay } from 'component-library'
 import createChatApi from '../common/chatApi.js'
 import { REASONING_EFFORTS, getReasoningEfforts, modelOptions, settingsPath } from '../common/chatDefaults.js'
+import { embedded } from '../common/embeddedChat.js'
 
 const api = createChatApi()
 
@@ -100,7 +101,7 @@ const WorkspaceDefaults = ({ accountId, workspaceId, workspaceName, models, glob
                 ...modelOptions(models, defaultModel),
               ]} disabled={disabled} />
             </label>
-            {ready && globalReady && !modelAvailable && <p className="chatgpt-settings__error" role="alert">{effectiveModel ? `Model "${effectiveModel}" is unavailable.` : 'No models are available.'} Choose an available override or reconnect its account in Settings. For Claude, follow the <a href="#claude-connection">Claude connection</a> instructions, then refresh the connection.</p>}
+            {ready && globalReady && !modelAvailable && <p className="chatgpt-settings__error" role="alert">{effectiveModel ? `Model "${effectiveModel}" is unavailable.` : 'No models are available.'} Choose an available override or reconnect its account in Chat. {!embedded && <>For Claude, follow the <a href="#claude-connection">Claude connection</a> instructions, then refresh the connection.</>}</p>}
             <label className="chatgpt-settings__field column">
               <span>Default reasoning effort</span>
               <SelectDisplay selected={defaultReasoningEffort} select={value => {

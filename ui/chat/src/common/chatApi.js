@@ -37,7 +37,7 @@ const createChatApi = (machine = chatMachine) => {
     requireScope(body)
     const payload = embedded ? { ...body, ...pins } : body
     const response = await request(path, { ...options, method: 'POST', body: JSON.stringify(payload) })
-    return checkChatResult(path, await response.json())
+    return checkChatResult(path, await response.json(), 'POST')
   }
 
   const sendMessage = async (id, content, filesEnabled = true, model, reasoningEffort, options = {}, attachmentIds = [], accountId) => {
@@ -48,6 +48,8 @@ const createChatApi = (machine = chatMachine) => {
     const ticket = await post(`/conversations/${encodeURIComponent(id)}/attachments`, { account_id: accountId, filename: file.name, size: file.size }, { signal })
     if (embedded && ticket.url !== `/attachments/${ticket.id}`) throw blockScope()
     const result = await (await request(ticket.url, { method: 'PUT', body: file, signal, headers: { 'Content-Type': 'application/octet-stream', 'X-ChatGPT-Account': accountId } })).json()
+    requireScope(result)
+    if (embedded && result.attachment?.id !== ticket.id) throw blockScope()
     return result.attachment
   }
 
@@ -60,7 +62,7 @@ const createChatApi = (machine = chatMachine) => {
     return response.blob()
   }
 
-  const exportUrl = id => base + scopedPath(`/conversations/${encodeURIComponent(id)}/export`)
+  const exportUrl = id => `${base}/conversations/${encodeURIComponent(id)}/export`
 
   const requestUiSettings = async (options = {}) => {
     const response = await fetch(at(machine, '/api/ui'), {

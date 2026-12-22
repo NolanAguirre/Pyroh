@@ -20,18 +20,19 @@ import ForkConversation from './ForkConversation.jsx'
 import RenameConversation from '../common/RenameConversation.jsx'
 import ReferenceCopy from '../common/ReferenceCopy.jsx'
 import WorkspacePicker from './WorkspacePicker.jsx'
+import { embedded, pins, blockScope } from '../common/embeddedChat.js'
 
 const api = createChatApi()
 
 const LEGACY_COMPOSER_DRAFT_KEY = 'chatgpt-composer-draft'
-const composerDraftKey = (workspaceId, conversationId) => `chatgpt-composer-draft:${workspaceId || '_default'}:${conversationId || 'new'}`
+const composerDraftKey = (workspaceId, conversationId) => `chatgpt-composer-draft:${embedded ? `embedded:${pins.account_id}:` : ''}${workspaceId || '_default'}:${conversationId || 'new'}`
 
 const readComposerDraft = (workspaceId, conversationId) => {
   try {
     const key = composerDraftKey(workspaceId, conversationId)
     const saved = localStorage.getItem(key)
     if (saved) return saved
-    if (conversationId) return ''
+    if (embedded || conversationId) return ''
     const legacy = localStorage.getItem(LEGACY_COMPOSER_DRAFT_KEY)
     if (!legacy) return ''
     localStorage.setItem(key, legacy)
@@ -253,6 +254,7 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
     }
   }
   const speechCommand = useSpeechSessionCommand({
+    disabled: embedded,
     draft,
     scope: composerDraftKey(workspaceId, conversation?.id),
     onSubmitted: text => saveSubmittedDraft(conversation?.id || null, '', text),
@@ -291,7 +293,9 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
   const effortAvailable = reasoningEfforts.some(item => item.id === activeReasoningEffort)
   const attachmentKinds = selectedModel?.attachment_kinds
   const unsupportedAttachments = attachments.items.some(item => Array.isArray(attachmentKinds) && !attachmentKinds.includes(attachmentType(item.filename)?.kind))
-  const selectionError = activeModel && (!modelAvailable || !providerConnected)
+  const selectionError = embedded && accountId && (!modelAvailable || !providerConnected)
+    ? 'Choose an available model or reconnect this account in Chat and reload.'
+    : activeModel && (!modelAvailable || !providerConnected)
     ? claudeSelected
       ? `Claude model "${activeModel}" is unavailable. Reconnect Claude Code in Settings, then refresh the connection. ${auth?.connections?.claude?.error || ''}`
       : `Model "${activeModel}" is unavailable. Reconnect your ChatGPT plan from account Options, or choose another model.`
@@ -489,6 +493,7 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
       if (result.error) setError(result.error)
       if (!result.pending) setLoginUrl('')
     } catch (failure) {
+      if (embedded && !signal.aborted && version === authentication.current) blockScope('Could not confirm the selected Chat account. Reload to try again.')
       if (!signal.aborted && version === authentication.current) setError(failure.message)
     }
   }, [setAuth, accountId, beforeAccountChange])
@@ -532,9 +537,21 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
       const [chats] = results
       if (chats.status === 'fulfilled') setConversations(chats.value.conversations)
       const failed = results.find(result => result.status === 'rejected')
+      if (embedded && failed) {
+        blockScope('Could not load conversations for this workspace. Reload to try again.')
+        return
+      }
       if (failed) setError(failed.reason.message)
       if (chatSelection?.chatId) {
         try {
+          // A link may refer to an archived chat. Check membership before fetching its transcript.
+          if (embedded && !chats.value.conversations.some(chat => chat.id === chatSelection.chatId)) {
+            const archived = await api.get(listPath(true, workspaceId), { signal })
+            if (!active || signal.aborted || version !== selection.current) return
+            if (!archived.conversations.some(chat => chat.id === chatSelection.chatId)) throw new Error('Chat unavailable')
+            setShowArchived(true)
+            setConversations(archived.conversations)
+          }
           const result = await readConversation(chatSelection.chatId, { signal })
           if (!active || signal.aborted || version !== selection.current) return
           if (result.conversation.account_id !== accountId || (result.conversation.workspace_id || null) !== (workspaceId || null)) {
@@ -544,6 +561,10 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
           loadDraft(result.conversation.id)
         } catch (failure) {
           if (!active || signal.aborted || version !== selection.current) return
+          if (embedded) {
+            blockScope('The requested chat could not be opened in this account and workspace.')
+            return
+          }
           setError(failure.message)
           onChatChange?.(null)
         }
@@ -995,7 +1016,7 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
                   if (onSelectChat()) newConversation()
                 }} disabled={!accountId || acting}>New chat</Button>
               </header>
-              <DevScope id="13vxs3u" state={{ accountId, authenticated: Boolean(auth?.authenticated), planEnabled, acting }}>
+              {embedded ? <p className="account__name">{accountName}</p> : <DevScope id="13vxs3u" state={{ accountId, authenticated: Boolean(auth?.authenticated), planEnabled, acting }}>
                 <section className="account" aria-label="ChatGPT account">
                   <details className="account__options">
                     <AccountTrigger
@@ -1021,7 +1042,7 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
                     />
                   </details>
                 </section>
-              </DevScope>
+              </DevScope>}
             </div>
             {error && <p className="chatgpt-settings__error" role="alert">{error}</p>}
             {notice && <p className="chatgpt__hint" role="status">{notice}</p>}
@@ -1161,7 +1182,7 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
                   <DevScope id="3yj7oam" state={{ conversationId: conversation?.id || null }}>
                     <div className="row chatgpt__title-row">
                       <h2>{conversation?.title || 'New conversation'}</h2>
-                      {accountId && <WorkspacePicker devId="c9hdrws" accountId={accountId} workspaceId={workspaceId} inline />}
+                      {!embedded && accountId && <WorkspacePicker devId="c9hdrws" accountId={accountId} workspaceId={workspaceId} inline />}
                       {conversation && <DevScope id="vejyyyp" state={{ conversationId: conversation.id }}><RenameConversation key={conversation.id} conversation={conversation} disabled={sending || acting || loading} onRename={renameConversation} /></DevScope>}
                       {activeModelName && <Badge variant="neutral" size="small">{activeModelName}</Badge>}
                       {turnLabel && <Badge variant="info" size="small">{turnLabel}</Badge>}
