@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { useImperativeHandle, useLayoutEffect, useState } from 'react'
 import {
   Popup,
   DevScope,
-  DropdownTypeahead,
+  DropdownTypeaheadDisplay,
   DropdownTypeaheadTrigger,
   DropdownTypeaheadMenu,
+  withDropdownTypeahead,
   FolderIcon,
   fuzzyScore,
 } from 'component-library'
@@ -22,7 +23,36 @@ const filterWorkspaces = (options, query) => {
     .map(({ option }) => option)
 }
 
-const WorkspaceSection = ({ workspaces, workspace, onSelectWorkspace, onWorkspaceUpdated, onDeleteWorkspace, workspaceShortcutRequest, onWorkspaceShortcutOpened }) => {
+const WorkspacePickerDisplay = ({ pickerRef, request, onOpened, ...dropdown }) => {
+  const { isOpen, menuRef, containerRef, handleKeyDown } = dropdown
+
+  // Use the dropdown's arrow handling so the dial follows the visible, filtered list.
+  useImperativeHandle(pickerRef, () => isOpen ? {
+    menu: menuRef.current,
+    move: steps => {
+      const key = steps > 0 ? 'ArrowDown' : 'ArrowUp'
+      let remaining = Math.abs(steps)
+      while (remaining > 0) {
+        handleKeyDown({ key, target: containerRef.current, preventDefault: () => {} })
+        remaining -= 1
+      }
+    },
+  } : null)
+
+  // The controller sets the initial highlight when it opens. Apply the first turn after that.
+  useLayoutEffect(() => {
+    if (!isOpen || !request) return
+    const { steps } = request
+    pickerRef.current.move(!dropdown.selected && steps > 0 ? steps - 1 : steps)
+    onOpened()
+  }, [isOpen, request, pickerRef, onOpened, dropdown.selected])
+
+  return <DropdownTypeaheadDisplay {...dropdown} />
+}
+
+const WorkspacePicker = withDropdownTypeahead(WorkspacePickerDisplay)
+
+const WorkspaceSection = ({ workspaces, workspace, onSelectWorkspace, onWorkspaceUpdated, onDeleteWorkspace, workspacePickerRef, workspaceShortcutRequest, onWorkspaceShortcutOpened }) => {
   const [deleteBusy, setDeleteBusy] = useState(false)
   const [deleteError, setDeleteError] = useState('')
   const [favoriteBusy, setFavoriteBusy] = useState(false)
@@ -73,9 +103,11 @@ const WorkspaceSection = ({ workspaces, workspace, onSelectWorkspace, onWorkspac
           <DevScope id="hr9f0l3">
             <div className="sidebar__workspace-selector">
               <div className="sidebar__workspace-picker">
-                <DropdownTypeahead
+                <WorkspacePicker
+                  pickerRef={workspacePickerRef}
+                  request={workspaceShortcutRequest}
                   keyboardOpenRequest={workspaceShortcutRequest}
-                  onKeyboardOpen={onWorkspaceShortcutOpened}
+                  onOpened={onWorkspaceShortcutOpened}
                   numberSelection
                   defaultValue={workspace?.id || ''}
                   options={workspaceOptions}
@@ -85,7 +117,7 @@ const WorkspaceSection = ({ workspaces, workspace, onSelectWorkspace, onWorkspac
                 >
                   <DropdownTypeaheadTrigger placeholder="Select a workspace…" />
                   <DropdownTypeaheadMenu filterPlaceholder="Find a workspace…" />
-                </DropdownTypeahead>
+                </WorkspacePicker>
               </div>
               <Popup devId="w8f2l5q" triggerDevId="n1d7x4m" panelClassName="new-session-panel edit-workspace-panel">
                 <EditWorkspaceForm

@@ -193,6 +193,9 @@ const KeypadSettings = ({ bindings, actions, onChange, error, hotkeys }) => {
               </select>
             </label>
             <div className="keypad__feedback" aria-live="polite">
+              {['nextWorkspace', 'previousWorkspace'].includes(action) && (
+                <p className="hint">Move through the workspace list with favorites first. Press Enter to switch or Escape to cancel.</p>
+              )}
               {learning && <p className="keypad__listening">Press a single key. Escape cancels.</p>}
               {notice && <p className={learning ? 'hint hint--warn' : 'hint'}>{notice}</p>}
               {owner && <p className="hint hint--warn">{code} belongs to {keyName(owner)}. Clear its action or learn another code.</p>}

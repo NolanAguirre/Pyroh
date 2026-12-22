@@ -131,7 +131,8 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
   const [keypadOpen, setKeypadOpen] = useState(false)
   const [recordingOpen, setRecordingOpen] = useState(false)
   const briefing = useBriefing()
-  const [workspaceShortcutRequest, setWorkspaceShortcutRequest] = useState(0)
+  const workspacePickerRef = useRef(null)
+  const [workspaceShortcutRequest, setWorkspaceShortcutRequest] = useState(null)
   const searchingSessionId = sessionSearchQuery.trim().toLowerCase().startsWith('s_')
 
   useEffect(() => {
@@ -365,15 +366,21 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
     onCreated,
   })
 
+  const openWorkspacePicker = (step = 0) => {
+    if (workspacePickerRef.current) {
+      workspacePickerRef.current.move(step)
+      return
+    }
+    if (activePanel?.placement === 'page' && !go(activeWorkspaceId, activeId, { view: null })) return
+    setMobilePane(MOBILE_SESSIONS)
+    setWorkspaceShortcutRequest(request => ({ steps: (request?.steps ?? 0) + step }))
+  }
+
   const navigationActions = {
     ...Object.fromEntries(registry.panels.filter(panel => !panel.needsWorkspace || workspace)
       .map(({ id }) => [id, () => openPanel(id)])),
     notes: () => setNotesOpen(true),
-    workspace: workspaces.length ? () => {
-      if (activePanel?.placement === 'page' && !go(activeWorkspaceId, activeId, { view: null })) return
-      setMobilePane(MOBILE_SESSIONS)
-      setWorkspaceShortcutRequest(request => request + 1)
-    } : undefined,
+    workspace: workspaces.length ? openWorkspacePicker : undefined,
   }
 
   useNavigationHotkeys({
@@ -398,6 +405,16 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
     }),
     ...HOTKEY_ACTIONS.filter(action => action.scope === 'nonInput')
       .map(({ id, label }) => ({ id, label, run: navigationActions[id] })),
+    ...[
+      { id: 'nextWorkspace', label: 'Next workspace', step: 1 },
+      { id: 'previousWorkspace', label: 'Previous workspace', step: -1 },
+    ].map(({ id, label, step }) => ({
+      id,
+      label,
+      pickerRef: workspacePickerRef,
+      repeat: true,
+      run: workspaces.length ? () => openWorkspacePicker(step) : undefined,
+    })),
     { id: 'briefing', label: 'Briefing', run: briefing.open },
     {
       id: 'chatDictation',
@@ -467,8 +484,9 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
       toolSettings={toolSettings}
       hotkeySettings={hotkeySettings}
       onOpenKeypad={openKeypad}
+      workspacePickerRef={workspacePickerRef}
       workspaceShortcutRequest={workspaceShortcutRequest}
-      onWorkspaceShortcutOpened={() => setWorkspaceShortcutRequest(0)}
+      onWorkspaceShortcutOpened={() => setWorkspaceShortcutRequest(null)}
       onOpenNotes={() => setNotesOpen(true)}
       onOpenBriefing={briefing.open}
       onOpenRecording={() => setRecordingOpen(true)}

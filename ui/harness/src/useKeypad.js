@@ -42,11 +42,15 @@ const useKeypad = (actions) => {
     if (!shortcuts.size) return
     const onKeyDown = event => {
       const command = shortcuts.get(keypadCode(event, true))
-      if (!command || hotkeyBlocked(event)) return
-      if (command.canRun ? !command.canRun(event) : hasInputFocus(event)) return
+      if (!command) return
+      const menu = command.pickerRef?.current?.menu
+      if (hotkeyBlocked(event, menu)) return
+      if (menu && ['Enter', 'Escape'].includes(event.key)) return
+      const navigatingMenu = menu?.contains(event.target) && event.key.length > 1
+      if (command.canRun ? !command.canRun(event) : !navigatingMenu && hasInputFocus(event)) return
       event.preventDefault()
       event.stopPropagation()
-      if (!event.repeat) command.run()
+      if (!event.repeat || command.repeat) command.run()
     }
     // Handle physical codes before ordinary shortcuts, which use the logical key.
     window.addEventListener('keydown', onKeyDown, true)

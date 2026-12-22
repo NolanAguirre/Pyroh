@@ -289,6 +289,7 @@ const SessionsSidebar = ({
   settingsError = '',
   hotkeySettings,
   onOpenKeypad,
+  workspacePickerRef,
   workspaceShortcutRequest,
   onWorkspaceShortcutOpened,
   onOpenNotes,
@@ -511,6 +512,7 @@ const SessionsSidebar = ({
 
         <WorkspaceSection
           workspaces={workspaces}
+          workspacePickerRef={workspacePickerRef}
           workspaceShortcutRequest={workspaceShortcutRequest}
           onWorkspaceShortcutOpened={onWorkspaceShortcutOpened}
           workspace={workspace}
