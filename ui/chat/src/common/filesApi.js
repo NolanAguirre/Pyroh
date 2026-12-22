@@ -36,7 +36,7 @@ const createFilesApi = (accountId, workspaceId = null, conversationId = null) =>
       page = await request(`/files?${query}`, { signal })
       entries.push(...page.entries)
     }
-    return { ...page, entries }
+    return { ...page, entries: entries.sort((left, right) => left.path.localeCompare(right.path)) }
   }
 
   const read = (path, signal) => {

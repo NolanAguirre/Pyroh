@@ -1,3 +1,6 @@
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+
 const maxResponseBytes = 8 * 1024 * 1024
 
 const readResponse = async (response, token) => {
@@ -21,6 +24,7 @@ const readResponse = async (response, token) => {
 
 // Only the server's endpoint, link and protocol headers may cross this boundary.
 const providerFetch = ({ endpoint, accountId, workspaceId, linkId, token, signal }) => async (url, init) => {
+  // The SDK probes for an optional SSE stream after notifications/initialized.
   if (init?.method === 'GET') return new Response(null, { status: 405 })
   if (init?.method !== 'POST' || String(url) !== endpoint.href) throw new Error('Invalid workspace provider request')
   const headers = new Headers({
@@ -50,4 +54,25 @@ const providerFetch = ({ endpoint, accountId, workspaceId, linkId, token, signal
     throw new Error('Workspace provider unavailable')
   }
   return readResponse(response, token)
+}
+
+export const withWorkspaceMcpClient = async ({ url, signal, timeout, ...link }, run) => {
+  const endpoint = new URL(url)
+  if (!['http:', 'https:'].includes(endpoint.protocol) || endpoint.username || endpoint.password || endpoint.hash) {
+    throw new Error('Invalid workspace provider URL')
+  }
+  const deadline = AbortSignal.timeout(timeout)
+  const active = signal ? AbortSignal.any([signal, deadline]) : deadline
+  active.throwIfAborted()
+  const client = new Client({ name: 'harness-chat', version: '1.0.0' })
+  const transport = new StreamableHTTPClientTransport(endpoint, {
+    fetch: providerFetch({ ...link, endpoint, signal: active })
+  })
+  try {
+    await client.connect(transport, { signal: active })
+    active.throwIfAborted()
+    return await run(client, active)
+  } finally {
+    await client.close()
+  }
 }

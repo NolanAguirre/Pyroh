@@ -48,7 +48,7 @@ export const scopedPath = path => {
 export const checkScopeError = (status, result) => {
   if (!embedded) return
   if (status === 401 || ['account_changed', 'workspace_mismatch', 'workspace_not_found'].includes(result.code)
-    || /selected account changed|does not match the selected account/i.test(result.error)) throw blockScope()
+    || /selected account changed|does not match the selected account|workspace not found/i.test(result.error)) throw blockScope()
 }
 
 const requireConversation = (chat, id) => {

@@ -26,7 +26,7 @@ export const createSessions = (pool, config) => {
     }
     next()
   }
-  const load = async (request, response, next) => {
+  const loadSession = ({ requireSelection }) => async (request, response, next) => {
     try {
       const value = (request.headers.cookie || '').split(';').map(part => part.trim()).find(part => part.startsWith(`${COOKIE_NAME}=`))?.slice(COOKIE_NAME.length + 1)
       let session
@@ -35,6 +35,7 @@ export const createSessions = (pool, config) => {
         const result = await pool.query('SELECT id, active_account_id FROM chatgpt.local_sessions WHERE token_hash = $1 AND expires_at > NOW() AND NOT deleted', [hash])
         session = result.rows[0]
       }
+      if (requireSelection && !session?.active_account_id) return next(failure(401, 'A session with a selected account is required'))
       if (!session) {
         const token = randomBytes(32).toString('base64url')
         const hash = createHash('sha256').update(token).digest('hex')
@@ -87,5 +88,7 @@ export const createSessions = (pool, config) => {
     if (!account) throw failure(401, 'Choose a saved account or sign in with ChatGPT')
     return account
   }
-  return { guard, load, account, selected, current, list, setAccountUsable: check => { accountUsable = check } }
+  const load = loadSession({ requireSelection: false })
+  const requireSelection = loadSession({ requireSelection: true })
+  return { guard, load, requireSelection, account, selected, current, list, setAccountUsable: check => { accountUsable = check } }
 }

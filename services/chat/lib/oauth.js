@@ -349,6 +349,14 @@ export const createOAuth = (pool, credentials, sessions, config, connections) =>
     const saved = await savedTokens(account)
     return Boolean(saved?.access_token && (saved.expires_at > Date.now() || saved.refresh_token))
   }
+  const requireAuthenticated = async session => {
+    const account = await sessions.account(session.id, session.active_account_id)
+    if (account.active_account_id !== account.id || signingOut.has(account.id) ||
+        !(await connected(account) || (await connections.status(account)).claude?.connected)) {
+      throw failure(401, 'Sign in with the selected account')
+    }
+    return account
+  }
   const changeDevice = (session, operation) => sessionSerial.run(session.id, async () => {
     invalidate(session.id)
     await operation()
@@ -365,5 +373,5 @@ export const createOAuth = (pool, credentials, sessions, config, connections) =>
     const connectionStatus = await connections.status(account)
     return Boolean(connectionStatus.claude?.connected)
   })
-  return { start, callback, status, select, logout, remove, connected, changeDevice, accessToken, track, stop, setOnLogout: callback => { onLogout = callback }, setCallbackAvailable: value => { callbackAvailable = value } }
+  return { start, callback, status, select, logout, remove, connected, requireAuthenticated, changeDevice, accessToken, track, stop, setOnLogout: callback => { onLogout = callback }, setCallbackAvailable: value => { callbackAvailable = value } }
 }

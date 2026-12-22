@@ -1,6 +1,6 @@
 import express from 'express'
-import pg from 'pg'
 import { config } from './lib/config.js'
+import { pool } from './lib/database.js'
 import { createCredentials } from './lib/credentials.js'
 import { createSessions } from './lib/sessions.js'
 import { createOAuth } from './lib/oauth.js'
@@ -54,19 +54,10 @@ import fileRead from './routes/fileRead.js'
 import fileSave from './routes/fileSave.js'
 import workspaces from './routes/workspaces.js'
 import workspaceCreate from './routes/workspaceCreate.js'
+import workspaceMcpPut from './routes/workspaceMcpPut.js'
+import workspaceMcpDelete from './routes/workspaceMcpDelete.js'
 import mcp from './routes/mcp.js'
 import reference from './routes/reference.js'
-
-const pool = new pg.Pool({
-  connectionString: config.databaseUrl,
-  max: 12,
-  connectionTimeoutMillis: 5000,
-  idleTimeoutMillis: 10000,
-  query_timeout: 10000,
-  statement_timeout: 10000
-})
-
-pool.on('error', () => console.error('Database connection unavailable'))
 
 const credentials = createCredentials(config.stateDir)
 const sessions = createSessions(pool, config)
@@ -107,6 +98,10 @@ app.use((request, response, next) => {
   if (!ready) return next(failure(503, 'Chat setup is incomplete. Check the database, Sqitch deployment, and protected state directory, then restart the service.'))
   next()
 })
+app.route('/workspaces/:id/mcp/:provider')
+  .put(sessions.requireSelection, workspaceMcpPut(oauth))
+  .delete(sessions.requireSelection, workspaceMcpDelete(oauth))
+  .all((request, response) => response.set('Allow', 'PUT, DELETE').status(405).end())
 app.use(sessions.load)
 app.all('/mcp', mcp(sessions, store))
 app.get('/references/:referenceId', reference(sessions, store))

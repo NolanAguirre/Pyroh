@@ -909,6 +909,22 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
     }
   }
 
+  const exportConversation = async id => {
+    const signal = requests.current.signal
+    try {
+      const result = await api.get(`/conversations/${encodeURIComponent(id)}/export`, { signal })
+      if (signal.aborted) return
+      const url = URL.createObjectURL(new Blob([JSON.stringify(result)], { type: 'application/json' }))
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `chat-${id}.json`
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(url), 60000)
+    } catch (failure) {
+      if (!signal.aborted) setError(failure.message)
+    }
+  }
+
   const archiveConversation = async chat => {
     if (isSending() || acting || loading) return
     const signal = requests.current.signal
@@ -1112,7 +1128,15 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
                                   </button>
                                   <RenameConversation conversation={chat} disabled={sending || acting || loading} onRename={renameConversation} compact />
                                   <DevScope id="s486mp5" state={{ conversationId: chat.id }}>
-                                    <a
+                                    {embedded ? <button
+                                      type="button"
+                                      className="chat-list__action chat-list__download"
+                                      title="Export JSON"
+                                      aria-label={`Export ${chat.title || 'New chat'} as JSON`}
+                                      onClick={() => exportConversation(chat.id)}
+                                    >
+                                      <DownloadIcon />
+                                    </button> : <a
                                       className="chat-list__action chat-list__download"
                                       href={api.exportUrl(chat.id)}
                                       download
@@ -1121,7 +1145,7 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
                                       onClick={event => event.stopPropagation()}
                                     >
                                       <DownloadIcon />
-                                    </a>
+                                    </a>}
                                   </DevScope>
                                   <DevScope id="m7r2q9t">
                                     <button

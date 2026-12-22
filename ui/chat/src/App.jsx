@@ -192,8 +192,8 @@ const AccountWorkspace = ({ auth, setAuth }) => {
         <div className="chatgpt-settings column">
           {error ? <>
             <p className="chatgpt-settings__error" role="alert">{error}</p>
-            <Button type="button" variant="secondary" onClick={() => setReload(current => current + 1)}>Retry loading workspace</Button>
-          </> : <p role="status">Loading workspace…</p>}
+            <Button type="button" variant="secondary" onClick={() => setReload(current => current + 1)}>{embedded ? 'Retry loading workspace' : 'Retry loading default workspace'}</Button>
+          </> : <p role="status">{embedded ? 'Loading workspace…' : 'Loading default workspace…'}</p>}
         </div>
       )}
       {ready && <>
