@@ -17,6 +17,8 @@ const VisionModeRun = ({ devId, run, busy, blocked, onStop, onAnswer, onOpenSess
   const active = run.status === 'running' || awaiting
   const { stopReason } = run
   const visionComplete = stopReason?.code === 'vision_complete'
+  const stopLabel = visionComplete ? 'Vision complete'
+    : stopReason?.code === 'changelog_failed' ? 'Changelog summary failed' : 'Stopping reason'
   const questions = (run.questions || []).filter(item => item && ((item.questions || []).length || hasText(item.reason)))
   const userInput = run.userInput || []
   // Stable keys from the original order, then newest first.
@@ -45,7 +47,7 @@ const VisionModeRun = ({ devId, run, busy, blocked, onStop, onAnswer, onOpenSess
           {run.implementer ? ` · implementer ${targetLabel(run.implementer)}` : ''}
         </p>
         {stopReason && !(awaiting && !questions.length) && (
-          <p role="status">{visionComplete ? 'Vision complete' : 'Stopping reason'}{stopReason.message && ` · ${stopReason.message}`} ({stopReason.code})</p>
+          <p role="status">{stopLabel}{stopReason.message && ` · ${stopReason.message}`} ({stopReason.code})</p>
         )}
         {!active && hasText(run.reason) && run.reason !== stopReason?.message && (
           <p className="vision-mode__text" role="status">{asText(run.reason)}</p>

@@ -18,5 +18,4 @@ export interface CycleContext {
   cycleCount: number
   completeVision: boolean
   userInput: CycleUserInput[]
-  earlier: { cycle: number, step: string }[]
 }

@@ -45,6 +45,7 @@ const legacyNavigation = (workspaceId, writeDir) => {
           session(summary.sessionId, 'summarizer', { ...scope, memberId: summary.memberId })
         }
         session(cycle.implementation?.sessionId, 'implementer', scope)
+        session(cycle.changelog?.sessionId, 'changelog', scope)
       }
     } else {
       session(run.sourceSessionId, 'preparation')

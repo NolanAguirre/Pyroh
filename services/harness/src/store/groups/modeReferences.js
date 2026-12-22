@@ -132,14 +132,15 @@ const visionReferences = (locked, run, writeDir, { previous, sessionId, gap } = 
         createGroupStore(run.workspaceId, writeDir).group('council', id).read()
       refs.add({ type: 'council', id: id.toLowerCase() }, { ...scope, role: 'council', phase: 'deliberation', kind: launched ? 'contribution' : 'reservation' })
     }
-    const implementation = cycle.implementation
-    if (!implementation) {
-      if (cycle.statusRefresh) gap?.('missing_session_id', { ...scope, role: 'status_refresh' })
-      continue
+    const { implementation, changelog, statusRefresh } = cycle
+    if (implementation) {
+      refs.session(implementation.sessionId, implementation.runId, { ...scope, role: 'implementer', phase: 'implementation' })
     }
-    refs.session(implementation.sessionId, implementation.runId, { ...scope, role: 'implementer', phase: 'implementation' })
-    if (cycle.statusRefresh) {
-      refs.session(implementation.sessionId, cycle.statusRefresh.runId, { ...scope, role: 'status_refresh', phase: 'status' })
+    if (changelog) {
+      refs.session(changelog.sessionId, changelog.runId, { ...scope, role: 'changelog', phase: 'changelog' })
+    }
+    if (statusRefresh) {
+      refs.session(implementation?.sessionId, statusRefresh.runId, { ...scope, role: 'status_refresh', phase: 'status' })
     }
   }
 }

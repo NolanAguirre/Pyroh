@@ -11,7 +11,7 @@ import VisionModeRun from './VisionModeRun'
 import './VisionMode.css'
 
 const DEFAULT_LIMITS = { minimum: 1, maximum: 20 }
-const DOCUMENTS = [['vision', 'Vision'], ['current-status', 'Current status']]
+const DOCUMENTS = [['vision', 'Vision'], ['changelog', 'Changelog']]
 // A start that failed with one of these was rejected, so a retry needs a new request.
 const REJECTED_START = [400, 404, 409, 413, 415, 422]
 
@@ -230,7 +230,7 @@ const VisionMode = ({ devId, workspace, visionId, onSelectVision, onOpenSession 
           <DevScope id="x5j0tne"><Button onClick={() => setLoadRevision(value => value + 1)}>Reload Vision mode settings</Button></DevScope>
         ) : (
           <>
-            <p className="hint">Each cycle summarizes the vision and current-status documents for each member. The council reviews proposals, resolves questions and votes on each proposal before ratifying the exact implementation handoff. The implementer runs next, then refreshes current status. Vision pauses for your answers and stops on failures.</p>
+            <p className="hint">Each member’s summarizer reads the vision and any existing changelog, then leaves completed work out of the council brief. The council reviews proposals, resolves questions and votes on the implementation handoff. After implementation, a separate Ask mode session summarizes the changes for the changelog. The changelog can be missing before the first cycle. Vision pauses for your answers and stops on failures.</p>
             <VisionModeSettings devId="g1m7psy" settings={settings} limits={limits} providers={providers} frozen={frozen}
               valid={valid} dirty={dirty} onChange={setSettings} onSave={save} />
             <DevScope id="l9v3fqc" state={{ vision: visionExists }}>

@@ -6,6 +6,7 @@ import { councilStage } from '../common/councilFormat'
 import { splitId } from '../common/serviceRoutes'
 import { asText, formatTime, hasText, statusLabel, targetLabel } from '../common/visionModeFormat'
 import CouncilResult from './CouncilResult'
+import { sessionLink } from './RunAnalytics/sessionLink'
 import RunReference from './RunReference'
 import useRunDetails from './useRunDetails'
 
@@ -30,7 +31,10 @@ const CycleCouncil = ({ runId, status, workspaceId, onOpenSession }) => {
 const VisionModeCycle = ({ devId, cycle, open, active, visionComplete, workspaceId, onOpenSession }) => {
   const [expanded, setExpanded] = useState(open)
   const summaries = cycle.summaries || []
-  const { council, implementation, statusRefresh } = cycle
+  const { council, implementation, changelog, statusRefresh } = cycle
+  const update = changelog || statusRefresh
+  const legacy = !changelog && Boolean(statusRefresh)
+  const documentName = legacy ? 'current-status' : 'changelog'
   const request = council?.request || (visionComplete && (council?.handoff || council?.proposal))
   const ballots = council?.ballots || []
   const rounds = roundCount(council?.rounds)
@@ -107,18 +111,22 @@ const VisionModeCycle = ({ devId, cycle, open, active, visionComplete, workspace
               {hasText(implementation.result) && <pre className="vision-mode__text">{asText(implementation.result)}</pre>}
             </div>
           )}
-          <h3>Status refresh</h3>
-          {!statusRefresh ? <p className="hint">Not started.</p> : (
+          <h3>{legacy ? 'Status refresh' : 'Changelog'}</h3>
+          {!update ? <p className="hint">{active ? 'Not started.' : 'No changelog session recorded.'}</p> : (
             <div className="vision-mode__entry">
-              <strong>{statusLabel(statusRefresh.status)}</strong>
+              <strong>{changelog && `Ask mode summary · ${targetLabel(changelog)} · `}{statusLabel(update.status)}</strong>
+              {update.sessionId && <Button variant="ghost" size="sm" onClick={() => onOpenSession(workspaceId, update.sessionId)}>Open session {update.sessionId}</Button>}
+              {changelog?.sessionId && changelog.runId && (
+                <a href={sessionLink(workspaceId, changelog.sessionId, changelog.runId)} target="_blank" rel="noopener noreferrer">Open changelog transcript</a>
+              )}
               <p className="hint">
-                {statusRefresh.updated === true ? 'The current-status document was updated.'
-                  : statusRefresh.updated === false ? 'The current-status document was not updated.'
-                    : 'No current-status update reported yet.'}
+                {update.updated === true ? `The ${documentName} document was updated.`
+                  : update.updated === false ? `The ${documentName} document was not updated.`
+                    : `No ${documentName} update reported.`}
               </p>
-              {statusRefresh.visionChanged === true && <p className="hint hint--warn" role="status">The vision document changed during this cycle.</p>}
-              {hasText(statusRefresh.error) && <p className="hint hint--error">{asText(statusRefresh.error)}</p>}
-              {hasText(statusRefresh.result) && <pre className="vision-mode__text">{asText(statusRefresh.result)}</pre>}
+              {update.visionChanged === true && <p className="hint hint--warn" role="status">The vision document changed during this cycle.</p>}
+              {hasText(update.error) && <p className="hint hint--error">{asText(update.error)}</p>}
+              {hasText(update.result) && <pre className="vision-mode__text">{asText(update.result)}</pre>}
             </div>
           )}
           {hasText(cycle.outcome) && (

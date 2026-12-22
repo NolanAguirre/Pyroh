@@ -10,7 +10,7 @@ const FIRST_MESSAGE_TEMPLATES = [
     id: 'visionTools',
     name: 'Workspace vision',
     includeOnce: true,
-    template: 'Use the Vision MCP as the only source of truth for the workspace vision and current-status. Never write vision.md or another local vision file. Call discover first. For requested updates, read all pages through next=null and edit with the current revision, even for an empty document. Use create only for a missing document. If access is unavailable, report the blocker without writing a file.',
+    template: 'Use the Vision MCP as the only source of truth for the workspace vision and changelog. Never write vision.md or another local substitute. Call discover first. The changelog is read-only and may be missing until the runtime appends its first entry. For requested vision updates, read all pages through next=null and edit with the current revision, even for an empty vision. Use create only for a missing vision. If access is unavailable, report the blocker without writing a file.',
   },
   {
     id: 'workingDirectory',

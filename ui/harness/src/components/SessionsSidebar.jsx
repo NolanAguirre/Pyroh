@@ -87,7 +87,7 @@ const withoutIds = (current, ids) => {
 
 const GroupHeading = ({ fold, kind, id, reference, title, count, activeCouncilId, onOpenCouncil }) => {
   const description = kind === 'briefs'
-    ? 'Read-only summaries of the vision and current status for council members'
+    ? 'Council briefs cover remaining work from the vision after excluding work recorded in the changelog'
     : `${groupLabels[kind]} ${title} (${reference})`
   const heading = (
     <span className="sidebar__group-heading" title={description}>
@@ -125,9 +125,11 @@ const GroupActions = ({ group, workspaceId, reference, title, archiveBusy, onArc
   if (kind === 'briefs') return null
 
   const canResume = kind === 'vision' && resume && resume.workspaceId === splitId(workspaceId).id
-  const resumeLabel = resume?.step === 'status'
-    ? `Resume Vision ${title} at the current-status refresh`
-    : `Resume Vision ${title} with the original providers and models for failed seats`
+  const resumeLabel = resume?.step === 'changelog'
+    ? `Resume Vision ${title} at the changelog summary`
+    : resume?.step === 'status'
+      ? `Resume Vision ${title} at the current-status refresh`
+      : `Resume Vision ${title} with the original providers and models for failed seats`
   const resumeRun = async () => {
     if (!canResume || pending || archiveBusy) return
     setPending(true)

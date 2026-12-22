@@ -6,8 +6,6 @@ const { resumePoint, seatRecovery } = require('./recovery')
 const HARNESS_VISION_IMPLEMENT_TIMEOUT_MS = process.env.HARNESS_VISION_IMPLEMENT_TIMEOUT_MS
 
 const SUMMARY_TIMEOUT_MS = 900000
-const STATUS_TIMEOUT_MS = 1800000
-const STATUS_LOCK_TIMEOUT_MS = 10000
 const IMPLEMENT_TIMEOUT_MS = Number(HARNESS_VISION_IMPLEMENT_TIMEOUT_MS) > 0 ? Number(HARNESS_VISION_IMPLEMENT_TIMEOUT_MS) : 21600000
 const MAX_BRIEF = 20000
 const MAX_RESULT = 50000
@@ -142,8 +140,6 @@ const createVisionRuntime = (host, definition) => {
     workspace: requireWorkspace(run.workspaceId), cycle: cycle.number, cycleCount: run.cycleCount,
     completeVision: run.completeVision === true,
     userInput: run.userInput.map(({ cycle: number, answer, questions }) => ({ cycle: number, answer, questions })),
-    earlier: run.cycles.filter(item => item.outcome === 'implemented').slice(-settings.limits.cycleCount.maximum)
-      .map(item => ({ cycle: item.number, step: item.council.title || '' })),
   })
   const assertIdle = (workspaceId, exceptId, failedAt) => {
     const others = store.forWorkspace(workspaceId).list().filter(run => run.id !== exceptId)
@@ -165,7 +161,7 @@ const createVisionRuntime = (host, definition) => {
     const attempt = run.cycles.filter(cycle => cycle.number === run.cycle).length + 1
     const cycle = {
       key: `${run.cycle}.${attempt}`, number: run.cycle, attempt, startedAt: Date.now(), endedAt: null,
-      members, revisions: { start }, summaries: [], council: null, implementation: null, statusRefresh: null, outcome: null,
+      members, revisions: { start }, summaries: [], council: null, implementation: null, changelog: null, outcome: null,
     }
     if (previous && previous.number === cycle.number && canonical(previous.revisions.start) === canonical(start)) {
       cycle.summaries = previous.summaries.filter(summary => summary.status === 'completed' &&
@@ -188,16 +184,19 @@ const createVisionRuntime = (host, definition) => {
     return current
   }
 
+  const citesSources = (brief, source) => brief.trimEnd().split(/\r?\n/).at(-1) ===
+    `SOURCES vision@${source.vision} changelog@${source.changelog || 'missing'}`
   const verifyBrief = (run, cycle, brief) => {
     if (/^\s*VISION UNAVAILABLE/i.test(brief)) throw new Error(`could not read the documents: ${brief.trim().slice(0, 500)}`)
-    const known = [cycle.revisions.start.vision, revisions(run.workspaceId).vision].filter(Boolean)
-    if (!known.some(revision => brief.includes(revision))) {
-      throw new Error('the brief does not cite the current vision revision, so a complete Vision MCP read cannot be confirmed')
+    if (!citesSources(brief, cycle.revisions.start) && !sourcesChanged(run, cycle)) {
+      throw new Error('the brief must cite both the vision revision and the changelog revision or missing marker')
     }
   }
-  const summarizeFor = async (run, cycle, definition, member, summary) => {
-    const label = `${memberName(member)} summarizer`
-    try {
+
+  // Exploration and the closing summary use separate read-only sessions.
+  // Rejoin an identified turn after shutdown, replacing only interrupted reads.
+  const summaryTurn = async (run, cycle, member, summary, label, prompt) => {
+    while (true) {
       check(run)
       const api = host.api(run.workspaceId)
       const recover = Boolean(summary.runId)
@@ -223,26 +222,31 @@ const createVisionRuntime = (host, definition) => {
         })
         Harness.spawnRun(sessionId, 'run', {
           mode: 'ask', delegationEligible: false,
-          prompt: promptFrom('summarize', () => definition.summarize({
-            ...contextFor(run, cycle), member: { id: member.id, provider: member.provider, model: member.model },
-          })),
+          prompt: prompt(),
           onPrepared: (record) => {
             summary.runId = record.id
             save(run)
           },
         })
       }
-      const brief = await awaitTurn({
+      const answer = await awaitTurn({
         sessionId, runId: summary.runId, label, startedAt: summary.startedAt, recover,
         followDelegation: recover && sessions.loadRun(sessionId, summary.runId, host.writeDir)?.delegationEligible !== false,
         deadline: summary.startedAt + SUMMARY_TIMEOUT_MS, ...waitOptions(run), fail: turnError, maxAnswer: MAX_BRIEF,
       })
       requireLatest(sessionId, summary.runId)
-      if (brief === null) {
-        summary.sessionId = null
-        summary.runId = null
-        return summarizeFor(run, cycle, definition, member, summary)
-      }
+      if (answer !== null) return answer
+      summary.sessionId = null
+      summary.runId = null
+    }
+  }
+  const summarizeFor = async (run, cycle, definition, member, summary) => {
+    const label = `${memberName(member)} summarizer`
+    try {
+      const brief = await summaryTurn(run, cycle, member, summary, label, () =>
+        promptFrom('summarize', () => definition.summarize({
+          ...contextFor(run, cycle), member: { id: member.id, provider: member.provider, model: member.model },
+        })))
       try { verifyBrief(run, cycle, brief) }
       catch (error) { throw new Error(`${label}: ${errorText(error)}`) }
       summary.brief = brief
@@ -267,7 +271,7 @@ const createVisionRuntime = (host, definition) => {
         summary.provider === member.provider && summary.model === member.model)
       if (saved?.status === 'completed') {
         if (typeof saved.brief === 'string' && saved.brief.length <= MAX_BRIEF &&
-            saved.brief.includes(cycle.revisions.start.vision) && !/^\s*VISION UNAVAILABLE/i.test(saved.brief)) return saved
+            citesSources(saved.brief, cycle.revisions.start) && !/^\s*VISION UNAVAILABLE/i.test(saved.brief)) return saved
       } else if (saved && ['pending', 'running', 'failed'].includes(saved.status)) return saved
       return {
         memberId: member.id, provider: member.provider, model: member.model,
@@ -489,7 +493,7 @@ const createVisionRuntime = (host, definition) => {
 
   // The recorded result belongs to the last automatic delivery, which may
   // differ from the original implementation turn. Never adopt a later message.
-  const assertRefreshResume = (run, cycle, session) => {
+  const assertChangelogResume = (run, cycle, session) => {
     const implementation = cycle.implementation
     const { sessionId, runId } = implementation
     if (session.id !== sessionId || session.workspaceId !== run.workspaceId || session.mode !== 'agent' ||
@@ -515,103 +519,60 @@ const createVisionRuntime = (host, definition) => {
         decision.status !== 'agreed' || decision.message !== cycle.council.handoff) {
       throw store.fail('The original Council agreement could not be confirmed.', 409)
     }
-    if (canonical(cycle.revisions.beforeImplementation) !== canonical(revisions(run.workspaceId))) {
-      throw store.fail('The Vision documents have changed since implementation began.', 409)
-    }
+    // The entry records the original handoff and result even if the user
+    // has since revised the vision. Appending cannot replace later edits.
   }
 
-  const startRefresh = (run, cycle, definition, deadline) => {
-    const { sessionId, runId } = cycle.implementation
-    const { signal, stopFile, check } = waitOptions(run)
-    const lockDeadline = Math.min(deadline, Date.now() + STATUS_LOCK_TIMEOUT_MS)
-    return waitForChange({ signal, files: [stopFile] }, retry => {
-      check()
-      if (Date.now() >= lockDeadline) throw turnError('status refresh: timed out waiting for the session lock')
-
-      // spawnRun reuses our lease. Keep it from the ownership check through
-      // dispatch, and retry only acquisition, never a launch attempt.
-      let lock
-      try {
-        if (!sessionLock.holds(sessionId, host.writeDir)) lock = sessionLock.acquire(sessionId, host.writeDir)
-      } catch (error) {
-        if (error.status !== 409) throw error
-      }
-      if (!lock) {
-        requireLatest(sessionId, runId)
-        retry(Math.min(lockDeadline, Date.now() + 100))
-        return
-      }
-      const dispatch = () => {
-        const session = assertImplementer(run, sessionId)
-        if (cycle.statusRefresh.resumed) assertRefreshResume(run, cycle, session)
-        else requireLatest(sessionId, runId)
-        Harness.spawnRun(sessionId, 'run', {
-          mode: 'agent', delegationEligible: false, prompt: promptFrom('refresh', () => definition.refresh({ ...contextFor(run, cycle), handoff: cycle.council.handoff })),
-          onPrepared: (record) => {
-            cycle.statusRefresh.runId = record.id
-            save(run)
-          },
-        })
-        return true
-      }
-      try {
-        return cycle.statusRefresh.resumed
-          ? delegation.withDeliveryLock(sessionId, dispatch, { nonblock: true })
-          : dispatch()
-      } finally { lock.release() }
-    })
-  }
-
-  // The implementer's report is recorded as a report only. The cycle counts as
-  // complete once the current-status document really changed, so the next
-  // cycle's summarizers read status written after this implementation.
-  const newRefresh = () => ({
-    runId: null, status: 'running', updated: false, visionChanged: false, result: null, error: null, startedAt: Date.now(), endedAt: null,
+  const newChangelog = member => ({
+    provider: member.provider, model: member.model, sessionId: null, runId: null,
+    status: 'running', updated: false, visionChanged: false, result: null, error: null, startedAt: Date.now(), endedAt: null,
   })
-  const refreshStatus = async (run, cycle, definition) => {
+
+  // One summary agent writes the entry for the entire council. Only the
+  // coordinator can publish it, keyed by run and cycle across restarts.
+  const recordChangelog = async (run, cycle, definition) => {
     check(run)
-    if (cycle.statusRefresh?.status === 'completed') {
-      const recorded = cycle.revisions.end?.['current-status']
-      if (cycle.statusRefresh.updated ?? (recorded && recorded !== cycle.revisions.beforeImplementation?.['current-status'])) return
-    }
-    if (cycle.statusRefresh && cycle.statusRefresh.status !== 'running') {
-      throw halt('failed', 'status_not_refreshed', cycle.statusRefresh.error || 'Could not confirm the current-status update')
-    }
-    run.phase = 'status'
-    const { sessionId } = cycle.implementation
-    const refresh = cycle.statusRefresh ??= newRefresh()
+    const member = cycle.members[0]
+    const entry = cycle.changelog ??= newChangelog(member)
+    if (entry.status === 'completed' && entry.updated) return
+    if (entry.status !== 'running') throw halt('failed', 'changelog_failed', entry.error || 'Changelog entry was not saved')
+    run.phase = 'changelog'
     save(run)
     try {
-      const deadline = refresh.startedAt + STATUS_TIMEOUT_MS
-      if (refresh.runId) {
-        assertImplementer(run, sessionId)
-        requireLatest(sessionId, refresh.runId)
-      } else await startRefresh(run, cycle, definition, deadline)
-      const latest = await awaitSettled({
-        sessionId, label: 'status refresh', deadline,
-        ...waitOptions(run), fail: turnError,
+      if (!entry.result) {
+        const answer = await summaryTurn(run, cycle, member, entry, 'changelog summarizer', () =>
+          promptFrom('changelog', () => definition.changelog({
+            ...contextFor(run, cycle), handoff: cycle.council.handoff, report: cycle.implementation.result,
+          })))
+        const sections = answer.trim().split(/^(IMPLEMENTED|VERIFICATION|REMAINING)[ \t]*\r?$/m)
+        if (sections.length !== 7 || sections[0] || sections[1] !== 'IMPLEMENTED' ||
+            sections[3] !== 'VERIFICATION' || sections[5] !== 'REMAINING' ||
+            !sections[2].trim() || !sections[4].trim() || !sections[6].trim()) {
+          throw new Error('Expected a cycle summary with implemented, verification and remaining sections')
+        }
+        entry.result = answer.trim()
+        save(run)
+      }
+      check(run)
+      const saved = documents.appendChangelog(run.workspaceId, {
+        runId: run.id, cycle: cycle.number, endedAt: cycle.implementation.endedAt, content: entry.result,
       })
-      requireLatest(sessionId, refresh.runId, latest)
-      const before = cycle.revisions.beforeImplementation
-      const end = revisions(run.workspaceId)
-      cycle.revisions.end = end
-      refresh.result = clip(latest.result)
-      refresh.updated = Boolean(end['current-status'] && end['current-status'] !== before['current-status'])
-      // Only the user may change the vision. A change is surfaced, not undone.
-      refresh.visionChanged = end.vision !== cycle.revisions.start.vision
-      if (!refresh.updated) throw new Error('The current-status document was not changed after the implementation, so the next cycle would decide from stale status')
-      refresh.status = 'completed'
-      refresh.endedAt = Date.now()
+      cycle.revisions.end = revisions(run.workspaceId)
+      if (cycle.revisions.end.changelog !== saved.revision) throw new Error('Could not confirm the saved changelog entry')
+      entry.visionChanged = cycle.revisions.end.vision !== cycle.revisions.start.vision
+      entry.updated = true
+      entry.status = 'completed'
+      entry.endedAt = Date.now()
       save(run)
     } catch (error) {
       if (error.shutdown) throw error
-      stopSession(sessionId, refresh.runId)
-      refresh.status = error.halt?.status === 'stopped' ? 'stopped' : 'failed'
-      refresh.error = errorText(error)
-      refresh.endedAt = Date.now()
+      stopSession(entry.sessionId, entry.runId)
+      entry.status = error.halt?.status === 'stopped' ? 'stopped' : 'failed'
+      entry.error = errorText(error)
+      entry.endedAt = Date.now()
       save(run)
       if (error.halt) throw error
-      throw halt('failed', 'status_not_refreshed', errorText(error))
+      throw halt('failed', 'changelog_failed', errorText(error))
     }
   }
 
@@ -625,9 +586,11 @@ const createVisionRuntime = (host, definition) => {
       try { if (ownedCouncil(run, cycle)) council(run.workspaceId, 'stop', { id: cycle.council.runId }) }
       catch (error) { host.log(`Council stop ${cycle.council.runId}: ${errorText(error)}`) }
     }
-    if (cycle.implementation && (cycle.implementation.status !== 'completed' || cycle.statusRefresh?.status === 'running')) {
-      stopSession(cycle.implementation.sessionId, cycle.statusRefresh ? cycle.statusRefresh.runId : cycle.implementation.runId)
+    if (cycle.implementation && cycle.implementation.status !== 'completed') {
+      stopSession(cycle.implementation.sessionId, cycle.implementation.runId)
     }
+    if (cycle.changelog?.status === 'running') stopSession(cycle.changelog.sessionId, cycle.changelog.runId)
+    if (cycle.statusRefresh?.status === 'running') stopSession(cycle.implementation?.sessionId, cycle.statusRefresh.runId)
   }
 
   const sourcesChanged = (run, cycle) => canonical(cycle.revisions.start) !== canonical(revisions(run.workspaceId))
@@ -668,9 +631,8 @@ const createVisionRuntime = (host, definition) => {
             cycle = beginCycle(run, run.pendingRetry || cycle?.outcome === 'interrupted' ? cycle : null)
           }
         }
-        // Once a writable turn is reserved, only that session can finish
-        // the cycle. A status edit itself changes the document revisions.
-        if (!cycle.implementation && !cycle.statusRefresh) {
+        // Never repeat an implementation to recover a missing log entry.
+        if (!cycle.implementation && !cycle.changelog && !cycle.statusRefresh) {
           if (sourcesChanged(run, cycle)) {
             discardStale(run, cycle)
             continue
@@ -689,11 +651,17 @@ const createVisionRuntime = (host, definition) => {
             continue
           }
         }
-        if (cycle.statusRefresh && cycle.implementation?.status !== 'completed') {
-          throw halt('failed', 'implementation_failed', 'Status refresh has no completed implementation')
+        if ((cycle.changelog || cycle.statusRefresh) && cycle.implementation?.status !== 'completed') {
+          throw halt('failed', 'implementation_failed', 'Cannot summarize an incomplete implementation')
         }
         if (cycle.implementation?.status !== 'completed') await implement(run, cycle, definition)
-        await refreshStatus(run, cycle, definition)
+        // An adopted pre-changelog run may still own a legacy follow-up turn.
+        if (cycle.statusRefresh?.status === 'running') {
+          stopSession(cycle.implementation.sessionId, cycle.statusRefresh.runId)
+          cycle.statusRefresh.status = 'stopped'
+          cycle.statusRefresh.endedAt = Date.now()
+        }
+        await recordChangelog(run, cycle, definition)
         cycle.outcome = 'implemented'
         cycle.endedAt = Date.now()
         if (!run.completeVision && run.cycle >= run.cycleCount) {
@@ -870,18 +838,22 @@ const createVisionRuntime = (host, definition) => {
     launch(run)
     return store.publicRun(run)
   }
-  const resumeRefresh = run => {
+  const resumeChangelog = run => {
     const cycle = run.cycles.at(-1)
     const { sessionId } = cycle.implementation
     const lock = sessionLock.acquire(sessionId, host.writeDir, { exclusive: true })
     try {
       return delegation.withDeliveryLock(sessionId, () => {
-        assertRefreshResume(run, cycle, assertImplementer(run, sessionId))
+        assertChangelogResume(run, cycle, assertImplementer(run, sessionId))
         // Reopen just this attempt. execute skips the ratified handoff and
         // completed implementation, including after coordinator adoption.
         cycle.endedAt = null
         cycle.outcome = null
-        cycle.statusRefresh = { ...newRefresh(), resumed: true }
+        // A failed append retries the saved text without a second model turn.
+        const entry = cycle.changelog
+        cycle.changelog = entry.result
+          ? { ...entry, status: 'running', error: null, endedAt: null }
+          : newChangelog(cycle.members[0])
         return restart(run)
       }, { nonblock: true })
     } finally { lock.release() }
@@ -900,7 +872,7 @@ const createVisionRuntime = (host, definition) => {
           throw store.fail('This Vision failure is no longer current or has no safe restart point.', 409)
         }
         assertIdle(workspaceId, run.id, run.updatedAt)
-        if (point.step === 'status') return resumeRefresh(run)
+        if (point.step === 'changelog') return resumeChangelog(run)
         if (canonical(run.cycles.at(-1).revisions.start) !== canonical(revisions(workspaceId))) {
           throw store.fail('The Vision documents have changed. Review the run before retrying failed seats.', 409)
         }

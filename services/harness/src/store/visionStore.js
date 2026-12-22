@@ -6,7 +6,8 @@ const fileLock = require('./fileLock')
 const { isWindows, hasProcFd, validStorageName, sameFile, openRegularSync, assertNamedFile } = require('./storageFs')
 
 const createVisionStore = () => {
-  const documents = ['vision', 'current-status']
+  const documents = ['vision', 'changelog']
+  const runIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
   const revisionPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
   const error = (status, message) => Object.assign(new Error(message), { status })
   const validRevision = (revision) => typeof revision === 'string' && revision.length === 36 && revisionPattern.test(revision)
@@ -21,11 +22,12 @@ const createVisionStore = () => {
       throw error(400, 'Arguments must contain plain values')
     }
     if (!Object.hasOwn(args, 'document') || !documents.includes(args.document)) {
-      throw error(400, 'document must be vision or current-status')
+      throw error(400, 'document must be vision or changelog')
     }
   }
 
-  const validateContent = (args) => {
+  const validateVisionWrite = (args) => {
+    if (args.document !== 'vision') throw error(400, 'Only vision can be created or edited')
     if (!Object.hasOwn(args, 'content') || typeof args.content !== 'string') throw error(400, 'content must be a string')
   }
 
@@ -137,8 +139,9 @@ const createVisionStore = () => {
     }
   }
 
-  const save = (storage, document, content, exclusive) => {
+  const save = (storage, document, content, exclusive, entryKeys = []) => {
     const record = { revision: randomUUID(), content }
+    if (document === 'changelog') record.entryKeys = entryKeys
     const target = path.join(storage.directory(), `${document}.json`)
     const temporary = path.join(storage.directory(), `.${document}.${randomUUID()}.tmp`)
     const flags = isWindows ? 'wx' : fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW
@@ -251,7 +254,7 @@ const createVisionStore = () => {
 
   const create = (workspaceId, args) => {
     validateArgs(args, ['document', 'content'])
-    validateContent(args)
+    validateVisionWrite(args)
     return withWorkspace(workspaceId, true, (storage) => {
       if (load(storage, args.document)) throw error(409, 'Document already exists')
       return save(storage, args.document, args.content, true)
@@ -260,7 +263,7 @@ const createVisionStore = () => {
 
   const edit = (workspaceId, args) => {
     validateArgs(args, ['document', 'content', 'revision'])
-    validateContent(args)
+    validateVisionWrite(args)
     if (!Object.hasOwn(args, 'revision') || typeof args.revision !== 'string' || !args.revision) throw error(400, 'A nonempty revision string is required')
     return withWorkspace(workspaceId, false, (storage) => {
       const record = load(storage, args.document)
@@ -270,7 +273,34 @@ const createVisionStore = () => {
     })
   }
 
-  return { discover, read, create, edit, initialize }
+  const appendChangelog = (workspaceId, { runId, cycle, endedAt, content }) => {
+    if (typeof runId !== 'string' || !runIdPattern.test(runId)) throw error(400, 'runId must be a UUID')
+    if (!Number.isSafeInteger(cycle) || cycle < 1) throw error(400, 'cycle must be a positive integer')
+    if (!Number.isSafeInteger(endedAt) || !Number.isFinite(new Date(endedAt).getTime())) {
+      throw error(400, 'endedAt must be a valid timestamp in milliseconds')
+    }
+    if (typeof content !== 'string' || !content.trim()) throw error(400, 'content must be nonempty text')
+
+    const document = 'changelog'
+    const id = runId.toLowerCase()
+    const key = `${id}:${cycle}`
+    return withWorkspace(workspaceId, true, (storage) => {
+      const record = load(storage, document)
+      // Commit the keys with the text so retries never depend on parsing agent output.
+      const entryKeys = record ? record.entryKeys : []
+      if (!Array.isArray(entryKeys) || entryKeys.some(value => typeof value !== 'string')) {
+        throw error(409, 'Invalid stored changelog keys')
+      }
+      if (entryKeys.includes(key)) return { document, revision: record.revision }
+
+      const date = new Date(endedAt).toISOString().split('T')[0]
+      const header = `## ${date} | Run ${id} | Cycle ${cycle}`
+      const previous = record?.content ? `${record.content}\n\n` : ''
+      return save(storage, document, `${previous}${header}\n\n${content}`, !record, [...entryKeys, key])
+    })
+  }
+
+  return { discover, read, create, edit, initialize, appendChangelog }
 }
 
 module.exports = createVisionStore()

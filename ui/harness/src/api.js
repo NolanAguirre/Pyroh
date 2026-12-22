@@ -147,6 +147,8 @@ const tagVisionMode = (run, machine) => (machine && run ? {
     ...(Array.isArray(cycle.summaries) ? { summaries: cycle.summaries.map(summary => ({ ...summary, sessionId: tagId(summary.sessionId, machine) })) } : {}),
     ...(cycle.council ? { council: { ...cycle.council, runId: tagId(cycle.council.runId, machine) } } : {}),
     ...(cycle.implementation ? { implementation: { ...cycle.implementation, sessionId: tagId(cycle.implementation.sessionId, machine) } } : {}),
+    ...(cycle.changelog ? { changelog: { ...cycle.changelog, sessionId: tagId(cycle.changelog.sessionId, machine) } } : {}),
+    ...(cycle.statusRefresh?.sessionId ? { statusRefresh: { ...cycle.statusRefresh, sessionId: tagId(cycle.statusRefresh.sessionId, machine) } } : {}),
   })) } : {}),
 } : run)
 

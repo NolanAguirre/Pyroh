@@ -10,6 +10,7 @@ const visionTranscripts = run => {
   for (const cycle of run.cycles || []) {
     for (const summary of cycle.summaries || []) sessions.add(summary.sessionId)
     sessions.add(cycle.implementation?.sessionId)
+    sessions.add(cycle.changelog?.sessionId)
     if (matches(cycle.council?.runId, UUID)) councils.add(cycle.council.runId)
   }
   for (const id of councils) {

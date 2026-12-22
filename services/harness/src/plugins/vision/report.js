@@ -40,12 +40,12 @@ const sessionPhase = async (ctx, refs, key, label, role, records, status, expect
   return phase
 }
 
-const deliberation = async (ctx, refs, cycle) => {
+const deliberation = async (ctx, refs, cycle, implementationExpected) => {
   const links = refs.filter(ref => ref.target.type === 'council' && ref.phase === 'deliberation' && ref.role === 'council')
   const ids = new Set(links.filter(ref => ref.kind === 'contribution').map(ref => ref.target.id))
   const saved = cycle.council?.runId?.toLowerCase()
   const id = saved || (ids.size === 1 && [...ids][0])
-  const expected = cycle.council || cycle.implementation || cycle.statusRefresh || cycle.outcome === 'implemented' || links.length
+  const expected = cycle.council || implementationExpected || links.length
   const phase = {
     key: 'deliberation', label: 'Deliberation',
     outcome: cycle.council?.status || (expected ? 'unknown' : 'not started'),
@@ -69,11 +69,27 @@ const deliberation = async (ctx, refs, cycle) => {
   return phase
 }
 
+const updatePhase = async (ctx, refs, cycle, legacy) => {
+  const update = legacy ? cycle.statusRefresh : cycle.changelog
+  const record = legacy && update ? { sessionId: cycle.implementation?.sessionId, runId: update.runId } : update
+  const failure = legacy ? 'status_not_refreshed' : 'changelog_failed'
+  const phase = await sessionPhase(ctx, refs,
+    legacy ? 'status' : 'changelog', legacy ? 'Status refresh' : 'Changelog', legacy ? 'status_refresh' : 'changelog',
+    record ? [record] : [], update?.status, cycle.outcome === 'implemented' || cycle.outcome === failure)
+  const result = typeof update?.result === 'string' && update.result.trim()
+  if (result) phase.detail = result.length > 16384 ? result.slice(0, 16381) + '...' : result
+  return phase
+}
+
 const attemptReport = async (ctx, cycle, attempt, refs) => {
   const summaries = cycle.summaries || []
-  const { implementation, statusRefresh } = cycle
-  const implemented = cycle.outcome === 'implemented'
+  const { implementation, changelog, statusRefresh } = cycle
   const outcome = cycle.outcome || (!cycle.endedAt && ctx.group.status === 'running' ? 'running' : 'unknown')
+  const legacy = statusRefresh || outcome === 'status_not_refreshed' || refs.some(ref => ref.role === 'status_refresh') ||
+    (Object.hasOwn(cycle, 'statusRefresh') && !Object.hasOwn(cycle, 'changelog'))
+  const hasChangelog = changelog || outcome === 'changelog_failed' || refs.some(ref => ref.role === 'changelog')
+  const implementationExpected = implementation || statusRefresh || hasChangelog ||
+    ['implemented', 'implementation_failed', 'status_not_refreshed'].includes(outcome)
   const metrics = []
   if (Number.isFinite(cycle.startedAt) && Number.isFinite(cycle.endedAt) && cycle.endedAt >= cycle.startedAt) {
     metrics.push(metric('elapsed', 'Attempt elapsed time', cycle.endedAt - cycle.startedAt, 'ms'))
@@ -83,14 +99,12 @@ const attemptReport = async (ctx, cycle, attempt, refs) => {
     outcome, metrics,
     sections: await Promise.all([
       sessionPhase(ctx, refs, 'summary', 'Summarization', 'summarizer', summaries, summaryOutcome(summaries),
-        cycle.council || implementation || statusRefresh || implemented || outcome === 'summary_failed'),
-      deliberation(ctx, refs, cycle),
+        cycle.council || implementationExpected || outcome === 'summary_failed'),
+      deliberation(ctx, refs, cycle, implementationExpected),
       sessionPhase(ctx, refs, 'implementation', 'Implementation', 'implementer',
-        implementation ? [implementation] : [], implementation?.status,
-        statusRefresh || implemented || outcome === 'implementation_failed'),
-      sessionPhase(ctx, refs, 'status', 'Status refresh', 'status_refresh',
-        statusRefresh ? [{ sessionId: implementation?.sessionId, runId: statusRefresh.runId }] : [],
-        statusRefresh?.status, implemented || outcome === 'status_not_refreshed'),
+        implementation ? [implementation] : [], implementation?.status, implementationExpected),
+      ...(legacy ? [updatePhase(ctx, refs, cycle, true)] : []),
+      ...(!legacy || hasChangelog ? [updatePhase(ctx, refs, cycle, false)] : []),
     ]),
   }
 }

@@ -15,6 +15,9 @@ export const sidebarName = session => {
   if (vision.role === 'summarizer' && label.endsWith(suffix)) {
     return `Brief for ${label.slice(0, -suffix.length)}`
   }
+  if (vision.role === 'changelog' && label === 'changelog summarizer') {
+    return `Changelog summary · ${cycleLabel(vision)}`
+  }
   if (['implementer', 'status_refresh'].includes(vision.role) && label === 'implementer') {
     return `Implementer · ${cycleLabel(vision)}`
   }

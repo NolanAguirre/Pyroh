@@ -1,15 +1,16 @@
-const document = { type: 'string', enum: ['vision', 'current-status'], description: 'Document in the authenticated session workspace.' }
+const document = { type: 'string', enum: ['vision', 'changelog'], description: 'Workspace vision or read-only changelog.' }
+const vision = { type: 'string', enum: ['vision'], description: 'Only the workspace vision can be created or edited.' }
 const content = { type: 'string', description: 'Complete document text. Requests exceeding the 4 MiB JSON body limit fail without truncation.' }
 const revision = { type: 'string', minLength: 1, maxLength: 200, description: 'Revision returned by discover, read, create, or edit. A stale revision fails without changing the document.' }
 const tools = [
   {
     name: 'discover',
-    description: 'Start here for the workspace vision and current-status. Use this MCP for all vision reads and writes. Never write vision.md or a local substitute. Discover returns existence and current revisions for the authenticated session workspace. Edit existing documents even when empty. Create only missing documents.',
+    description: 'Start here to discover the workspace vision and read-only changelog, their existence and current revisions. Use this MCP for all vision reads and writes. Never write vision.md or a local substitute. Edit the existing vision even when empty. Create it only if missing. The runtime appends changelog entries automatically.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
     name: 'read',
-    description: 'Read a bounded page of the vision or current-status document. Continue with the returned next cursor until next is null to read the complete document. A concurrent edit invalidates the cursor: restart reading to obtain a consistent revision. No document text is silently truncated.',
+    description: 'Read a page of the workspace vision or changelog. Continue with the returned next cursor until next is null. If an edit or append invalidates the cursor, restart reading for a consistent revision.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -23,13 +24,13 @@ const tools = [
   },
   {
     name: 'create',
-    description: 'Explicitly create a missing vision or current-status document in this session workspace. Fails if the document already exists. Returns its revision. Requires a writable agent session.',
-    inputSchema: { type: 'object', properties: { document, content }, required: ['document', 'content'], additionalProperties: false },
+    description: 'Create a missing workspace vision and return its revision. Fails if the vision already exists. Requires a writable agent session.',
+    inputSchema: { type: 'object', properties: { document: vision, content }, required: ['document', 'content'], additionalProperties: false },
   },
   {
     name: 'edit',
-    description: 'Atomically replace a vision or current-status document using its current revision. Fails on a stale revision or missing document. Read all pages before editing long documents. Returns the new revision. Requires a writable agent session.',
-    inputSchema: { type: 'object', properties: { document, content, revision }, required: ['document', 'content', 'revision'], additionalProperties: false },
+    description: 'Atomically replace the workspace vision using its current revision. Read all pages before editing. Fails on a stale revision or missing vision. Returns the new revision. Requires a writable agent session.',
+    inputSchema: { type: 'object', properties: { document: vision, content, revision }, required: ['document', 'content', 'revision'], additionalProperties: false },
   },
 ]
 

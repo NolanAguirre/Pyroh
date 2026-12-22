@@ -158,7 +158,7 @@ const SessionRow = memo(({
   }
   const countLabel = `${subagentCount} total subagent${subagentCount === 1 ? '' : 's'}`
   const role = session.sidebarPath?.at(-1)?.role
-  const councilRole = session.childKind === 'compaction' || session.sidebarSummarizerOf || role === 'summarizer'
+  const councilRole = session.childKind === 'compaction' || session.sidebarSummarizerOf || role === 'summarizer' || role === 'changelog'
     ? 'summarizer'
     : role === 'member' ? 'council-member' : null
   const tokenTotal = session.totals?.tokens?.total ?? 0

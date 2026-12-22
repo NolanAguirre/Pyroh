@@ -77,7 +77,7 @@ test('council loads workspace settings and the prompt', async ({ page, openScree
   await expect(page.getByRole('button', { name: 'Start council' })).toBeDisabled()
 })
 
-test('vision loads implementer settings and workspace document status', async ({ page, openScreen }) => {
+test('vision can start with a vision document and no changelog', async ({ page, openScreen }) => {
   await mockProviders(page)
   await mockGet(page, 'vision-mode/settings', {
     settings: { implementer: { provider: 'codex', model: 'smoke-model' }, cycleCount: 2 },
@@ -86,15 +86,47 @@ test('vision loads implementer settings and workspace document status', async ({
     runs: [],
     documents: [
       { document: 'vision', exists: true, revision: 'v1' },
-      { document: 'current-status', exists: true, revision: 's1' },
+      { document: 'changelog', exists: false },
     ],
   }, { workspaceId })
 
   await openScreen('vision')
 
   await expect(page.getByRole('combobox', { name: 'Implementer model' })).toHaveValue('smoke-model')
-  await expect(page.getByText('Vision: found (revision v1) · Current status: found (revision s1)')).toBeVisible()
+  await expect(page.getByText('Vision: found (revision v1) · Changelog: missing')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Start Vision mode' })).toBeEnabled()
+})
+
+test('vision shows the changelog summary in its own session after implementation', async ({ page, openScreen }) => {
+  const implementer = { provider: 'codex', model: 'smoke-model' }
+  const run = { id: '11111111-1111-4111-8111-111111111111', workspaceId, status: 'completed', cycle: 1, cycleCount: 1 }
+  const cycle = {
+    number: 1,
+    attempt: 1,
+    implementation: { ...implementer, sessionId: 's_implementation', status: 'completed' },
+    changelog: {
+      provider: 'codex', model: 'summary-model', sessionId: 's_changelog', runId: 'r_changelog',
+      status: 'completed', updated: true, visionChanged: false, result: 'Recorded the new search filters.',
+    },
+  }
+  await mockProviders(page)
+  await mockGet(page, 'vision-mode/settings', { settings: { implementer, cycleCount: 1 } })
+  await mockGet(page, 'vision-mode/runs', {
+    runs: [run],
+    documents: [
+      { document: 'vision', exists: true, revision: 'v1' },
+      { document: 'changelog', exists: true, revision: 'c1' },
+    ],
+  }, { workspaceId })
+  await mockGet(page, `vision-mode/runs/${run.id}`, { run: { ...run, cycles: [cycle] } })
+
+  await openScreen('vision')
+
+  await expect(page.getByText('Changelog: found (revision c1)')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Open session s_implementation' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Open session s_changelog' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Open changelog transcript' })).toHaveAttribute('href', /#inspector=s_changelog&turn=r_changelog$/)
+  await expect(page.getByText('Recorded the new search filters.')).toBeVisible()
 })
 
 test('code stats finishes scanning an empty workspace', async ({ page, openScreen }) => {

@@ -4,7 +4,7 @@ const { matches, UUID, SESSION, RUN } = require('../../store/groups/layout')
 const seatRecovery = (run, getCouncil) => {
   if (run.status !== 'failed') return null
   const cycle = run.cycles.at(-1)
-  if (!cycle || cycle.number !== run.cycle || cycle.implementation || cycle.council?.handoff || cycle.statusRefresh) return null
+  if (!cycle || cycle.number !== run.cycle || cycle.implementation || cycle.council?.handoff || cycle.changelog || cycle.statusRefresh) return null
   if (cycle.outcome === 'summary_failed') {
     const seats = cycle.summaries.filter(summary => summary.status === 'failed').map(summary =>
       seat(cycle.members.find(member => member.id === summary.memberId), 'summarizing', summary.error))
@@ -16,21 +16,20 @@ const seatRecovery = (run, getCouncil) => {
   return recovery(child, failedSeats(child))
 }
 
-// Only the failed attempt at the tip of the run can be reopened. A prepared
-// refresh already has a turn ID, even if dispatch subsequently failed.
-const missingRefresh = (run, cycle) => {
-  const { council, implementation, statusRefresh, revisions } = cycle
-  return run.phase === 'status' && cycle.outcome === 'status_not_refreshed' &&
+// A read-only summary can be regenerated without repeating implementation.
+// A saved summary can also be published again using the same cycle key.
+const missingChangelog = (run, cycle) => {
+  const { council, implementation, changelog, revisions } = cycle
+  return run.phase === 'changelog' && cycle.outcome === 'changelog_failed' &&
     council?.status === 'agreed' && matches(council.runId, UUID) &&
     typeof council.handoff === 'string' && council.handoff.trim() && council.proposal === council.handoff &&
     implementation?.status === 'completed' && implementation.endedAt && !implementation.error &&
     implementation.provider === run.implementer?.provider && implementation.model === run.implementer?.model &&
     matches(implementation.sessionId, SESSION) && matches(implementation.runId, RUN) &&
-    statusRefresh?.status === 'failed' && statusRefresh.runId === null && statusRefresh.endedAt &&
-    statusRefresh.startedAt >= implementation.endedAt && statusRefresh.endedAt >= statusRefresh.startedAt &&
-    statusRefresh.updated === false && !statusRefresh.result && !revisions?.end &&
-    revisions?.start?.vision && revisions.beforeImplementation?.vision &&
-    Object.hasOwn(revisions.beforeImplementation, 'current-status')
+    changelog?.status === 'failed' && changelog.updated === false && changelog.endedAt &&
+    changelog.startedAt >= implementation.endedAt && changelog.endedAt >= changelog.startedAt &&
+    changelog.provider === cycle.members?.[0]?.provider && changelog.model === cycle.members?.[0]?.model &&
+    revisions?.start?.vision && revisions.beforeImplementation?.vision
 }
 
 // The sidebar reads this from its group snapshot. The coordinator recomputes
@@ -46,8 +45,8 @@ const resumePoint = (run, seats) => {
   if (attempts.length !== cycle.attempt || attempts.slice(0, -1).some(item => !item.endedAt || item.implementation)) return null
   if (seats) {
     if (cycle.council?.status === 'agreed' || !cycle.revisions?.start?.vision) return null
-  } else if (!missingRefresh(run, cycle)) return null
-  const step = seats ? (cycle.outcome === 'summary_failed' ? 'summarizing' : 'council') : 'status'
+  } else if (!missingChangelog(run, cycle)) return null
+  const step = seats ? (cycle.outcome === 'summary_failed' ? 'summarizing' : 'council') : 'changelog'
   if (run.phase !== step) return null
   const token = [run.id, cycle.key, step, run.updatedAt, run.endedAt, run.retries || 0,
     seats?.token || cycle.implementation.runId].join('/')

@@ -13,7 +13,7 @@ const builtins = () => [
     description: 'Find fal models and their input schemas, generate images with a chosen model, and retrieve job progress and normalized image results. Generation uses the fal service API key and is billable. Select fal for a session or include it with mcp_include.',
     url: config.falMcpUrl, dynamic: null, requirements: ['local fal service', 'FAL_API_KEY or FAL_KEY for generation'], available: Boolean(config.falMcpUrl) },
   { id: 'harness:vision', name: 'vision', label: 'Vision MCP', aliases: ['vision'], alwaysInclude: true,
-    description: 'Discover, read, create, and edit persistent vision and current-status documents for the authenticated session workspace.',
+    description: 'Discover and read the workspace vision and append-only changelog. Writable sessions can create or edit the vision.',
     dynamic: 'run', requirements: ['HARNESS_MCP_URL', 'active authenticated workspace session'], available: Boolean(config.harnessMcpUrl) },
   { id: 'harness:operations', name: 'harness_mcp', label: 'Harness workspace operations', aliases: ['harness_mcp'],
     promptTriggers: ['newWorkspace'], alwaysInclude: false, dynamic: 'run',
