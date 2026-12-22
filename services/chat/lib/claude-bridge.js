@@ -118,12 +118,16 @@ export const createClaudeBridge = async ({ tools, execute, signal, callLimit = 3
       queue = task.catch(() => {})
       try {
         const result = await task
-        const text = typeof result === 'string' ? result : JSON.stringify(result)
+        const workspace = result?.workspaceMcp
+        const text = workspace ? workspace.text : typeof result === 'string' ? result : JSON.stringify(result)
         if (name !== 'read_chat' && Buffer.byteLength(text || '') > 4 * 1024 * 1024) {
           reply({ isError: true, content: [{ type: 'text', text: 'Tool result exceeds 4 MiB' }] })
           return
         }
-        reply({ ...(result?.ok === false ? { isError: true } : {}), content: [{ type: 'text', text: text ?? 'null' }] })
+        const content = []
+        if (text || !workspace?.images.length) content.push({ type: 'text', text: text ?? 'null' })
+        for (const { mimeType, data } of workspace?.images ?? []) content.push({ type: 'image', mimeType, data })
+        reply({ ...(result?.ok === false ? { isError: true } : {}), content })
       } catch {
         reply({ isError: true, content: [{ type: 'text', text: 'Scoped tool execution failed' }] })
       } finally {

@@ -7,7 +7,7 @@ import { createClaudeModels } from './claude-models.js'
 import { createClaudeBridge } from './claude-bridge.js'
 import { claudeError, runClaudeProcess } from './claude-process.js'
 import { prepareClaudeInput, claudeReplayInstructions, claudeAssistantOutput, claudeToolName } from './claude-history.js'
-import { interruptionMessage, toolArguments, toolResultMetadata } from './tool-activity.js'
+import { interruptionMessage, toolArguments, toolHistoryOutput, toolResultMetadata } from './tool-activity.js'
 import { createClaudeContextUsage, normalizeClaudeUsage } from './claude-usage.js'
 
 const canonicalArguments = value => {
@@ -60,7 +60,7 @@ export const createClaude = ({ config, files }) => {
     // Validate all history and attachments before authentication probes or tools.
     const payload = prepareClaudeInput(input)
     if (signal?.aborted) throw claudeError('Claude request cancelled', 'aborted', 499)
-    const turn = createTurnTools({ files, accountId, workspaceId, chatReader, filesEnabled, instructions, spawn, childMode })
+    const turn = await createTurnTools({ files, accountId, workspaceId, chatReader, filesEnabled, instructions, spawn, childMode, signal })
     const { allowed } = turn
     const controller = new AbortController()
     if (!running.has(accountId)) running.set(accountId, new Set())
@@ -78,7 +78,7 @@ export const createClaude = ({ config, files }) => {
       previous_response_id: null,
       instructions: turn.instructions,
       files_enabled: Boolean(filesEnabled),
-      tools: turn.tools
+      tools: turn.localTools
     }
     const contextOutput = []
     const activity = []
@@ -158,13 +158,13 @@ export const createClaude = ({ config, files }) => {
         const item = {
           call_id: callId,
           name,
-          ...toolArguments(args),
+          ...(turn.isWorkspaceTool(name) ? {} : toolArguments(args)),
           status: 'running'
         }
         record = { key, call, item, started: false, nativeId, result: null }
         records.push(record)
         activity.push(item)
-        contextOutput.push(call)
+        contextOutput.push(turn.historyItem(call))
       }
       if (nativeId) {
         record.nativeId = nativeId
@@ -174,7 +174,7 @@ export const createClaude = ({ config, files }) => {
     }
     const saveResult = async (record, result, interrupted = false) => {
       if (record.result) return
-      record.result = { type: 'function_call_output', call_id: record.call.call_id, output: JSON.stringify(result) }
+      record.result = { type: 'function_call_output', call_id: record.call.call_id, output: toolHistoryOutput(result) }
       contextOutput.push(record.result)
       record.item.status = interrupted ? 'interrupted' : result.ok ? 'completed' : 'failed'
       record.item.result = toolResultMetadata(result)

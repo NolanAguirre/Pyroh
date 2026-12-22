@@ -50,9 +50,13 @@ const readResult = result => {
 
 const listTools = async (client, prefix, signal) => {
   const tools = new Map()
+  const cursors = new Set()
   let cursor
   let size = 0
   do {
+    signal.throwIfAborted()
+    if (cursors.has(cursor) || cursors.size >= maxTools) throw new Error('Invalid workspace tool pagination')
+    cursors.add(cursor)
     const page = await client.listTools(cursor ? { cursor } : {}, { signal })
     for (const { name, description, inputSchema, annotations } of page.tools) {
       if (!name.startsWith(prefix) || !/^[a-zA-Z0-9_-]{1,64}$/.test(name)) continue

@@ -20,6 +20,12 @@ export const interruptionMessage = ({ name, mode }) => {
 }
 
 export const toolResultMetadata = result => {
+  if (result.workspaceMcp) return { ok: result.ok, image_count: result.workspaceMcp.images.length }
   const { content, report, results, ...metadata } = result
   return { ...metadata, ...(Array.isArray(results) ? { results: results.map(toolResultMetadata) } : {}) }
 }
+
+// Workspace results live only in the active model request. Keep a receipt for replay.
+export const toolHistoryOutput = result => JSON.stringify(result.workspaceMcp
+  ? { ...toolResultMetadata(result), notice: 'Workspace tool data omitted from history.' }
+  : result)

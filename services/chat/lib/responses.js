@@ -1,8 +1,16 @@
 import { failure, providerFailure } from './errors.js'
 import { createTurnTools } from './turn-tools.js'
-import { interruptionMessage, toolArguments, toolResultMetadata } from './tool-activity.js'
+import { interruptionMessage, toolArguments, toolHistoryOutput, toolResultMetadata } from './tool-activity.js'
 
 const INPUT_LIMIT = 36 * 1024 * 1024
+
+const workspaceOutput = ({ text, images }) => {
+  if (!images.length) return text
+  return [
+    ...(text ? [{ type: 'input_text', text }] : []),
+    ...images.map(({ mimeType, data }) => ({ type: 'input_image', image_url: `data:${mimeType};base64,${data}`, detail: 'auto' }))
+  ]
+}
 
 const addUsage = (total, value) => {
   const result = { ...total }
@@ -15,7 +23,7 @@ const addUsage = (total, value) => {
 
 export const createResponses = (provider, files) => {
   const run = async ({ token, model, input, signal, accountId, workspaceId, chatReader, filesEnabled, spawn, childMode, instructions = null, reasoningEffort = null, onDelta, onText, onState, onTool, onProgress }) => {
-    const turn = createTurnTools({ files, accountId, workspaceId, chatReader, filesEnabled, instructions, spawn, childMode })
+    const turn = await createTurnTools({ files, accountId, workspaceId, chatReader, filesEnabled, instructions, spawn, childMode, signal })
     const activity = []
     const rounds = []
     const seenCalls = new Set()
@@ -26,15 +34,22 @@ export const createResponses = (provider, files) => {
       mode: 'replay',
       previous_response_id: null,
       instructions: turn.instructions,
-      // Persisted definitions are historical context, not the current tool registry.
-      tools: turn.tools,
+      tools: turn.localTools,
       files_enabled: filesEnabled
     }
     let usage = null
     let raw = null
     let status = 'interrupted'
     let continuedEmptyResponse = false
-    const snapshot = () => ({ ...raw, request_context: requestContext, context_output: contextOutput, tool_activity: activity, tool_rounds: rounds })
+    const snapshot = () => ({
+      ...raw,
+      ...(Array.isArray(raw?.tools) ? { tools: turn.localTools } : {}),
+      ...(Array.isArray(raw?.output) ? { output: raw.output.map(turn.historyItem) } : {}),
+      request_context: requestContext,
+      context_output: contextOutput,
+      tool_activity: activity,
+      tool_rounds: rounds
+    })
     const update = async () => onState({ raw: snapshot(), usage, status })
 
     try {
@@ -48,7 +63,7 @@ export const createResponses = (provider, files) => {
           store: false,
           ...(requestContext.instructions !== null ? { instructions: requestContext.instructions } : {}),
           include: ['reasoning.encrypted_content'],
-          tools: requestContext.tools,
+          tools: turn.tools,
           parallel_tool_calls: false,
           ...(continuedEmptyResponse || round === turn.roundLimit || seenCalls.size >= turn.callLimit ? { tool_choice: 'none' } : {})
         }
@@ -92,7 +107,7 @@ export const createResponses = (provider, files) => {
           return false
         })
         signal.throwIfAborted()
-        contextOutput.push(...terminal.output)
+        contextOutput.push(...terminal.output.map(turn.historyItem))
         const calls = terminal.output.filter(item => item.type === 'function_call')
         if (!calls.length) {
           if (!roundText.trim()) {
@@ -131,7 +146,7 @@ export const createResponses = (provider, files) => {
           const item = {
             call_id: call.call_id,
             name: call.name.slice(0, 100),
-            ...toolArguments(args),
+            ...(turn.isWorkspaceTool(call.name) ? {} : toolArguments(args)),
             status: 'running'
           }
           activity.push(item)
@@ -142,8 +157,8 @@ export const createResponses = (provider, files) => {
           item.result = toolResultMetadata(result)
           await update()
           await onTool(item)
-          const output = { type: 'function_call_output', call_id: call.call_id, output: JSON.stringify(result) }
-          input.push(output)
+          const output = { type: 'function_call_output', call_id: call.call_id, output: toolHistoryOutput(result) }
+          input.push(result.workspaceMcp ? { ...output, output: workspaceOutput(result.workspaceMcp) } : output)
           contextOutput.push(output)
         }
         if (roundText) await onDelta('\n\n')
