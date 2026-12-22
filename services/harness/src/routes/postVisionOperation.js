@@ -1,7 +1,20 @@
 const delegation = require('../harness/delegation')
 const vision = require('../store/visionStore')
+const workspaceStore = require('../store/workspaceStore')
+const config = require('../config')
 
-const operations = new Set(['discover', 'read', 'create', 'edit'])
+const operations = new Map([
+  ['discover', vision.discover],
+  ['read', vision.read],
+  ['create', vision.create],
+  ['edit', vision.edit],
+  ['list_attachments', vision.listAttachments],
+  ['read_attachment', vision.readAttachment],
+  ['upload_attachment', (workspaceId, args) => {
+    const cwd = Object.hasOwn(args, 'path') ? workspaceStore.loadWorkspace(workspaceId, config.writeDir)?.cwd : undefined
+    return vision.uploadAttachment(workspaceId, args, cwd)
+  }],
+])
 const invalid = message => Object.assign(new Error(message), { status: 400 })
 
 module.exports = (req, res, next) => {
@@ -23,10 +36,10 @@ module.exports = (req, res, next) => {
     const result = delegation.withDeliveryLock(context.sessionId, () => {
       // Recheck after the cancellation lock and resolve the workspace from the session.
       const current = delegation.authenticateVision(token)
-      if (['create', 'edit'].includes(operation) && !current.writable) {
+      if (['create', 'edit', 'upload_attachment'].includes(operation) && !current.writable) {
         throw Object.assign(new Error('Vision edits require a writable agent session'), { status: 403 })
       }
-      return vision[operation](current.workspaceId, args)
+      return operations.get(operation)(current.workspaceId, args)
     })
     return res.json(result)
   } catch (err) { next(err) }

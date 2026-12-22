@@ -69,6 +69,7 @@ router.get('/council/runs/:id', require('../routes/getCouncilRun'))
 router.post('/council/runs/:id/stop', require('../routes/stopCouncilRun'))
 router.post('/council/runs/:id/retry', require('../routes/retryCouncilRun'))
 
+router.get('/workspaces/:workspaceId/vision/attachments/:id', require('../routes/getVisionAttachment'))
 router.get('/vision-mode/settings', require('../routes/getVisionModeSettings'))
 router.put('/vision-mode/settings', require('../routes/saveVisionModeSettings'))
 router.post('/vision-mode/runs', require('../routes/startVisionModeRun'))

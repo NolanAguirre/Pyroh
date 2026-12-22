@@ -250,4 +250,4 @@ const normalizeImages = (sessionId, images, writeDir = config.writeDir) =>
 const resolveImages = (sessionId, images, writeDir = config.writeDir) =>
   loadImages(sessionId, images, writeDir).map(({ image, path, bytes }) => ({ ...image, path, data: bytes.toString('base64') }))
 
-module.exports = { storeImage, readImage, normalizeImages, resolveImages, MAX_IMAGE_BYTES, MAX_IMAGES, UPLOAD_JSON_LIMIT }
+module.exports = { storeImage, readImage, normalizeImages, resolveImages, validateBytes, MAX_IMAGE_BYTES, MAX_IMAGES, UPLOAD_JSON_LIMIT }

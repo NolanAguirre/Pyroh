@@ -3,6 +3,7 @@ const path = require('path')
 const { randomUUID } = require('crypto')
 const paths = require('./paths')
 const fileLock = require('./fileLock')
+const createVisionAttachments = require('./visionAttachments')
 const { isWindows, hasProcFd, validStorageName, sameFile, openRegularSync, assertNamedFile } = require('./storageFs')
 
 const createVisionStore = () => {
@@ -13,7 +14,7 @@ const createVisionStore = () => {
   const validRevision = (revision) => typeof revision === 'string' && revision.length === 36 && revisionPattern.test(revision)
   const descriptorPath = (fd) => `/proc/${process.pid}/fd/${fd}`
 
-  const validateArgs = (args, allowed) => {
+  const validateFields = (args, allowed) => {
     if (!args || typeof args !== 'object' || Array.isArray(args) || ![Object.prototype, null].includes(Object.getPrototypeOf(args))) {
       throw error(400, 'Arguments must be an object')
     }
@@ -21,6 +22,10 @@ const createVisionStore = () => {
     if (Object.values(Object.getOwnPropertyDescriptors(args)).some((descriptor) => !Object.hasOwn(descriptor, 'value'))) {
       throw error(400, 'Arguments must contain plain values')
     }
+  }
+
+  const validateArgs = (args, allowed) => {
+    validateFields(args, allowed)
     if (!Object.hasOwn(args, 'document') || !documents.includes(args.document)) {
       throw error(400, 'document must be vision or changelog')
     }
@@ -139,16 +144,14 @@ const createVisionStore = () => {
     }
   }
 
-  const save = (storage, document, content, exclusive, entryKeys = []) => {
-    const record = { revision: randomUUID(), content }
-    if (document === 'changelog') record.entryKeys = entryKeys
-    const target = path.join(storage.directory(), `${document}.json`)
-    const temporary = path.join(storage.directory(), `.${document}.${randomUUID()}.tmp`)
+  const publish = (storage, filename, parts, exclusive) => {
+    const target = path.join(storage.directory(), filename)
+    const temporary = path.join(storage.directory(), `.${filename}.${randomUUID()}.tmp`)
     const flags = isWindows ? 'wx' : fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW
     const fd = fs.openSync(temporary, flags, 0o600)
     try {
       try {
-        fs.writeFileSync(fd, `${JSON.stringify(record)}\n`, 'utf8')
+        for (const part of parts) fs.writeFileSync(fd, part)
         fs.fsyncSync(fd)
         if (!hasProcFd) assertNamedFile(temporary, fd)
       } finally {
@@ -172,6 +175,12 @@ const createVisionStore = () => {
       catch (err) { if (err.code !== 'ENOENT') throw err }
       if (!isWindows) fs.fsyncSync(storage.fd)
     }
+  }
+
+  const save = (storage, document, content, exclusive, entryKeys = []) => {
+    const record = { revision: randomUUID(), content }
+    if (document === 'changelog') record.entryKeys = entryKeys
+    publish(storage, `${document}.json`, [`${JSON.stringify(record)}\n`], exclusive)
     return { document, revision: record.revision }
   }
 
@@ -300,7 +309,8 @@ const createVisionStore = () => {
     })
   }
 
-  return { discover, read, create, edit, initialize, appendChangelog }
+  const attachments = createVisionAttachments({ withWorkspace, openDirectory, publish, validateFields, validId: validRevision, error })
+  return { discover, read, create, edit, initialize, appendChangelog, ...attachments }
 }
 
 module.exports = createVisionStore()

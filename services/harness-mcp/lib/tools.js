@@ -26,8 +26,19 @@ const callTool = async (backend, token, scope, context, name, args) => {
   const tool = availableTools(scope, context).find(item => item.name === name)
   if (!tool) throw new Error('Unknown or unavailable tool')
   validateArguments(tool.inputSchema, args)
+  if (scope === 'vision') vision.validateAttachmentArguments(name, args)
   const request = input => backend.request(token, scope, name, input)
   const result = name === 'kanban_create_item' ? await kanban.createItems(args, request) : await request(args)
+  if (scope === 'vision' && name === 'read_attachment' && result.format === 'image') {
+    const { content: data, ...metadata } = result
+    return {
+      structuredContent: metadata,
+      content: [
+        { type: 'image', data, mimeType: metadata.attachment.mimeType },
+        { type: 'text', text: JSON.stringify(metadata) },
+      ],
+    }
+  }
   return { ...(scope === 'vision' || structuredTools.has(name) ? { structuredContent: result } : {}),
     ...(name === 'kanban_create_item' && result.error !== undefined ? { isError: true } : {}),
     content: [{ type: 'text', text: JSON.stringify(result) }] }
