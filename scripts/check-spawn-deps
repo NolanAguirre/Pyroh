@@ -14,7 +14,7 @@ for service in harness agent-spawn; do
     fi
 done
 if ! node -e 'require(process.argv[1])' "$PWD/services/harness-mcp" >/dev/null 2>&1; then
-    echo 'start: harness-mcp dependencies are missing or broken. Run make services.harness-mcp.install.' >&2
+    echo 'start: harness-mcp dependencies are missing or broken. Run make services.harness.install services.harness-mcp.install.' >&2
     missing=1
 fi
 exit "$missing"

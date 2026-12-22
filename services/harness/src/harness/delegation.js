@@ -186,56 +186,70 @@ const revokeWorkspace = (sessionId, runId) => {
   })
 }
 
-const visionSession = (sessionId, runId, baseMode) => {
-  const session = store.loadSession(sessionId, config.writeDir)
-  const run = store.loadRun(sessionId, runId, config.writeDir)
-  const runMode = registry.turnMode(run?.mode, run?.plugin)
-  const context = { ...session, mode: run?.mode, baseMode: runMode?.base || run?.mode }
-  const access = require('./visionAccess')
-  if (!access.availableFor(context) || context.baseMode !== baseMode
-    || internalReadOnly.isReadOnly(session)
-    || !require('../store/workspaceStore').loadWorkspace(session?.workspaceId, config.writeDir)
-    || !parentActive(sessionId, runId)) fail('Vision requires an active workspace session')
-  const entry = require('../registry/mcp').resolve(registry.sessionWorkspace(session)).services
-    .find(item => item.id === 'harness:vision')
-  if (!entry?.effective.enabled) fail('Vision MCP is disabled')
-  return { workspaceId: session.workspaceId, writable: access.writableFor(context) }
-}
+// Each workspace service gets an independent, revocable credential for this run.
+const workspaceService = (scope, label) => {
+  const hashKey = `${scope}CredentialHash`
+  const modeKey = `${scope}BaseMode`
+  const sessionFor = (sessionId, runId, baseMode) => {
+    const session = store.loadSession(sessionId, config.writeDir)
+    const run = store.loadRun(sessionId, runId, config.writeDir)
+    const runMode = registry.turnMode(run?.mode, run?.plugin)
+    const context = { ...session, mode: run?.mode, baseMode: runMode?.base || run?.mode }
+    const access = require('./visionAccess')
+    if (!access.availableFor(context) || context.baseMode !== baseMode
+      || internalReadOnly.isReadOnly(session)
+      || !parentActive(sessionId, runId)) fail(`${label} requires an active workspace session`)
+    const workspace = registry.sessionWorkspace(session)
+    if (!workspace || workspace.deleted || workspace.id !== session.workspaceId) fail('Workspace unavailable')
+    const entry = require('../registry/mcp').resolve(workspace).services.find(item => item.id === `harness:${scope}`)
+    if (!entry?.effective.enabled) fail(`${label} MCP is disabled`)
+    const restricted = scope === 'diagrams' && session.fork?.sourceConfiguration?.tools?.restrictedChild
+    return { workspaceId: session.workspaceId, writable: access.writableFor(context) && !restricted }
+  }
 
-const openVision = (session, runId, baseMode) => withLock(session.id, runId, file => {
-  visionSession(session.id, runId, baseMode)
-  const previous = readJson(file)
-  if (previous?.closed) fail('Vision is closed for this run')
-  const token = crypto.randomBytes(32).toString('hex')
-  const hash = hashOf(token)
-  trackRun(session.id, runId)
-  if (previous?.visionCredentialHash) fs.rmSync(credentialFile(previous.visionCredentialHash), { force: true })
-  writeJson(file, { sessionId: session.id, runId, children: {}, delegationAllowed: false, ...previous,
-    visionBaseMode: baseMode, visionCredentialHash: hash })
-  writeJson(credentialFile(hash), { scope: 'vision', sessionId: session.id, runId })
-  return { name: 'vision', url: `${config.harnessMcpUrl}/mcp/vision/${token}` }
-})
-
-const authenticateVision = token => {
-  if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) fail('Invalid Vision credential')
-  const hash = hashOf(token)
-  const binding = readJson(credentialFile(hash))
-  if (binding?.scope !== 'vision') fail('Invalid Vision credential')
-  const state = readJson(fileFor(binding.sessionId, binding.runId))
-  if (!state || state.closed || state.visionCredentialHash !== hash) fail('Vision credential was revoked')
-  return { ...binding, hash, ...visionSession(binding.sessionId, binding.runId, state.visionBaseMode) }
-}
-
-const revokeVision = (sessionId, runId) => {
-  if (!readJson(fileFor(sessionId, runId))?.visionCredentialHash) return
-  withLock(sessionId, runId, file => {
-    const state = readJson(file)
-    if (!state?.visionCredentialHash) return
-    fs.rmSync(credentialFile(state.visionCredentialHash), { force: true })
-    delete state.visionCredentialHash
-    writeJson(file, state)
+  const open = (session, runId, baseMode) => withLock(session.id, runId, file => {
+    const { workspaceId } = sessionFor(session.id, runId, baseMode)
+    if (workspaceId !== session.workspaceId) fail('Session workspace changed')
+    const previous = readJson(file)
+    if (previous?.closed) fail(`${label} is closed for this run`)
+    const token = crypto.randomBytes(32).toString('hex')
+    const hash = hashOf(token)
+    trackRun(session.id, runId)
+    if (previous?.[hashKey]) fs.rmSync(credentialFile(previous[hashKey]), { force: true })
+    writeJson(file, { sessionId: session.id, runId, children: {}, delegationAllowed: false, ...previous,
+      [modeKey]: baseMode, [hashKey]: hash })
+    writeJson(credentialFile(hash), { scope, sessionId: session.id, runId, workspaceId })
+    return { name: scope, url: `${config.harnessMcpUrl}/mcp/${scope}/${token}` }
   })
+
+  const authenticate = token => {
+    if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) fail(`Invalid ${label} credential`)
+    const hash = hashOf(token)
+    const binding = readJson(credentialFile(hash))
+    if (binding?.scope !== scope) fail(`Invalid ${label} credential`)
+    const state = readJson(fileFor(binding.sessionId, binding.runId))
+    if (!state || state.closed || state[hashKey] !== hash) fail(`${label} credential was revoked`)
+    const access = sessionFor(binding.sessionId, binding.runId, state[modeKey])
+    if (binding.workspaceId !== undefined && binding.workspaceId !== access.workspaceId) fail('Session workspace changed')
+    return { ...binding, hash, ...access }
+  }
+
+  const revoke = (sessionId, runId) => {
+    if (!readJson(fileFor(sessionId, runId))?.[hashKey]) return
+    withLock(sessionId, runId, file => {
+      const state = readJson(file)
+      if (!state?.[hashKey]) return
+      fs.rmSync(credentialFile(state[hashKey]), { force: true })
+      delete state[hashKey]
+      writeJson(file, state)
+    })
+  }
+
+  return { open, authenticate, revoke }
 }
+
+const { open: openVision, authenticate: authenticateVision, revoke: revokeVision } = workspaceService('vision', 'Vision')
+const diagrams = workspaceService('diagrams', 'Diagrams')
 
 const stateFor = (context, { discovery = false } = {}) => {
   const state = readJson(fileFor(context.sessionId, context.runId))
@@ -579,6 +593,7 @@ const wait = async (context, args) => {
 const closeState = (state) => {
   if (state.credentialHash) fs.rmSync(credentialFile(state.credentialHash), { force: true })
   if (state.workspaceCredentialHash) fs.rmSync(credentialFile(state.workspaceCredentialHash), { force: true })
+  if (state.diagramsCredentialHash) fs.rmSync(credentialFile(state.diagramsCredentialHash), { force: true })
   if (state.visionCredentialHash) fs.rmSync(credentialFile(state.visionCredentialHash), { force: true })
   state.closed = true
   state.closedAt ||= Date.now()
@@ -935,4 +950,4 @@ const guidance = (provider, child = false, { session, canDelegate: enabled, mode
 
 const withDeliveryLock = (sessionId, fn, options) => withLock(sessionId, 'delivery', fn, options)
 
-module.exports = { withDeliveryLock, childrenFor, childrenForAsync, hasPendingChildren, assertChildRun, isEpicTicket, canDelegate, canSpawn, canSelectWorkspace, open, authenticate, openWorkspace, authenticateWorkspace, revokeWorkspace, openVision, authenticateVision, revokeVision, workspaceList, spawn, status, wait, stop, stopChildren, closeRun, cancelChild, recover, parentActive, parentAllowed, workflowAllowed, guidance, describe }
+module.exports = { withDeliveryLock, childrenFor, childrenForAsync, hasPendingChildren, assertChildRun, isEpicTicket, canDelegate, canSpawn, canSelectWorkspace, open, authenticate, openWorkspace, authenticateWorkspace, revokeWorkspace, openVision, authenticateVision, revokeVision, diagrams, workspaceList, spawn, status, wait, stop, stopChildren, closeRun, cancelChild, recover, parentActive, parentAllowed, workflowAllowed, guidance, describe }

@@ -1,7 +1,7 @@
 const { readFile } = require('./envFiles')
 const inherited = require('./inheritance').readInherited()
 
-function shellValue(key, harnessFiles) {
+const shellValue = (key, harnessFiles) => {
   if (!inherited.has(key)) return { source: 'unset', configured: false }
   const hint = inherited.get(key)
   // If the Harness launcher replaced a value, only its original presence and
@@ -11,7 +11,7 @@ function shellValue(key, harnessFiles) {
   return { source: 'environment', configured: hint !== '', value }
 }
 
-async function fileValue(files, key) {
+const fileValue = async (files, key) => {
   const override = files.overrides.has(key)
   const entry = override ? files.overrides.get(key) : files.defaults.get(key)
   if (!entry) return null
@@ -22,12 +22,12 @@ async function fileValue(files, key) {
   return { source, configured: Boolean(value.trim()), value }
 }
 
-async function effectiveValue(component, key, files, harnessFiles) {
+const effectiveValue = async (component, key, files, harnessFiles) => {
   const shell = shellValue(key, harnessFiles)
   if (component === 'services/wavenet' && shell.source === 'environment') return shell
   const own = await fileValue(files, key)
   if (own) return own
-  if (component === 'services/agent-spawn') {
+  if (component === 'services/agent-spawn' || component === 'services/harness-mcp') {
     const shared = await fileValue(harnessFiles, key)
     if (shared) return { ...shared, source: 'environment' }
   }

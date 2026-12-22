@@ -16,6 +16,7 @@ const HARNESS_SUMMARY_PROVIDER = process.env.HARNESS_SUMMARY_PROVIDER
 const HARNESS_MEMORY_TIMEOUT_MS = process.env.HARNESS_MEMORY_TIMEOUT_MS
 const HARNESS_MCP_URL = process.env.HARNESS_MCP_URL
 const HARNESS_FAL_MCP_URL = process.env.HARNESS_FAL_MCP_URL
+const HARNESS_KANBAN_URL = process.env.HARNESS_KANBAN_URL
 const HARNESS_WORKSPACE_PARENT = process.env.HARNESS_WORKSPACE_PARENT
 const WINDOWS = process.platform === 'win32'
 
@@ -115,6 +116,7 @@ interface HarnessConfiguration {
   devIdMcpUrl: string | null
   harnessMcpUrl: string | null
   falMcpUrl: string | null
+  kanbanUrl: string
   publicUrl: string
 }
 
@@ -169,6 +171,7 @@ const config: HarnessConfiguration = {
   harnessMcpUrl: (HARNESS_MCP_URL || '').trim().replace(/\/+$/, '') || null,
   // An empty override disables the local fal MCP registration.
   falMcpUrl: (HARNESS_FAL_MCP_URL ?? 'http://localhost:6022/mcp').trim().replace(/\/+$/, '') || null,
+  kanbanUrl: (HARNESS_KANBAN_URL || '').trim().replace(/\/+$/, '') || 'http://127.0.0.1:6011',
   // Callbacks and MCP use nginx: Node fetch blocks the backend's port 6000.
   publicUrl: (HARNESS_PUBLIC_URL || '').trim().replace(/\/+$/, '') || 'http://localhost:6060',
 }

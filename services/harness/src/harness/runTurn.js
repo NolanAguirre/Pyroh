@@ -9,6 +9,7 @@ const paths = require('../store/paths')
 const sessionStore = require('../store/sessionStore')
 const { rewritePromptWithProvenance } = require('../prompt/rewrite')
 const provenance = require('../prompt/provenance')
+const { diagramHistory, messageText, mentionsDiagram } = require('../prompt/diagramTranscript')
 const prompts = require('../prompts')
 const { promptIds, appliedPromptIds, kanbanReferenceNumbers, appliedKanbanReferences } = require('../prompt/inclusions')
 const { sessionModel } = require('../prompt/context')
@@ -194,7 +195,14 @@ const runOneTurn = async ({
     includedKanbanReferences.clear()
   }
   const triggerText = promptProvenance?.triggerText ?? promptProvenance?.originalText ?? prompt
-  const triggerContext = { first, provider: session.provider, model: settings.model, mode: logicalMode,
+  const diagramInput = messageText(promptProvenance, prompt)
+  const scanDiagrams = !isolatedPrompt && !textOnly && !session.epicBlockerCouncil && !session.internalRole
+    && Boolean(session.workspaceId && config.harnessMcpUrl)
+  let diagramTranscript = scanDiagrams
+    ? mentionsDiagram(diagramInput) ? { matched: true } : await diagramHistory(session, writeDir)
+    : null
+  const diagramContext = { diagramInput: scanDiagrams ? diagramInput : '', diagramHistory: Boolean(diagramTranscript?.matched) }
+  const triggerContext = { ...diagramContext, first, provider: session.provider, model: settings.model, mode: logicalMode,
     cwd: settings.cwd, workspaceId: session.workspaceId, messageType, triggerText }
   const detectedTriggers = isolatedPrompt ? new Set() : detectTriggers(triggerText, triggerContext)
   // Retries may carry an already assembled prompt. Keep unsent instructions,
@@ -212,6 +220,7 @@ const runOneTurn = async ({
     return { result: { status: 'completed', result: '', durationMs: 0 }, providerAgentId: session.providerAgentId }
   }
   promptProvenance = provenance.assemble(sourcePrompt.sections.filter(part => !part.promptId || (
+    part.promptId !== 'diagrams' &&
     !(includedPromptIds.has(part.promptId) && prompts.includeOnce(part.promptId, session.provider,
       { model: settings.model, mode: logicalMode }))
     && !(part.promptId === 'kanbanReferences' && includedKanbanReferences.has(part.referenceNumber)
@@ -220,7 +229,7 @@ const runOneTurn = async ({
   )), { ...sourcePrompt, triggerText })
   prompt = promptProvenance.text
   const initialPromptIds = [...new Set([...includedPromptIds, ...promptIds(promptProvenance)])]
-  const fired = isolatedPrompt ? [] : actionsForPrompt(prompt, { first, textOnly, provider: session.provider, appliedPromptIds: initialPromptIds,
+  const fired = isolatedPrompt ? [] : actionsForPrompt(prompt, { ...diagramContext, first, textOnly, provider: session.provider, appliedPromptIds: initialPromptIds,
     cwd: settings.cwd, workspaceId: session.workspaceId, internalRole: session.internalRole, baseMode: mode, model: settings.model, mode: logicalMode, messageType, triggerText })
   const previousTools = session.providerConfiguration?.tools
   const allowedTools = inheritedConfiguration?.tools.list && Array.isArray(harnessTools)
@@ -244,16 +253,17 @@ const runOneTurn = async ({
     mcpSelection.retain(session, selection.ids, writeDir)
     return selection
   }
-  let selectedMcp = selectMcp(prompt, { first, terse, triggerText, appliedPromptIds: initialPromptIds })
+  let selectedMcp = selectMcp(prompt, { ...diagramContext, first, terse, triggerText, appliedPromptIds: initialPromptIds })
   // Saved names track removals. Legacy recovery maps them to canonical IDs once,
   // but saved URLs are never used to activate a service.
   const managedMcpNames = new Set([...(previousTools?.mcpServers || []), ...(inheritedConfiguration?.tools.mcpServers || [])]
-    .map(server => server.name).filter(name => ['harness_agents', 'harness_mcp', 'vision', MEMORY_SERVER_NAME, 'mcpdevid'].includes(name) || name.startsWith('harness_mcp_')))
+    .map(server => server.name).filter(name => ['harness_agents', 'harness_mcp', 'vision', 'diagrams', MEMORY_SERVER_NAME, 'mcpdevid'].includes(name) || name.startsWith('harness_mcp_')))
   for (const name of [...(previousTools?.removedMcpServers || []), ...(inheritedConfiguration?.tools.removedMcpServers || [])]) {
-    if (['harness_agents', 'harness_mcp', 'vision', MEMORY_SERVER_NAME, 'mcpdevid'].includes(name) || name.startsWith('harness_mcp_')) managedMcpNames.add(name)
+    if (['harness_agents', 'harness_mcp', 'vision', 'diagrams', MEMORY_SERVER_NAME, 'mcpdevid'].includes(name) || name.startsWith('harness_mcp_')) managedMcpNames.add(name)
   }
   let workspaceServer = null
   let visionServer = null
+  let diagramsServer = null
   try {
     const agentServer = !textOnly && (kanbanAssistant || selectedMcp.ids.includes('harness:agents')) ? delegation.open(session, runId, mode, {
       delegationAllowed: eligible && delegation.canDelegate(delegationSession),
@@ -278,7 +288,16 @@ const runOneTurn = async ({
       visionServer = null
       return []
     }
-    const extraMcpServers = [...selectedMcp.servers, ...(agentServer ? [agentServer] : []), ...workspaceServers(selectedMcp), ...visionServers(selectedMcp)]
+    const diagramServers = selection => {
+      if (!textOnly && selection.ids.includes('harness:diagrams')) {
+        diagramsServer ||= delegation.diagrams.open(session, runId, mode)
+        return [diagramsServer]
+      }
+      if (diagramsServer) delegation.diagrams.revoke(session.id, runId)
+      diagramsServer = null
+      return []
+    }
+    const extraMcpServers = [...selectedMcp.servers, ...(agentServer ? [agentServer] : []), ...workspaceServers(selectedMcp), ...visionServers(selectedMcp), ...diagramServers(selectedMcp)]
     if (managed && ['grok', 'google'].includes(session.provider)) onEvent?.({ type: 'status', status: 'Harness cannot fully block native spawning for this provider. Only Harness delegation is requested.' })
     const configuredTools = {
       ...(textOnly ? {} : driverTools({ askUser: readOnly ? undefined : askUser, harnessTools: allowedTools, session, extraMcpServers, selectedMcpIds: selectedMcp.ids })),
@@ -300,7 +319,7 @@ const runOneTurn = async ({
     trackMcp()
     let discoveredTools = await discoverHarnessTools(configuredTools.mcpServers)
     const configuration = require('./providerConfiguration').snapshot(session.provider, settings, configuredTools, { instructions, outputSchema }, discoveredTools)
-    sessionStore.updateSession(session.id, { providerConfiguration: configuration }, writeDir)
+    sessionStore.updateSession(session.id, { providerConfiguration: configuration, ...(diagramTranscript && { diagramTranscript }) }, writeDir)
     if (nativeFork) {
       const comparison = require('./providerConfiguration').compare(session.fork.configurationKnown ? inheritedConfiguration : null, configuration)
       const cacheConfiguration = { ...comparison, runId, updatedAt: Date.now() }
@@ -358,7 +377,7 @@ const runOneTurn = async ({
         }, writeDir)
       }
       configuration.settings = { ...configuration.settings, ...driver.resolvedSettings?.() }
-      const promptContext = () => ({ delegationTools: discoveredTools.harness_agents, cwd: settings.cwd, workspaceId: session.workspaceId, internalRole: session.internalRole, baseMode: mode,
+      const promptContext = () => ({ diagramHistory: Boolean(diagramTranscript?.matched), delegationTools: discoveredTools.harness_agents, cwd: settings.cwd, workspaceId: session.workspaceId, internalRole: session.internalRole, baseMode: mode,
         model: driver.resolvedSettings?.().model || configuration.settings.model || settings.model, mode: logicalMode, messageType, appliedPromptIds: [...includedPromptIds], appliedKanbanReferences: [...includedKanbanReferences] })
       sessionStore.updateSession(session.id, { providerConfiguration: configuration }, writeDir)
       if (typeof onCreated === 'function') onCreated(providerAgentId)
@@ -518,7 +537,7 @@ const runOneTurn = async ({
         const selection = selectMcp(text, context)
         const next = textOnly ? [] : driverTools({ askUser: readOnly ? undefined : askUser, harnessTools: allowedTools, session,
           selectedMcpIds: selection.ids,
-          extraMcpServers: [...selection.servers, ...(agentServer && (kanbanAssistant || selection.ids.includes('harness:agents')) ? [agentServer] : []), ...workspaceServers(selection), ...visionServers(selection)] }).mcpServers || []
+          extraMcpServers: [...selection.servers, ...(agentServer && (kanbanAssistant || selection.ids.includes('harness:agents')) ? [agentServer] : []), ...workspaceServers(selection), ...visionServers(selection), ...diagramServers(selection)] }).mcpServers || []
         const nextDefinitions = await discoverHarnessTools(next)
         if (JSON.stringify(next) !== JSON.stringify(configuredTools.mcpServers)
           || JSON.stringify(nextDefinitions) !== JSON.stringify(discoveredTools)) {
@@ -533,6 +552,7 @@ const runOneTurn = async ({
           configuration.tools = refreshed.tools
           configuration.delegationDefinitions = refreshed.delegationDefinitions
           configuration.workspaceDefinitions = refreshed.workspaceDefinitions
+          configuration.diagramsDefinitions = refreshed.diagramsDefinitions
           sessionStore.updateSession(session.id, { providerConfiguration: configuration }, writeDir)
         }
         selectedMcp = selection
@@ -718,6 +738,7 @@ const runOneTurn = async ({
         }
         const sources = []
         const mcpSources = []
+        if (scanDiagrams) diagramTranscript = await diagramHistory(session, writeDir, diagramTranscript)
         const pendingPromptIds = new Set(includedPromptIds)
         const pendingReferences = new Set(includedKanbanReferences)
         for (const steer of steers) {
@@ -726,8 +747,10 @@ const runOneTurn = async ({
           const source = automation.prompt
           require('../store/promptAutomations').replayStart(source.promptAutomationId, session.id, runId, writeDir)
           if (!source.text.trim() && !steer.images?.length) continue
+          const diagramInput = messageText(source)
+          if (scanDiagrams && mentionsDiagram(diagramInput)) diagramTranscript = { matched: true }
           const firstSteer = newConversation && !sources.length
-          const context = { ...promptContext(), terse, cwd: settings.cwd, first: firstSteer, messageType: source.messageType,
+          const context = { ...promptContext(), diagramInput: scanDiagrams ? diagramInput : '', terse, cwd: settings.cwd, first: firstSteer, messageType: source.messageType,
             triggerText: source.triggerText ?? source.originalText ?? source.text, appliedPromptIds: [...pendingPromptIds],
             appliedKanbanReferences: [...pendingReferences] }
           mcpSources.push({ text: source.text, context })
@@ -763,7 +786,7 @@ const runOneTurn = async ({
         }
         assembled = provenance.assemble(sections, metadata)
         if (reviewReply) assembled = provenance.prepend([provenance.section('context', 'Epic blocker review', reviewReply)], assembled)
-        onEvent?.({ type: 'user', steer: true, text: assembled.text, itemId: assembled.userItemId, messageType,
+        onEvent?.({ type: 'user', steer: true, diagramMention: mcpSources.some(input => mentionsDiagram(input.context.diagramInput)), text: assembled.text, itemId: assembled.userItemId, messageType,
           interactionAt: Math.max(...steers.filter(steer => !steer.queuedMessageId && steer.promptProvenance?.messageType !== 'agent')
             .map(steer => steer.createdAt), 0),
           ...(segmentImages.length ? { images: segmentImages.map(({ id, sessionId, name, mimeType, size }) => ({ id, sessionId, name, mimeType, size })) } : {}) })
@@ -788,7 +811,10 @@ const runOneTurn = async ({
   } finally {
     if (runId) {
       try { delegation.revokeWorkspace(session.id, runId) }
-      finally { delegation.revokeVision(session.id, runId) }
+      finally {
+        try { delegation.revokeVision(session.id, runId) }
+        finally { delegation.diagrams.revoke(session.id, runId) }
+      }
     }
   }
 }

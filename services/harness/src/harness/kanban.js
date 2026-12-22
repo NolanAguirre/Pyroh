@@ -8,7 +8,7 @@ const workspaces = require('../store/workspaceStore')
 const createKanban = () => {
   const boardFields = 'id title externalId'
   const columnFields = 'id boardId title position'
-  const request = createKanbanRequest(config.publicUrl)
+  const request = createKanbanRequest({ kanbanUrl: config.kanbanUrl })
 
   const required = (value, label) => {
     if (!value) throw new Error(`${label} not found`)
@@ -59,7 +59,7 @@ const createKanban = () => {
   const getReference = async ({ referenceNumber, boardId, scoped = true, signal }) => {
     if (!Number.isInteger(referenceNumber) || referenceNumber < 1 || referenceNumber > 2147483647) throw new Error('Invalid Kanban reference number')
     return getKanbanSnapshot({
-      publicUrl: config.publicUrl, referenceNumber, referenceBoardId: boardId, boardId: scoped ? boardId : undefined, signal,
+      kanbanUrl: config.kanbanUrl, referenceNumber, referenceBoardId: boardId, boardId: scoped ? boardId : undefined, signal,
     })
   }
   const listItemComments = async ({ itemId, limit = 50, offset = 0 }) => {

@@ -74,7 +74,9 @@ const configure = async (profile, kanban) => {
   }
   link('harness', 'HARNESS_PUBLIC_URL', 'ui')
   link('harness', 'HARNESS_MCP_URL', 'harness-mcp')
-  link('harness-mcp', 'HARNESS_URL', 'harness')
+  link('harness', 'HARNESS_KANBAN_URL', 'kanban')
+  link('harness-mcp', 'HARNESS_KANBAN_URL', 'kanban')
+  link('harness-mcp', 'HARNESS_TERMINAL_URL', 'terminal')
   link('terminal', 'HARNESS_PUBLIC_URL', 'terminal')
   // The shared service default (also copied by Setup) uses a Unix socket.
   const api = apps.kanban.env
@@ -99,6 +101,14 @@ const configure = async (profile, kanban) => {
     mkdirSync(env.HARNESS_ENV_DIR, { recursive: true })
   }
   env.HARNESS_SETUP_INHERITED_ENV = JSON.stringify(summarize(ENV))
+  const mcp = apps['harness-mcp']
+  for (const [key, value] of Object.entries(env)) {
+    if (key === 'HOST' || key === 'PORT' || key === 'ENV_USER') continue
+    if (mcp.overrides.has(key) || mcp.env[key] !== undefined) continue
+    mcp.env[key] = key === 'HARNESS_WRITE_DIR' ? path.resolve(cwd, expandHome(value))
+      : key === 'HARNESS_DB_PATH' ? database : value
+  }
+  if (!mcp.overrides.has('HARNESS_DB_PATH')) mcp.env.HARNESS_DB_PATH = database
   return { apps, ports }
 }
 

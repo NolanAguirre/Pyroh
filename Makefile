@@ -19,7 +19,7 @@ endif
 	ui.harness.setup ui.harness.install ui.harness.dev ui.harness.build ui.harness.lint ui.harness.preview \
 	services.nginx.start services.nginx.reload services.nginx.status services.nginx.test services.nginx.render
 
-stack_services := agent-spawn analytics categorizer chat editor git harness kanban kokoro \
+stack_services := agent-spawn analytics categorizer chat editor git harness harness-mcp kanban kokoro \
 	mcp-memory mcpdevid memory nats nginx notepad openrouter spellcheck terminal voice wavenet
 service_controls := $(addprefix services.,$(addsuffix .up,$(stack_services)) \
 	$(addsuffix .down,$(stack_services)) $(addsuffix .stop,$(stack_services))) \
@@ -75,8 +75,8 @@ help: ## Show this help
 	@printf '%s\n' '  infrastructure.runpod.deepseek-4.1.help    Show storage, credentials and cost controls'
 	@printf '%s\n' '  infrastructure.runpod.deepseek-4.1.cache   Populate the model volume on a paid CPU pod'
 	@printf '%s\n' '  infrastructure.runpod.deepseek-4.1.deploy  Drain the Harness queue on a paid GPU pod and terminate it'
-	@printf '%s\n' '  services.harness-mcp.{help,install,start,bounce}  Harness built-in MCP tools on port 6020'
-	@printf '%s\n' '  infrastructure.harness-mcp.{help,install,start,up,down,bounce}  Manage Harness MCP'
+	@printf '%s\n' '  services.harness-mcp.{help,install,build,start,up,down,stop,bounce}  Harness built-in MCP tools on port 6020'
+	@printf '%s\n' '  infrastructure.harness-mcp.{help,install,start,up,down,stop,bounce}  Manage Harness MCP'
 	@printf '%s\n' '  services.agent-spawn.bounce      Restart supervised agent-spawn app processes; reread configured env'
 	@printf '%s\n' '  services.analytics.bounce        Restart supervised analytics app processes; reread configured env'
 	@printf '%s\n' '  services.categorizer.bounce      Restart supervised categorizer app processes; reread configured env'
@@ -415,12 +415,12 @@ services.analytics.backfill: ## Recompute stale results for a metric (METRIC=<na
 services.mcp-memory.install: ## mcp-memory: Install dependencies
 	$(MAKE) -C services/mcp-memory install
 
-.PHONY: services.harness-mcp.help services.harness-mcp.install services.harness-mcp.start services.harness-mcp.bounce
-services.harness-mcp.help services.harness-mcp.install services.harness-mcp.start services.harness-mcp.bounce:
+.PHONY: services.harness-mcp.help services.harness-mcp.install services.harness-mcp.build services.harness-mcp.start services.harness-mcp.bounce
+services.harness-mcp.help services.harness-mcp.install services.harness-mcp.build services.harness-mcp.start services.harness-mcp.bounce:
 	$(MAKE) -C services/harness-mcp $(patsubst services.harness-mcp.%,%,$@)
 
-.PHONY: infrastructure.harness-mcp.help infrastructure.harness-mcp.install infrastructure.harness-mcp.start infrastructure.harness-mcp.up infrastructure.harness-mcp.down infrastructure.harness-mcp.bounce
-infrastructure.harness-mcp.help infrastructure.harness-mcp.install infrastructure.harness-mcp.start infrastructure.harness-mcp.up infrastructure.harness-mcp.down infrastructure.harness-mcp.bounce:
+.PHONY: infrastructure.harness-mcp.help infrastructure.harness-mcp.install infrastructure.harness-mcp.start infrastructure.harness-mcp.up infrastructure.harness-mcp.down infrastructure.harness-mcp.stop infrastructure.harness-mcp.bounce
+infrastructure.harness-mcp.help infrastructure.harness-mcp.install infrastructure.harness-mcp.start infrastructure.harness-mcp.up infrastructure.harness-mcp.down infrastructure.harness-mcp.stop infrastructure.harness-mcp.bounce:
 	$(MAKE) -C infrastructure/harness-mcp $(patsubst infrastructure.harness-mcp.%,%,$@)
 
 services.mcp-memory.build: ## mcp-memory: Run the configured build

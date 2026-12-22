@@ -15,6 +15,10 @@ const builtins = () => [
   { id: 'harness:vision', name: 'vision', label: 'Vision MCP', aliases: ['vision'], alwaysInclude: true,
     description: 'Discover and read the workspace vision and append-only changelog. Writable sessions can create or edit the vision.',
     dynamic: 'run', requirements: ['HARNESS_MCP_URL', 'active authenticated workspace session'], available: Boolean(config.harnessMcpUrl) },
+  { id: 'harness:diagrams', name: 'diagrams', label: 'Diagrams MCP', aliases: ['diagrams', 'diagram'],
+    description: 'Discover, read and draw saved workspace flow diagrams in the Diagrams UI. Create a complete graph in one call, edit nodes and branches, arrange layouts and link modes.',
+    promptTriggers: ['diagrams'], alwaysInclude: false, dynamic: 'run',
+    requirements: ['HARNESS_MCP_URL', 'active authenticated workspace session', 'writable agent mode for edits'], available: Boolean(config.harnessMcpUrl) },
   { id: 'harness:operations', name: 'harness_mcp', label: 'Harness workspace operations', aliases: ['harness_mcp'],
     promptTriggers: ['newWorkspace'], alwaysInclude: false, dynamic: 'run',
     requirements: ['HARNESS_MCP_URL', 'workspace', 'active writable run', 'unrestricted internal role'], available: Boolean(config.harnessMcpUrl) },
@@ -119,7 +123,7 @@ const lookup = (resolved, reference) => {
   return entry
 }
 const availableFor = (entry, context) => entry.available
-  && (entry.id !== 'harness:vision' || require('../harness/visionAccess').availableFor(context))
+  && (!['harness:vision', 'harness:diagrams'].includes(entry.id) || require('../harness/visionAccess').availableFor(context))
   && (entry.id !== 'harness:operations' || require('../harness/workspaceAccess').availableFor(context))
   && (entry.id !== 'harness:dev-ids' || Boolean(context.workspaceId))
   && (entry.id !== 'harness:memory' || Boolean(context.memoryAllowed && context.sourceSessionId))

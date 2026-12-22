@@ -60,7 +60,16 @@ const evaluatePromptRoute = async (req, res) => {
         : selected
     const compacting = require('../harness/compaction').due(session)
     const first = !fork && (compacting || (!body.steering && (spawning || (!session.fork && !session.providerAgentId))))
+    const sameConversation = !spawning || fork || selected.interaction === 'transfer'
+    const textOnly = Array.isArray(entry.turnOverrides?.tools) && entry.turnOverrides.tools.length === 0
+    const canUseDiagrams = sameConversation && !textOnly && !session.internalRole && !session.internalReadOnly
+      && !session.epicBlockerCouncil && Boolean(session.workspaceId && config.harnessMcpUrl)
     const context = {
+      baseMode: entry.base || entry.id,
+      internalRole: session.internalRole,
+      diagramHistory: canUseDiagrams && await require('../prompt/diagramTranscript').previewHistory(session, config.writeDir),
+      diagramInput: body.prompt,
+      selectedMcpIds: canUseDiagrams ? session.mcpSelection?.ids?.filter(id => id === 'harness:diagrams') : [],
       provider,
       model: spawning && !keepSource ? body.model || (provider === session.provider ? sessionModel(session) : undefined) : sessionModel(session),
       mode: entry.id,
@@ -68,7 +77,7 @@ const evaluatePromptRoute = async (req, res) => {
       terse: Boolean(entry.terse),
       appliedPromptIds: spawning || compacting ? [] : appliedPromptIds(session, config.writeDir),
       appliedKanbanReferences: spawning || compacting ? [] : appliedKanbanReferences(session, config.writeDir),
-      textOnly: Array.isArray(entry.turnOverrides?.tools) && entry.turnOverrides.tools.length === 0,
+      textOnly,
       workspaceId: session.workspaceId,
       cwd: workspaceStore.resolveSessionCwd(session, config.writeDir),
       messageType: 'user',

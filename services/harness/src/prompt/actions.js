@@ -42,6 +42,7 @@ const actions = {
   kanbanReferences: {
     sections: (session, context, prompt, options) => require('./kanbanReferences').expandKanbanReferences(session, context, prompt, options),
   },
+  diagrams: instructionAction('diagrams'),
   newWorkspace: instructionAction('newWorkspace'),
   toolkitTerminology: instructionAction('toolkitTerminology'),
   makefileRules: instructionAction('makefileRules'),
@@ -65,6 +66,7 @@ const firedActions = (matches, provider, context = {}) => [...new Set(matches.ma
 const actionsFromConditions = evaluated => evaluated
   .filter(entry => entry.target === 'action' && entry.effect === 'applied')
   .filter(entry => entry.id !== 'newWorkspace' || evaluated.some(item => item.serviceId === 'harness:operations' && item.effect === 'applied'))
+  .filter(entry => entry.id !== 'diagrams' || evaluated.some(item => item.serviceId === 'harness:diagrams' && item.effect === 'applied'))
   .filter(entry => entry.id !== 'devIds' || evaluated.some(item => item.serviceId === 'harness:dev-ids' && item.effect === 'applied'))
   .map(entry => actions[entry.id])
   .filter(Boolean)

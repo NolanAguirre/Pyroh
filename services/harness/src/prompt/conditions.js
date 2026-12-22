@@ -16,10 +16,14 @@ const matchesFor = (text, patterns = [], accepts) => patterns.flatMap(pattern =>
 const detectTriggers = (text, context = {}) => {
   const overlay = overlays.resolve(context)
   const incoming = typeof context.triggerText === 'string' ? context.triggerText : text
-  if (typeof incoming !== 'string' || !incoming) return new Set()
+  if (typeof incoming !== 'string') return new Set()
   return new Set(TRIGGERS.filter(builtin => {
     const trigger = { ...builtin, ...overlay.triggers.get(builtin.id) }
-    if (!inScope(trigger, context) || !matchesFor(incoming, trigger.patterns, trigger.accepts).length) return false
+    if (!inScope(trigger, context)) return false
+    const diagrams = trigger.id === 'diagrams'
+    const historyMatch = diagrams && context.diagramHistory && !overlay.triggers.get(trigger.id)?.patterns
+    const input = diagrams ? context.diagramInput ?? incoming : incoming
+    if (!historyMatch && !matchesFor(input, trigger.patterns, trigger.accepts).length) return false
     return trigger.excludePatterns === undefined
       ? !hasNegativeTrigger(incoming, trigger.id, context)
       : !matchesFor(incoming, trigger.excludePatterns).length
@@ -48,7 +52,8 @@ const condition = ({ id, label, description, target, defaultOn, eligible, patter
     if (trigger?.scope && !inScope(trigger, matchContext)) return null
     const selectedPatterns = trigger?.patterns ?? patterns
     const matches = matchesFor(text, selectedPatterns, accepts)
-    if (selectedPatterns && !matches.length) return null
+    // A prior message or the original input can match without a span in the current draft.
+    if (id === 'diagrams' ? !detected.has(id) : selectedPatterns && !matches.length) return null
     if (!overlay.enabled(id)) return {
       id, label, target, defaultOn, effect: 'excluded', disabledByPlugin: true, description: 'Excluded by a prompt overlay', matches,
     }
@@ -100,6 +105,7 @@ const buildConditions = (entries = TEMPLATES, triggers = TRIGGERS) => [
         // Expand delegated assignments, but never scan returning workers' reports for cards.
         && !(context.messageType === 'agent' && context.first === false && ['kanbanIds', 'kanbanReferences'].includes(trigger.id))
         && (target !== 'action' || !context.textOnly)
+        && (trigger.id !== 'diagrams' || require('../harness/visionAccess').availableFor(context))
         && (trigger.id !== 'newWorkspace' || require('../harness/workspaceAccess').availableFor(context))
         && (trigger.id !== 'devIds' || Boolean(config.harnessMcpUrl && config.devIdMcpUrl && context.workspaceId)),
     })
@@ -108,7 +114,7 @@ const buildConditions = (entries = TEMPLATES, triggers = TRIGGERS) => [
 const conditions = buildConditions()
 
 const evaluateConditions = (text, context = {}) => {
-  if (typeof text !== 'string' || !text) return []
+  if (typeof text !== 'string' || (!text && !context.diagramHistory && !context.diagramInput)) return []
   const overlay = overlays.resolve(context)
   const entries = [...overlay.entries.values()]
   const triggers = TRIGGERS.map(trigger => ({ ...trigger, ...overlay.triggers.get(trigger.id) }))

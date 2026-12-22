@@ -1,8 +1,8 @@
-const config = require('../config')
+const config = require('./config')
 
 const createNotes = () => {
   const request = async (suffix = '', { method = 'GET', body, signal } = {}) => {
-    const response = await fetch(`${config.publicUrl}/api/notepad${suffix}`, {
+    const response = await fetch(`${config.notepadUrl}/api/notepad${suffix}`, {
       method,
       headers: { 'Content-Type': 'application/json' },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -13,7 +13,7 @@ const createNotes = () => {
     return result
   }
 
-  const list = async (signal) => {
+  const list = async signal => {
     const { files, displayNames = {} } = await request('/files', { signal })
     return { files, displayNames: Object.fromEntries(files.map(file => [file, displayNames[file] || file])) }
   }
@@ -40,23 +40,28 @@ const createNotes = () => {
     let searchedFiles = 0
     const endFile = Math.min(files.length, fileOffset + maxFiles)
     const result = (next = null) => ({ matches, searchedFiles, truncated: next !== null, next })
-    for (let index = fileOffset; index < endFile; index += 1) {
+    let index = fileOffset
+    while (index < endFile) {
       const { text } = await read({ file: files[index] }, signal)
       searchedFiles += 1
       const lines = text.split(/\r?\n/)
-      for (let line = index === fileOffset ? lineOffset : 0; line < lines.length; line += 1) {
+      let line = index === fileOffset ? lineOffset : 0
+      while (line < lines.length) {
         const value = lines[line]
         const position = (caseSensitive ? value : value.toLowerCase()).indexOf(needle)
-        if (position === -1) continue
-        const start = Math.max(0, position - 80)
-        matches.push({ file: files[index], displayName: displayNames[files[index]], line: line + 1,
-          text: value.slice(start, start + 400), truncated: start > 0 || value.length > start + 400 })
-        if (matches.length === limit) {
-          const next = line + 1 < lines.length ? { fileOffset: index, lineOffset: line + 1 }
-            : index + 1 < files.length ? { fileOffset: index + 1, lineOffset: 0 } : null
-          return result(next)
+        if (position !== -1) {
+          const start = Math.max(0, position - 80)
+          matches.push({ file: files[index], displayName: displayNames[files[index]], line: line + 1,
+            text: value.slice(start, start + 400), truncated: start > 0 || value.length > start + 400 })
+          if (matches.length === limit) {
+            const next = line + 1 < lines.length ? { fileOffset: index, lineOffset: line + 1 }
+              : index + 1 < files.length ? { fileOffset: index + 1, lineOffset: 0 } : null
+            return result(next)
+          }
         }
+        line += 1
       }
+      index += 1
     }
     return result(endFile < files.length ? { fileOffset: endFile, lineOffset: 0 } : null)
   }

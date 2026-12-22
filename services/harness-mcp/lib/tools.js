@@ -3,6 +3,7 @@ const notes = require('./notesTools')
 const kanban = require('./kanbanTools')
 const registry = require('./registryTools')
 const workspace = require('./workspaceTools')
+const diagrams = require('./diagramTools')
 const vision = require('./visionTools')
 const { validateArguments } = require('./arguments')
 
@@ -10,6 +11,7 @@ const agentTools = [...delegation.tools, ...notes.tools, ...kanban.tools, ...reg
 const structuredTools = new Set(['terminal_prepare', 'mcp_list', 'mcp_include', 'workspace_create', 'workspace_list'])
 
 const availableTools = (scope, context) => {
+  if (scope === 'diagrams') return diagrams.availableTools(context)
   if (scope === 'vision') return vision.availableTools(context)
   if (scope === 'workspace') return workspace.tools
   const allowed = new Set(context.operations)
@@ -24,6 +26,9 @@ const availableTools = (scope, context) => {
 
 const callTool = async (backend, token, scope, context, name, args) => {
   const tool = availableTools(scope, context).find(item => item.name === name)
+  if (!tool && scope === 'diagrams' && !context.writable && diagrams.tools.some(item => item.name === name)) {
+    throw new Error('Diagram edits require a writable agent session. Use list or read to inspect this workspace.')
+  }
   if (!tool) throw new Error('Unknown or unavailable tool')
   validateArguments(tool.inputSchema, args)
   if (scope === 'vision') vision.validateAttachmentArguments(name, args)
@@ -39,7 +44,7 @@ const callTool = async (backend, token, scope, context, name, args) => {
       ],
     }
   }
-  return { ...(scope === 'vision' || structuredTools.has(name) ? { structuredContent: result } : {}),
+  return { ...(scope === 'vision' || scope === 'diagrams' || structuredTools.has(name) ? { structuredContent: result } : {}),
     ...(name === 'kanban_create_item' && result.error !== undefined ? { isError: true } : {}),
     content: [{ type: 'text', text: JSON.stringify(result) }] }
 }

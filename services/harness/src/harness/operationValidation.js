@@ -128,10 +128,4 @@ const validateOperation = (operation, args) => {
   for (const [key, value] of Object.entries(args)) validateValue(properties[key], value, key)
 }
 
-const validateRequest = body => {
-  fields(body, ['operation', 'arguments'], 'request')
-  if (!Object.hasOwn(body, 'operation') || typeof body.operation !== 'string' || !body.operation) throw invalid('operation is required')
-  return { operation: body.operation, arguments: body.operation === 'authenticate' && body.arguments === undefined ? {} : body.arguments }
-}
-
-module.exports = { validateOperation, validateRequest, workspaceIdPattern }
+module.exports = { validateOperation, workspaceIdPattern }

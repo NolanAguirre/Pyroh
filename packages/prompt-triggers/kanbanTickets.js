@@ -16,25 +16,36 @@ export const withReferences = value => {
   return out
 }
 
-export const createKanbanRequest = (publicUrl, signal) => async (query, variables = {}) => {
-  let response
-  try {
-    const timeout = AbortSignal.timeout(15000)
-    response = await fetch(`${publicUrl}/kanban-api/graphql`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query, variables }),
-      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-    })
-  } catch (error) {
-    signal?.throwIfAborted()
-    throw new Error(`Kanban API request failed: ${error.message}. A timed-out write may have completed. Read before retrying.`)
+const resolveKanbanEndpoint = target => {
+  if (target && typeof target === 'object') {
+    if (target.kanbanUrl) return `${target.kanbanUrl.replace(/\/+$/, '')}/graphql`
+    return `${(target.publicUrl || '').replace(/\/+$/, '')}/kanban-api/graphql`
   }
-  if (!response.ok) throw new Error(`Kanban API returned HTTP ${response.status}`)
-  const result = await response.json()
-  if (result.errors?.length) throw new Error(result.errors.map(error => error.message).join('\n'))
-  if (!result.data) throw new Error('Kanban API returned no data')
-  return withReferences(result.data)
+  return `${(target || '').replace(/\/+$/, '')}/kanban-api/graphql`
+}
+
+export const createKanbanRequest = (target, signal) => {
+  const endpoint = resolveKanbanEndpoint(target)
+  return async (query, variables = {}) => {
+    let response
+    try {
+      const timeout = AbortSignal.timeout(15000)
+      response = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query, variables }),
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      })
+    } catch (error) {
+      signal?.throwIfAborted()
+      throw new Error(`Kanban API request failed: ${error.message}. A timed-out write may have completed. Read before retrying.`)
+    }
+    if (!response.ok) throw new Error(`Kanban API returned HTTP ${response.status}`)
+    const result = await response.json()
+    if (result.errors?.length) throw new Error(result.errors.map(error => error.message).join('\n'))
+    if (!result.data) throw new Error('Kanban API returned no data')
+    return withReferences(result.data)
+  }
 }
 
 // Fetch comments with their cards for prompt snapshots. Only very long threads
@@ -85,8 +96,8 @@ export const getEpicTasks = async (request, epicId, boardId, includeComments = f
   }
 }
 
-export const getKanbanSnapshot = async ({ publicUrl, itemId, referenceNumber, boardId, referenceBoardId, signal, includeComments = true }) => {
-  const request = createKanbanRequest(publicUrl, signal)
+export const getKanbanSnapshot = async ({ kanbanUrl, publicUrl, itemId, referenceNumber, boardId, referenceBoardId, signal, includeComments = true }) => {
+  const request = createKanbanRequest(kanbanUrl ? { kanbanUrl } : publicUrl, signal)
   const fields = includeComments ? snapshotFields : itemDetails
   const node = referenceNumber === undefined
     ? (await request(`query Item($id: UUID!) {

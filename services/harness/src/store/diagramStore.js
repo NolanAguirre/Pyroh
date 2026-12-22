@@ -130,4 +130,4 @@ const createDiagramStore = (workspaceId, writeDir = config.writeDir) => {
   return { list, get, create, update, remove }
 }
 
-module.exports = { createDiagramStore }
+module.exports = { createDiagramStore, nodeKinds: [...KINDS], edgeHandles: [...HANDLES] }
