@@ -13,14 +13,14 @@ const fallback = (session, contains) => {
 
 // A request owns the snapshot and all memoized associations. A missing group
 // can drop a branch but must never break the session list or a direct URL.
-const inWorkspace = (workspaceId, visit) => {
+const inWorkspace = (workspaceId, visit, options) => {
   const known = new Map()
   const contains = id => {
     if (!matches(id, SESSION)) return false
     if (!known.has(id)) known.set(id, sessionIndex.contains(workspaceId, id))
     return known.get(id)
   }
-  return createRelationshipIndex(workspaceId).navigation(contains, visit)
+  return createRelationshipIndex(workspaceId).navigation(contains, visit, options)
 }
 
 const describe = (graph, { parent, entry }, vision) => {
@@ -157,7 +157,7 @@ const resolver = graph => {
   }
 }
 
-const forSessions = sessions => {
+const forSessions = (sessions, options) => {
   const workspaces = new Map()
   const rows = new Map()
   for (const session of sessions) {
@@ -173,7 +173,7 @@ const forSessions = sessions => {
           try { rows.set(session.id, resolve(session)) }
           catch { /* Use native lineage below. */ }
         }
-      })
+      }, options)
     } catch { /* Index or workspace unavailable. */ }
     for (const session of page) {
       if (rows.has(session.id)) continue

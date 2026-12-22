@@ -476,7 +476,7 @@ const SessionsSidebar = ({
   }
 
   const { id: workspaceId, machine } = splitId(workspace?.id)
-  const showAiArchive = workspaceId && workspaceId !== 'w_system' && workspaceId !== '_system'
+  const showAiArchive = workspaceId && splitId(workspaceId).id !== 'w_system'
     && workspace.name !== '_system' && workspace.name !== `_system@${machine}`
   const archiveOlderTitle = sessionsToArchive.length
     ? `Archive ${sessionsToArchive.length} session${sessionsToArchive.length === 1 ? '' : 's'} from older runs. Keep the ${LATEST_KEPT} latest unpinned top-level sessions and their children. Pinned sessions stay and do not count toward the limit.`
@@ -575,7 +575,7 @@ const SessionsSidebar = ({
                     devId="j8t2m5a"
                     variant="secondary"
                     size="sm"
-                    title="Let AI decide which sessions to archive. It reviews all unarchived, unpinned top-level sessions in this workspace, including recent sessions and those outside the current view."
+                    title="Archive minor work with no apparent follow-up. AI checks the first and last prompts of each unpinned, unarchived top-level chat in this workspace once, including recent chats."
                     aria-label="Archive sessions with AI"
                     loading={aiArchiveBusy}
                     disabled={archiveBusy || pinBusy}

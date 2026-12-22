@@ -113,7 +113,11 @@ const createRelationshipIndex = (workspaceId, writeDir = config.writeDir) => {
   // The sidebar resolves one workspace page against a single snapshot.
   // Visibility is checked at session level, so missing historic turn files
   // cannot hide an otherwise readable session or require transcript reads.
-  const navigation = (contains, visit) => cache.read((db, _, status) => {
+  const navigation = (contains, visit, { snapshotOnly = false } = {}) => {
+    if (snapshotOnly) return cache.snapshot((db, status) => navigate(db, status, contains, visit))
+    return cache.read((db, _, status) => navigate(db, status, contains, visit))
+  }
+  const navigate = (db, status, contains, visit) => {
     const groups = require('./index').createGroupStore(workspaceId, writeDir)
     const legacy = require('./legacyNavigation').legacyNavigation(workspaceId, writeDir)
     const records = new Map()
@@ -151,7 +155,7 @@ const createRelationshipIndex = (workspaceId, writeDir = config.writeDir) => {
       state: node => record(node)?.state,
       contains,
     })
-  })
+  }
   const readLineage = visit => cache.snapshot((db, status) => {
     const children = adjacent(db, false)
     const members = target => {
@@ -178,6 +182,7 @@ const createRelationshipIndex = (workspaceId, writeDir = config.writeDir) => {
   }
   return {
     navigation,
+    version: cache.version,
     readLineage,
     members: query(false, false),
     parents: query(true, false),

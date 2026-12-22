@@ -193,14 +193,22 @@ const createCache = (workspaceId, writeDir) => {
       }
     }
   }
-  // Reports must never seed or repair the index on a read.
+  // Reports and compact sidebar reads must never seed or repair the index.
   const snapshot = action => connect(db => transaction(db, 'BEGIN', () => {
     const current = state(db)
     if (!current) throw new Error('Missing relationship snapshot')
     return action(db, { failures: current.failures, active: fs.existsSync(pending()) })
   }), true)
 
-  return { begin, read, snapshot, refresh, reconcile }
+  const version = () => {
+    const file = database()
+    return [file, file + '-wal', pending()].map(name => {
+      const stat = fs.lstatSync(name, { bigint: true, throwIfNoEntry: false })
+      return stat && [stat.ino, stat.mtimeNs, stat.size].join(':')
+    }).join('/')
+  }
+
+  return { begin, read, snapshot, refresh, reconcile, version }
 }
 
 module.exports = { createCache }

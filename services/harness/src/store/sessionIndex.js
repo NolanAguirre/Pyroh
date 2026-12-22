@@ -132,6 +132,46 @@ const listRow = (session) => {
   return row
 }
 
+// data_version tracks other connections. total_changes also covers writes
+// made by the API itself, including reconciliation on this connection.
+const version = () => {
+  const db = open()
+  data.statements.version ??= db.prepare('PRAGMA data_version')
+  data.statements.changes ??= db.prepare('SELECT total_changes() AS changes')
+  return [data.statements.version.get().data_version, data.statements.changes.get().changes].join(':')
+}
+
+const sidebarColumns = `
+  s.data, s.workspace_id,
+  CASE WHEN json_extract(s.data, '$.parentSessionId') IS NOT NULL
+    AND COALESCE(json_extract(s.data, '$.childKind'), '') != 'fork'
+    THEN (SELECT json_object('workspaceId', p.workspace_id, 'name', p.name)
+          FROM main.session p WHERE p.session_id = json_extract(s.data, '$.parentSessionId'))
+  END AS parent
+`
+
+const sidebarRow = (session, row) => {
+  const { id, name, provider, model, status, pinned, archived, mode, createdAt, updatedAt,
+    composerStarted, totals, parentSessionId, childKind, sourceSessionId, epicJob } = session
+  const workspaceId = row.workspace_id ?? session.workspaceId
+  const parent = row.parent && JSON.parse(row.parent)
+  const parentWorkspaceId = parent?.workspaceId ?? session.parentWorkspaceId
+  return {
+    sidebarOnly: true, id, workspaceId, name, provider, model, status, pinned, archived, mode,
+    createdAt, updatedAt, composerStarted, parentSessionId, childKind, sourceSessionId,
+    ...(parentWorkspaceId && parentWorkspaceId !== workspaceId && { parentWorkspaceId }),
+    parentSessionName: parent ? parent.name : session.parentSessionName,
+    totals: { tokens: { total: totals?.tokens?.total ?? 0 }, durationMs: totals?.durationMs ?? 0 },
+    ...(epicJob && { epicJob: {
+      executionId: epicJob.executionId,
+      ticketId: epicJob.ticketId,
+      preparationSessionId: epicJob.preparationSessionId,
+      executionWorkspaceId: epicJob.executionWorkspaceId,
+      epicTitle: epicJob.epicTitle,
+    } }),
+  }
+}
+
 // Project a sidebar branch across workspace boundaries without moving records
 // or widening the default workspace list. UNION also handles returning branches.
 const attachedTree = `
@@ -177,7 +217,7 @@ const query = ({ workspaceId, includeArchived = false, includeAttached = false, 
   if (active === false) where.push(`COALESCE(status, '') NOT IN (${busy})`)
   const column = orderBy === 'updatedAt' ? 'COALESCE(updated_at, created_at)' : 'created_at'
   const direction = order === 'asc' ? 'ASC' : 'DESC'
-  const columns = attached ? `s.data, CASE WHEN json_extract(s.data, '$.parentWorkspaceId') IS NOT NULL THEN
+  const columns = fields === 'sidebar' ? sidebarColumns : attached ? `s.data, CASE WHEN json_extract(s.data, '$.parentWorkspaceId') IS NOT NULL THEN
     (SELECT p.name FROM main.session p WHERE p.session_id = json_extract(s.data, '$.parentSessionId'))
     END AS parent_name` : 's.data'
   let sql = `${attached ? attachedTree : ''}SELECT ${columns} FROM main.session s${where.length ? ` WHERE ${where.join(' AND ')}` : ''}`
@@ -188,6 +228,7 @@ const query = ({ workspaceId, includeArchived = false, includeAttached = false, 
   }
   const sessions = db.prepare(sql).all(params).map(row => {
     const session = JSON.parse(row.data)
+    if (fields === 'sidebar') return sidebarRow(session, row)
     if (row.parent_name) session.parentSessionName = row.parent_name
     return session
   })
@@ -390,6 +431,7 @@ const waitForInitialSeed = (ready) => {
 
 module.exports = {
   upsert,
+  version,
   query,
   contains,
   membershipCandidates,

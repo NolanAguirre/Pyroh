@@ -370,7 +370,8 @@ const runDaemon = async ({ sessionId, runId, action, mode }) => {
     return
   }
 
-  if (aiArchive && (result.status !== 'completed' || result.error)) {
+  // Cursor reports a successful run as finished, Claude as completed.
+  if (aiArchive && (!['finished', 'completed'].includes(result.status) || result.error)) {
     fail(result.error || `Unexpected AI archive status: ${result.status}`, 'AI archive failed', 2, { usage: result.usage, durationMs })
     return
   }

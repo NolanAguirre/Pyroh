@@ -89,7 +89,7 @@ router.put('/remotes', require('../routes/saveRemotes'))
 
 router.post('/sessions/:id/prompt-evaluation', require('../routes/evaluatePrompt'))
 
-const sendSessionList = async (req, res, workspaceId) => {
+const sendSessionList = async (req, res, workspaceId, fields = 'list') => {
   const { orderBy = 'createdAt', order = 'desc', limit, active, includeAttached } = req.query
   if (includeAttached !== undefined && !['true', 'false'].includes(includeAttached)) {
     return res.status(400).json({ error: 'includeAttached must be true or false' })
@@ -115,7 +115,7 @@ const sendSessionList = async (req, res, workspaceId) => {
     orderBy,
     order,
     limit: limit === undefined ? undefined : Number(limit),
-    fields: 'list',
+    fields,
   }) })
 }
 
@@ -372,7 +372,7 @@ router.get('/workspaces/:id/sessions', async (req, res) => {
   if (!(await Harness.getWorkspace(req.params.id))) {
     return res.status(404).json({ error: 'workspace not found' })
   }
-  await sendSessionList(req, res, req.params.id)
+  await sendSessionList(req, res, req.params.id, req.query.fields === 'sidebar' ? 'sidebar' : 'list')
 })
 
 router.post('/workspaces/:id/sessions', require('../routes/createWorkspaceSession'))
