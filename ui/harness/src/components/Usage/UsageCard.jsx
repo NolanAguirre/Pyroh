@@ -51,6 +51,8 @@ const UsageWindow = ({ window, now, stale }) => {
           <strong>{number(window.remainingPercent)}% remaining</strong>
           <progress className="usage__progress" max="100" value={Math.min(100, Math.max(0, window.remainingPercent))} aria-label={`${window.label} remaining`} />
         </>
+      ) : finite(window.remainingAmount) ? (
+        <strong>{number(window.remainingAmount)} remaining</strong>
       ) : <p className="usage__muted">Remaining usage unavailable</p>}
       {finite(window.usedPercent) && <p className="usage__muted">{number(window.usedPercent)}% used</p>}
       <p className="usage__muted">
