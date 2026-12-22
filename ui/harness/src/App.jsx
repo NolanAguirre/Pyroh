@@ -35,7 +35,7 @@ import useTranscriptFontSize from './useTranscriptFontSize'
 import useHotkeys from './useHotkeys'
 import useNewChatHotkey from './useNewChatHotkey'
 import useNavigationHotkeys from './useNavigationHotkeys'
-import { DEFAULT_NEW_SESSION_HOTKEYS, HOTKEY_ACTIONS } from './hotkeys'
+import { DEFAULT_NEW_SESSION_HOTKEYS, HOTKEY_ACTIONS, allowsChatDictation } from './hotkeys'
 import useKeypad from './useKeypad'
 import KeypadSettings from './components/KeypadSettings'
 import Notepad from './components/Notepad/Notepad'
@@ -383,6 +383,8 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
   })
 
   const openKeypad = () => setKeypadOpen(true)
+  const chatDictationRef = useRef(null)
+  const chatVisible = !mobile || mobilePane === MOBILE_CHAT
   const keypad = useKeypad([
     { id: 'keypad', label: 'Keypad', run: openKeypad },
     { id: 'newChat', label: 'New chat', run: workspace && (() => createChat()) },
@@ -397,6 +399,12 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
     ...HOTKEY_ACTIONS.filter(action => action.scope === 'nonInput')
       .map(({ id, label }) => ({ id, label, run: navigationActions[id] })),
     { id: 'briefing', label: 'Briefing', run: briefing.open },
+    {
+      id: 'chatDictation',
+      label: 'Chat Record/Stop',
+      canRun: event => chatVisible && chatDictationRef.current && allowsChatDictation(event),
+      run: () => chatDictationRef.current(),
+    },
     { id: 'dictate', label: 'Dictate', run: () => setRecordingOpen(true) },
     ...registry.panels.filter(panel => !HOTKEY_ACTIONS.some(action => action.id === panel.id))
       .map(({ id, label }) => ({ id: `panel-${id}`, label, run: navigationActions[id] })),
@@ -519,7 +527,8 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
           onCreated={onCreated}
           transcriptFontSize={transcriptFontSize}
           audioAutoSubmit={audioAutoSubmit}
-          dictationHotkey={hotkeySettings.ready && (!mobile || mobilePane === MOBILE_CHAT) ? hotkeySettings.hotkeys.chatDictation : null}
+          dictationRef={chatDictationRef}
+          dictationHotkey={hotkeySettings.ready && chatVisible ? hotkeySettings.hotkeys.chatDictation : null}
           onChanged={() => {
             loadSessions()
             loadRunningJobs()

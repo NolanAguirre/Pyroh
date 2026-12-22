@@ -37,15 +37,16 @@ const useKeypad = (actions) => {
       const binding = bindings[id]
       if (!binding?.code || !binding.action || shortcuts.has(binding.code)) continue
       const command = actions.find(item => item.id === binding.action)
-      if (command?.run) shortcuts.set(binding.code, command.run)
+      if (command?.run) shortcuts.set(binding.code, command)
     }
     if (!shortcuts.size) return
     const onKeyDown = event => {
-      const run = shortcuts.get(keypadCode(event, true))
-      if (!run || hasInputFocus(event) || hotkeyBlocked(event)) return
+      const command = shortcuts.get(keypadCode(event, true))
+      if (!command || hotkeyBlocked(event)) return
+      if (command.canRun ? !command.canRun(event) : hasInputFocus(event)) return
       event.preventDefault()
       event.stopPropagation()
-      if (!event.repeat) run()
+      if (!event.repeat) command.run()
     }
     // Handle physical codes before ordinary shortcuts, which use the logical key.
     window.addEventListener('keydown', onKeyDown, true)

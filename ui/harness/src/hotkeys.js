@@ -84,6 +84,8 @@ export const hasInputFocus = (event) => [event.target, document.activeElement, .
   .some((element) => element?.isContentEditable || element?.closest?.(INPUT_OWNER)
     || (['Enter', ' '].includes(event.key) && element?.closest?.('button, a[href], summary, [role="button"], [role="link"]')))
 
+export const allowsChatDictation = event => !hasInputFocus(event) || Boolean(event.target.closest?.('.composer'))
+
 export const hotkeyBlocked = (event) => {
   if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.getModifierState?.('AltGraph')) return true
   if ([event.target, document.activeElement, ...(event.composedPath?.() || [])].some((element) => element?.closest?.('[data-hotkey-recorder], .xterm, [data-hotkeys-ignore]'))) return true

@@ -214,7 +214,7 @@ const KeypadSettings = ({ bindings, actions, onChange, error, hotkeys }) => {
             </div>
           </section>
           <div className="keypad__notes column">
-            <p className="hint">Bindings save immediately in this browser. Harness must have focus. Shortcuts pause in inputs, editors and terminals.</p>
+            <p className="hint">Bindings save immediately in this browser. Harness must have focus. Shortcuts pause in inputs, editors and terminals. Chat Record/Stop also works while typing in the chat prompt.</p>
             <p className="hint">Browsers see the same code across keyboards. Here, Tab moves focus and Escape closes the panel.</p>
             <p className="hint">Silent Fn or macro keys and system volume controls may need remapping in QMK/VIA. Give each a distinct F13–F24 code, then learn it here.</p>
           </div>
