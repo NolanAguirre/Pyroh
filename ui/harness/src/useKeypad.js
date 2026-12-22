@@ -1,16 +1,17 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useWorkspaceApi } from './common/workspaceApi'
 import { hasInputFocus, hotkeyBlocked } from './hotkeys'
 import { KEYPAD_KEYS, keypadCode } from './keypad'
 
-const STORAGE_KEY = 'harness.keypad.q0-max.v1'
+const LEGACY_KEY = 'harness.keypad.q0-max.v1'
 
-const loadBindings = () => {
+const legacyBindings = () => {
   try {
-    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY))
+    const stored = JSON.parse(localStorage.getItem(LEGACY_KEY))
     const bindings = {}
     for (const { id } of KEYPAD_KEYS) {
       const entry = stored?.[id]
-      if (typeof entry?.code !== 'string' || typeof entry.action !== 'string') continue
+      if (typeof entry?.code !== 'string' || !entry.code || typeof entry.action !== 'string') continue
       bindings[id] = { code: entry.code, action: entry.action }
     }
     return bindings
@@ -20,16 +21,65 @@ const loadBindings = () => {
 }
 
 const useKeypad = (actions) => {
-  const [bindings, setBindings] = useState(loadBindings)
+  const api = useWorkspaceApi()
+  const [bindings, setBindings] = useState({})
+  const [ready, setReady] = useState(false)
+  const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const pendingLoad = useRef(null)
+  const savingRef = useRef(false)
+
+  const refresh = useCallback(async () => {
+    if (savingRef.current) return
+    pendingLoad.current?.abort()
+    const controller = new AbortController()
+    pendingLoad.current = controller
+    const { signal } = controller
+    let importing = false
+    try {
+      const { settings } = await api.getUiSettings({ signal })
+      if (signal.aborted) return
+      let next = settings.keypadBindings
+      // An empty map is an explicit reset. Only seed a new backend from this browser.
+      if (next === null) {
+        const legacy = legacyBindings()
+        if (Object.keys(legacy).length) {
+          importing = true
+          const result = await api.setUiSettings({ keypadBindings: legacy, importKeypadBindings: true })
+          if (signal.aborted) return
+          next = result.settings.keypadBindings
+          // Another domain may have saved first. Keep differing local data intact.
+          const imported = Object.entries(legacy).every(([id, { code, action }]) =>
+            next?.[id]?.code === code && next[id].action === action)
+          if (imported) {
+            try {
+              localStorage.removeItem(LEGACY_KEY)
+            } catch {
+              // The backend already holds the bindings.
+            }
+          }
+        }
+      }
+      setBindings(next || {})
+      setReady(true)
+      setError('')
+    } catch (err) {
+      if (signal.aborted) return
+      if (importing && err.status === 400) setReady(true)
+      setError(`Could not ${importing ? 'import' : 'load'} keypad bindings. ${err.message}`)
+    }
+  }, [api])
 
   useEffect(() => {
-    const sync = event => {
-      if (event.key === STORAGE_KEY || event.key === null) setBindings(loadBindings())
+    refresh()
+    window.addEventListener('focus', refresh)
+    window.addEventListener('online', refresh)
+    return () => {
+      pendingLoad.current?.abort()
+      window.removeEventListener('focus', refresh)
+      window.removeEventListener('online', refresh)
     }
-    window.addEventListener('storage', sync)
-    return () => window.removeEventListener('storage', sync)
-  }, [])
+  }, [refresh])
 
   useEffect(() => {
     const shortcuts = new Map()
@@ -57,22 +107,32 @@ const useKeypad = (actions) => {
     return () => window.removeEventListener('keydown', onKeyDown, true)
   }, [actions, bindings])
 
-  const onChange = next => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
-    } catch {
-      setError('Could not save keypad bindings. Allow site storage and try again.')
-      return false
-    }
-    setBindings(next)
+  const onChange = async (id, binding) => {
+    if (!ready || savingRef.current) return false
+    pendingLoad.current?.abort()
+    savingRef.current = true
+    setSaving(true)
     setError('')
-    return true
+    try {
+      const { settings } = await api.setUiSettings({ keypadBindings: { [id]: binding } })
+      setBindings(settings.keypadBindings)
+      return true
+    } catch (err) {
+      setError(`Could not save keypad binding. ${err.message}`)
+      return false
+    } finally {
+      savingRef.current = false
+      setSaving(false)
+    }
   }
 
   return {
     bindings,
     actions: actions.map(({ id, label, run }) => ({ id, label, available: Boolean(run) })),
     onChange,
+    ready,
+    saving,
+    refresh,
     error,
   }
 }

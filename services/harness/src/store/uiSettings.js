@@ -18,6 +18,42 @@ const DEFAULT_SPELLCHECK_DICTIONARY = ['agent', 'agents', 'sub-agent', 'sub-agen
 const DEFAULT_NEW_CHAT_HOTKEY = { key: ' ', ctrl: true, alt: false, shift: false, meta: false }
 const GLOBAL_HOTKEY_ACTIONS = ['newChat', 'chatDictation']
 const HOTKEY_ACTIONS = [...GLOBAL_HOTKEY_ACTIONS, 'workspace', 'editor', 'terminal', 'kanban', 'notes', 'git', 'analytics']
+// Q0 Max positions from ui/harness/src/keypad.js stay fixed when a key is remapped.
+const KEYPAD_KEYS = new Set([
+  'knob', 'Escape', 'Delete', 'Tab', 'Backspace',
+  'M1', 'NumLock', 'NumpadDivide', 'NumpadMultiply', 'NumpadSubtract',
+  'M2', 'Numpad7', 'Numpad8', 'Numpad9', 'NumpadAdd',
+  'M3', 'Numpad4', 'Numpad5', 'Numpad6',
+  'M4', 'Numpad1', 'Numpad2', 'Numpad3', 'NumpadEnter',
+  'Fn', 'Numpad0', 'NumpadDecimal', 'dialLeft', 'dialRight',
+])
+const KEYPAD_ACTIONS = new Set([...HOTKEY_ACTIONS, '', 'keypad', 'nextWorkspace', 'previousWorkspace', 'briefing', 'dictate'])
+
+const parseKeypadBindings = (value, current = {}) => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const bindings = { ...current }
+  for (const [id, binding] of Object.entries(value)) {
+    if (!KEYPAD_KEYS.has(id)) return null
+    if (binding === null) {
+      delete bindings[id]
+      continue
+    }
+    if (typeof binding !== 'object' || Array.isArray(binding) || Object.keys(binding).length !== 2) return null
+    const { code, action } = binding
+    if (typeof code !== 'string' || !/^[A-Za-z][A-Za-z0-9]{0,63}$/.test(code)) return null
+    if (code === 'Unidentified' || /^(Alt|Control|Shift|Meta)(Left|Right)$/.test(code)) return null
+    // Provider and panel availability varies by workspace.
+    if (typeof action !== 'string' || (!KEYPAD_ACTIONS.has(action) && !/^(chat|panel)-[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(action))) return null
+    bindings[id] = { code, action }
+  }
+  const assigned = new Set()
+  for (const { code, action } of Object.values(bindings)) {
+    if (!action) continue
+    if (assigned.has(code)) return null
+    assigned.add(code)
+  }
+  return bindings
+}
 
 const parseHotkeys = (value) => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
@@ -149,6 +185,7 @@ const normalize = (stored) => {
     ttsVoice: ttsMode ? parseTtsVoice(stored && stored.ttsVoice) ?? '' : '',
     ttsSpeakerId: ttsMode ? parseTtsSpeakerId(stored && stored.ttsSpeakerId) ?? '' : '',
     hotkeys: parseHotkeys(stored && stored.hotkeys) || { newChat: { ...DEFAULT_NEW_CHAT_HOTKEY } },
+    keypadBindings: parseKeypadBindings(stored?.keypadBindings),
     sidebarLayout: parseSidebarLayout(stored?.sidebarLayout) ?? { header: [], more: [] },
     modelFavorites: parseModelFavorites(stored?.modelFavorites) || {},
   }
@@ -158,6 +195,12 @@ const getUiSettings = (writeDir) => normalize(readSection('ui', storageOptions(w
 
 const saveUiSettings = (patch, writeDir) => normalize(updateSection('ui', (stored) => {
   const next = { ...stored }
+  if (Object.hasOwn(patch || {}, 'importKeypadBindings') &&
+    (typeof patch.importKeypadBindings !== 'boolean' || !Object.hasOwn(patch, 'keypadBindings'))) {
+    const err = new Error('importKeypadBindings must be a boolean supplied with keypadBindings')
+    err.status = 400
+    throw err
+  }
   const fields = [
     ['transcriptFontSize', parseTranscriptFontSize, MIN_TRANSCRIPT_FONT_SIZE, MAX_TRANSCRIPT_FONT_SIZE],
     ['chatgptTranscriptFontSize', parseTranscriptFontSize, MIN_TRANSCRIPT_FONT_SIZE, MAX_TRANSCRIPT_FONT_SIZE],
@@ -180,6 +223,7 @@ const saveUiSettings = (patch, writeDir) => normalize(updateSection('ui', (store
     ['ttsVoice', parseTtsVoice],
     ['ttsSpeakerId', parseTtsSpeakerId],
     ['hotkeys', parseHotkeys],
+    ['keypadBindings', value => parseKeypadBindings(value, parseKeypadBindings(stored.keypadBindings) ?? {})],
     ['sidebarLayout', parseSidebarLayout],
     ['modelFavorites', parseModelFavorites],
   ]
@@ -190,6 +234,8 @@ const saveUiSettings = (patch, writeDir) => normalize(updateSection('ui', (store
   }
   for (const [key, parse, min, max] of fields) {
     if (!Object.prototype.hasOwnProperty.call(patch, key)) continue
+    // Check under the metadata lock. An empty map also counts as initialized.
+    if (key === 'keypadBindings' && patch.importKeypadBindings && stored.keypadBindings != null) continue
     const value = parse(patch[key])
     if (value == null) {
       const message = key === 'ttsPronunciationDictionary'
@@ -206,6 +252,8 @@ const saveUiSettings = (patch, writeDir) => normalize(updateSection('ui', (store
         ? 'sidebarLayout must have header and more arrays with unique IDs using lowercase letters, digits and hyphens. The "more" ID is allowed only in header.'
         : key === 'modelFavorites'
         ? 'modelFavorites must map provider IDs to arrays of nonempty model IDs'
+        : key === 'keypadBindings'
+        ? 'keypadBindings must map Q0 Max key IDs to null or a browser code and supported action. Each code can have only one assigned action.'
         : key === 'hotkeys'
         ? `hotkeys must include a supported action (${HOTKEY_ACTIONS.join(', ')}), set to null or a key with boolean ctrl, alt, shift, and meta modifiers. Global shortcuts require Ctrl, Alt, Meta, or F1–F12`
         : min == null ? `${key} must be a boolean` : `${key} must be ${parse === parseTtsSpeed || parse === parseChatgptTtsSpeed || parse === parsePitch ? 'a number' : 'an integer'} from ${min} to ${max}`

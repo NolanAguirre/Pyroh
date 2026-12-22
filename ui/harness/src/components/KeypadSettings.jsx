@@ -40,14 +40,16 @@ const KeypadButton = ({ item, selected, action, select }) => {
   )
 }
 
-const KeypadSettings = ({ bindings, actions, onChange, error, hotkeys }) => {
+const KeypadSettings = ({ bindings, actions, onChange, ready, saving, refresh, error, hotkeys }) => {
   const heading = useRef(null)
   const learnButton = useRef(null)
+  const pendingNotice = useRef(null)
   const [selected, setSelected] = useState(keys[0])
   const [learning, setLearning] = useState(false)
   const [lighting, setLighting] = useState(false)
   const [previewColor, setPreviewColor] = useState('')
   const [notice, setNotice] = useState('')
+  const busy = !ready || saving
   const { id } = selected
   const { code, action } = bindings[id] || { code: selected.code, action: '' }
   const current = actions.find(item => item.id === action)
@@ -57,18 +59,20 @@ const KeypadSettings = ({ bindings, actions, onChange, error, hotkeys }) => {
   const owner = otherOwner(code)
 
   const select = (item, message = '') => {
+    pendingNotice.current = null
     setLighting(false)
     setSelected(item)
     setLearning(false)
     setNotice(message)
   }
 
-  const save = (nextCode, nextAction, message) => {
-    const next = { ...bindings }
-    if (!nextAction && nextCode === selected.code) delete next[id]
-    else next[id] = { code: nextCode, action: nextAction }
+  const save = async (nextCode, nextAction, message) => {
+    const binding = !nextAction && nextCode === selected.code ? null : { code: nextCode, action: nextAction }
+    pendingNotice.current = id
     setLearning(false)
-    setNotice(onChange(next) ? message : '')
+    setNotice('')
+    const saved = await onChange(id, binding)
+    if (saved && pendingNotice.current === id) setNotice(message)
   }
 
   const handleKey = useEffectEvent(event => {
@@ -132,7 +136,7 @@ const KeypadSettings = ({ bindings, actions, onChange, error, hotkeys }) => {
       <header className="keypad__header">
         <h2 ref={heading} tabIndex={-1}>Keychron Q0 Max</h2>
         <p className="hint">{lighting ? 'Choose a lighting effect for the whole keypad.' : 'Click a key or press it to preview.'} Actions pause while this panel is open.</p>
-        <button type="button" hidden={lighting} className="keypad__skip" onClick={() => learnButton.current.focus()}>
+        <button type="button" hidden={lighting || busy} className="keypad__skip" onClick={() => learnButton.current.focus()}>
           Edit selected key
         </button>
         <div className="keypad__views row" role="group" aria-label="Keypad settings">
@@ -140,6 +144,7 @@ const KeypadSettings = ({ bindings, actions, onChange, error, hotkeys }) => {
             aria-pressed={!lighting} onClick={() => setLighting(false)}>Bindings</Button>
           <Button type="button" size="sm" variant={lighting ? 'primary' : 'secondary'}
             aria-pressed={lighting} onClick={() => {
+              pendingNotice.current = null
               setLearning(false)
               setNotice('')
               setLighting(true)
@@ -166,7 +171,7 @@ const KeypadSettings = ({ bindings, actions, onChange, error, hotkeys }) => {
               <span className="field__label">Browser code</span>
               <div className="keypad__code">
                 <code>{code || 'No code'}</code>
-                <Button ref={learnButton} type="button" size="sm" variant={learning ? 'primary' : 'secondary'}
+                <Button ref={learnButton} type="button" size="sm" disabled={busy} variant={learning ? 'primary' : 'secondary'}
                   aria-pressed={learning} onClick={() => {
                     setNotice('')
                     setLearning(!learning)
@@ -179,7 +184,7 @@ const KeypadSettings = ({ bindings, actions, onChange, error, hotkeys }) => {
             </div>
             <label className="field">
               <span className="field__label">Harness action</span>
-              <select className="select" value={action} disabled={learning || !code || Boolean(owner)}
+              <select className="select" value={action} disabled={busy || learning || !code || Boolean(owner)}
                 onChange={event => save(code, event.target.value, event.target.value ? 'Action saved.' : 'Action cleared.')}>
                 <option value="">Unassigned</option>
                 {action && !current && <option value={action} disabled>Unavailable action</option>}
@@ -193,6 +198,8 @@ const KeypadSettings = ({ bindings, actions, onChange, error, hotkeys }) => {
               </select>
             </label>
             <div className="keypad__feedback" aria-live="polite">
+              {!ready && !error && <p className="hint">Loading bindings…</p>}
+              {saving && <p className="hint">Saving binding…</p>}
               {['nextWorkspace', 'previousWorkspace'].includes(action) && (
                 <p className="hint">Move through the workspace list with favorites first. Press Enter to switch or Escape to cancel.</p>
               )}
@@ -210,14 +217,15 @@ const KeypadSettings = ({ bindings, actions, onChange, error, hotkeys }) => {
             </div>
             {error && <p className="hint hint--error" role="alert">{error}</p>}
             <div className="keypad__actions">
-              <Button type="button" variant="secondary" size="sm" disabled={learning || !action}
+              {error && <Button type="button" variant="secondary" size="sm" onClick={refresh}>Reload bindings</Button>}
+              <Button type="button" variant="secondary" size="sm" disabled={busy || learning || !action}
                 onClick={() => save(code, '', 'Action cleared.')}>Clear action</Button>
-              <Button type="button" variant="ghost" size="sm" disabled={learning || !bindings[id]}
+              <Button type="button" variant="ghost" size="sm" disabled={busy || learning || !bindings[id]}
                 onClick={() => save(selected.code, '', 'Factory key restored.')}>Reset key</Button>
             </div>
           </section>
           <div className="keypad__notes column">
-            <p className="hint">Bindings save immediately in this browser. Harness must have focus. Shortcuts pause in inputs, editors and terminals. Chat Record/Stop also works while typing in the chat prompt.</p>
+            <p className="hint">Bindings save automatically on this Harness machine and work across domains. Harness must have focus. Shortcuts pause in inputs, editors and terminals. Chat Record/Stop also works while typing in the chat prompt.</p>
             <p className="hint">Browsers see the same code across keyboards. Here, Tab moves focus and Escape closes the panel.</p>
             <p className="hint">Silent Fn or macro keys and system volume controls may need remapping in QMK/VIA. Give each a distinct F13–F24 code, then learn it here.</p>
           </div>
