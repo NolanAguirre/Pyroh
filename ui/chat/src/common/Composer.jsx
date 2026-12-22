@@ -95,7 +95,6 @@ const Composer = ({
         </div>}
         <AttachmentList key={attachmentScope} attachments={attachments} accountId={accountId} onRemove={onRemoveAttachment} disabled={sending} />
         {attachmentsBlocked && attachments.every(file => file.status === 'ready') && <p className="attachments__error" role="alert">{attachmentError || 'Attachments exceed this chat’s 20 MiB limit. Remove attachments or start a new chat.'}</p>}
-        <p className="composer__attachment-hint">{attachmentKinds?.length === 0 ? 'This model does not support attachments.' : `Drop files here or attach them below. Up to 10 per message, 8 MiB each, 20 MiB per chat. ${Array.isArray(attachmentKinds) ? `Supported kinds: ${attachmentKinds.join(', ')}.` : 'Images, documents, spreadsheets, text, and code.'}`}</p>
         <input ref={picker} className="composer__file-picker" type="file" multiple accept={attachmentAccept} disabled={uploadDisabled} aria-label="Choose attachments" onChange={event => {
           const files = Array.from(event.target.files || [])
           event.target.value = ''

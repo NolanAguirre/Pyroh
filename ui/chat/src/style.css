@@ -932,6 +932,12 @@ select:focus,
   overflow: hidden;
 }
 
+.chatgpt__conversation-body {
+  flex: 1;
+  min-height: 0;
+  gap: 0;
+}
+
 .chatgpt__topbar {
   position: relative;
   z-index: 2;
@@ -1763,7 +1769,7 @@ select:focus,
 }
 
 @media (max-width: 44rem) {
-  .chatgpt__conversation {
+  .chatgpt__conversation-body {
     overflow-y: auto;
     overscroll-behavior: contain;
   }
@@ -1791,6 +1797,9 @@ select:focus,
   }
   .chatgpt__composer-shell {
     padding: 0.5rem 0.75rem max(0.75rem, env(safe-area-inset-bottom));
+    max-height: 60%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
   .composer {
     padding: 0.75rem;

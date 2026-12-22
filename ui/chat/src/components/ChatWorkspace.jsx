@@ -1151,152 +1151,153 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
         <DevScope id="dozi20a" state={{ conversationId: conversation?.id || null, sending, loading }}>
           <section
             className="chatgpt__conversation column"
-            data-speech-scroll=""
             aria-label="Conversation"
             style={Number.isInteger(transcriptFontSize) ? { '--chatgpt-font-size': `${transcriptFontSize}px` } : undefined}
           >
-            <DevScope id="ami0shc" state={{ conversationId: conversation?.id || null, view, sending, workspaceId: workspaceId || '' }}>
-              <header className="chatgpt__topbar row">
-              <div className="column chatgpt__heading">
-                <DevScope id="3yj7oam" state={{ conversationId: conversation?.id || null }}>
-                  <div className="row chatgpt__title-row">
-                    <h2>{conversation?.title || 'New conversation'}</h2>
-                    {accountId && <WorkspacePicker devId="c9hdrws" accountId={accountId} workspaceId={workspaceId} inline />}
-                    {conversation && <DevScope id="vejyyyp" state={{ conversationId: conversation.id }}><RenameConversation key={conversation.id} conversation={conversation} disabled={sending || acting || loading} onRename={renameConversation} /></DevScope>}
-                    {activeModelName && <Badge variant="neutral" size="small">{activeModelName}</Badge>}
-                    {turnLabel && <Badge variant="info" size="small">{turnLabel}</Badge>}
+            <div className="chatgpt__conversation-body column" data-speech-scroll="">
+              <DevScope id="ami0shc" state={{ conversationId: conversation?.id || null, view, sending, workspaceId: workspaceId || '' }}>
+                <header className="chatgpt__topbar row">
+                <div className="column chatgpt__heading">
+                  <DevScope id="3yj7oam" state={{ conversationId: conversation?.id || null }}>
+                    <div className="row chatgpt__title-row">
+                      <h2>{conversation?.title || 'New conversation'}</h2>
+                      {accountId && <WorkspacePicker devId="c9hdrws" accountId={accountId} workspaceId={workspaceId} inline />}
+                      {conversation && <DevScope id="vejyyyp" state={{ conversationId: conversation.id }}><RenameConversation key={conversation.id} conversation={conversation} disabled={sending || acting || loading} onRename={renameConversation} /></DevScope>}
+                      {activeModelName && <Badge variant="neutral" size="small">{activeModelName}</Badge>}
+                      {turnLabel && <Badge variant="info" size="small">{turnLabel}</Badge>}
+                    </div>
+                  </DevScope>
+                  <p className="chatgpt__hint">Saved locally in your database. Existing ChatGPT web history is not imported.</p>
+                </div>
+                <DevScope id="p5q26vw" state={{ model: activeModel, filesEnabled }}>
+                  <div className="row chatgpt__toolbar">
+                    <DevScope id="qbu5tya" state={{ view }}>
+                      <nav className="row chatgpt__tabs" role="tablist" aria-label="Conversation views">
+                        <DevScope id="be982y3" state={{ tabId: 'chat', active: view === 'chat' }}>
+                          <Button type="button" role="tab" aria-selected={view === 'chat'} variant={view === 'chat' ? 'secondary' : 'ghost'} size="sm" onClick={() => setView('chat')}>Chat</Button>
+                        </DevScope>
+                        <DevScope id="8kv3vza" state={{ tabId: 'metrics', active: view === 'metrics' }}>
+                          <Button type="button" role="tab" aria-selected={view === 'metrics'} variant={view === 'metrics' ? 'secondary' : 'ghost'} size="sm" onClick={() => setView('metrics')}>Metrics</Button>
+                        </DevScope>
+                        <DevScope id="f7m2vqs" state={{ tabId: 'subagents', active: view === 'subagents' }}>
+                          <Button type="button" role="tab" aria-selected={view === 'subagents'} variant={view === 'subagents' ? 'secondary' : 'ghost'} size="sm" onClick={() => setView('subagents')}>Subagents ({subagents.length})</Button>
+                        </DevScope>
+                      </nav>
+                    </DevScope>
+                    <DevScope id="u8owjom" state={{ model: activeModel }}>
+                      <div className="row chatgpt__model">
+                        <span className="chatgpt__control-label">Model</span>
+                        <DropdownTypeahead
+                          defaultValue={activeModel}
+                          options={modelOptions}
+                          change={model => chooseTurnSettings({ model })}
+                          filterable
+                        >
+                          <DropdownTypeaheadTrigger placeholder={accountId ? 'Choose a model' : 'Sign in to choose'} disabled={settingsDisabled} aria-label="Model" />
+                          <DropdownTypeaheadMenu filterPlaceholder="Find a model" emptyMessage="No models" />
+                        </DropdownTypeahead>
+                      </div>
+                    </DevScope>
+                    <DevScope id="rffrt9k" state={{ reasoningEffort: activeReasoningEffort }}>
+                      <label className="row chatgpt__effort">
+                        <span className="chatgpt__control-label">Effort</span>
+                        <select value={activeReasoningEffort} onChange={event => chooseTurnSettings({ reasoningEffort: event.target.value })} disabled={settingsDisabled}>
+                          {!effortAvailable && <option value={activeReasoningEffort}>{activeReasoningEffortName} (unavailable)</option>}
+                          {reasoningEfforts.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
+                        </select>
+                      </label>
+                    </DevScope>
+                    <DevScope id="vppb8mz" state={{ filesEnabled }}>
+                      <label className={`row chatgpt__files${filesEnabled ? ' chatgpt__files--active' : ''}`} title="Allow reading saved notes and saving files when you ask">
+                        <input type="checkbox" checked={filesEnabled} onChange={event => setFilesEnabled(event.target.checked)} disabled={sending} />
+                        <span>Workspace files</span>
+                      </label>
+                    </DevScope>
+                    {conversation && <Button devId="qglxpk0" type="button" variant="ghost" size="sm" disabled={sending || loading} onClick={() => openConversation(conversation.id)}>Reload</Button>}
+                    {conversation && <ForkConversation devId="3wxhlqz" conversation={conversation} disabled={sending || turnBusy || turnUnconfirmed || acting || loading} onFork={forkConversation} />}
                   </div>
                 </DevScope>
-                <p className="chatgpt__hint">Saved locally in your database. Existing ChatGPT web history is not imported.</p>
-              </div>
-              <DevScope id="p5q26vw" state={{ model: activeModel, filesEnabled }}>
-                <div className="row chatgpt__toolbar">
-                  <DevScope id="qbu5tya" state={{ view }}>
-                    <nav className="row chatgpt__tabs" role="tablist" aria-label="Conversation views">
-                      <DevScope id="be982y3" state={{ tabId: 'chat', active: view === 'chat' }}>
-                        <Button type="button" role="tab" aria-selected={view === 'chat'} variant={view === 'chat' ? 'secondary' : 'ghost'} size="sm" onClick={() => setView('chat')}>Chat</Button>
-                      </DevScope>
-                      <DevScope id="8kv3vza" state={{ tabId: 'metrics', active: view === 'metrics' }}>
-                        <Button type="button" role="tab" aria-selected={view === 'metrics'} variant={view === 'metrics' ? 'secondary' : 'ghost'} size="sm" onClick={() => setView('metrics')}>Metrics</Button>
-                      </DevScope>
-                      <DevScope id="f7m2vqs" state={{ tabId: 'subagents', active: view === 'subagents' }}>
-                        <Button type="button" role="tab" aria-selected={view === 'subagents'} variant={view === 'subagents' ? 'secondary' : 'ghost'} size="sm" onClick={() => setView('subagents')}>Subagents ({subagents.length})</Button>
-                      </DevScope>
-                    </nav>
-                  </DevScope>
-                  <DevScope id="u8owjom" state={{ model: activeModel }}>
-                    <div className="row chatgpt__model">
-                      <span className="chatgpt__control-label">Model</span>
-                      <DropdownTypeahead
-                        defaultValue={activeModel}
-                        options={modelOptions}
-                        change={model => chooseTurnSettings({ model })}
-                        filterable
-                      >
-                        <DropdownTypeaheadTrigger placeholder={accountId ? 'Choose a model' : 'Sign in to choose'} disabled={settingsDisabled} aria-label="Model" />
-                        <DropdownTypeaheadMenu filterPlaceholder="Find a model" emptyMessage="No models" />
-                      </DropdownTypeahead>
-                    </div>
-                  </DevScope>
-                  <DevScope id="rffrt9k" state={{ reasoningEffort: activeReasoningEffort }}>
-                    <label className="row chatgpt__effort">
-                      <span className="chatgpt__control-label">Effort</span>
-                      <select value={activeReasoningEffort} onChange={event => chooseTurnSettings({ reasoningEffort: event.target.value })} disabled={settingsDisabled}>
-                        {!effortAvailable && <option value={activeReasoningEffort}>{activeReasoningEffortName} (unavailable)</option>}
-                        {reasoningEfforts.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
-                      </select>
-                    </label>
-                  </DevScope>
-                  <DevScope id="vppb8mz" state={{ filesEnabled }}>
-                    <label className={`row chatgpt__files${filesEnabled ? ' chatgpt__files--active' : ''}`} title="Allow reading saved notes and saving files when you ask">
-                      <input type="checkbox" checked={filesEnabled} onChange={event => setFilesEnabled(event.target.checked)} disabled={sending} />
-                      <span>Workspace files</span>
-                    </label>
-                  </DevScope>
-                  {conversation && <Button devId="qglxpk0" type="button" variant="ghost" size="sm" disabled={sending || loading} onClick={() => openConversation(conversation.id)}>Reload</Button>}
-                  {conversation && <ForkConversation devId="3wxhlqz" conversation={conversation} disabled={sending || turnBusy || turnUnconfirmed || acting || loading} onFork={forkConversation} />}
-                </div>
+                </header>
               </DevScope>
-              </header>
-            </DevScope>
-            {(error || pollError || listPollError || turnUnconfirmed || defaultsError || selectionError || notice || welcome) && (
-              <div className="chatgpt__banners column">
-                {selectionError && (
-                  <div className="chatgpt__alert chatgpt__alert--error row" role="alert">
-                    <span>{selectionError}</span>
-                  </div>
-                )}
-                {turnUnconfirmed && !sending && (
-                  <div className="chatgpt__alert row" role="status">
-                    <span>Checking whether this turn was queued before allowing another message.</span>
-                  </div>
-                )}
-                {defaultsError && (
-                  <div className="chatgpt__alert chatgpt__alert--error row" role="alert">
-                    <span>Could not load new-chat defaults: {defaultsError}</span>
-                    <Button type="button" variant="ghost" size="sm" onClick={() => setDefaultsReload(current => current + 1)}>Retry</Button>
-                  </div>
-                )}
-                {error && (
-                  <DevScope id="bjla4cf">
+              {(error || pollError || listPollError || turnUnconfirmed || defaultsError || selectionError || notice || welcome) && (
+                <div className="chatgpt__banners column">
+                  {selectionError && (
                     <div className="chatgpt__alert chatgpt__alert--error row" role="alert">
-                      <span>{error}</span>
-                      <Button devId="6v3mkqh" type="button" variant="ghost" size="sm" onClick={() => setError('')}>Dismiss</Button>
+                      <span>{selectionError}</span>
                     </div>
-                  </DevScope>
-                )}
-                {(pollError || listPollError) && (
-                  <div className="chatgpt__alert chatgpt__alert--error row" role="status">
-                    <span>{pollError || listPollError}</span>
-                  </div>
-                )}
-                {notice && (
-                  <DevScope id="siuiq9w">
+                  )}
+                  {turnUnconfirmed && !sending && (
                     <div className="chatgpt__alert row" role="status">
-                      <span>{notice}</span>
-                      <Button devId="scukqpo" type="button" variant="ghost" size="sm" onClick={() => setNotice('')}>Dismiss</Button>
+                      <span>Checking whether this turn was queued before allowing another message.</span>
                     </div>
-                  </DevScope>
-                )}
-                {welcome && (
-                  <DevScope id="hc71fnf">
-                    <section className="chatgpt__welcome row card-section" role="dialog" aria-labelledby="plan-welcome-title">
-                      <div className="column chatgpt__welcome-copy">
-                        <h3 id="plan-welcome-title">You are using your ChatGPT plan</h3>
-                        <p>Eligible requests use your plan or available credits. <DevScope id="qw8rlsp"><a href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer">Manage usage in ChatGPT settings.</a></DevScope></p>
+                  )}
+                  {defaultsError && (
+                    <div className="chatgpt__alert chatgpt__alert--error row" role="alert">
+                      <span>Could not load new-chat defaults: {defaultsError}</span>
+                      <Button type="button" variant="ghost" size="sm" onClick={() => setDefaultsReload(current => current + 1)}>Retry</Button>
+                    </div>
+                  )}
+                  {error && (
+                    <DevScope id="bjla4cf">
+                      <div className="chatgpt__alert chatgpt__alert--error row" role="alert">
+                        <span>{error}</span>
+                        <Button devId="6v3mkqh" type="button" variant="ghost" size="sm" onClick={() => setError('')}>Dismiss</Button>
                       </div>
-                      <Button devId="otlhn3j" type="button" variant="secondary" size="sm" onClick={dismissWelcome}>Got it</Button>
-                    </section>
-                  </DevScope>
-                )}
-              </div>
-            )}
-            {view === 'metrics' ? (
-              <div className="chatgpt__metrics-pane">
-                {conversation ? <ChatMetrics metrics={metrics?.conversationId === conversation.id ? metrics : null} loading={metricsLoading} error={metricsError} /> : <p className="chatgpt__hint">Select a chat to see its context and token usage.</p>}
-              </div>
-            ) : view === 'subagents' ? (
-              <ChatSubagents
-                key={conversation?.id}
-                subagents={subagents}
+                    </DevScope>
+                  )}
+                  {(pollError || listPollError) && (
+                    <div className="chatgpt__alert chatgpt__alert--error row" role="status">
+                      <span>{pollError || listPollError}</span>
+                    </div>
+                  )}
+                  {notice && (
+                    <DevScope id="siuiq9w">
+                      <div className="chatgpt__alert row" role="status">
+                        <span>{notice}</span>
+                        <Button devId="scukqpo" type="button" variant="ghost" size="sm" onClick={() => setNotice('')}>Dismiss</Button>
+                      </div>
+                    </DevScope>
+                  )}
+                  {welcome && (
+                    <DevScope id="hc71fnf">
+                      <section className="chatgpt__welcome row card-section" role="dialog" aria-labelledby="plan-welcome-title">
+                        <div className="column chatgpt__welcome-copy">
+                          <h3 id="plan-welcome-title">You are using your ChatGPT plan</h3>
+                          <p>Eligible requests use your plan or available credits. <DevScope id="qw8rlsp"><a href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer">Manage usage in ChatGPT settings.</a></DevScope></p>
+                        </div>
+                        <Button devId="otlhn3j" type="button" variant="secondary" size="sm" onClick={dismissWelcome}>Got it</Button>
+                      </section>
+                    </DevScope>
+                  )}
+                </div>
+              )}
+              {view === 'metrics' ? (
+                <div className="chatgpt__metrics-pane">
+                  {conversation ? <ChatMetrics metrics={metrics?.conversationId === conversation.id ? metrics : null} loading={metricsLoading} error={metricsError} /> : <p className="chatgpt__hint">Select a chat to see its context and token usage.</p>}
+                </div>
+              ) : view === 'subagents' ? (
+                <ChatSubagents
+                  key={conversation?.id}
+                  subagents={subagents}
+                  accountId={accountId}
+                  workspaceId={conversation ? conversation.workspace_id : workspaceId}
+                  conversationId={conversation?.id}
+                />
+              ) : <Transcript
                 accountId={accountId}
                 workspaceId={conversation ? conversation.workspace_id : workspaceId}
+                speechRef={speechRef}
+                speech={speech}
                 conversationId={conversation?.id}
-              />
-            ) : <Transcript
-              accountId={accountId}
-              workspaceId={conversation ? conversation.workspace_id : workspaceId}
-              speechRef={speechRef}
-              speech={speech}
-              conversationId={conversation?.id}
-              devId="kt89bkl"
-              key={conversation?.id || 'new'}
-              messages={messages}
-              busy={sending || turnBusy}
-              modelName={activeModelName}
-              filesEnabled={filesEnabled}
-              onSuggestion={text => setDraft(text)}
-            />}
+                devId="kt89bkl"
+                key={conversation?.id || 'new'}
+                messages={messages}
+                busy={sending || turnBusy}
+                modelName={activeModelName}
+                filesEnabled={filesEnabled}
+                onSuggestion={text => setDraft(text)}
+              />}
+            </div>
             {view === 'chat' && <div className="chatgpt__composer-shell">
               <Composer
                 devId="2twlua9"

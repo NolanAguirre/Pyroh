@@ -66,12 +66,6 @@
   outline-offset: 0.125rem;
 }
 
-.composer__attachment-hint {
-  margin: 0;
-  font-size: 0.75rem;
-  opacity: 0.75;
-}
-
 .composer__file-picker {
   display: none;
 }
