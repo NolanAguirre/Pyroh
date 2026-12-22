@@ -49,7 +49,7 @@ service_controls := $(addprefix services.,$(addsuffix .up,$(shared_control_servi
 .PHONY: services.relayllm.help services.relayllm.install services.relayllm.start
 .PHONY: services.relayllm.up services.relayllm.down services.relayllm.stop services.relayllm.bounce
 .PHONY: services.voice.bounce
-.PHONY: ec2.deploy ec2.tunnel
+.PHONY: ec2.deploy ec2.tunnel lan.tunnel
 
 help: ## Show this help
 	@printf '%s\n' '  services.<name>.up               Start the supervised primary and any registered consumer' \
@@ -61,6 +61,7 @@ help: ## Show this help
 	@printf '%s\n' '  ec2.deploy                       Pull GitHub defaults and deploy Harness as the SSH user (HOST_REMOTE=enclave)'
 	@printf '%s\n' '  ec2.tunnel                       Forward LOCAL_PORT=16060 to Harness for discovery (HOST_REMOTE=enclave)'
 	@printf '%s\n' '                                   See deployment/ec2 --help for prerequisites and paths'
+	@printf '%s\n' '  lan.tunnel HOST_REMOTE=user@host  Open Harness via SSH for local microphone access (LOCAL_PORT=6060)'
 	@printf '%s\n' '  services.credentials.help       Show credential service configuration'
 	@printf '%s\n' '  services.credentials.install    Install credential service dependencies'
 	@printf '%s\n' '  services.credentials.start      Run the credential service in the foreground'
@@ -240,6 +241,9 @@ help: ## Show this help
 
 ec2.deploy ec2.tunnel:
 	@exec sh deployment/ec2 $(patsubst ec2.%,%,$@)
+
+lan.tunnel:
+	@exec sh deployment/ec2 tunnel "$${HOST_REMOTE:?Set HOST_REMOTE=user@host}" "$${LOCAL_PORT:-6060}"
 
 services.agent-spawn.bounce: ## Restart supervised agent-spawn app processes; reread configured env
 	$(MAKE) -C services/agent-spawn bounce

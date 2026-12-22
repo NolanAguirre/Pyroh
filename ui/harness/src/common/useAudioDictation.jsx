@@ -164,6 +164,19 @@ const withFileImport = (popup, device) => {
   }
 }
 
+const NetworkMicrophoneHelp = () => {
+  const path = window.location.pathname.startsWith('/chat/') ? '/chat/' : '/harness/'
+  const url = `http://127.0.0.1:6060${path}`
+  return (
+    <details className="hint">
+      <summary>Use your microphone over the local network</summary>
+      <p>Use trusted HTTPS, or run this on the device with the microphone. Replace USER@HOST with your SSH login for the machine running Pyroh.</p>
+      <code>ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:6060:127.0.0.1:6060 USER@HOST</code>
+      <p>Keep the terminal open, open <a href={url} target="_blank" rel="noreferrer">{url}</a> and allow microphone access.</p>
+    </details>
+  )
+}
+
 const useHttpDictation = options => {
   const popup = usePopupDictation(options)
   const device = useLiveDictation(options)
@@ -172,6 +185,7 @@ const useHttpDictation = options => {
   if (popup.unavailable || useDevice) {
     return {
       ...device,
+      capture: device.supported ? device.capture : <NetworkMicrophoneHelp />,
       requiresGesture: true,
       status: device.status || (!device.error && device.fileCapture
         ? 'Live microphone unavailable. Record with your device or choose an audio file.'
@@ -180,6 +194,7 @@ const useHttpDictation = options => {
   }
   const recorder = withFileImport(popup, device)
   if (!popup.error || popup.recoverable) return recorder
+  if (!device.supported) return { ...recorder, capture: <NetworkMicrophoneHelp /> }
 
   const chooseAudio = () => {
     popup.discard()
