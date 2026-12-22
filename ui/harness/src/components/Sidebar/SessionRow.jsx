@@ -15,15 +15,14 @@ const interactionVariant = (provider, model, elapsedMs) => {
     if (elapsedMs >= 28 * 60 * 1000) return 'warning'
     return 'success'
   }
-  if (providerName === 'cursor') {
-    if (/^(?:claude|opus|sonnet|haiku)(?:[-\s]|$)/.test(modelName)) {
-      if (elapsedMs >= 5 * 60 * 1000) return 'danger'
-      if (elapsedMs >= 4 * 60 * 1000) return 'warning'
-      return 'success'
-    }
-    if (/^grok(?:[-\s]|$)/.test(modelName)) {
-      return elapsedMs > 3 * 60 * 1000 ? 'danger' : 'success'
-    }
+  if (providerName === 'google'
+    || (providerName === 'cursor' && /^(?:claude|opus|sonnet|haiku)(?:[-\s]|$)/.test(modelName))) {
+    if (elapsedMs >= 5 * 60 * 1000) return 'danger'
+    if (elapsedMs >= 4 * 60 * 1000) return 'warning'
+    return 'success'
+  }
+  if (providerName === 'cursor' && /^grok(?:[-\s]|$)/.test(modelName)) {
+    return elapsedMs > 3 * 60 * 1000 ? 'danger' : 'success'
   }
   return 'neutral'
 }
