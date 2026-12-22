@@ -1,8 +1,9 @@
-.PHONY: install build start up down stop bounce help
+.PHONY: install build release start up down stop bounce help
 
 help:
 	@echo "  install   Install dependencies"
 	@echo "  build     Run the build script, if configured"
+	@echo "  release   Package OpenRouter locally under the repository's .release/ directory"
 	@echo "  start     Run OpenRouter locally (requires OPENROUTER_API_KEY for requests)"
 	@echo "  up        Start OpenRouter under the active local supervisor"
 	@echo "  down      Stop OpenRouter and keep the supervisor running"
@@ -15,6 +16,9 @@ install:
 
 build:
 	npm run build --if-present
+
+release:
+	@sh scripts/package
 
 start:
 	sh scripts/start

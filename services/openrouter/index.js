@@ -1,8 +1,9 @@
+const { readFileSync } = require("node:fs")
 const express = require("express")
 const health = require("./routes/health")
 const deepseekV4 = require("./routes/deepseek-v4")
 
-const PORT = process.env.PORT || 6111
+const PORT = process.env.PORT || readFileSync(`${__dirname}/env-dir/default/PORT`, "utf8").trim()
 const HOST = process.env.HOST || "localhost"
 const app = express()
 
