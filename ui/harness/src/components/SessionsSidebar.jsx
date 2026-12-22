@@ -476,7 +476,7 @@ const SessionsSidebar = ({
   }
 
   const { id: workspaceId, machine } = splitId(workspace?.id)
-  const showAiArchive = workspaceId && splitId(workspaceId).id !== 'w_system'
+  const showAiArchive = toolSettings.showAiArchiveButton && workspaceId && splitId(workspaceId).id !== 'w_system'
     && workspace.name !== '_system' && workspace.name !== `_system@${machine}`
   const archiveOlderTitle = sessionsToArchive.length
     ? `Archive ${sessionsToArchive.length} session${sessionsToArchive.length === 1 ? '' : 's'} from older runs. Keep the ${LATEST_KEPT} latest unpinned top-level sessions and their children. Pinned sessions stay and do not count toward the limit.`

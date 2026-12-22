@@ -15,6 +15,8 @@ const useTranscriptFontSize = () => {
   const [audioAutoSubmitSaving, setAudioAutoSubmitSaving] = useState(false)
   const [inPageTools, setInPageTools] = useState(true)
   const [sidebarLayout, setSidebarLayout] = useState(null)
+  const [showAiArchiveButton, setShowAiArchiveButton] = useState(null)
+  const [aiArchiveButtonSaving, setAiArchiveButtonSaving] = useState(false)
   const [inPageToolsSaving, setInPageToolsSaving] = useState(false)
   const inPageToolsTouched = useRef(false)
   const inPageToolsBusy = useRef(false)
@@ -33,7 +35,9 @@ const useTranscriptFontSize = () => {
     api
       .getUiSettings()
       .then(({ settings }) => {
-        if (cancelled || !settings) return
+        if (cancelled) return
+        setShowAiArchiveButton(settings?.showAiArchiveButton ?? true)
+        if (!settings) return
         setSidebarLayout(settings.sidebarLayout ?? { header: [], more: [] })
         if (!inPageToolsTouched.current) setInPageTools(settings.inPageTools ?? true)
         if (!transcriptFontTouched.current && Number.isInteger(settings.transcriptFontSize)) {
@@ -58,7 +62,9 @@ const useTranscriptFontSize = () => {
         }
       })
       .catch((err) => {
-        if (!cancelled) setSettingsError(err.message || String(err))
+        if (cancelled) return
+        setShowAiArchiveButton(true)
+        setSettingsError(err.message || String(err))
       })
     return () => {
       cancelled = true
@@ -68,6 +74,21 @@ const useTranscriptFontSize = () => {
   const saveSidebarLayout = async next => {
     const { settings } = await api.setUiSettings({ sidebarLayout: next })
     setSidebarLayout(settings.sidebarLayout)
+  }
+
+  const changeAiArchiveButton = async next => {
+    if (showAiArchiveButton == null || aiArchiveButtonSaving || typeof next !== 'boolean') return
+    setShowAiArchiveButton(next)
+    setAiArchiveButtonSaving(true)
+    setSettingsError('')
+    try {
+      await api.setUiSettings({ showAiArchiveButton: next })
+    } catch (err) {
+      setShowAiArchiveButton(showAiArchiveButton)
+      setSettingsError(err.message || String(err))
+    } finally {
+      setAiArchiveButtonSaving(false)
+    }
   }
 
   const changeInPageTools = async (next) => {
@@ -186,7 +207,11 @@ const useTranscriptFontSize = () => {
     }
   }
 
-  const toolSettings = { inPageTools, onInPageTools: changeInPageTools, inPageToolsSaving, sidebarLayout, saveSidebarLayout }
+  const toolSettings = {
+    inPageTools, onInPageTools: changeInPageTools, inPageToolsSaving,
+    sidebarLayout, saveSidebarLayout,
+    showAiArchiveButton, onShowAiArchiveButton: changeAiArchiveButton, aiArchiveButtonSaving,
+  }
   return { toolSettings, transcriptFontSize, changeTranscriptFontSize, maxSubagentDepth, changeMaxSubagentDepth, ttsSpeed, changeTtsSpeed, ttsMode, changeTtsMode, ttsVoice, ttsSpeakerId, changeTtsSelection, ttsSelectionSaving, audioAutoSubmit, changeAudioAutoSubmit, audioAutoSubmitSaving, settingsError }
 }
 

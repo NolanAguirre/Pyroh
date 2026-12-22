@@ -316,7 +316,7 @@ const UiSettingsForm = ({
       id: 'sessions',
       navLabel: 'Sessions & agents',
       title: 'Sessions & agents',
-      description: 'Automatic naming, subagent delegation depth, and background briefings.',
+      description: 'Session naming, AI archiving, subagent delegation depth, and background briefings.',
       error: briefingSettingsError,
       items: [
         {
@@ -338,6 +338,19 @@ const UiSettingsForm = ({
             />
           ),
         },
+        ...(toolSettings ? [{
+          id: 'show-ai-archive-button',
+          searchText: `${uiSettingsLabels.showAiArchiveButton} sessions sidebar chats`,
+          content: (
+            <ToggleSettingRow
+              label={uiSettingsLabels.showAiArchiveButton}
+              hint="Show the button for archiving chats with AI in the sessions sidebar."
+              disabled={toolSettings.showAiArchiveButton == null || toolSettings.aiArchiveButtonSaving}
+              checked={toolSettings.showAiArchiveButton ?? false}
+              onChange={toolSettings.onShowAiArchiveButton}
+            />
+          ),
+        }] : []),
         {
           id: 'max-subagent-depth',
           searchText: `${uiSettingsLabels.maxSubagentDepth} delegation child subagents recursion limit`,
