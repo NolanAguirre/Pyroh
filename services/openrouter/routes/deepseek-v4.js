@@ -1,5 +1,6 @@
+const integrations = require("../integrations")
+
 const OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY
-const MODEL = "deepseek/deepseek-v4-pro-0813"
 
 const isText = value => typeof value === "string" && value.trim().length > 0
 const isMessage = message => ["system", "user", "assistant"].includes(message?.role) && isText(message.content)
@@ -36,7 +37,7 @@ const deepseekV4 = async (req, res) => {
             "Content-Type": "application/json"
         },
         body: JSON.stringify({
-            model: MODEL,
+            model: integrations.deepseekV4,
             messages: messages || [{ role: "user", content: prompt }],
             temperature,
             max_tokens

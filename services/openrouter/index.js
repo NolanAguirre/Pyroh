@@ -4,6 +4,7 @@ const health = require("./routes/health")
 const deepseekV4 = require("./routes/deepseek-v4")
 const { requireApiKey } = require("./openrouter")
 const models = require("./routes/models")
+const integratedModels = require("./routes/integrated-models")
 const responses = require("./routes/responses")
 
 const PORT = process.env.PORT || readFileSync(`${__dirname}/env-dir/default/PORT`, "utf8").trim()
@@ -13,6 +14,7 @@ const app = express()
 app.get("/api/health", health)
 app.post("/api/deepseek/v4", express.json({ limit: "4mb" }), deepseekV4)
 app.get("/v1/models", requireApiKey, models)
+app.get("/v1/models/integrated", requireApiKey, integratedModels)
 app.post("/v1/responses", requireApiKey, express.json({ limit: "40mb" }), responses)
 
 app.use((error, req, res, next) => {

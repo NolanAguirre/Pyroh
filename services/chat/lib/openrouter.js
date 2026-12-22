@@ -26,12 +26,12 @@ const normalize = row => {
 }
 
 export const createOpenRouter = config => {
-  // The service has one catalog. Share discovery across simultaneous UI loads and queued turns.
+  // Share discovery across simultaneous UI loads and queued turns.
   let catalog = new Map()
   let expires = 0
   let pending
   const load = async () => {
-    const response = await fetch(`${config.openrouterResource}/models`, {
+    const response = await fetch(`${config.openrouterResource}/models/integrated`, {
       signal: AbortSignal.timeout(5000),
       redirect: 'error'
     })
