@@ -2,6 +2,7 @@ const plainKey = (key) => ({ key, ctrl: false, alt: false, shift: false, meta: f
 
 export const DEFAULT_HOTKEYS = {
   newChat: { ...plainKey(' '), ctrl: true },
+  chatDictation: { ...plainKey(' '), ctrl: true, shift: true },
   workspace: plainKey('a'),
   editor: plainKey('c'),
   terminal: plainKey('t'),
@@ -13,6 +14,7 @@ export const DEFAULT_HOTKEYS = {
 
 export const HOTKEY_ACTIONS = [
   { id: 'newChat', label: 'New chat in current workspace', scope: 'global' },
+  { id: 'chatDictation', label: 'Start or stop main chat dictation', scope: 'global' },
   { id: 'workspace', label: 'Workspace picker', scope: 'nonInput' },
   { id: 'editor', label: 'Editor', scope: 'nonInput' },
   { id: 'terminal', label: 'Terminal', scope: 'nonInput' },
@@ -30,10 +32,15 @@ export const DEFAULT_NEW_SESSION_HOTKEYS = {
   t: 'google',
 }
 
+export const isGlobalHotkey = (action) => HOTKEY_ACTIONS.some(({ id, scope }) => id === action && scope === 'global')
+
+export const conflictsWithSubmit = (event, action) => action === 'chatDictation' && event.key === 'Enter' && (event.ctrlKey || event.metaKey)
+
 export const hotkeyFromEvent = (event, action = 'newChat') => {
   if (event.isComposing || event.keyCode === 229 || event.repeat || event.getModifierState?.('AltGraph')) return null
+  if (conflictsWithSubmit(event, action)) return null
   if (['Control', 'Alt', 'Shift', 'Meta', 'Dead', 'Unidentified', 'Process', 'Tab', 'Escape'].includes(event.key)) return null
-  if (action === 'newChat' && !event.ctrlKey && !event.altKey && !event.metaKey && !/^F([1-9]|1[0-2])$/.test(event.key)) return null
+  if (isGlobalHotkey(action) && !event.ctrlKey && !event.altKey && !event.metaKey && !/^F([1-9]|1[0-2])$/.test(event.key)) return null
   return { key: event.key.toLowerCase(), ctrl: event.ctrlKey, alt: event.altKey, shift: event.shiftKey, meta: event.metaKey }
 }
 

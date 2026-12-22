@@ -519,6 +519,7 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
           onCreated={onCreated}
           transcriptFontSize={transcriptFontSize}
           audioAutoSubmit={audioAutoSubmit}
+          dictationHotkey={hotkeySettings.ready && (!mobile || mobilePane === MOBILE_CHAT) ? hotkeySettings.hotkeys.chatDictation : null}
           onChanged={() => {
             loadSessions()
             loadRunningJobs()

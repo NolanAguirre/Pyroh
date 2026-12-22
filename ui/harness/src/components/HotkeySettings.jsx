@@ -1,9 +1,9 @@
 import { useRef, useState } from 'react'
 import { Button, DevScope } from 'component-library'
-import { DEFAULT_HOTKEYS, DEFAULT_NEW_SESSION_HOTKEYS, HOTKEY_ACTIONS, formatHotkey, hotkeyFromEvent } from '../hotkeys'
+import { DEFAULT_HOTKEYS, DEFAULT_NEW_SESSION_HOTKEYS, HOTKEY_ACTIONS, conflictsWithSubmit, formatHotkey, hotkeyFromEvent, isGlobalHotkey } from '../hotkeys'
 
 const GROUPS = [
-  { scope: 'global', label: 'Global key bindings', hint: 'New chat uses the default model and settings in the current workspace, including while typing. Shortcuts pause for popups, recording, composition, and terminals.' },
+  { scope: 'global', label: 'Global key bindings', hint: 'New chat uses the current workspace defaults. Dictation controls the active chat, including while typing in its prompt. Shortcuts pause in popups, terminals, and during text composition.' },
   { scope: 'nonInput', label: 'Non-input-focused key bindings', hint: 'Active outside inputs, editable controls, code editors, and terminals. Panels must be enabled for the workspace.' },
 ]
 
@@ -29,7 +29,11 @@ const HotkeySettings = ({ devId, hotkeys, changeHotkey, ready, saving, error, no
     }
     const binding = hotkeyFromEvent(event, action)
     if (!binding) {
-      setHint(action === 'newChat' ? 'Use Ctrl, Alt, or Meta with a key, or F1–F12.' : 'Press a key, with optional modifiers. Tab moves focus and Escape cancels.')
+      if (conflictsWithSubmit(event, action)) {
+        setHint('Ctrl+Enter and Meta+Enter are reserved for sending messages.')
+        return
+      }
+      setHint(isGlobalHotkey(action) ? 'Use Ctrl, Alt, or Meta with a key, or F1–F12.' : 'Press a key, with optional modifiers. Tab moves focus and Escape cancels.')
       return
     }
     changeHotkey(action, binding)

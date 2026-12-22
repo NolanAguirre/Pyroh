@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AudioDictationRecovery, Button, DevScope, IconButton, ImageAttachments, Popup, SplitPane, randomUUID, useMediaQuery, useSubmitShortcut } from 'component-library'
 import { INPUT_COMMANDS, parseInputCommand } from 'prompt-triggers'
 import PromptInput from '../common/PromptInput'
+import { formatHotkey, hasInputFocus, hotkeyBlocked, matchesHotkey } from '../hotkeys'
 import CompletionNotification from './Session/CompletionNotification'
 import useSessionEvents from '../useSessionEvents'
 import { COMPACT_QUERY } from '../useAppViewport'
@@ -71,7 +72,7 @@ const readSessionScroll = (node) => {
   return { top, pinned: max - top <= SCROLL_BOTTOM_SLACK }
 }
 
-const SessionView = ({ devId, sessionId, initialSession, providers = [], workspaces = [], sessions = [], modes: registryModes, onChanged, onCreated, onOpenFile, transcriptFontSize, audioAutoSubmit = false }) => {
+const SessionView = ({ devId, sessionId, initialSession, providers = [], workspaces = [], sessions = [], modes: registryModes, onChanged, onCreated, onOpenFile, transcriptFontSize, audioAutoSubmit = false, dictationHotkey }) => {
   const { events, session: liveSession, runs, children, queuedMessages, submissions, questions, pendingQuestions, answerQuestion, connected } = useSessionEvents(sessionId)
   const session = liveSession || initialSession
   const parentWorkspaceId = session?.parentWorkspaceId || initialSession?.parentWorkspaceId || session?.workspaceId
@@ -460,6 +461,19 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
   const dictationLabel = dictation.recording ? 'Stop dictation' : 'Record and save'
   const dictationDisabled = conversation || composerBusy || dictation.pending || dictation.recoverable || !dictation.supported
   useSubmitShortcut(send, { enabled: dictation.recording || dictation.pending })
+
+  useEffect(() => {
+    if (!session || !dictationHotkey || dictationDisabled) return
+    const onKeyDown = (event) => {
+      if (!matchesHotkey(event, dictationHotkey) || hotkeyBlocked(event)) return
+      if (hasInputFocus(event) && !event.target.closest?.('.composer')) return
+      event.preventDefault()
+      event.stopPropagation()
+      if (!event.repeat) dictation.toggle()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [session, dictationHotkey, dictationDisabled, dictation.toggle])
 
   const act = (fn) => async () => {
     setBusy(true)
@@ -891,7 +905,7 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
                   disabled={dictationDisabled}
                   aria-pressed={dictation.recording}
                   devId="hr5v2m8"
-                  title={dictationLabel}
+                  title={dictationHotkey ? `${dictationLabel} (${formatHotkey(dictationHotkey)})` : dictationLabel}
                   aria-label={dictationLabel}
                   aria-busy={dictation.pending}
                 >

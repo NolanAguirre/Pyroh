@@ -16,7 +16,8 @@ const MAX_CHATGPT_TTS_SPEED = 4
 const DEFAULT_TTS_SPEED = 1
 const DEFAULT_SPELLCHECK_DICTIONARY = ['agent', 'agents', 'sub-agent', 'sub-agents']
 const DEFAULT_NEW_CHAT_HOTKEY = { key: ' ', ctrl: true, alt: false, shift: false, meta: false }
-const HOTKEY_ACTIONS = ['newChat', 'workspace', 'editor', 'terminal', 'kanban', 'notes', 'git', 'analytics']
+const GLOBAL_HOTKEY_ACTIONS = ['newChat', 'chatDictation']
+const HOTKEY_ACTIONS = [...GLOBAL_HOTKEY_ACTIONS, 'workspace', 'editor', 'terminal', 'kanban', 'notes', 'git', 'analytics']
 
 const parseHotkeys = (value) => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
@@ -33,7 +34,8 @@ const parseHotkeys = (value) => {
     if (!['ctrl', 'alt', 'shift', 'meta'].every((key) => typeof binding[key] === 'boolean')) return null
     const key = binding.key.toLowerCase()
     if (['control', 'alt', 'shift', 'meta', 'dead', 'unidentified', 'process', 'escape', 'tab'].includes(key)) return null
-    if (action === 'newChat' && !binding.ctrl && !binding.alt && !binding.meta && !/^f([1-9]|1[0-2])$/.test(key)) return null
+    if (GLOBAL_HOTKEY_ACTIONS.includes(action) && !binding.ctrl && !binding.alt && !binding.meta && !/^f([1-9]|1[0-2])$/.test(key)) return null
+    if (action === 'chatDictation' && key === 'enter' && (binding.ctrl || binding.meta)) return null
     parsed[action] = { key, ctrl: binding.ctrl, alt: binding.alt, shift: binding.shift, meta: binding.meta }
   }
   return Object.keys(parsed).length ? parsed : null
@@ -205,7 +207,7 @@ const saveUiSettings = (patch, writeDir) => normalize(updateSection('ui', (store
         : key === 'modelFavorites'
         ? 'modelFavorites must map provider IDs to arrays of nonempty model IDs'
         : key === 'hotkeys'
-        ? `hotkeys must include a supported action (${HOTKEY_ACTIONS.join(', ')}), set to null or a key with boolean ctrl, alt, shift, and meta modifiers; newChat requires Ctrl, Alt, Meta, or F1–F12`
+        ? `hotkeys must include a supported action (${HOTKEY_ACTIONS.join(', ')}), set to null or a key with boolean ctrl, alt, shift, and meta modifiers. Global shortcuts require Ctrl, Alt, Meta, or F1–F12`
         : min == null ? `${key} must be a boolean` : `${key} must be ${parse === parseTtsSpeed || parse === parseChatgptTtsSpeed || parse === parsePitch ? 'a number' : 'an integer'} from ${min} to ${max}`
       const err = new Error(message)
       err.status = 400
