@@ -30,7 +30,7 @@ const schemas = {
   spawn: schema({ topLevel: boolean, returnMode: { ...string, enum: ['results', 'completion', 'silent'] },
     agents: { type: 'array', minItems: 1, maxItems: 4, items: { type: 'object', ...schema({
     task: { ...string, minLength: 1 }, retryKey: { ...string, minLength: 1, maxLength: 256 },
-    dontReturn: boolean, model: string, provider: { ...string, enum: listProviders() },
+    dontReturn: boolean, diagrams: boolean, model: string, provider: { ...string, enum: listProviders() },
     mode: { ...string, enum: ['agent', 'plan', 'ask'] }, workspaceId,
   }, ['task', 'retryKey']), additionalProperties: false } } }, ['agents']),
   status: schema(child, childRequired),

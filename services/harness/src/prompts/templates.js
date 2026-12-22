@@ -159,7 +159,7 @@ Continue useful coordination while children run. Never poll, sleep, or wait for 
     description: 'Includes tools and instructions for saved flow diagrams in the workspace Diagrams view.',
     usedBy: ['prompt/actions.js', 'harness/runTurn.js'],
     vars: [],
-    template: `For diagram requests use the diagrams MCP and the conversation for context. To draw a new flow in the workspace Diagrams view, call create once with title, nodes (key, label, kind) and edges (source and target keys, label for branches). Use start, step, decision and end. Omit coordinates and IDs for automatic layout. For changes, list then read the saved diagram and use its latest revision. If only read tools are available, describe the proposed changes without saving. A mention alone does not request a change.`,
+    template: `For diagram requests use the diagrams MCP and the conversation for context. To draw one flow in the workspace Diagrams view, call create once with title, nodes (key, label, kind) and edges (source and target keys, label for branches). Use start, step, decision and end. Omit coordinates and IDs for automatic layout. For multiple new flows, use create_many with a diagrams array of up to 100 such flows. Node keys are local to each flow. If delegating diagram work, set diagrams to true on the agent in spawn. For changes, list then read the saved diagram and use its latest revision. If only read tools are available, describe the proposed changes without saving. A mention alone does not request a change.`,
   },
   {
     id: 'devIds',

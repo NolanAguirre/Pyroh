@@ -1,7 +1,7 @@
 const schema = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false })
 const tool = (name, description, properties = {}, required) => ({ name, description, inputSchema: schema(properties, required) })
 const uuid = { type: 'string', pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' }
-const diagramId = { ...uuid, description: 'Saved diagram ID from list or create.' }
+const diagramId = { ...uuid, description: 'Saved diagram ID from list, create or create_many.' }
 const revision = { type: 'integer', minimum: 1, description: 'Current diagram revision. Read again on conflict.' }
 const change = (name, description, properties = {}, required = []) => tool(name, description,
   { diagramId, revision, ...properties }, ['diagramId', 'revision', ...required])
@@ -26,6 +26,7 @@ const graph = {
   edges: { type: 'array', items: schema({ id: uuid, ...connection, source: endpoint, target: endpoint }, ['source', 'target']),
     description: 'Directed connections. IDs and handles are chosen automatically when omitted.' },
 }
+const createFields = { title, modeId, ...graph }
 const reads = [
   tool('discover', 'Show workspace, write access, linkable modes, node kinds, handles and a complete create example. Use list to find saved diagrams.'),
   tool('list', 'List saved workspace diagrams, newest first, with ID, title, modeId and revision. Pass next.offset until next is null.',
@@ -35,7 +36,9 @@ const reads = [
 ]
 const writes = [
   tool('create', 'Save a complete flow in the workspace Diagrams UI in one call. Use short node keys and edges between keys. Omit coordinates for automatic layout. Omitting nodes creates a Start node. Returns the saved diagram with UUIDs and revision.',
-    { title, modeId, ...graph }, ['title']),
+    createFields, ['title']),
+  tool('create_many', 'Save 1 to 100 independent workspace diagrams. Each uses the create format with its own node keys and automatic layout. All inputs are validated before saving. Returns items with IDs and revisions in input order. On write failure, items contains confirmed saves. Read failedDiagramId before retrying from the zero-based failedIndex to avoid duplicates.',
+    { diagrams: { type: 'array', minItems: 1, maxItems: 100, items: schema(createFields, ['title']) } }, ['diagrams']),
   change('update', 'Rename with title alone. To replace the entire graph supply both nodes and edges, keeping existing UUIDs where needed. Other fields are preserved.', { title, ...graph }),
   change('delete', 'Permanently delete the saved diagram at this revision.'),
   change('add_node', 'Add a node. Kind defaults to step. Omit both coordinates for free space, or supply both x and y.', node, ['label']),

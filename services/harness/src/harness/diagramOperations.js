@@ -26,8 +26,8 @@ const mutations = new Map([
 const modesFor = workspaceId => registry.listAllowed(loadWorkspace(workspaceId, config.writeDir)).modes
   .map(({ id, label }) => ({ id, label }))
 
-const checkMode = (workspaceId, modeId) => {
-  if (!modesFor(workspaceId).some(mode => mode.id === modeId)) {
+const checkMode = (modes, modeId) => {
+  if (!modes.some(mode => mode.id === modeId)) {
     throw invalid('Unknown workspace mode. Use discover for available mode IDs or unlink_mode to clear the link.')
   }
   return modeId
@@ -36,21 +36,24 @@ const checkMode = (workspaceId, modeId) => {
 const discover = ({ workspaceId, writable }) => ({
   workspaceId, writable, modes: modesFor(workspaceId), nodeKinds, edgeHandles,
   instructions: 'Use list and read to find existing diagrams. Edits require diagramId and the latest revision. Use the saved UUIDs for subsequent edits.',
-  ...(writable && { createExample: {
-    title: 'Review a request',
-    nodes: [
-      { key: 'start', kind: 'start', label: 'Request received' },
-      { key: 'check', kind: 'decision', label: 'Complete?' },
-      { key: 'revise', label: 'Request missing details' },
-      { key: 'done', kind: 'end', label: 'Ready for review' },
-    ],
-    edges: [
-      { source: 'start', target: 'check' },
-      { source: 'check', target: 'done', label: 'Yes' },
-      { source: 'check', target: 'revise', label: 'No' },
-      { source: 'revise', target: 'check' },
-    ],
-  } }),
+  ...(writable && {
+    batchInstructions: 'For multiple flows call create_many with diagrams containing 1 to 100 create inputs like createExample. Keys are local to each flow. Results are summaries in input order. Read a saved ID for the full graph.',
+    createExample: {
+      title: 'Review a request',
+      nodes: [
+        { key: 'start', kind: 'start', label: 'Request received' },
+        { key: 'check', kind: 'decision', label: 'Complete?' },
+        { key: 'revise', kind: 'step', label: 'Request missing details' },
+        { key: 'done', kind: 'end', label: 'Ready for review' },
+      ],
+      edges: [
+        { source: 'start', target: 'check' },
+        { source: 'check', target: 'done', label: 'Yes' },
+        { source: 'check', target: 'revise', label: 'No' },
+        { source: 'revise', target: 'check' },
+      ],
+    },
+  }),
 })
 
 const positionProvided = node => {
@@ -87,6 +90,29 @@ const graph = ({ nodes = [], edges = [] }) => {
       target: endpoint(edge.target, `edges[${index}].target`) }
   })
   return arrange(vertices, links, { preservePositions: true })
+}
+
+const prepareDiagram = (args, modes) => {
+  fields(args, ['title', 'modeId', 'nodes', 'edges'], 'argument')
+  const modeId = args.modeId === undefined ? '' : checkMode(modes, args.modeId)
+  const nodes = args.nodes === undefined ? [{ kind: 'start', label: 'Start' }] : args.nodes
+  return { title: args.title, modeId, ...graph({ nodes, edges: args.edges }) }
+}
+
+const prepareBatch = (workspaceId, args) => {
+  fields(args, ['diagrams'], 'argument')
+  const { diagrams } = args
+  if (!Array.isArray(diagrams) || diagrams.length < 1 || diagrams.length > 100) {
+    throw invalid('Supply 1 to 100 diagrams')
+  }
+  const modes = diagrams.some(item => item?.modeId !== undefined) ? modesFor(workspaceId) : []
+  return diagrams.map((item, index) => {
+    try {
+      return prepareDiagram(item, modes)
+    } catch (error) {
+      throw invalid(`diagrams[${index}]: ${error.message}`, error.status)
+    }
+  })
 }
 
 const find = (items, id, type) => {
@@ -146,7 +172,7 @@ const applyChange = (diagram, operation, args, workspaceId) => {
       Object.assign(diagram, arrange(nodes, edges))
       break
     case 'link_mode':
-      diagram.modeId = checkMode(workspaceId, patch.modeId)
+      diagram.modeId = checkMode(modesFor(workspaceId), patch.modeId)
       break
     case 'unlink_mode':
       diagram.modeId = ''
@@ -178,11 +204,10 @@ const diagramOperation = (context, operation, args) => {
   }
   if (!writable) throw invalid('Diagram edits require a writable agent session', 403)
   if (operation === 'create') {
-    fields(args, ['title', 'modeId', 'nodes', 'edges'], 'argument')
-    const modeId = args.modeId === undefined ? '' : checkMode(workspaceId, args.modeId)
-    const nodes = args.nodes === undefined ? [{ kind: 'start', label: 'Start' }] : args.nodes
-    return { diagram: store.create({ title: args.title, modeId, ...graph({ nodes, edges: args.edges }) }) }
+    const modes = args?.modeId === undefined ? [] : modesFor(workspaceId)
+    return { diagram: store.create(prepareDiagram(args, modes)) }
   }
+  if (operation === 'create_many') return store.createMany(prepareBatch(workspaceId, args))
   if (!mutations.has(operation)) throw invalid('Unknown Diagrams operation')
   fields(args, ['diagramId', 'revision', ...mutations.get(operation)], 'argument')
   const { diagramId, revision, ...patch } = args

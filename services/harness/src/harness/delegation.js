@@ -250,6 +250,7 @@ const workspaceService = (scope, label) => {
 
 const { open: openVision, authenticate: authenticateVision, revoke: revokeVision } = workspaceService('vision', 'Vision')
 const diagrams = workspaceService('diagrams', 'Diagrams')
+const diagramsId = 'harness:diagrams'
 
 const stateFor = (context, { discovery = false } = {}) => {
   const state = readJson(fileFor(context.sessionId, context.runId))
@@ -424,12 +425,14 @@ const spawn = (context, args) => withLock(context.sessionId, context.runId, (fil
     if (typeof agent.task !== 'string' || !agent.task.trim()) fail('task must be a nonempty string')
     if (typeof agent.retryKey !== 'string' || !agent.retryKey.trim() || agent.retryKey.length > 256) fail('retryKey is required (1–256 characters)')
     if (agent.dontReturn !== undefined && typeof agent.dontReturn !== 'boolean') fail('dontReturn must be a boolean')
+    if (agent.diagrams !== undefined && typeof agent.diagrams !== 'boolean') fail('diagrams must be a boolean')
     // Omission must keep the original four-field hash, including for saved launches.
     const identity = [agent.task, agent.provider || null, agent.model || null, agent.mode || null]
     if (agent.workspaceId !== undefined) {
       if (typeof agent.workspaceId !== 'string' || !workspaceIdPattern.test(agent.workspaceId)) fail('Invalid workspaceId')
       identity.push(agent.workspaceId)
     }
+    if (agent.diagrams) identity.push(diagramsId)
     return { args: agent, key: hashOf(agent.retryKey), dontReturn: agent.dontReturn === true,
       requestHash: hashOf(JSON.stringify(identity)) }
   })
@@ -496,7 +499,17 @@ const spawn = (context, args) => withLock(context.sessionId, context.runId, (fil
       workspace = workspaceStore.loadWorkspace(workspaceId, config.writeDir)
       if (workspace?.id !== workspaceId || !eligibleWorkspace(workspace)) fail('Workspace not found or unavailable')
     }
-    return { ...request, workspaceId: workspace.id, target: targetFor(parent, state, request.args, workspace) }
+    const target = targetFor(parent, state, request.args, workspace)
+    if (request.args.diagrams) {
+      if (state.toolScope || internalReadOnly.isReadOnly(parent) || workspace.deleted ||
+        !require('./visionAccess').availableFor({ workspaceId: workspace.id, internalRole: parent.internalRole, baseMode: target.mode })) {
+        fail('Diagrams MCP is unavailable for this session')
+      }
+      const mcp = require('../registry/mcp')
+      const entry = mcp.lookup(mcp.resolve(workspace), diagramsId)
+      if (!entry.effective.enabled || !entry.available) fail('Diagrams MCP is disabled or its prerequisites are missing')
+    }
+    return { ...request, workspaceId: workspace.id, target }
   })
   const createdAt = Date.now()
   batches[batchId] = { id: batchId, childKeys: keys, returnMode, createdAt }
@@ -522,6 +535,7 @@ const spawn = (context, args) => withLock(context.sessionId, context.runId, (fil
         ...(internalReadOnly.isReadOnly(parent) ? { internalReadOnly: true } : {}),
         rootSessionId: parent.rootSessionId || parent.id, childKind: 'delegation', delegationMode: target.mode }
       store.updateSession(session.id, { ...ownership, mode: target.mode,
+        ...(agent.diagrams ? { mcpSelection: { version: 1, ids: [diagramsId] } } : {}),
         ...(topLevel || parent.spawnDepth !== undefined ? { spawnDepth: spawnDepth(parent) + 1 } : {}),
       }, config.writeDir)
       if (!topLevel && store.loadSession(parent.id, config.writeDir)?.archived) {

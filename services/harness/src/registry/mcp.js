@@ -16,7 +16,7 @@ const builtins = () => [
     description: 'Discover and read the workspace vision and append-only changelog. Writable sessions can create or edit the vision.',
     dynamic: 'run', requirements: ['HARNESS_MCP_URL', 'active authenticated workspace session'], available: Boolean(config.harnessMcpUrl) },
   { id: 'harness:diagrams', name: 'diagrams', label: 'Diagrams MCP', aliases: ['diagrams', 'diagram'],
-    description: 'Discover, read and draw saved workspace flow diagrams in the Diagrams UI. Create a complete graph in one call, edit nodes and branches, arrange layouts and link modes.',
+    description: 'Read and draw workspace flows in the Diagrams view. Use create for one diagram or create_many for up to 100. Edit nodes and branches, arrange layouts and link modes.',
     promptTriggers: ['diagrams'], alwaysInclude: false, dynamic: 'run',
     requirements: ['HARNESS_MCP_URL', 'active authenticated workspace session', 'writable agent mode for edits'], available: Boolean(config.harnessMcpUrl) },
   { id: 'harness:operations', name: 'harness_mcp', label: 'Harness workspace operations', aliases: ['harness_mcp'],

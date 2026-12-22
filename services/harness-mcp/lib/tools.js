@@ -45,7 +45,7 @@ const callTool = async (backend, token, scope, context, name, args) => {
     }
   }
   return { ...(scope === 'vision' || scope === 'diagrams' || structuredTools.has(name) ? { structuredContent: result } : {}),
-    ...(name === 'kanban_create_item' && result.error !== undefined ? { isError: true } : {}),
+    ...((name === 'kanban_create_item' || (scope === 'diagrams' && name === 'create_many')) && result.error !== undefined ? { isError: true } : {}),
     content: [{ type: 'text', text: JSON.stringify(result) }] }
 }
 
