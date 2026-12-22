@@ -53,21 +53,21 @@ ${JSON.stringify(data)}`
     // A batch settles every seat before it can fail. Keep successful peers'
     // answers only for this exact phase, revalidating against the same data.
     const prior = member.turns?.at(-1)
-    if (vision && name === interrupted && prior?.phase === name && prior.status === 'failed') {
+    if (name === interrupted && prior?.phase === name && prior.status === 'failed') {
       throw new Error(prior.error || `${member.id} failed during ${name}`)
     }
     let correction = ''
     if (name === interrupted && prior?.phase === name && prior.status === 'completed') {
       try { return parse(prior.result) }
       catch (error) {
-        if (!vision || member.turns.at(-2)?.phase === name) {
+        if (member.turns.at(-2)?.phase === name) {
           member.error = errorText(error)
           throw error
         }
         correction = `\n\nYour previous response was invalid. Correct it once using the same data. Validation error: ${errorText(error).slice(0, 500)}`
       }
     }
-    const correcting = correction || (vision && prior?.phase === name && member.turns.at(-2)?.phase === name)
+    const correcting = correction || (prior?.phase === name && member.turns.at(-2)?.phase === name)
     for (const retry of correcting ? [true] : [false, true]) {
       check()
       const raw = await turn(member, prompt + correction, name)
@@ -220,7 +220,7 @@ Return {"votes":[{"proposalId":"id","decision":"approve","reason":"why","depends
         round.proposal = await compose(composer, round, selection, previous)
       }
       phase(`ballot_${number}`)
-      const recorded = vision && interrupted === run.phase && round.ballots.length === members.length
+      const recorded = interrupted === run.phase && round.ballots.length === members.length
       round.ballots = await batch(members, member => ratify(member, round.proposal))
       if (!recorded) {
         for (const ballot of round.ballots) escalate(ballot.memberId, ballot)

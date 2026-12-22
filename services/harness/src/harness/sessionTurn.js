@@ -42,21 +42,32 @@ const delegatedTurn = (runs, runId) => {
   return runs.at(-1)
 }
 
-// Council turns stay bound to one exact run.
+// Council turns stay bound to one exact run or its automatic research deliveries.
 const awaitTurn = options => {
   const { sessionId, runId, label, startedAt, deadline, fail, maxAnswer, followDelegation = false } = options
+  const selectRecord = runs => followDelegation ? delegatedTurn(runs, runId) : runs.at(-1)
+  const retryableDelivery = record => followDelegation && Boolean(record?.delegationDelivery) &&
+    !record.pid && !record.providerRunId && ['interrupted', 'disconnected'].includes(record.status) &&
+    require('./delegation').hasPendingChildren(sessionId)
+  let kickedDelegation = false
+  let deliveryDeadline = null
+  const kickDelegation = () => {
+    if (!options.recover || kickedDelegation) return
+    kickedDelegation = true
+    require('./delegation').recover({ sessionIds: [sessionId] }).catch(() => {})
+  }
   return observe(options, (pid, retry) => {
     let current = sessions.loadSession(sessionId, config.writeDir)
     const runs = sessions.listRuns(sessionId, config.writeDir)
     if (!current || !runs.some(run => run.id === runId)) throw fail(`${label}: session or turn disappeared`)
-    let record = followDelegation ? delegatedTurn(runs, runId) : runs.at(-1)
+    let record = selectRecord(runs)
     if (!record || (!followDelegation && record.id !== runId)) {
       throw fail(`${label}: session was changed by another turn`)
     }
     // A coordinator may disappear while a read-only daemon is still working.
     // Reconcile its receipt under the lease before allowing a replacement.
     const launchDeadline = (record.id === runId ? startedAt : record.startedAt) + 10000
-    if (options.recover && !pid && record.id === runId &&
+    if (options.recover && !pid &&
         (record.status === 'interrupted' || (options.shutdownStop && record.status === 'cancelled') ||
           (record.status === 'running' && Date.now() >= launchDeadline))) {
       let lock
@@ -70,10 +81,26 @@ const awaitTurn = options => {
       try {
         if (record.status === 'running') sessions.recoverSession(sessionId, config.writeDir)
         current = sessions.loadSession(sessionId, config.writeDir)
-        record = sessions.listRuns(sessionId, config.writeDir).at(-1)
-        if (record?.id !== runId) throw fail(`${label}: session was changed by another turn`)
-        if (record.status === 'interrupted' || (options.shutdownStop && record.status === 'cancelled')) return null
+        record = selectRecord(sessions.listRuns(sessionId, config.writeDir))
+        if (!record || (!followDelegation && record.id !== runId)) {
+          throw fail(`${label}: session was changed by another turn`)
+        }
+        if (!retryableDelivery(record) &&
+            (record.status === 'interrupted' || (options.shutdownStop && record.status === 'cancelled'))) {
+          return null
+        }
       } finally { lock.release() }
+    }
+    if (!pid && retryableDelivery(record)) {
+      deliveryDeadline ??= Date.now() + 10000
+      if (Date.now() < deliveryDeadline) {
+        require('./delegation').recover({ sessionIds: [sessionId] }).catch(() => {})
+        retry(Math.min(deliveryDeadline, Date.now() + 250))
+        return
+      }
+      if (options.recover && record.status === 'interrupted') return null
+    } else {
+      deliveryDeadline = null
     }
     if (current.status === 'awaiting_input') throw fail(`${label}: awaiting human input`)
     if (record.status !== 'running' && record.status !== 'completed') {
@@ -83,14 +110,23 @@ const awaitTurn = options => {
         !(options.recover && record.status === 'completed' && record.endedAt && record.endedAt <= deadline && !pid)) {
       throw fail(`${label}: turn timed out`)
     }
-    if (followDelegation && current.status === 'subagent') return
-    const recovered = options.recover && record.status === 'completed' && record.receiptRecovered && current.status === 'paused'
+    if (followDelegation && current.status === 'subagent') {
+      if (!pid) kickDelegation()
+      return
+    }
+    const pendingChildren = followDelegation && record.status === 'completed' &&
+      require('./delegation').hasPendingChildren(sessionId)
+    const recovered = options.recover && record.status === 'completed' && current.status === 'paused' &&
+      (record.receiptRecovered || pendingChildren)
     if (!recovered && ['stopped', 'paused', 'error', 'disconnected', 'subagent', 'queued'].includes(current.status)) {
       throw fail(`${label}: unexpected session state ${current.status}`)
     }
     if (pid) return
     if (record.status === 'completed') {
-      if (followDelegation && require('./delegation').hasPendingChildren(sessionId)) return
+      if (pendingChildren) {
+        kickDelegation()
+        return
+      }
       if (!available(sessionId, retry)) return
       if (typeof record.result !== 'string' || !record.result.trim() || record.result.length > maxAnswer) {
         throw fail(`${label}: empty or oversized answer (maximum ${maxAnswer} characters)`)
