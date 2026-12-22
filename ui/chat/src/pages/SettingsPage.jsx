@@ -6,7 +6,7 @@ import SpeechSpeed from '../components/SpeechSpeed.jsx'
 import AudioAutoSend from '../components/AudioAutoSend.jsx'
 import WorkspaceDefaults from '../components/WorkspaceDefaults.jsx'
 import ClaudeConnection from '../components/ClaudeConnection.jsx'
-import { REASONING_EFFORTS, getReasoningEfforts, modelOptions } from '../common/chatDefaults.js'
+import { REASONING_EFFORTS, getReasoningSelection, modelOptions } from '../common/chatDefaults.js'
 import { embedded } from '../common/embeddedChat.js'
 
 const api = createChatApi()
@@ -15,6 +15,8 @@ const SettingsPage = ({ accountId, workspaceId: selectedWorkspaceId, onDefaultsS
   const [workspaceId, setWorkspaceId] = useState(null)
   const [workspaces, setWorkspaces] = useState([])
   const [models, setModels] = useState([])
+  const [refreshing, setRefreshing] = useState(false)
+  const [refreshError, setRefreshError] = useState('')
   const [globalSettings, setGlobalSettings] = useState(null)
   const [defaultModel, setDefaultModel] = useState('')
   const [defaultReasoningEffort, setDefaultReasoningEffort] = useState('medium')
@@ -82,11 +84,23 @@ const SettingsPage = ({ accountId, workspaceId: selectedWorkspaceId, onDefaultsS
 
   const refreshConnection = async () => {
     const controller = requests.current
+    setRefreshError('')
     const catalog = await onRefreshConnection()
     if (controller !== requests.current || controller?.signal.aborted) return
     if (Array.isArray(catalog)) {
       catalogVersion.current += 1
       setModels(catalog)
+    }
+  }
+
+  const refreshModels = async () => {
+    setRefreshing(true)
+    try {
+      await refreshConnection()
+    } catch (failure) {
+      setRefreshError(failure.message || 'Could not refresh models.')
+    } finally {
+      setRefreshing(false)
     }
   }
 
@@ -163,9 +177,10 @@ const SettingsPage = ({ accountId, workspaceId: selectedWorkspaceId, onDefaultsS
   }
 
   const effectiveModel = defaultModel || models[0]?.id || ''
-  const modelAvailable = models.some(item => item.id === effectiveModel)
-  const reasoningEfforts = getReasoningEfforts(models, effectiveModel)
-  const effortAvailable = reasoningEfforts.some(item => item.id === defaultReasoningEffort)
+  const selectedModel = models.find(item => item.id === effectiveModel)
+  const modelAvailable = Boolean(selectedModel)
+  const openRouterAvailable = models.some(item => item.provider === 'openrouter')
+  const { reasoningEfforts, effortAvailable } = getReasoningSelection(selectedModel, effectiveModel, defaultReasoningEffort)
   const effortLabel = REASONING_EFFORTS.find(item => item.id === defaultReasoningEffort)?.name || defaultReasoningEffort || 'Choose an effort'
 
   return (
@@ -200,6 +215,19 @@ const SettingsPage = ({ accountId, workspaceId: selectedWorkspaceId, onDefaultsS
           <div id="claude-connection">
             <ClaudeConnection accountId={accountId} connection={auth?.connections?.claude} canManage={Boolean(auth?.account?.id === accountId)} onRefresh={refreshConnection} />
           </div>
+          <Card>
+            <CardHeader>OpenRouter</CardHeader>
+            <CardSection>
+              <div className="chatgpt-settings__actions row" id="openrouter">
+                <p className="chatgpt-settings__hint" role="status">
+                  {loading || refreshing ? 'Loading models…' : openRouterAvailable ? 'Available without a ChatGPT plan.' : 'No OpenRouter models available.'}
+                  {' '}Set <code>OPENROUTER_API_KEY</code> on the Chat service, then refresh models.
+                </p>
+                <Button type="button" variant="secondary" size="sm" disabled={loading || refreshing} loading={refreshing} onClick={refreshModels}>Refresh models</Button>
+              </div>
+              {refreshError && <p className="chatgpt-settings__error" role="alert">{refreshError}</p>}
+            </CardSection>
+          </Card>
           <DevScope id="4hvzhna" state={{ creating, ready }}>
             <Card>
               <CardHeader>Workspaces</CardHeader>
@@ -243,8 +271,8 @@ const SettingsPage = ({ accountId, workspaceId: selectedWorkspaceId, onDefaultsS
                         }} options={[{ value: '', displayValue: models.length ? 'First available model' : 'No models available' }, ...modelOptions(models, defaultModel)]} disabled={!ready || loading || saving} />
                       </label>
                     </DevScope>
-                    {ready && !modelAvailable && <p className="chatgpt-settings__error" role="alert">{effectiveModel ? `Model "${effectiveModel}" is unavailable.` : 'No models are available.'} Choose an available model or reconnect its account in Settings. For Claude, follow the <a href="#claude-connection">Claude connection</a> instructions, then refresh the connection.</p>}
-                    <DevScope id="n7p3w1q" state={{ defaultReasoningEffort }}>
+                    {ready && !modelAvailable && <p className="chatgpt-settings__error" role="alert">{effectiveModel ? `Model "${effectiveModel}" is unavailable.` : 'No models are available.'} Choose another model or check <a href="#openrouter">OpenRouter</a>, <a href="#claude-connection">Claude Code</a> or your ChatGPT plan.</p>}
+                    {reasoningEfforts.length > 0 && <DevScope id="n7p3w1q" state={{ defaultReasoningEffort }}>
                       <label className="chatgpt-settings__field column">
                         <span>Default reasoning effort</span>
                         <SelectDisplay selected={defaultReasoningEffort} select={value => {
@@ -255,7 +283,7 @@ const SettingsPage = ({ accountId, workspaceId: selectedWorkspaceId, onDefaultsS
                           ...reasoningEfforts.map(item => ({ value: item.id, displayValue: item.name })),
                         ]} disabled={!ready || loading || saving} />
                       </label>
-                    </DevScope>
+                    </DevScope>}
                     {ready && !effortAvailable && <p className="chatgpt-settings__error" role="alert">The selected reasoning effort is unsupported for the effective model. Choose an available model and a supported effort before saving.</p>}
                     <p className="chatgpt-settings__hint">Model and reasoning effort apply only to newly created chats. Existing conversations keep their stored values.</p>
                     <DevScope id="fl8zf4s" state={{ ready, loading, saving }}>

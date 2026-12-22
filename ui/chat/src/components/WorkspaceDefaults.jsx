@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button, Card, CardHeader, CardSection, SelectDisplay } from 'component-library'
 import createChatApi from '../common/chatApi.js'
-import { REASONING_EFFORTS, getReasoningEfforts, modelOptions, settingsPath } from '../common/chatDefaults.js'
+import { REASONING_EFFORTS, getReasoningSelection, modelOptions, settingsPath } from '../common/chatDefaults.js'
 import { embedded } from '../common/embeddedChat.js'
 
 const api = createChatApi()
@@ -77,9 +77,9 @@ const WorkspaceDefaults = ({ accountId, workspaceId, workspaceName, models, glob
   const globalEffort = REASONING_EFFORTS.find(item => item.id === globalEffortId)?.name || globalEffortId
   const effectiveModel = defaultModel || globalModelId
   const effectiveEffort = defaultReasoningEffort || globalEffortId
-  const modelAvailable = models.some(item => item.id === effectiveModel)
-  const reasoningEfforts = getReasoningEfforts(models, effectiveModel)
-  const effortAvailable = reasoningEfforts.some(item => item.id === effectiveEffort)
+  const selectedModel = models.find(item => item.id === effectiveModel)
+  const modelAvailable = Boolean(selectedModel)
+  const { reasoningEfforts, effortAvailable } = getReasoningSelection(selectedModel, effectiveModel, effectiveEffort)
   const globalEffortAvailable = reasoningEfforts.some(item => item.id === globalEffortId)
   const effortLabel = REASONING_EFFORTS.find(item => item.id === defaultReasoningEffort)?.name || defaultReasoningEffort
   const disabled = !globalReady || !ready || loading || saving
@@ -101,8 +101,8 @@ const WorkspaceDefaults = ({ accountId, workspaceId, workspaceName, models, glob
                 ...modelOptions(models, defaultModel),
               ]} disabled={disabled} />
             </label>
-            {ready && globalReady && !modelAvailable && <p className="chatgpt-settings__error" role="alert">{effectiveModel ? `Model "${effectiveModel}" is unavailable.` : 'No models are available.'} Choose an available override or reconnect its account in Chat. {!embedded && <>For Claude, follow the <a href="#claude-connection">Claude connection</a> instructions, then refresh the connection.</>}</p>}
-            <label className="chatgpt-settings__field column">
+            {ready && globalReady && !modelAvailable && <p className="chatgpt-settings__error" role="alert">{effectiveModel ? `Model "${effectiveModel}" is unavailable.` : 'No models are available.'} Choose another model or check {embedded ? 'model connections in Chat' : <><a href="#openrouter">OpenRouter</a>, <a href="#claude-connection">Claude Code</a> or your ChatGPT plan</>}.</p>}
+            {reasoningEfforts.length > 0 && <label className="chatgpt-settings__field column">
               <span>Default reasoning effort</span>
               <SelectDisplay selected={defaultReasoningEffort} select={value => {
                 setDefaultReasoningEffort(value || '')
@@ -112,7 +112,7 @@ const WorkspaceDefaults = ({ accountId, workspaceId, workspaceName, models, glob
                 ...(defaultReasoningEffort && !effortAvailable ? [{ value: defaultReasoningEffort, displayValue: `${effortLabel} (unsupported)` }] : []),
                 ...reasoningEfforts.map(item => ({ value: item.id, displayValue: item.name })),
               ]} disabled={disabled} />
-            </label>
+            </label>}
             {ready && globalReady && !effortAvailable && <p className="chatgpt-settings__error" role="alert">The {defaultReasoningEffort ? 'selected' : 'inherited global'} reasoning effort is unsupported for the effective model. Choose a supported effort override or change the model before saving.</p>}
             <div className="chatgpt-settings__actions row">
               <Button type="submit" variant="primary" size="sm" disabled={disabled || !modelAvailable || !effortAvailable} loading={saving}>Save workspace defaults</Button>
