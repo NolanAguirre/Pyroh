@@ -1,4 +1,5 @@
 import { failure, providerFailure } from './errors.js'
+import { isOpenRouterModel, openRouterModelId } from './openrouter.js'
 
 const JSON_LIMIT = 32 * 1024 * 1024
 const LINE_LIMIT = 16 * 1024 * 1024
@@ -62,14 +63,14 @@ export const createProvider = (oauth, config) => {
   const modelMetadata = (accountId, model) => modelCatalogs.get(accountId)?.get(model) || null
   const jsonError = (body, context) => {
     const sanitized = sanitizeBody(body)
-    const message = safeDiagnostic(sanitized?.error?.message) || safeDiagnostic(sanitized?.error) || safeDiagnostic(sanitized?.detail) || safeDiagnostic(sanitized?.detail?.message) || `OpenAI request failed (${context.providerStatus})`
-    return Object.assign(providerFailure(sanitized, context.providerStatus >= 400 && context.providerStatus <= 599 ? context.providerStatus : 502, message), context, { providerResponse: sanitized })
+    const message = safeDiagnostic(sanitized?.error?.message) || safeDiagnostic(sanitized?.error) || safeDiagnostic(sanitized?.detail) || safeDiagnostic(sanitized?.detail?.message) || `${context.provider || 'OpenAI'} request failed (${context.providerStatus})`
+    return Object.assign(providerFailure(sanitized, context.providerStatus >= 400 && context.providerStatus <= 599 ? context.providerStatus : 502, message, context.provider), context, { providerResponse: sanitized })
   }
-  const providerError = async response => {
-    const context = metadata(response)
+  const providerError = async (response, provider = 'OpenAI') => {
+    const context = { ...metadata(response), provider }
     const body = await readErrorBody(response)
     if (hasProviderError(body)) return jsonError(body, context)
-    return associate(failure(response.status >= 400 && response.status <= 599 ? response.status : 502, `OpenAI request failed (HTTP ${response.status}, content-type: ${context.contentType || 'missing'})`), context)
+    return associate(failure(response.status >= 400 && response.status <= 599 ? response.status : 502, `${provider} request failed (HTTP ${response.status}, content-type: ${context.contentType || 'missing'})`), context)
   }
   const models = async account => {
     const token = await oauth.accessToken(account)
@@ -94,27 +95,33 @@ export const createProvider = (oauth, config) => {
     return catalog
   }
   const open = async (token, model, input, signal, options = {}) => {
-    if (options.previous_response_id) throw failure(400, 'ChatGPT continuation requires replaying the saved context', 'native_storage_unavailable')
+    if (options.previous_response_id) throw failure(400, 'Continuation requires replaying the saved context', 'native_storage_unavailable')
+    const routed = isOpenRouterModel(model)
+    const provider = routed ? 'OpenRouter' : 'OpenAI'
+    const resource = routed ? config.openrouterResource : config.resource
+    const headers = { 'Content-Type': 'application/json', Accept: 'text/event-stream' }
+    if (!routed) headers.Authorization = `Bearer ${token}`
     let response
     try {
-      response = await fetch(`${config.resource}/responses`, {
+      response = await fetch(`${resource}/responses`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-        body: JSON.stringify({ model, input, stream: true, ...options, store: false }),
+        headers,
+        body: JSON.stringify({ ...options, model: routed ? openRouterModelId(model) : model, input, stream: true, store: false }),
         signal,
         redirect: 'error'
       })
     } catch (error) {
       if (signal.aborted) throw error
-      throw failure(502, 'The ChatGPT response service is unavailable. Your message was saved.')
+      throw failure(502, `The ${provider} response service is unavailable. Your message was saved.`)
     }
-    if (!response.ok) throw await providerError(response)
-    if (!response.body) throw associate(failure(502, 'OpenAI did not return a response stream'), metadata(response))
-    contexts.set(response.body, metadata(response))
+    if (!response.ok) throw await providerError(response, provider)
+    if (!response.body) throw associate(failure(502, `${provider} did not return a response stream`), metadata(response))
+    contexts.set(response.body, { ...metadata(response), provider })
     return response.body
   }
   const consume = async (body, onEvent) => {
     const context = contexts.get(body) || {}
+    const provider = context.provider || 'OpenAI'
     let reader
     const decoder = new TextDecoder()
     let buffer = ''
@@ -124,7 +131,7 @@ export const createProvider = (oauth, config) => {
     let data = []
     let dataSize = 0
     let terminal = false
-    const invalid = () => failure(502, `OpenAI returned an invalid response (HTTP ${context.providerStatus ?? 'unknown'}, content-type: ${context.contentType || 'missing'})`)
+    const invalid = () => failure(502, `${provider} returned an invalid response (HTTP ${context.providerStatus ?? 'unknown'}, content-type: ${context.contentType || 'missing'})`)
     const deliver = async (type, event) => {
       try {
         terminal = await onEvent(type, event) === true
@@ -150,9 +157,9 @@ export const createProvider = (oauth, config) => {
       try {
         event = JSON.parse(value)
       } catch {
-        throw failure(502, 'OpenAI returned an invalid stream event')
+        throw failure(502, `${provider} returned an invalid stream event`)
       }
-      if (!isObject(event)) throw failure(502, 'OpenAI returned an invalid stream event')
+      if (!isObject(event)) throw failure(502, `${provider} returned an invalid stream event`)
       await deliver(event.type || name, event)
     }
     const line = async value => {
@@ -164,7 +171,7 @@ export const createProvider = (oauth, config) => {
       if (field === 'event') eventName = content
       if (field === 'data') {
         dataSize += content.length + 1
-        if (dataSize > JSON_LIMIT || data.length >= 65536) throw failure(502, 'OpenAI stream event exceeded the size limit')
+        if (dataSize > JSON_LIMIT || data.length >= 65536) throw failure(502, `${provider} stream event exceeded the size limit`)
         data.push(content)
       }
     }
@@ -173,14 +180,14 @@ export const createProvider = (oauth, config) => {
         const match = /[\r\n]/.exec(buffer)
         if (!match) break
         const index = match.index
-        if (index > LINE_LIMIT) throw failure(502, 'OpenAI stream event exceeded the size limit')
+        if (index > LINE_LIMIT) throw failure(502, `${provider} stream event exceeded the size limit`)
         if (buffer[index] === '\r' && index === buffer.length - 1 && !final) break
         const size = buffer[index] === '\r' && buffer[index + 1] === '\n' ? 2 : 1
         const value = buffer.slice(0, index)
         buffer = buffer.slice(index + size)
         await line(value)
       }
-      if (!terminal && buffer.length > LINE_LIMIT) throw failure(502, 'OpenAI stream event exceeded the size limit')
+      if (!terminal && buffer.length > LINE_LIMIT) throw failure(502, `${provider} stream event exceeded the size limit`)
       if (final && !terminal) {
         if (buffer) await line(buffer)
         buffer = ''
@@ -197,7 +204,7 @@ export const createProvider = (oauth, config) => {
         else if (buffer.length >= SNIFF_LIMIT) throw invalid()
         if (mode === 'json') jsonSize = buffer.length
       } else if (mode === 'json') jsonSize += value.length
-      if (mode === 'json' && jsonSize > JSON_LIMIT) throw failure(502, 'OpenAI JSON response exceeded the size limit')
+      if (mode === 'json' && jsonSize > JSON_LIMIT) throw failure(502, `${provider} JSON response exceeded the size limit`)
       if (mode === 'sse') await drain(false)
     }
     try {

@@ -1,4 +1,5 @@
 import { failure, providerFailure } from './errors.js'
+import { isOpenRouterModel } from './openrouter.js'
 import { createTurnTools } from './turn-tools.js'
 import { interruptionMessage, toolArguments, toolHistoryOutput, toolResultMetadata } from './tool-activity.js'
 
@@ -22,8 +23,9 @@ const addUsage = (total, value) => {
 }
 
 export const createResponses = (provider, files) => {
-  const run = async ({ token, model, input, signal, accountId, workspaceId, chatReader, filesEnabled, spawn, childMode, instructions = null, reasoningEffort = null, onDelta, onText, onState, onTool, onProgress }) => {
-    const turn = await createTurnTools({ files, accountId, workspaceId, chatReader, filesEnabled, instructions, spawn, childMode, signal })
+  const run = async ({ token, model, input, signal, accountId, workspaceId, chatReader, filesEnabled, toolsEnabled = true, spawn, childMode, instructions = null, reasoningEffort = null, onDelta, onText, onState, onTool, onProgress }) => {
+    const providerName = isOpenRouterModel(model) ? 'OpenRouter' : 'OpenAI'
+    const turn = await createTurnTools({ files, accountId, workspaceId, chatReader, filesEnabled, toolsEnabled, instructions, spawn, childMode, signal })
     const activity = []
     const rounds = []
     const seenCalls = new Set()
@@ -62,10 +64,12 @@ export const createResponses = (provider, files) => {
         const options = {
           store: false,
           ...(requestContext.instructions !== null ? { instructions: requestContext.instructions } : {}),
-          include: ['reasoning.encrypted_content'],
-          tools: turn.tools,
-          parallel_tool_calls: false,
-          ...(continuedEmptyResponse || round === turn.roundLimit || seenCalls.size >= turn.callLimit ? { tool_choice: 'none' } : {})
+          ...(!isOpenRouterModel(model) || reasoningEffort ? { include: ['reasoning.encrypted_content'] } : {})
+        }
+        if (toolsEnabled) {
+          options.tools = turn.tools
+          options.parallel_tool_calls = false
+          if (continuedEmptyResponse || round === turn.roundLimit || seenCalls.size >= turn.callLimit) options.tool_choice = 'none'
         }
         if (requestContext.reasoning) options.reasoning = { ...requestContext.reasoning }
         const body = await provider.open(token, requestContext.model, input, signal, options)
@@ -91,18 +95,18 @@ export const createResponses = (provider, files) => {
             }
           }
           if (type === 'response.completed') {
-            if (event.response?.status !== 'completed' || !Array.isArray(event.response.output)) throw failure(502, 'OpenAI did not confirm a completed response', 'stream_interrupted')
+            if (event.response?.status !== 'completed' || !Array.isArray(event.response.output)) throw failure(502, `${providerName} did not confirm a completed response`, 'stream_interrupted')
             terminal = event.response
             await update()
             return true
           }
           if (type === 'response.incomplete') {
             status = 'incomplete'
-            throw failure(502, 'OpenAI returned an incomplete response.', event.response?.incomplete_details?.reason || 'response_incomplete')
+            throw failure(502, `${providerName} returned an incomplete response.`, event.response?.incomplete_details?.reason || 'response_incomplete')
           }
           if (type === 'response.failed' || type === 'error') {
             status = 'failed'
-            throw providerFailure(event)
+            throw providerFailure(event, 502, `${providerName} could not complete this response.`, providerName)
           }
           return false
         })
@@ -113,7 +117,7 @@ export const createResponses = (provider, files) => {
           if (!roundText.trim()) {
             if (continuedEmptyResponse || round === turn.roundLimit) {
               status = 'failed'
-              throw failure(502, 'OpenAI returned no visible reply. Review any tool activity before retrying.', 'empty_response')
+              throw failure(502, `${providerName} returned no visible reply. Review any tool activity before retrying.`, 'empty_response')
             }
             continuedEmptyResponse = true
             const continuation = {
@@ -129,9 +133,10 @@ export const createResponses = (provider, files) => {
           await update()
           return
         }
+        if (!toolsEnabled) throw failure(502, `${providerName} returned a tool call for a model without tools.`, 'invalid_tool_call')
         if (continuedEmptyResponse || round === turn.roundLimit || seenCalls.size + calls.length > turn.callLimit) throw failure(502, 'The tool call limit was reached. Send another message to continue.', 'tool_call_limit')
         for (const call of calls) {
-          if (!call.call_id || typeof call.call_id !== 'string' || seenCalls.has(call.call_id) || typeof call.name !== 'string' || typeof call.arguments !== 'string' || (call.status && call.status !== 'completed')) throw failure(502, 'OpenAI returned an invalid or duplicate tool call', 'invalid_tool_call')
+          if (!call.call_id || typeof call.call_id !== 'string' || seenCalls.has(call.call_id) || typeof call.name !== 'string' || typeof call.arguments !== 'string' || (call.status && call.status !== 'completed')) throw failure(502, `${providerName} returned an invalid or duplicate tool call`, 'invalid_tool_call')
           seenCalls.add(call.call_id)
         }
         input.push(...terminal.output)

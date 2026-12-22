@@ -27,7 +27,7 @@ const Composer = ({
   dictationDisabled = disabled,
   speechCommand,
   sending,
-  planEnabled,
+  modelConnected,
   modelName,
   filesEnabled,
   attachments = [],
@@ -43,6 +43,13 @@ const Composer = ({
   const picker = useRef(null)
   const [dragging, setDragging] = useState(false)
   const uploadDisabled = disabled || sending || attachmentKinds?.length === 0
+  const placeholder = modelConnected
+    ? filesEnabled ? 'Ask anything or reference workspace files…' : 'Ask anything…'
+    : embedded ? 'Choose an available model to chat…' : 'Connect a model to chat, or dictate a new Harness session…'
+  const connectionHint = embedded ? 'Choose an available model to send messages'
+    : provider === 'openrouter' ? 'Check OpenRouter in Settings and refresh models'
+    : provider === 'claude' ? 'Reconnect Claude Code in Settings to send messages'
+    : accountId ? 'Choose an available model or check connections in Settings' : 'Sign in to send messages'
   const attachmentAccept = Array.isArray(attachmentKinds)
     ? ATTACHMENT_ACCEPT.split(',').filter(extension => attachmentKinds.includes(attachmentType(extension)?.kind)).join(',')
     : ATTACHMENT_ACCEPT
@@ -64,7 +71,7 @@ const Composer = ({
   const speechLabel = speech.active ? speech.paused ? 'Resume reading' : 'Pause reading' : speech.canResume ? 'Resume reading' : 'Read last message'
 
   return (
-    <DevScope id={devId} state={{ disabled, sending, planEnabled }}>
+    <DevScope id={devId} state={{ disabled, sending, modelConnected }}>
       <form
         className={`composer column card-section${dragging ? ' composer--dragging' : ''}${speechCommand?.active ? ' composer--speech-command' : ''}`}
         onSubmit={send}
@@ -84,7 +91,7 @@ const Composer = ({
           <span className="composer__shortcut">Enter to send · Shift+Enter for newline</span>
         </div>
         <DevScope id="cr6tudl">
-          <TextArea id="chat-message" className="composer__input" value={draft} highlights={speechCommand?.highlights} onChange={event => onDraft(event.target.value)} onSubmit={send} placeholder={planEnabled ? 'Ask anything or reference workspace files…' : embedded ? 'Choose an available model to chat…' : 'Connect a model to chat, or dictate a new Harness session…'} rows={3} maxLength={100000} disabled={disabled || sending || speechCommand?.locked} />
+          <TextArea id="chat-message" className="composer__input" value={draft} highlights={speechCommand?.highlights} onChange={event => onDraft(event.target.value)} onSubmit={send} placeholder={placeholder} rows={3} maxLength={100000} disabled={disabled || sending || speechCommand?.locked} />
         </DevScope>
         {speechCommand?.active && <div className="composer__command column">
           <p className="composer__command-status" role="status">{speechCommand.busy ? 'Starting Harness session…' : speechCommand.feedback || speechCommand.summary}</p>
@@ -103,9 +110,9 @@ const Composer = ({
         }} />
         <div className="row composer__footer">
           <div className="row composer__details">
-            <span className={`composer__status-dot${planEnabled ? ' composer__status-dot--ready' : ''}`} aria-hidden="true" />
-            <span>{planEnabled ? `Connected${modelName ? ` · ${modelName}` : ''}${filesEnabled ? ' · Files on' : ''}` : provider === 'claude' ? 'Reconnect Claude Code in Settings to send messages' : 'Connect your ChatGPT plan or Claude Code to send messages'}</span>
-            {provider === 'openai' && <>
+            <span className={`composer__status-dot${modelConnected ? ' composer__status-dot--ready' : ''}`} aria-hidden="true" />
+            <span>{modelConnected ? `Connected${modelName ? ` · ${modelName}` : ''}${filesEnabled ? ' · Files on' : ''}` : connectionHint}</span>
+            {modelConnected && provider === 'openai' && <>
               <span className="composer__sep" aria-hidden="true">·</span>
               <DevScope id="g0kk4su"><a href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer">Manage usage</a></DevScope>
             </>}

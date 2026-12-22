@@ -5,22 +5,33 @@ export const REASONING_EFFORTS = [
   { id: 'xhigh', name: 'XHigh' },
 ]
 
-export const isClaudeModel = modelId => Boolean(modelId?.startsWith('claude:'))
+// Saved models may be absent from the current catalog.
+export const modelProvider = (modelId, model) => {
+  if (model?.provider === 'openrouter' || modelId?.startsWith('openrouter:')) return 'openrouter'
+  if (model?.provider === 'claude' || modelId?.startsWith('claude:')) return 'claude'
+  return 'openai'
+}
 
-export const getReasoningEfforts = (models, modelId) => {
-  const model = models.find(item => item.id === modelId)
-  if (model?.provider === 'claude' && model.supports_reasoning_effort === false) {
-    return REASONING_EFFORTS.map(item => ({ ...item, name: `${item.name} (not used by this model)` }))
+export const getReasoningSelection = (model, modelId, effort) => {
+  const provider = modelProvider(modelId, model)
+  // Keep the stored preference for other models when this one ignores effort.
+  if (provider === 'openrouter' && model?.supports_reasoning_effort === false) {
+    return { reasoningEfforts: [], effortAvailable: true }
   }
-  const claude = isClaudeModel(modelId) || model?.provider === 'claude'
-  return REASONING_EFFORTS.filter(item => (!claude || item.id !== 'xhigh' || model?.reasoning_efforts?.includes('xhigh'))
-    && (!Array.isArray(model?.reasoning_efforts) || model.reasoning_efforts.includes(item.id)))
+  let reasoningEfforts = REASONING_EFFORTS.filter(item => {
+    if (Array.isArray(model?.reasoning_efforts)) return model.reasoning_efforts.includes(item.id)
+    return provider === 'openai' || item.id !== 'xhigh'
+  })
+  if (model?.provider === 'claude' && model.supports_reasoning_effort === false) {
+    reasoningEfforts = REASONING_EFFORTS.map(item => ({ ...item, name: `${item.name} (not used by this model)` }))
+  }
+  return { reasoningEfforts, effortAvailable: reasoningEfforts.some(item => item.id === effort) }
 }
 
 export const modelOptions = (models, selectedId) => {
   return [
-    ...(selectedId && !models.some(item => item.id === selectedId) ? [{ value: selectedId, displayValue: `${selectedId} (unavailable)` }] : []),
-    ...models.map(item => ({ value: item.id, displayValue: item.name })),
+    ...(selectedId && !models.some(item => item.id === selectedId) ? [{ value: selectedId, displayValue: `${selectedId} (unavailable)`, searchValue: selectedId }] : []),
+    ...models.map(item => ({ value: item.id, displayValue: item.name, searchValue: `${item.name} ${item.id}` })),
   ]
 }
 

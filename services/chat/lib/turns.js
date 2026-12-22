@@ -6,7 +6,7 @@ import { createSubagents } from './subagents.js'
 import { createChatReader } from './chats.js'
 import { expandKanbanIds } from './kanban.js'
 import { createTurnQueue } from './turnQueue.js'
-import { isClaudeModel } from './modelCatalog.js'
+import { modelProvider } from './modelCatalog.js'
 import spellcheck from '../../../packages/spellcheck/index.js'
 import { config } from './config.js'
 
@@ -108,9 +108,9 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
       timeout = setTimeout(() => controller.abort(), 15 * 60 * 1000)
       timeout.unref()
       const account = await sessions.account(job.sessionId, job.accountId)
-      await provider.requireModel(account, job.settings.model, job.settings.reasoningEffort)
-      const useClaude = isClaudeModel(job.settings.model)
-      const token = useClaude ? null : await oauth.accessToken(account)
+      const capabilities = await provider.requireModel(account, job.settings.model, job.settings.reasoningEffort)
+      const providerName = capabilities.provider
+      const token = providerName === 'openai' ? await oauth.accessToken(account) : null
       controller.signal.throwIfAborted()
       connection = await pool.connect()
       const lock = await connection.query('SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS acquired', [`chatgpt.turn.${id}`])
@@ -147,17 +147,18 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
       const input = await attachments.input(account.id, id, replay, job.settings.model)
       controller.signal.throwIfAborted()
       await connection.query("UPDATE chatgpt.messages SET status = 'streaming', updated_at = NOW() WHERE id = $1 AND status = 'pending'", [assistant.id])
-      const engine = useClaude ? claude : responses
-      const providerName = useClaude ? 'claude' : 'openai'
+      const engine = providerName === 'claude' ? claude : responses
+      const toolsEnabled = capabilities.supports_tools !== false
       const options = {
         token,
         model: job.settings.model,
         signal: controller.signal,
         accountId: account.id,
         workspaceId: conversation.workspace_id,
-        filesEnabled: job.settings.filesEnabled,
+        toolsEnabled,
+        filesEnabled: toolsEnabled && job.settings.filesEnabled,
         instructions: providerState.instructions,
-        reasoningEffort: job.settings.reasoningEffort
+        reasoningEffort: capabilities.supports_reasoning_effort === false ? null : job.settings.reasoningEffort
       }
       if (options.filesEnabled) {
         subagents = createSubagents({ run: engine.run, options, provider: providerName, userRequest: user.content, persist: persistPartial })
@@ -358,7 +359,7 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
     kick()
   }
   const cancel = (accountId, sessionId, providerName) => serialize(async () => {
-    const matches = job => job.accountId === accountId && (!sessionId || job.sessionId === sessionId) && (!providerName || (isClaudeModel(job.settings.model) ? 'claude' : 'openai') === providerName)
+    const matches = job => job.accountId === accountId && (!sessionId || job.sessionId === sessionId) && (!providerName || modelProvider(job.settings.model) === providerName)
     if (active && matches(active.job)) active.controller.abort()
     let cancellationError
     for (const job of jobs.values()) {

@@ -1,6 +1,6 @@
 export const failure = (status, message, code) => Object.assign(new Error(message), { status, code, safe: true })
 
-export const providerFailure = (value, status = 502, message = 'OpenAI could not complete this response.') => {
+export const providerFailure = (value, status = 502, message = 'OpenAI could not complete this response.', provider = 'OpenAI') => {
   const sources = [value?.response?.error, value?.error, value]
   const code = sources.map(source => source?.code).find(item => typeof item === 'string' && item) || 'response_failed'
   if (code !== 'server_is_overloaded') return failure(status, message, code)
@@ -15,7 +15,7 @@ export const providerFailure = (value, status = 502, message = 'OpenAI could not
   }).filter(delay => Number.isFinite(delay) && delay > 0)
   const seconds = delays.length ? Math.ceil(Math.max(...delays)) : null
   const guidance = seconds ? `Wait at least ${seconds} seconds before trying again.` : 'Please try again later.'
-  return failure(status, `OpenAI is currently overloaded. ${guidance}`, code)
+  return failure(status, `${provider} is currently overloaded. ${guidance}`, code)
 }
 
 export const publicError = error => error?.safe ? error.message : 'The service could not complete this request'

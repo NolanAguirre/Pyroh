@@ -7,6 +7,7 @@ import { embeddedScope, embeddedConversation } from './lib/embedded.js'
 import { createOAuth } from './lib/oauth.js'
 import { createPairing } from './lib/pairing.js'
 import { createProvider } from './lib/provider.js'
+import { createOpenRouter } from './lib/openrouter.js'
 import { createClaude } from './lib/claude.js'
 import { createConnections } from './lib/connections.js'
 import { createModelCatalog } from './lib/modelCatalog.js'
@@ -67,7 +68,7 @@ const claude = createClaude({ config, files })
 const connections = createConnections(claude)
 const oauth = createOAuth(pool, credentials, sessions, config, connections)
 const pairing = createPairing()
-const provider = createModelCatalog(createProvider(oauth, config), claude)
+const provider = createModelCatalog(createProvider(oauth, config), claude, createOpenRouter(config))
 const workspaceStore = createWorkspaces(pool)
 const settingsStore = createSettings(pool, workspaceStore, provider)
 const store = createConversations(pool, workspaceStore)

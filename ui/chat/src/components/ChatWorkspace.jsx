@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Badge, Button, DevScope, DropdownTypeahead, DropdownTypeaheadMenu, DropdownTypeaheadTrigger, Skeleton } from 'component-library'
 import createChatApi, { CHATGPT_FONT_SIZE_EVENT, CHATGPT_AUDIO_AUTO_SUBMIT_EVENT } from '../common/chatApi.js'
-import { REASONING_EFFORTS, getReasoningEfforts, isClaudeModel, settingsPath } from '../common/chatDefaults.js'
+import { REASONING_EFFORTS, getReasoningSelection, modelOptions, modelProvider, settingsPath } from '../common/chatDefaults.js'
 import { attachmentType } from '../../../../services/chat/lib/attachmentTypes.js'
 import { conversationReference } from '../../../../services/chat/lib/references.js'
 import Composer from '../common/Composer.jsx'
@@ -89,12 +89,12 @@ const AccountOptions = ({
     <div className="account__popup-body column">
       <div className="row account__header">
         <div className="column account__identity">
-          <span className="account__label">ChatGPT Account</span>
+          <span className="account__label">Chat account</span>
           <strong className="account__title">{accountName}</strong>
         </div>
         <Badge variant={connectionTone} size="small">{connectionLabel}</Badge>
       </div>
-      {auth?.authenticated && !planEnabled && <p className="chatgpt__hint">Sign in again to use ChatGPT models. Claude Code can be connected in Settings.</p>}
+      {auth?.authenticated && !planEnabled && <p className="chatgpt__hint">Available OpenRouter and Claude models work without a ChatGPT plan. See Settings for setup or sign in again for ChatGPT models.</p>}
       <p className="chatgpt__hint">Accounts and saved chats are shared across devices using this server. No pairing is needed.</p>
       {!auth?.authenticated && <p className="chatgpt__hint">{auth?.account ? 'Reconnect this saved account to use your ChatGPT plan.' : 'Connect a ChatGPT account once to use it on all your devices.'}</p>}
       {auth?.accounts?.length > 0 && (
@@ -259,7 +259,7 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
     scope: composerDraftKey(workspaceId, conversation?.id),
     onSubmitted: text => saveSubmittedDraft(conversation?.id || null, '', text),
   })
-  const [filesEnabled, setFilesEnabled] = useState(true)
+  const [filesRequested, setFilesRequested] = useState(true)
   const [welcome, setWelcome] = useState(false)
   const [showArchived, setShowArchived] = useState(false)
   const [transcriptFontSize, setTranscriptFontSize] = useState(15)
@@ -278,28 +278,30 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
   const turnSelectionKey = conversation ? `${selectionScope}:${conversation.id}` : newDraft.current
   const turnSelection = turnSelections.get(turnSelectionKey)
   const activeModel = turnSelection?.model ?? conversation?.model ?? (defaultsState?.accountId === accountId && defaultsState?.workspaceId === workspaceId ? defaultsState.model : '')
-  const activeModelName = models.find(item => item.id === activeModel)?.name || activeModel
-  const modelOptions = [
-    ...(activeModel && !models.some(item => item.id === activeModel) ? [{ value: activeModel, displayValue: `${activeModel} (unavailable)`, searchValue: activeModel }] : []),
-    ...models.map(item => ({ value: item.id, displayValue: item.name, searchValue: `${item.name} ${item.id}` })),
-  ]
+  const selectedModel = models.find(item => item.id === activeModel)
+  const activeModelName = selectedModel?.name || activeModel
+  const provider = modelProvider(activeModel, selectedModel)
+  const modelConnected = Boolean(accountId && selectedModel && (
+    provider === 'openrouter' || (provider === 'claude' ? claudeConnected : planEnabled)
+  ))
+  const showPlanWelcome = welcome && modelConnected && provider === 'openai'
   const activeReasoningEffort = turnSelection?.reasoningEffort ?? conversation?.reasoning_effort ?? (defaultsReady ? defaultsState.reasoningEffort : 'medium')
   const activeReasoningEffortName = REASONING_EFFORTS.find(item => item.id === activeReasoningEffort)?.name || activeReasoningEffort
-  const selectedModel = models.find(item => item.id === activeModel)
-  const claudeSelected = isClaudeModel(activeModel) || selectedModel?.provider === 'claude'
-  const modelAvailable = Boolean(selectedModel)
-  const providerConnected = claudeSelected ? claudeConnected : planEnabled
-  const reasoningEfforts = getReasoningEfforts(models, activeModel)
-  const effortAvailable = reasoningEfforts.some(item => item.id === activeReasoningEffort)
+  const { reasoningEfforts, effortAvailable } = getReasoningSelection(selectedModel, activeModel, activeReasoningEffort)
+  const supportsTools = Boolean(selectedModel) && selectedModel.supports_tools !== false
+  const filesEnabled = filesRequested && supportsTools
   const attachmentKinds = selectedModel?.attachment_kinds
   const unsupportedAttachments = attachments.items.some(item => Array.isArray(attachmentKinds) && !attachmentKinds.includes(attachmentType(item.filename)?.kind))
-  const selectionError = embedded && accountId && (!modelAvailable || !providerConnected)
-    ? 'Choose an available model or reconnect this account in Chat and reload.'
-    : activeModel && (!modelAvailable || !providerConnected)
-    ? claudeSelected
-      ? `Claude model "${activeModel}" is unavailable. Reconnect Claude Code in Settings, then refresh the connection. ${auth?.connections?.claude?.error || ''}`
-      : `Model "${activeModel}" is unavailable. Reconnect your ChatGPT plan from account Options, or choose another model.`
-    : accountId && !models.length && !loading ? 'No models are available. Connect Claude Code in Settings and refresh the connection, or reconnect your ChatGPT plan from account Options.'
+  const connectionHint = provider === 'openrouter'
+    ? 'Check OpenRouter setup in Settings and refresh models, or choose another model.'
+    : provider === 'claude'
+      ? `Reconnect Claude Code in Settings, then refresh the connection. ${auth?.connections?.claude?.error || ''}`
+      : 'Reconnect your ChatGPT plan from account Options, or choose another model.'
+  const selectionError = embedded && accountId && !modelConnected
+    ? 'Choose an available model or check model connections in Chat and reload.'
+    : activeModel && !modelConnected
+    ? `Model "${activeModel}" is unavailable. ${connectionHint}`
+    : accountId && !models.length && !loading ? 'No models are available. Check OpenRouter or Claude Code in Settings, or reconnect your ChatGPT plan from account Options.'
     : unsupportedAttachments ? 'This model does not support one or more attached files. Remove them or choose another model.'
     : !effortAvailable ? 'This thinking effort is unavailable. Select an effort before sending.' : ''
   const saveTurnSelection = (key, value) => {
@@ -613,14 +615,14 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
         if (result.account_id !== accountId || result.workspace_id !== (workspaceId || null)) throw new Error('The selected account or workspace changed. Reload the page.')
         const preferredModel = result.effective_settings.default_model
         const preferredEffort = result.effective_settings.default_reasoning_effort
-        setDefaultsState(current => ({
+        setDefaultsState({
           version: defaultsVersion,
           models,
           accountId,
           workspaceId,
-          model: preferredModel ?? ((current?.accountId === accountId && current?.workspaceId === workspaceId ? current.model : '') || models[0]?.id || ''),
+          model: preferredModel || models[0]?.id || '',
           reasoningEffort: preferredEffort ?? 'medium',
-        }))
+        })
       } catch (failure) {
         if (!controller.signal.aborted) setDefaultsError(failure.message)
       }
@@ -767,7 +769,7 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
   }
 
   const addAttachments = async files => {
-    if (settingsDisabled || !providerConnected || !modelAvailable || !effortAvailable || activity.current || isSending()) return
+    if (settingsDisabled || !modelConnected || !effortAvailable || activity.current || isSending()) return
     if (Array.from(files).some(file => Array.isArray(attachmentKinds) && !attachmentKinds.includes(attachmentType(file.name)?.kind))) {
       setError('This model does not support one or more selected files. Choose supported files or another model.')
       return
@@ -815,7 +817,7 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
       }
       return
     }
-    if (!providerConnected || !modelAvailable || !effortAvailable || (!conversation && !defaultsReady)) return
+    if (!modelConnected || !effortAvailable || (!conversation && !defaultsReady)) return
     const submittedAttachments = attachments.snapshot()
     if (attachments.blocked || unsupportedAttachments || submittedAttachments.some(item => item.status !== 'ready')) return
     const content = submittedDraft.trim()
@@ -1001,7 +1003,7 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
 
   const connectionTone = !auth
     ? 'neutral'
-    : auth.authenticated && planEnabled
+    : auth.authenticated && (planEnabled || models.length)
       ? 'success'
       : auth.authenticated
         ? 'warning'
@@ -1010,9 +1012,9 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
   const connectionLabel = !auth
     ? 'Checking'
     : auth.authenticated && planEnabled
-      ? 'Plan connected'
+      ? 'ChatGPT plan connected'
       : auth.authenticated
-        ? 'Plan required'
+        ? 'Signed in'
         : 'Not connected'
 
   const accountName = auth?.account?.email || auth?.account?.label || 'Connect ChatGPT'
@@ -1033,7 +1035,7 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
                 }} disabled={!accountId || acting}>New chat</Button>
               </header>
               {embedded ? <p className="account__name">{accountName}</p> : <DevScope id="13vxs3u" state={{ accountId, authenticated: Boolean(auth?.authenticated), planEnabled, acting }}>
-                <section className="account" aria-label="ChatGPT account">
+                <section className="account" aria-label="Chat account">
                   <details className="account__options">
                     <AccountTrigger
                       accountName={accountName}
@@ -1090,7 +1092,9 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
                           const isActive = conversation?.id === chat.id
                           const inWorkspace = (chat.workspace_id || null) === (workspaceId || null)
                           const inUse = isActive && inWorkspace
-                          const modelLabel = models.find(item => item.id === chat.model)?.name || chat.model
+                          const chatModel = models.find(item => item.id === chat.model)
+                          const modelLabel = chatModel?.name || chat.model
+                          const showCacheTimer = modelProvider(chat.model, chatModel) !== 'openrouter' && (!isActive || provider !== 'openrouter')
                           return (
                             <DevScope id="rnpvzst" key={chat.id} state={{ chatId: chat.id, active: isActive, inUse, archived: Boolean(chat.archived), pinned: Boolean(chat.pinned) }}>
                               <div className={`chat-list__entry${chat.archived ? ' chat-list__entry--archived' : ''}${isActive ? ' chat-list__entry--active' : ''}${inUse ? ' chat-list__entry--in-use' : ''}${chat.pinned ? ' chat-list__entry--pinned' : ''}`}>
@@ -1106,7 +1110,7 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
                                     <span className="chat-list__date">{formatChatDate(chat.updated_at || chat.created_at)}</span>
                                   </div>
                                   <div className="chat-list__stats column">
-                                    <CacheTimer lastActivityAt={chat.metrics?.cache?.lastActivityAt} active={isActive && turnStatus === 'streaming'} />
+                                    {showCacheTimer && <CacheTimer lastActivityAt={chat.metrics?.cache?.lastActivityAt} active={isActive && turnStatus === 'streaming'} />}
                                     <ContextSpend metrics={chat.metrics} />
                                   </div>
                                 </button>
@@ -1212,7 +1216,7 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
                       {turnLabel && <Badge variant="info" size="small">{turnLabel}</Badge>}
                     </div>
                   </DevScope>
-                  <p className="chatgpt__hint">Saved locally in your database. Existing ChatGPT web history is not imported.</p>
+                  <p className="chatgpt__hint">Saved locally in your database.{provider === 'openai' && ' Existing ChatGPT web history is not imported.'}</p>
                 </div>
                 <DevScope id="p5q26vw" state={{ model: activeModel, filesEnabled }}>
                   <div className="row chatgpt__toolbar">
@@ -1234,7 +1238,7 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
                         <span className="chatgpt__control-label">Model</span>
                         <DropdownTypeahead
                           defaultValue={activeModel}
-                          options={modelOptions}
+                          options={modelOptions(models, activeModel)}
                           change={model => chooseTurnSettings({ model })}
                           filterable
                         >
@@ -1243,7 +1247,7 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
                         </DropdownTypeahead>
                       </div>
                     </DevScope>
-                    <DevScope id="rffrt9k" state={{ reasoningEffort: activeReasoningEffort }}>
+                    {reasoningEfforts.length > 0 && <DevScope id="rffrt9k" state={{ reasoningEffort: activeReasoningEffort }}>
                       <label className="row chatgpt__effort">
                         <span className="chatgpt__control-label">Effort</span>
                         <select value={activeReasoningEffort} onChange={event => chooseTurnSettings({ reasoningEffort: event.target.value })} disabled={settingsDisabled}>
@@ -1251,10 +1255,10 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
                           {reasoningEfforts.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
                         </select>
                       </label>
-                    </DevScope>
+                    </DevScope>}
                     <DevScope id="vppb8mz" state={{ filesEnabled }}>
-                      <label className={`row chatgpt__files${filesEnabled ? ' chatgpt__files--active' : ''}`} title="Allow reading saved notes and saving files when you ask">
-                        <input type="checkbox" checked={filesEnabled} onChange={event => setFilesEnabled(event.target.checked)} disabled={sending} />
+                      <label className={`row chatgpt__files${filesEnabled ? ' chatgpt__files--active' : ''}`} title={supportsTools ? 'Allow reading saved notes and saving files when you ask' : 'Workspace tools are unavailable for this model'}>
+                        <input type="checkbox" checked={filesEnabled} onChange={event => setFilesRequested(event.target.checked)} disabled={sending || !supportsTools} />
                         <span>Workspace files</span>
                       </label>
                     </DevScope>
@@ -1264,7 +1268,7 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
                 </DevScope>
                 </header>
               </DevScope>
-              {(error || pollError || listPollError || turnUnconfirmed || defaultsError || selectionError || notice || welcome) && (
+              {(error || pollError || listPollError || turnUnconfirmed || defaultsError || selectionError || notice || showPlanWelcome) && (
                 <div className="chatgpt__banners column">
                   {selectionError && (
                     <div className="chatgpt__alert chatgpt__alert--error row" role="alert">
@@ -1303,7 +1307,7 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
                       </div>
                     </DevScope>
                   )}
-                  {welcome && (
+                  {showPlanWelcome && (
                     <DevScope id="hc71fnf">
                       <section className="chatgpt__welcome row card-section" role="dialog" aria-labelledby="plan-welcome-title">
                         <div className="column chatgpt__welcome-copy">
@@ -1358,16 +1362,16 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
                 attachmentsBlocked={attachments.blocked || unsupportedAttachments}
                 attachmentKinds={attachmentKinds}
                 attachmentError={unsupportedAttachments ? 'Remove files this model does not support, or choose another model.' : ''}
-                provider={claudeSelected ? 'claude' : 'openai'}
+                provider={provider}
                 onAttach={addAttachments}
                 onRemoveAttachment={attachments.remove}
                 dictation={dictation}
                 dictationDisabled={turnBusy || turnUnconfirmed || loading || acting || speechCommand.locked}
                 speechCommand={speechCommand}
                 speech={speech}
-                disabled={turnBusy || turnUnconfirmed || loading || acting || (!speechCommand.active && (!providerConnected || !modelAvailable || !effortAvailable || (!conversation && !defaultsReady)))}
+                disabled={turnBusy || turnUnconfirmed || loading || acting || (!speechCommand.active && (!modelConnected || !effortAvailable || (!conversation && !defaultsReady)))}
                 sending={sending}
-                planEnabled={providerConnected && modelAvailable}
+                modelConnected={modelConnected}
                 modelName={activeModelName}
                 filesEnabled={filesEnabled}
               />

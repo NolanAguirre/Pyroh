@@ -60,7 +60,7 @@ const customInstructions = instructions => {
   return saved.slice(2, -2)
 }
 
-export const createTurnTools = async ({ files, accountId, workspaceId, chatReader, filesEnabled, instructions, spawn, childMode, signal }) => {
+export const createTurnTools = async ({ files, accountId, workspaceId, chatReader, filesEnabled, instructions, spawn, childMode, signal, toolsEnabled = true }) => {
   const session = filesEnabled ? files.createSession(accountId, workspaceId) : null
   const tools = []
   const policy = [applyStoryInstructions(customInstructions(instructions))]
@@ -70,7 +70,7 @@ export const createTurnTools = async ({ files, accountId, workspaceId, chatReade
   }
   if (childMode) {
     policy.push(childInstructions, childMode === 'edit' ? 'You are in edit mode.' : 'You are in read mode. Do not modify or delete files.')
-  } else {
+  } else if (toolsEnabled) {
     tools.push(...webTools, ...chatTools)
     policy.push(webInstructions, chatInstructions)
     if (spawn && filesEnabled) {
@@ -80,7 +80,7 @@ export const createTurnTools = async ({ files, accountId, workspaceId, chatReade
   }
 
   const localTools = [...tools]
-  const remote = !childMode && accountId && workspaceId ? await workspaceTools({ accountId, workspaceId, signal }) : new Map()
+  const remote = toolsEnabled && !childMode && accountId && workspaceId ? await workspaceTools({ accountId, workspaceId, signal }) : new Map()
   if (remote.size) {
     for (const { definition } of remote.values()) tools.push(definition)
     policy.push(workspaceInstructions)

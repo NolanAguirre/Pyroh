@@ -2,6 +2,7 @@ import { mkdir, unlink } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { join, resolve, parse, sep } from 'node:path'
 import { failure, requireUuid } from './errors.js'
+import { modelProvider } from './modelCatalog.js'
 import { attachmentType, ATTACHMENT_FILE_LIMIT, ATTACHMENT_TOTAL_LIMIT, ATTACHMENT_COUNT_LIMIT } from './attachmentTypes.js'
 import { isPrivateFile, openDirectory, openExclusive, openRead } from './storage.js'
 
@@ -169,7 +170,7 @@ export const createAttachments = writeDir => {
     for (const message of history) {
       if (message.role === 'assistant' && Array.isArray(message.provider_response?.context_output)) {
         const previousModel = message.provider_response.model ?? message.provider_response.request_context?.model
-        if (!model || previousModel === model || (!previousModel && !model.startsWith('claude:'))) {
+        if (!model || previousModel === model || (!previousModel && modelProvider(model) === 'openai')) {
           input.push(...message.provider_response.context_output)
         } else {
           if (message.content) input.push({ role: 'assistant', content: message.content })

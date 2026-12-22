@@ -12,6 +12,7 @@ import useSpeechSelection from './useSpeechSelection.js'
 const SUGGESTIONS = [
   {
     id: 'summarize',
+    requiresFiles: true,
     title: 'Summarize notes',
     description: 'Read uploaded files in your workspace and summarize key takeaways.',
     prompt: 'List the files in my workspace and summarize the key points.',
@@ -132,9 +133,9 @@ const Transcript = ({ devId, messages, busy, modelName, filesEnabled, onSuggesti
           {messages.length === 0 && (
             <div className="transcript__empty column">
               <div className="transcript__hero column">
-                <span className="transcript__eyebrow">Direct plan session</span>
+                <span className="transcript__eyebrow">New chat</span>
                 <h2>What would you like to work on?</h2>
-                <p>Conversations are stored locally in PostgreSQL and powered by your connected ChatGPT plan.</p>
+                <p>Conversations are stored locally in PostgreSQL.</p>
                 <div className="row transcript__pills">
                   {modelName && <Badge variant="neutral" size="small">{modelName}</Badge>}
                   <Badge variant={filesEnabled ? 'success' : 'neutral'} size="small">{filesEnabled ? 'Workspace files enabled' : 'Workspace files off'}</Badge>
@@ -142,7 +143,7 @@ const Transcript = ({ devId, messages, busy, modelName, filesEnabled, onSuggesti
               </div>
               {onSuggestion && (
                 <div className="transcript__suggestions">
-                  {SUGGESTIONS.map(item => (
+                  {SUGGESTIONS.filter(item => filesEnabled || !item.requiresFiles).map(item => (
                     <DevScope id="xmg835k" key={item.id} state={{ suggestionId: item.id }}>
                       <button type="button" className="transcript__suggestion column card-section" onClick={() => onSuggestion(item.prompt)}>
                         <strong className="transcript__suggestion-title">{item.title}</strong>
@@ -163,7 +164,7 @@ const Transcript = ({ devId, messages, busy, modelName, filesEnabled, onSuggesti
                   <header className="row message__header">
                     <div className="row message__author">
                       <span className={`message__avatar message__avatar--${message.role}`} aria-hidden="true">{isUser ? 'U' : 'AI'}</span>
-                      <strong>{isUser ? 'You' : 'ChatGPT'}</strong>
+                      <strong>{isUser ? 'You' : 'Assistant'}</strong>
                     </div>
                     {(showStatus || message.content) && (
                       <div className="row message__tools">

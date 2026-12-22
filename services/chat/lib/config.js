@@ -11,6 +11,7 @@ const CHATGPT_STATE_DIR = process.env.CHATGPT_STATE_DIR || join(homedir(), '.loc
 const CHATGPT_FILES_DIR = process.env.CHATGPT_FILES_DIR || join(CHATGPT_STATE_DIR, 'files')
 const CHATGPT_ALLOWED_ORIGINS = process.env.CHATGPT_ALLOWED_ORIGINS
 const CHATGPT_COOKIE_SECURE = process.env.CHATGPT_COOKIE_SECURE === 'true'
+const OPENROUTER_SERVICE_URL = (process.env.OPENROUTER_SERVICE_URL || '').trim().replace(/\/+$/, '') || 'http://localhost:6024'
 const HARNESS_SPELLCHECK_URL = (process.env.HARNESS_SPELLCHECK_URL || '').trim().replace(/\/+$/, '') || null
 const HARNESS_SPELLCHECK_TIMEOUT_MS = Number(process.env.HARNESS_SPELLCHECK_TIMEOUT_MS || 20000)
 
@@ -45,6 +46,7 @@ export const config = {
   spellcheckTimeoutMs: HARNESS_SPELLCHECK_TIMEOUT_MS,
   agentName: 'Harness Chat',
   resource: 'https://api.openai.com/v1',
+  openrouterResource: `${OPENROUTER_SERVICE_URL}/v1`,
   issuer: 'https://auth.openai.com',
   tokenEndpoint: 'https://auth.openai.com/api/accounts/oauth/token',
   scopes: 'openid profile email offline_access resource.invoke chatgpt.tokens.use.direct'
