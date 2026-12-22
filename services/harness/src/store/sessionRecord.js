@@ -90,7 +90,7 @@ const writeSession = (next, writeDir, identityOptions = {}) => {
   return next
 }
 
-const createSession = ({ workspaceId, provider, model, codex, grok, claude, summarySource, briefing = false, briefingPrune = false, briefingSource, kanbanTarget, continuationSource, epicJob }, writeDir) => {
+const createSession = ({ workspaceId, provider, model, codex, grok, claude, summarySource, briefing = false, briefingPrune = false, briefingSource, kanbanTarget, continuationSource, epicJob, aiArchive = false }, writeDir) => {
   if (!listProviders().includes(provider)) throw new Error(`unknown provider: ${provider}`)
   const providerOptions = provider === 'codex' ? { codex: normalizeCodexOptions(codex) }
     : provider === 'grok' ? { grok: normalizeGrokOptions(grok) }
@@ -99,6 +99,10 @@ const createSession = ({ workspaceId, provider, model, codex, grok, claude, summ
   if (!workspaceId) throw new Error('workspaceId is required')
   const workspace = workspaceStore.loadWorkspace(workspaceId, writeDir)
   if (!workspace) throw new Error(`workspace not found: ${workspaceId}`)
+  if (aiArchive && (workspaceId !== workspaceStore.SYSTEM_WORKSPACE_ID || summarySource || briefing ||
+      briefingPrune || briefingSource || kanbanTarget || continuationSource || epicJob)) {
+    throw new Error('AI archive requires its own internal system session')
+  }
   if (briefingPrune) {
     if (workspaceId !== workspaceStore.SYSTEM_WORKSPACE_ID || summarySource || briefing || briefingSource || kanbanTarget) {
       throw new Error('Digest pruning requires its own internal system session')
@@ -166,7 +170,8 @@ const createSession = ({ workspaceId, provider, model, codex, grok, claude, summ
     cwd: workspace.cwd,
     ...(continuationSource ? { continuationSource, sourceSessionId: continuationSource.sessionId } : {}),
     providerAgentId: null,
-    name: null,
+    name: aiArchive ? 'AI archive' : null,
+    ...(aiArchive ? { internalRole: 'ai-archive', mode: 'ask' } : {}),
     status: 'idle',
     archived: false,
     pinned: false,

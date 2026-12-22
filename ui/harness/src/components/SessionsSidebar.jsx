@@ -267,6 +267,8 @@ const SessionsSidebar = ({
   onShowArchived,
   onArchive,
   onArchiveSessions,
+  onAiArchiveSessions,
+  aiArchiveBusy,
   archiveBusy,
   archiveError,
   onPin,
@@ -473,6 +475,9 @@ const SessionsSidebar = ({
     onArchiveSessions(sessionsToArchive.map(session => session.id))
   }
 
+  const { id: workspaceId, machine } = splitId(workspace?.id)
+  const showAiArchive = workspaceId && workspaceId !== 'w_system' && workspaceId !== '_system'
+    && workspace.name !== '_system' && workspace.name !== `_system@${machine}`
   const archiveOlderTitle = sessionsToArchive.length
     ? `Archive ${sessionsToArchive.length} session${sessionsToArchive.length === 1 ? '' : 's'} from older runs. Keep the ${LATEST_KEPT} latest unpinned top-level sessions and their children. Pinned sessions stay and do not count toward the limit.`
     : `No older runs to archive. Keep the ${LATEST_KEPT} latest unpinned top-level sessions and their children. Pinned sessions stay and do not count toward the limit.`
@@ -565,6 +570,20 @@ const SessionsSidebar = ({
                     <Icon d={ICONS.archive} />
                   </Button>
                 </DevScope>
+                {showAiArchive && (
+                  <Button
+                    devId="j8t2m5a"
+                    variant="secondary"
+                    size="sm"
+                    title="Let AI decide which sessions to archive. It reviews all unarchived, unpinned top-level sessions in this workspace, including recent sessions and those outside the current view."
+                    aria-label="Archive sessions with AI"
+                    loading={aiArchiveBusy}
+                    disabled={archiveBusy || pinBusy}
+                    onClick={onAiArchiveSessions}
+                  >
+                    <Icon d={ICONS.archive} /> AI
+                  </Button>
+                )}
                 <Tooltip placement="top-right">
                   <span tabIndex={0} aria-label={`${topLevelCount} top-level sessions / ${sessions.length} total sessions`}>
                     <Badge size="small" variant="neutral">{topLevelCount} / {sessions.length}</Badge>

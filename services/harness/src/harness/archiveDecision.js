@@ -8,7 +8,7 @@ const archiveDecisionPrompt = (first, last) => [
 ].join('\n')
 
 const parseArchiveDecision = result => {
-  const answer = String(result ?? '').trim().toLowerCase()
+  const answer = typeof result === 'string' && result.trim().toLowerCase()
   if (answer === 'true') return true
   if (answer === 'false') return false
   throw new Error('Invalid AI archive decision')

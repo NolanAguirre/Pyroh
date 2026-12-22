@@ -376,6 +376,7 @@ router.get('/workspaces/:id/sessions', async (req, res) => {
 })
 
 router.post('/workspaces/:id/sessions', require('../routes/createWorkspaceSession'))
+router.post('/workspaces/:id/ai-archive', require('../routes/aiArchive'))
 
 router.get('/sessions', async (req, res) => {
   await sendSessionList(req, res, req.query.workspaceId)

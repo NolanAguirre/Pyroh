@@ -155,6 +155,7 @@ Continue useful coordination while children run. Never poll, sleep, or wait for 
   },
   {
     id: 'diagrams',
+    includeOnce: true,
     activation: { kind: 'Text trigger', condition: 'The current message or earlier conversation contains the word diagram or diagrams, case insensitive.' },
     name: 'Workspace diagrams',
     group: 'flags',

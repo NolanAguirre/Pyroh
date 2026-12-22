@@ -33,14 +33,15 @@ const safeObject = (value, label) => {
 }
 
 const builtins = () => [
-  ['briefing', 'Briefing', HARNESS_BRIEFING_MODEL],
-  ['session-summary', 'Session summaries', HARNESS_SUMMARIZER_MODEL],
-  ['kanban-assistant', 'Kanban assistant', HARNESS_KANBAN_MODEL],
-].map(([id, label, model]) => ({
+  ['briefing', 'Briefing', 'claude', HARNESS_BRIEFING_MODEL?.trim() || 'sonnet'],
+  ['session-summary', 'Session summaries', 'claude', HARNESS_SUMMARIZER_MODEL?.trim() || 'sonnet'],
+  ['kanban-assistant', 'Kanban assistant', 'claude', HARNESS_KANBAN_MODEL?.trim() || 'sonnet'],
+  ['ai-archive', 'AI archive', 'cursor', 'grok-4.7'],
+].map(([id, label, provider, model]) => ({
   id: `harness:${id}`, pluginId: 'harness', label, group: 'Internal services',
   description: 'Runs with native tools disabled. Supported providers: Claude and Cursor.',
   supportedProviders: ['claude', 'cursor'],
-  allowInherit: false, mode: 'ask', default: { provider: 'claude', model: model?.trim() || 'sonnet' },
+  allowInherit: false, mode: 'ask', default: { provider, model },
 }))
 
 const assertProviderMode = (provider, mode) => {

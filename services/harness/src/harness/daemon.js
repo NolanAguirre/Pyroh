@@ -100,11 +100,12 @@ const runDaemon = async ({ sessionId, runId, action, mode }) => {
   const plugin = sourceRun?.plugin || null
   const entry = registry.turnMode(mode, plugin)
   const driverMode = entry?.base || mode
+  const aiArchive = session.internalRole === 'ai-archive'
   const workspace = registry.sessionWorkspace(session)
   if (plugin?.manifest) {
     registry.assertCompatiblePlugin(plugin, registry.requireMode(workspace, plugin.id, { provider: session.provider }))
   }
-  const harnessTools = registry.toolsFor(workspace, { mode: plugin ? plugin.id : mode, provider: session.provider })
+  const harnessTools = aiArchive ? [] : registry.toolsFor(workspace, { mode: plugin ? plugin.id : mode, provider: session.provider })
 
   const startedAt = Date.now()
   const abortController = new AbortController()
@@ -160,7 +161,8 @@ const runDaemon = async ({ sessionId, runId, action, mode }) => {
       if (sessionStatus) {
         sessionStore.updateSession(sessionId, {
           status: sessionStatus,
-          pushCompletionRunId: patch.status === 'completed' ? runId : null,
+          ...(aiArchive ? { archived: true } : {}),
+          pushCompletionRunId: !aiArchive && patch.status === 'completed' ? runId : null,
           ...sessionExtra,
         }, writeDir)
       }
@@ -175,11 +177,11 @@ const runDaemon = async ({ sessionId, runId, action, mode }) => {
     // Deliver from the saved runs after unlocking, even if lifecycle events
     // are missed. Recover this session too when its children finished first.
     Promise.resolve()
-      .then(() => require('./delegation').recover({
+      .then(() => !aiArchive && require('./delegation').recover({
         sessionIds: [sessionId, session.parentSessionId].filter(Boolean),
       }))
       .catch(err => logLine(`child recovery failed: ${formatError(err)}`))
-      .then(() => require('./epicScheduler').wake({ sessionId, runId }))
+      .then(() => !aiArchive && require('./epicScheduler').wake({ sessionId, runId }))
       .catch(err => logLine(`epic recovery failed: ${formatError(err)}`))
       .then(() => Promise.all([runLifecycle.flush(writeDir), require('../store/questionLifecycle').flush(writeDir)]
         .map(pending => pending.catch(err => {
@@ -251,7 +253,7 @@ const runDaemon = async ({ sessionId, runId, action, mode }) => {
       await require('./kanbanProgress').start(session, sourceRun, prompt)
     }
     // Register the worker and its running status before snapshot work can block.
-    if (!terminating && !require('./internalReadOnly').isReadOnly(session) && !['kanban-assistant', 'speech-rewrite'].includes(session.internalRole) && entry?.snapshot && (!session.parentRunId || session.childKind === 'workflow' || session.delegationDetached)) {
+    if (!terminating && !aiArchive && !require('./internalReadOnly').isReadOnly(session) && !['kanban-assistant', 'speech-rewrite'].includes(session.internalRole) && entry?.snapshot && (!session.parentRunId || session.childKind === 'workflow' || session.delegationDetached)) {
       const cwd = require('../store/workspaceStore').resolveSessionCwd(session, writeDir)
       try {
         const snap = require('../store/gitSnapshot').snapshotIfGitRepo(cwd, {
@@ -290,11 +292,11 @@ const runDaemon = async ({ sessionId, runId, action, mode }) => {
         delegationEligible: false,
       } : {}),
       onEvent,
-      askUser: session.epicBlockerCouncil ? undefined : providerQuestion,
+      askUser: aiArchive || session.epicBlockerCouncil ? undefined : providerQuestion,
       harnessTools: session.epicBlockerCouncil ? [] : harnessTools,
       epicReview: review,
       signal: abortController.signal,
-      steering: ['session-summarizer', 'harness-briefing', 'harness-briefing-prune', 'kanban-assistant', 'speech-rewrite'].includes(session.internalRole) ? undefined : {
+      steering: aiArchive || ['session-summarizer', 'harness-briefing', 'harness-briefing-prune', 'kanban-assistant', 'speech-rewrite'].includes(session.internalRole) ? undefined : {
         watch: (onSteer) => steerStore.watch(sessionId, writeDir, onSteer),
         take: () => steerStore.takePending(sessionId, writeDir),
         onSteer: () => {
@@ -365,6 +367,11 @@ const runDaemon = async ({ sessionId, runId, action, mode }) => {
       intent === 'stop' ? 'stopped' : 'paused',
       0,
     )
+    return
+  }
+
+  if (aiArchive && (result.status !== 'completed' || result.error)) {
+    fail(result.error || `Unexpected AI archive status: ${result.status}`, 'AI archive failed', 2, { usage: result.usage, durationMs })
     return
   }
 

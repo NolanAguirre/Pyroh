@@ -12,7 +12,14 @@ const withScopedPaths = session => {
 }
 
 const sameSessionRow = (a, b) => a.updatedAt === b.updatedAt
+  && a.sidebarOnly === b.sidebarOnly
   && a.workspaceId === b.workspaceId
+  && a.createdAt === b.createdAt
+  && a.provider === b.provider
+  && a.model === b.model
+  && a.epicJob?.preparationSessionId === b.epicJob?.preparationSessionId
+  && a.epicJob?.executionWorkspaceId === b.epicJob?.executionWorkspaceId
+  && a.epicJob?.epicTitle === b.epicJob?.epicTitle
   && a.parentWorkspaceId === b.parentWorkspaceId
   && a.parentSessionName === b.parentSessionName
   && a.lastInteractionAt === b.lastInteractionAt
@@ -65,7 +72,7 @@ const refresh = (key, workspaceId, includeArchived) => {
   if (lists.size > LIST_LIMIT) lists.delete(lists.keys().next().value)
   if (entry.request) return entry.request
 
-  const request = api.listSessions(workspaceId, includeArchived, { includeAttached: true })
+  const request = api.listSessions(workspaceId, includeArchived, { includeAttached: true, fields: 'sidebar' })
     .then(({ sessions }) => {
       if (entry.request !== request) return
       const rows = reconcile(entry.snapshot?.rows || empty, sessions)

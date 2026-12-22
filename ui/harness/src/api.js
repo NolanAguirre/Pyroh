@@ -562,7 +562,7 @@ const createApi = scope => ({
     const { id, machine } = splitId(workspaceId)
     return fetch(at(machine, `/api/workspaces/${encodeURIComponent(id)}/registry/explain${query}`), { signal }).then(json)
   },
-  listSessions: async (workspaceId, includeArchived = false, { orderBy, order, limit, active, includeAttached } = {}) => {
+  listSessions: async (workspaceId, includeArchived = false, { orderBy, order, limit, active, includeAttached, fields } = {}) => {
     const query = new URLSearchParams({ includeArchived: String(includeArchived) })
     if (orderBy !== undefined) query.set('orderBy', orderBy)
     if (order !== undefined) query.set('order', order)
@@ -571,6 +571,7 @@ const createApi = scope => ({
     if (workspaceId) {
       const { id, machine } = splitId(workspaceId)
       if (includeAttached) query.set('includeAttached', 'true')
+      if (fields === 'sidebar') query.set('fields', fields)
       const path = `/api/workspaces/${encodeURIComponent(id)}/sessions`
       const data = await fetch(at(machine, `${path}?${query}`)).then(json)
       return { ...data, sessions: data.sessions.map(session => tagSession(session, machine)) }
@@ -586,6 +587,10 @@ const createApi = scope => ({
     const { id, machine } = splitId(workspaceId)
     return post(at(machine, `/api/workspaces/${encodeURIComponent(id)}/sessions`), { defaultsContext: 'harness', ...payload })
       .then((data) => ({ ...data, session: tagSession(data.session, machine) }))
+  },
+  aiArchiveSessions: workspaceId => {
+    const { id, machine } = splitId(workspaceId)
+    return fetch(at(machine, `/api/workspaces/${encodeURIComponent(id)}/ai-archive`), { method: 'POST' }).then(json)
   },
   setSessionArchived: (id, archived) => patchSession(id, { archived }),
   markComposerStarted: id => patchSession(id, { composerStarted: true }),

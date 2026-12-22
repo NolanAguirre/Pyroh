@@ -1,40 +1,7 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import api from './api'
 import useSessionList, { setPendingArchive, updateSessionLists } from './useSessionList'
 import { descendantIds } from './common/workspaceSessions'
-
-// A restored child may be visible while its archived parent is omitted.
-// Resolve each missing parent once without adding it to the visible list.
-const useHiddenParents = sessions => {
-  const [parents, setParents] = useState(() => new Map())
-  const requested = useRef(new Set())
-  useEffect(() => {
-    const listed = new Set(sessions.map(session => session.id))
-    for (const session of sessions) {
-      const id = session.parentSessionId
-      if (!id || session.childKind === 'fork' || session.parentWorkspaceId || listed.has(id) || requested.current.has(id)) continue
-      requested.current.add(id)
-      api.getSession(id).then(({ session: parent }) => {
-        if (!parent) return
-        const link = { parentWorkspaceId: parent.workspaceId, parentSessionName: parent.name }
-        setParents(current => new Map(current).set(id, link))
-      }).catch(error => {
-        if (error.status !== 404) requested.current.delete(id)
-      })
-    }
-  }, [sessions])
-
-  return useMemo(() => {
-    if (!parents.size) return sessions
-    const listed = new Set(sessions.map(session => session.id))
-    return sessions.map(session => {
-      const parent = parents.get(session.parentSessionId)
-      if (!parent || session.parentWorkspaceId || listed.has(session.parentSessionId) ||
-        session.childKind === 'fork' || parent.parentWorkspaceId === session.workspaceId) return session
-      return { ...session, ...parent }
-    })
-  }, [sessions, parents])
-}
 
 // Only merge the field that was edited. Other actions on the same row
 // can finish in a different order, including after a machine switch.
@@ -76,7 +43,7 @@ const useWorkspaceSessions = (activeWorkspaceId, activeId, leaveSession, searchi
   }, [activeWorkspaceId, activeId, showArchived, leaveSession])
 
   const optimisticSessions = useMemo(() => {
-    if (!archiveChange) return sessions
+    if (!archiveChange || archiveChange.ai) return sessions
     const { ids, archived } = archiveChange
     return sessions.map(item => ids.has(item.id) && Boolean(item.archived) !== archived
       ? { ...item, archived } : item)
@@ -151,9 +118,26 @@ const useWorkspaceSessions = (activeWorkspaceId, activeId, leaveSession, searchi
     }
   }
 
+  const aiArchiveSessions = async () => {
+    if (!activeWorkspaceId || archiveChange || pinBusy) return
+    setPendingArchive(activeWorkspaceId, { ai: true })
+    setArchiveError(null)
+    try {
+      const { archived, kept, failed, skipped } = await api.aiArchiveSessions(activeWorkspaceId)
+      if (failed) setArchiveError({
+        workspaceId: activeWorkspaceId,
+        message: `AI archive finished with ${failed} failed, ${archived} archived, ${kept} kept and ${skipped} skipped.`,
+      })
+    } catch (error) {
+      setArchiveError({ workspaceId: activeWorkspaceId, message: error.message || 'AI archive failed.' })
+    } finally {
+      // Clearing the pending change triggers useSessionList to refresh the current view.
+      setPendingArchive(activeWorkspaceId, null)
+    }
+  }
+
   const archiveSessions = ids => changeArchive(ids, true)
   const archiveSession = (id, archived) => changeArchive([id], archived)
-  const sidebarSessions = useHiddenParents(optimisticSessions)
 
   const pinSession = async (id, pinned) => {
     if (pinBusy) return
@@ -169,13 +153,14 @@ const useWorkspaceSessions = (activeWorkspaceId, activeId, leaveSession, searchi
   }
 
   return {
-    sessions: sidebarSessions,
+    sessions: optimisticSessions,
     sessionsReadyFor,
     sessionsHaveArchived: includeArchived,
     sessionsFailed,
     showArchived,
     setShowArchived,
     archiveBusy: Boolean(archiveChange),
+    aiArchiveBusy: Boolean(archiveChange?.ai),
     archiveError: archiveError?.workspaceId === activeWorkspaceId ? archiveError?.message : null,
     pinBusy,
     pinError: pinError?.workspaceId === activeWorkspaceId ? pinError?.message : null,
@@ -184,6 +169,7 @@ const useWorkspaceSessions = (activeWorkspaceId, activeId, leaveSession, searchi
     renameSession,
     archiveSession,
     archiveSessions,
+    aiArchiveSessions,
     pinSession,
   }
 }

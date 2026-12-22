@@ -105,7 +105,8 @@ const runOneTurn = async ({
     }
   }
   const kanbanAssistant = session.internalRole === 'kanban-assistant'
-  const promptFree = summarizer || kanbanAssistant || session.internalRole === 'speech-rewrite'
+  const aiArchive = session.internalRole === 'ai-archive'
+  const promptFree = summarizer || kanbanAssistant || aiArchive || session.internalRole === 'speech-rewrite'
   const isolatedPrompt = promptFree || readOnly
   if ((promptFree || readOnly) && fresh) {
     throw new Error('Internal agent calls require their managed persistent conversation')
@@ -125,6 +126,10 @@ const runOneTurn = async ({
   }
   const entry = registry.turnMode(mode ?? session.mode, plugin)
   const logicalMode = entry?.id ?? mode ?? session.mode ?? 'agent'
+  if (aiArchive && (session.workspaceId !== workspaceStore.SYSTEM_WORKSPACE_ID || session.providerAgentId ||
+      logicalMode !== 'ask' || !['cursor', 'claude'].includes(session.provider))) {
+    throw new Error('AI archive requires a new system session in ask mode with Cursor or Claude')
+  }
   const previousLogicalMode = session.providerConfiguration?.settings.logicalMode
   const leavingLeader = logicalMode !== 'leader' && (previousLogicalMode?.id ?? previousLogicalMode) === 'leader'
   let messageType = promptProvenance?.messageType ?? 'user'
@@ -136,7 +141,7 @@ const runOneTurn = async ({
   const compaction = createCompaction({ session, runId, writeDir, signal, onEvent })
   const run = runId && sessionStore.loadRun(session.id, runId, writeDir)
   const manual = run?.handoff?.kind === 'compaction' ? run.handoff : null
-  const canCompact = !internalConversation && !fresh && session.childKind !== 'compaction'
+  const canCompact = !internalConversation && !aiArchive && !fresh && session.childKind !== 'compaction'
   const unseeded = session.compaction && session.compaction.delivery !== 'accepted'
   let rotate = false
   if (canCompact && (manual || due(session, model) || unseeded)) {

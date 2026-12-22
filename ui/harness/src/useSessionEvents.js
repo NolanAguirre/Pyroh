@@ -14,6 +14,7 @@ const useSessionEvents = (sessionId) => {
   const [submissions, setSubmissions] = useState([])
   const [questions, setQuestions] = useState([])
   const [connected, setConnected] = useState(false)
+  const [loadError, setLoadError] = useState(null)
   const sourceRef = useRef(null)
 
   useEffect(() => {
@@ -25,6 +26,7 @@ const useSessionEvents = (sessionId) => {
     setQueuedMessages([])
     setSubmissions([])
     setConnected(false)
+    setLoadError(null)
     if (!sessionId) return undefined
 
     const source = new EventSource(api.eventsUrl(sessionId))
@@ -93,7 +95,10 @@ const useSessionEvents = (sessionId) => {
       flushEvents()
       setConnected(true)
     })
-    source.onerror = () => setConnected(false)
+    source.onerror = () => {
+      setConnected(false)
+      setLoadError(source.readyState === EventSource.CLOSED ? 'Could not load the session.' : 'Reconnecting to the session…')
+    }
 
     return () => {
       clearTimeout(flushTimer)
@@ -111,7 +116,7 @@ const useSessionEvents = (sessionId) => {
     return result
   }
 
-  return { events, session, runs, children, queuedMessages, submissions, questions, pendingQuestions, answerQuestion, connected }
+  return { events, session, runs, children, queuedMessages, submissions, questions, pendingQuestions, answerQuestion, connected, loadError }
 }
 
 export default useSessionEvents

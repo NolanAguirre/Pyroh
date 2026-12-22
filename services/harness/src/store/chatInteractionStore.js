@@ -27,6 +27,11 @@ const recordUser = (sessionId, at, writeDir) => {
   if (timestamp(at) > previous) writeJson(file, { lastInteractionAt: timestamp(at) })
 }
 
+const lastUserTime = async (sessionId, writeDir) => {
+  const sent = await readJsonAsync(fileFor(sessionId, 'last-user-interaction.json', writeDir))
+  return timestamp(sent?.lastInteractionAt)
+}
+
 const readRecords = async dir => {
   let names
   try {
@@ -89,8 +94,7 @@ const readLatest = async (sessionId, writeDir) => {
   if (!saved || saved.offset !== offset || timestamp(saved.lastInteractionAt) !== latest) {
     writeJson(file, { lastInteractionAt: latest || null, offset })
   }
-  const sent = await readJsonAsync(fileFor(sessionId, 'last-user-interaction.json', writeDir))
-  latest = Math.max(latest, timestamp(sent?.lastInteractionAt))
+  latest = Math.max(latest, await lastUserTime(sessionId, writeDir))
   return latest ? new Date(latest).toISOString() : null
 }
 
@@ -100,4 +104,4 @@ const latest = (sessionId, writeDir) => {
   return pending.get(key)
 }
 
-module.exports = { isUserMessage, recordUser, latest }
+module.exports = { isUserMessage, recordUser, lastUserTime, latest }

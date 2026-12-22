@@ -72,9 +72,28 @@ const readSessionScroll = (node) => {
   return { top, pinned: max - top <= SCROLL_BOTTOM_SLACK }
 }
 
-const SessionView = ({ devId, sessionId, initialSession, providers = [], workspaces = [], sessions = [], modes: registryModes, onChanged, onCreated, onOpenFile, transcriptFontSize, audioAutoSubmit = false, dictationHotkey, dictationRef }) => {
-  const { events, session: liveSession, runs, children, queuedMessages, submissions, questions, pendingQuestions, answerQuestion, connected } = useSessionEvents(sessionId)
-  const session = liveSession || initialSession
+const SessionView = props => {
+  const { devId, sessionId, initialSession } = props
+  const feed = useSessionEvents(sessionId)
+  // The stream sends session details before replaying the transcript. Wait for
+  // those settings before initializing the composer, unless we just created it.
+  const session = feed.session || (initialSession?.sidebarOnly ? null : initialSession)
+  if (session) return <SessionContent {...props} session={session} feed={feed} />
+
+  return (
+    <DevScope id={devId}>
+      <section className="session-view session-view--empty">
+        <div className="session-view__empty-wrap" role="status">
+          {initialSession?.name && <strong>{initialSession.name}</strong>}
+          <p className="hint">{feed.loadError || 'Loading session…'}</p>
+        </div>
+      </section>
+    </DevScope>
+  )
+}
+
+const SessionContent = ({ devId, sessionId, initialSession, session, feed, providers = [], workspaces = [], sessions = [], modes: registryModes, onChanged, onCreated, onOpenFile, transcriptFontSize, audioAutoSubmit = false, dictationHotkey, dictationRef }) => {
+  const { events, runs, children, queuedMessages, submissions, questions, pendingQuestions, answerQuestion, connected } = feed
   const parentWorkspaceId = session?.parentWorkspaceId || initialSession?.parentWorkspaceId || session?.workspaceId
   const compact = useMediaQuery(COMPACT_QUERY)
   const split = compact ? COMPACT_SPLIT : DESKTOP_SPLIT
@@ -529,18 +548,6 @@ const SessionView = ({ devId, sessionId, initialSession, providers = [], workspa
 
   const answer = (qid, value) =>
     answerQuestion(qid, value).then(refresh)
-
-  if (!session) {
-    return (
-      <DevScope id={devId}>
-        <section className="session-view session-view--empty">
-          <div className="session-view__empty-wrap">
-            <p className="hint">Select a session from the sidebar to inspect activity.</p>
-          </div>
-        </section>
-      </DevScope>
-    )
-  }
 
   return (
     <DevScope id={devId} state={{ session: sessionId, status, mode, busy, log: session.logPath, events: session.eventsPath }}>
