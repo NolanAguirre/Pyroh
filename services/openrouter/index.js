@@ -1,0 +1,37 @@
+const express = require("express")
+const health = require("./routes/health")
+const deepseekV4 = require("./routes/deepseek-v4")
+
+const PORT = process.env.PORT || 6111
+const HOST = process.env.HOST || "localhost"
+const app = express()
+
+app.get("/api/health", health)
+app.post("/api/deepseek/v4", express.json({ limit: "4mb" }), deepseekV4)
+
+app.use((error, req, res, next) => {
+    if (error.type === "entity.parse.failed") {
+        return res.status(400).json({ error: "Invalid JSON" })
+    }
+    if (error.status >= 400 && error.status < 500) {
+        return res.status(error.status).json({ error: error.message })
+    }
+    if (error.name === "TimeoutError") {
+        return res.status(504).json({ error: "OpenRouter request timed out" })
+    }
+    res.status(502).json({ error: "OpenRouter request failed" })
+})
+
+const server = app.listen(PORT, HOST, () => {
+    console.log(`OpenRouter server running at http://${HOST}:${PORT}`)
+})
+
+let stopping = false
+const shutdown = () => {
+    if (stopping) return
+    stopping = true
+    server.close(() => process.exit(0))
+    setTimeout(() => process.exit(1), 8000).unref()
+}
+process.on("SIGINT", shutdown)
+process.on("SIGTERM", shutdown)

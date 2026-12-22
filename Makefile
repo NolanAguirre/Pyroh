@@ -20,7 +20,7 @@ endif
 	services.nginx.start services.nginx.reload services.nginx.status services.nginx.test services.nginx.render
 
 stack_services := agent-spawn analytics categorizer chat editor git harness kanban kokoro \
-	mcp-memory mcpdevid memory nats nginx notepad spellcheck terminal voice wavenet
+	mcp-memory mcpdevid memory nats nginx notepad openrouter spellcheck terminal voice wavenet
 service_controls := $(addprefix services.,$(addsuffix .up,$(stack_services)) \
 	$(addsuffix .down,$(stack_services)) $(addsuffix .stop,$(stack_services))) \
 	services.nats.bounce services.nginx.bounce services.nginx.stop-local
@@ -34,6 +34,7 @@ service_controls := $(addprefix services.,$(addsuffix .up,$(stack_services)) \
 .PHONY: db.credentials.help db.credentials.deploy infrastructure.credentials.help
 .PHONY: services.editor.bounce
 .PHONY: services.fal.help services.fal.install services.fal.start services.fal.bounce
+.PHONY: services.openrouter.help services.openrouter.install services.openrouter.build services.openrouter.start services.openrouter.bounce
 .PHONY: services.scheduler.help services.scheduler.install services.scheduler.start services.scheduler.consumer services.scheduler.bounce
 .PHONY: services.git.bounce
 .PHONY: services.harness.bounce
@@ -65,6 +66,7 @@ help: ## Show this help
 	@printf '%s\n' '  db.credentials.deploy           Create the local credentials database if absent and deploy Sqitch'
 	@printf '%s\n' '  infrastructure.credentials.help Show key rotation and backup procedures'
 	@printf '%s\n' '  services.fal.{help,install,start,bounce}  Generic FAL proxy on localhost:6022'
+	@printf '%s\n' '  services.openrouter.{help,install,build,start,bounce}  OpenRouter API on localhost:6111 (requires OPENROUTER_API_KEY)'
 	@printf '%s\n' '  services.scheduler.{help,install,start,consumer,bounce}  Scheduled programs and jobs API on port 6023'
 	@printf '%s\n' '  services.qwen4.{help,install,install.python,install.quant,install.model,start,consumer,package,deploy}  Background text API on port 6021; local auto-start disabled'
 	@printf '%s\n' '  infrastructure.qwen4.help        Remote qwen4 setup and packaging notes'
@@ -263,6 +265,9 @@ infrastructure.credentials.help:
 
 services.fal.help services.fal.install services.fal.start services.fal.bounce:
 	$(MAKE) -C services/fal $(patsubst services.fal.%,%,$@)
+
+services.openrouter.help services.openrouter.install services.openrouter.build services.openrouter.start services.openrouter.bounce:
+	$(MAKE) -C services/openrouter $(patsubst services.openrouter.%,%,$@)
 
 services.scheduler.help services.scheduler.install services.scheduler.start services.scheduler.consumer services.scheduler.bounce:
 	$(MAKE) -C services/scheduler $(patsubst services.scheduler.%,%,$@)
@@ -608,6 +613,7 @@ install: services.harness.install services.chat.install ## Install all services 
 	$(MAKE) services.notepad.install
 	$(MAKE) services.credentials.install
 	$(MAKE) services.fal.install
+	$(MAKE) services.openrouter.install
 	$(MAKE) services.scheduler.install
 	$(MAKE) services.mcpdevid.install
 	$(MAKE) services.harness-mcp.install
@@ -631,6 +637,7 @@ install.js: services.harness.install services.chat.install ## Install only JS pa
 	$(MAKE) services.notepad.install
 	$(MAKE) services.credentials.install
 	$(MAKE) services.fal.install
+	$(MAKE) services.openrouter.install
 	$(MAKE) services.scheduler.install
 	$(MAKE) services.mcpdevid.install
 	$(MAKE) services.harness-mcp.install

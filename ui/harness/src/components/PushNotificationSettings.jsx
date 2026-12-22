@@ -82,23 +82,35 @@ const PushNotificationSettings = () => {
     }
   }
 
-  const enabled = device?.enabled && !denied && keyMatches(device.subscription, device.config.publicKey)
+  const enabled = Boolean(device?.enabled && !denied && keyMatches(device.subscription, device.config.publicKey))
+  const statusText = busy ? 'Saving…' : enabled ? 'Enabled for this browser.' : device ? 'Disabled for this browser.' : 'Loading…'
+  const statusTone = enabled ? 'active' : denied ? 'warn' : 'neutral'
+
   return (
-    <div className="field ui-settings__card">
-      <span className="field__label">{uiSettingsLabels.notifications}</span>
-      <span className="hint">Allows alerts for sessions where you choose “Notify me when this task finishes”. Alerts include the session name and a short outcome. Push may work while Harness is closed.</span>
-      {unavailable ? <span className="hint">{unavailable}</span> : <>
-        <span className="hint" role="status">{busy ? 'Saving…' : enabled ? 'Enabled for this browser.' : device ? 'Disabled for this browser.' : 'Loading…'}</span>
-        {denied && <span className="hint">Notifications are blocked. Allow them in browser or system settings, then reload.</span>}
-        <div className="row">
-          <Button type="button" variant="secondary" size="sm" disabled={busy || !device || (!device.enabled && denied)} onClick={device?.enabled ? disable : enable}>
+    <div className="general-settings__row row push-notifications">
+      <div className="general-settings__copy column">
+        <div className="general-settings__title-row row">
+          <span className="general-settings__label">{uiSettingsLabels.notifications}</span>
+          {!unavailable && (
+            <span className={`general-settings__badge general-settings__badge--${statusTone}`} role="status">
+              {statusText}
+            </span>
+          )}
+        </div>
+        <span className="hint">Allows alerts for sessions where you choose “Notify me when this task finishes”. Alerts include the session name and a short outcome. Push may work while Harness is closed.</span>
+        {unavailable && <span className="hint">{unavailable}</span>}
+        {!unavailable && denied && <span className="hint hint--warn">Notifications are blocked. Allow them in browser or system settings, then reload.</span>}
+        {!unavailable && device?.enabled && !enabled && !denied && <span className="hint hint--warn">The server key changed. Disable notifications, then enable them again.</span>}
+        {error && <span className="hint hint--error" role="alert">{error}</span>}
+      </div>
+      {!unavailable && (
+        <div className="general-settings__control general-settings__actions row">
+          <Button type="button" variant={device?.enabled ? 'secondary' : 'primary'} size="sm" disabled={busy || !device || (!device.enabled && denied)} onClick={device?.enabled ? disable : enable}>
             {device?.enabled ? 'Disable notifications' : 'Enable notifications'}
           </Button>
           {error && <Button type="button" variant="secondary" size="sm" disabled={busy} onClick={() => setReload(value => value + 1)}>Reload settings</Button>}
         </div>
-        {device?.enabled && !enabled && !denied && <span className="hint">The server key changed. Disable notifications, then enable them again.</span>}
-      </>}
-      {error && <span className="hint hint--error" role="alert">{error}</span>}
+      )}
     </div>
   )
 }
