@@ -1,27 +1,33 @@
 import { chatBase, chatMachine } from './chatRoutes'
+import { embedded, blockScope, checkScopeError, requireScope, scopedPath } from './embeddedChat.js'
 
 const createFilesApi = (accountId, workspaceId = null, conversationId = null) => {
   const base = chatBase(chatMachine)
 
   const request = async (path, options = {}) => {
-    const response = await fetch(`${base}${path}`, {
+    requireScope({ account_id: accountId, workspace_id: workspaceId })
+    const response = await fetch(`${base}${scopedPath(path)}`, {
       credentials: 'same-origin',
       cache: 'no-store',
       ...options
     })
     const result = await response.json().catch(() => ({}))
     if (!response.ok) {
+      checkScopeError(response.status, result)
       const error = new Error(typeof result.error === 'string' ? result.error : 'The file request could not be completed.')
       error.code = result.code
       error.status = response.status
       throw error
     }
+    requireScope(result)
+    if (embedded && !path.startsWith('/uploads/') && result.workspace_id !== workspaceId) throw blockScope()
     return result
   }
 
   const list = (path = '', signal) => {
     const query = new URLSearchParams({ account_id: accountId, path })
     if (workspaceId) query.set('workspace_id', workspaceId)
+    if (conversationId) query.set('conversation_id', conversationId)
     return request(`/files?${query}`, { signal })
   }
 
@@ -47,6 +53,7 @@ const createFilesApi = (accountId, workspaceId = null, conversationId = null) =>
         }),
         signal
       })
+      if (embedded && (token.path !== target || !token.url?.startsWith('/uploads/'))) throw blockScope()
       await request(token.url, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/octet-stream' },

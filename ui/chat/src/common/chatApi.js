@@ -1,6 +1,7 @@
 import { createVoiceClient } from 'component-library'
 import { at } from '../../../harness/src/common/serviceRoutes'
 import { chatBase, chatMachine, voiceBase } from './chatRoutes'
+import { embedded, pins, requireScope, scopedPath, checkChatResult, checkScopeError, blockScope } from './embeddedChat.js'
 
 const CHATGPT_FONT_SIZE_EVENT = 'chatgpt-transcript-font-size'
 const CHATGPT_AUDIO_AUTO_SUBMIT_EVENT = 'chatgpt-audio-auto-submit'
@@ -13,7 +14,7 @@ const createChatApi = (machine = chatMachine) => {
   const base = chatBase(machine)
 
   const request = async (path, options = {}) => {
-    const response = await fetch(`${base}${path}`, {
+    const response = await fetch(`${base}${scopedPath(path)}`, {
       credentials: 'same-origin',
       cache: 'no-store',
       ...options,
@@ -21,17 +22,22 @@ const createChatApi = (machine = chatMachine) => {
     })
     if (!response.ok) {
       const result = await response.json().catch(() => ({}))
+      checkScopeError(response.status, result)
       throw new Error(typeof result.error === 'string' ? result.error : 'The request could not be completed.')
     }
     return response
   }
 
   const get = async (path, options = {}) => {
-    return (await request(path, options)).json()
+    return checkChatResult(path, await (await request(path, options)).json())
   }
 
   const post = async (path, body = {}, options = {}) => {
-    return (await request(path, { ...options, method: 'POST', body: JSON.stringify(body) })).json()
+    if (embedded && (path.startsWith('/auth/') || path === '/workspaces' || path === '/settings')) throw blockScope()
+    requireScope(body)
+    const payload = embedded ? { ...body, ...pins } : body
+    const response = await request(path, { ...options, method: 'POST', body: JSON.stringify(payload) })
+    return checkChatResult(path, await response.json())
   }
 
   const sendMessage = async (id, content, filesEnabled = true, model, reasoningEffort, options = {}, attachmentIds = [], accountId) => {
@@ -40,11 +46,13 @@ const createChatApi = (machine = chatMachine) => {
 
   const uploadAttachment = async (id, accountId, file, { signal } = {}) => {
     const ticket = await post(`/conversations/${encodeURIComponent(id)}/attachments`, { account_id: accountId, filename: file.name, size: file.size }, { signal })
+    if (embedded && ticket.url !== `/attachments/${ticket.id}`) throw blockScope()
     const result = await (await request(ticket.url, { method: 'PUT', body: file, signal, headers: { 'Content-Type': 'application/octet-stream', 'X-ChatGPT-Account': accountId } })).json()
     return result.attachment
   }
 
   const downloadAttachment = async (id, attachmentId, accountId, { signal } = {}) => {
+    requireScope({ account_id: accountId })
     const response = await request(`/conversations/${encodeURIComponent(id)}/attachments/${encodeURIComponent(attachmentId)}`, {
       signal,
       headers: { 'X-ChatGPT-Account': accountId },
@@ -52,7 +60,7 @@ const createChatApi = (machine = chatMachine) => {
     return response.blob()
   }
 
-  const exportUrl = id => `${base}/conversations/${encodeURIComponent(id)}/export`
+  const exportUrl = id => base + scopedPath(`/conversations/${encodeURIComponent(id)}/export`)
 
   const requestUiSettings = async (options = {}) => {
     const response = await fetch(at(machine, '/api/ui'), {

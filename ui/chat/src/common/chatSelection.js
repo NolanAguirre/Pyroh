@@ -1,10 +1,16 @@
 import { chatMachine } from './chatRoutes'
+import { embedded, pins, matchesLocation, blockScope } from './embeddedChat.js'
 
 const selectionKey = accountId => `chatgpt-selection:${accountId}${chatMachine ? `@${chatMachine}` : ''}`
 const isId = value => value === null || typeof value === 'string'
 const normalizeId = value => typeof value === 'string' ? value.trim() || null : null
 
 export const readChatSelection = accountId => {
+  if (embedded) {
+    if (!matchesLocation() || accountId !== pins.account_id) throw blockScope()
+    const chatId = new URLSearchParams(window.location.search).get('chat_id')?.toLowerCase() || null
+    return { workspaceId: pins.workspace_id, chatId }
+  }
   let saved = null
   try {
     const value = JSON.parse(localStorage.getItem(selectionKey(accountId)))
@@ -24,7 +30,12 @@ export const readChatSelection = accountId => {
 
 export const writeChatSelection = (accountId, selection) => {
   if (!accountId) return
-  try {
+  if (embedded) {
+    if (!matchesLocation() || accountId !== pins.account_id || selection.workspaceId !== pins.workspace_id) {
+      blockScope()
+      return
+    }
+  } else try {
     localStorage.setItem(selectionKey(accountId), JSON.stringify(selection))
   } catch {
     // URL persistence still works when browser storage is unavailable.
