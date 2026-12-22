@@ -1,5 +1,6 @@
 const { invalid, fields } = require('../registry/mcpValidation')
 const { listProviders } = require('../agents/driver')
+const { MAX_IMAGES, imageIdPattern } = require('../store/imageStore')
 
 const schema = (properties, required = []) => ({ properties, required })
 const string = { type: 'string' }
@@ -23,6 +24,7 @@ const childRequired = ['sessionId', 'runId']
 const schemas = {
   authenticate: schema({}),
   workspace_list: schema(pagination),
+  image_list: schema(pagination),
   terminal_prepare: schema({
     command: { ...string, minLength: 1, maxLength: 65536 }, cwd: string, name: authorName,
     retryKey: { ...string, minLength: 1, maxLength: 256 },
@@ -31,6 +33,7 @@ const schemas = {
     agents: { type: 'array', minItems: 1, maxItems: 4, items: { type: 'object', ...schema({
     task: { ...string, minLength: 1 }, retryKey: { ...string, minLength: 1, maxLength: 256 },
     dontReturn: boolean, diagrams: boolean, model: string, provider: { ...string, enum: listProviders() },
+    imageIds: { type: 'array', minItems: 1, maxItems: MAX_IMAGES, uniqueItems: true, items: { ...string, pattern: imageIdPattern.source } },
     mode: { ...string, enum: ['agent', 'plan', 'ask'] }, workspaceId,
   }, ['task', 'retryKey']), additionalProperties: false } } }, ['agents']),
   status: schema(child, childRequired),

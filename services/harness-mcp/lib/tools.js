@@ -8,7 +8,7 @@ const vision = require('./visionTools')
 const { validateArguments } = require('./arguments')
 
 const agentTools = [...delegation.tools, ...notes.tools, ...kanban.tools, ...registry.tools]
-const structuredTools = new Set(['terminal_prepare', 'mcp_list', 'mcp_include', 'workspace_create', 'workspace_list'])
+const structuredTools = new Set(['terminal_prepare', 'mcp_list', 'mcp_include', 'workspace_create', 'workspace_list', 'image_list'])
 
 const availableTools = (scope, context) => {
   if (scope === 'diagrams') return diagrams.availableTools(context)

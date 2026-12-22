@@ -2,6 +2,20 @@
 const childProperties = { sessionId: { type: 'string', minLength: 1 }, runId: { type: 'string', minLength: 1 } }
 const childSchema = { type: 'object', properties: childProperties, required: ['sessionId', 'runId'], additionalProperties: false }
 const tools = [
+  { name: 'image_list', description: 'List reusable image IDs, filenames, MIME types and sizes from this chat, including images received from another agent and images read through Vision. Pass next as offset until next is null. Use the IDs in spawn agents[].imageIds. No image bytes are returned.', inputSchema: {
+    type: 'object', properties: {
+      limit: { type: 'integer', minimum: 1, maximum: 100, default: 50 },
+      offset: { type: 'integer', minimum: 0, default: 0 },
+    }, additionalProperties: false,
+  }, outputSchema: {
+    type: 'object', properties: {
+      items: { type: 'array', items: {
+        type: 'object', properties: { id: { type: 'string' }, name: { type: 'string' }, mimeType: { type: 'string' }, size: { type: 'integer' } },
+        required: ['id', 'name', 'mimeType', 'size'], additionalProperties: false,
+      } },
+      next: { type: ['integer', 'null'], minimum: 0 },
+    }, required: ['items', 'next'], additionalProperties: false,
+  } },
   { name: 'terminal_prepare', description: 'Use for commands requiring sudo so the user can enter their password and run the command themselves, or when the user explicitly asks for a terminal card. Use normal execution tools for other authorized commands. Prepare a live terminal card for the user to review, edit, and run once. Does not execute the command. Use a stable retryKey for retries. Workspace and session come from this authenticated MCP connection. Terminal keystrokes and output stay outside the conversation.', inputSchema: {
     type: 'object', properties: {
       command: { type: 'string', minLength: 1, maxLength: 65536 },
@@ -31,6 +45,9 @@ const tools = [
       agents: { type: 'array', minItems: 1, maxItems: 4, items: {
     type: 'object', properties: { task: { type: 'string', minLength: 1 }, retryKey: { type: 'string', minLength: 1, maxLength: 256, description: 'Stable task key, unique within this batch. Reuse only when retrying the same complete batch.' },
       workspaceId: { type: 'string', minLength: 1, description: 'Execution workspace for this child or independent chat. Use an id from workspace_list or omit for the current workspace.' },
+      imageIds: { type: 'array', minItems: 1, maxItems: 5, uniqueItems: true,
+        items: { type: 'string', pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$' },
+        description: 'Attach selected images in order to this same-workspace agent. Use chat image IDs from the prompt, image_list or a Vision read_attachment image result. Reuse IDs across agents. Omit to send no images.' },
       diagrams: { type: 'boolean', description: 'Set true to connect the Diagrams MCP even without a diagram keyword in the task. Workspace and mode permissions apply. False or omitted keeps automatic selection.' },
       dontReturn: { type: 'boolean', description: 'Legacy per-agent suppression, default false. In results mode, true omits this child output; all members still count toward batch completion. Ignored in completion and silent modes. Prefer batch returnMode for delivery choice; status/wait remain available.' },
       model: { type: 'string', description: 'Default inherit preserves parent provider, model, and settings. Use grok-4.7 only for fact-finding; inherit for all judgment and implementation, including read-only review. Omit when provider is given to use that provider default.' },

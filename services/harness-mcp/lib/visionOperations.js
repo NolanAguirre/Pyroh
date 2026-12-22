@@ -33,7 +33,11 @@ const createVisionOperations = () => {
       if (['create', 'edit', 'upload_attachment'].includes(operation) && !current.writable) {
         throw Object.assign(new Error('Vision edits require a writable agent session'), { status: 403 })
       }
-      return operations.get(operation)(current.workspaceId, args)
+      const result = operations.get(operation)(current.workspaceId, args)
+      if (operation === 'read_attachment' && result.format === 'image') {
+        delegation.recordVisionImage(current, result.attachment)
+      }
+      return result
     })
   }
 

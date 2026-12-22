@@ -214,7 +214,9 @@ const storeImage = (sessionId, upload, writeDir = config.writeDir) => {
   const bytes = Buffer.from(data, 'base64')
   if (bytes.toString('base64') !== data) throw fail('invalid base64 image data')
   validateBytes(bytes, mimeType)
-  const id = crypto.randomUUID()
+  return writeImage(sessionId, { id: crypto.randomUUID(), name, mimeType }, bytes, writeDir)
+}
+const writeImage = (sessionId, { id, name, mimeType }, bytes, writeDir) => {
   const image = { id, sessionId, name, mimeType, size: bytes.length }
   const files = imageFiles(sessionId, id, writeDir)
   fs.mkdirSync(files.dir, { recursive: true, mode: 0o700 })
@@ -230,6 +232,16 @@ const storeImage = (sessionId, upload, writeDir = config.writeDir) => {
   write(files.metadata, JSON.stringify(image))
   syncDirectorySync(files.dir)
   return image
+}
+// Vision stores a header with the bytes. Only materialize a native image file
+// when forwarding it, once per source chat, keeping the original attachment ID.
+const cacheVisionImage = (sessionId, workspaceId, id, writeDir = config.writeDir) => {
+  const owner = sessionLocation(sessionId, writeDir)
+  if (!workspaceId || owner.workspaceId !== workspaceId) throw fail('image belongs to a different workspace', 403)
+  if (fs.existsSync(imageFiles(sessionId, id, writeDir).metadata)) return
+  const { attachment, bytes, inline } = require('./visionStore').downloadAttachment(workspaceId, id)
+  if (!inline || !validName(attachment.name)) throw fail('invalid Vision image')
+  writeImage(sessionId, attachment, bytes, writeDir)
 }
 const loadImages = (sessionId, images, writeDir) => {
   if (images === undefined) return []
@@ -250,4 +262,4 @@ const normalizeImages = (sessionId, images, writeDir = config.writeDir) =>
 const resolveImages = (sessionId, images, writeDir = config.writeDir) =>
   loadImages(sessionId, images, writeDir).map(({ image, path, bytes }) => ({ ...image, path, data: bytes.toString('base64') }))
 
-module.exports = { storeImage, readImage, normalizeImages, resolveImages, validateBytes, MAX_IMAGE_BYTES, MAX_IMAGES, UPLOAD_JSON_LIMIT }
+module.exports = { storeImage, readImage, normalizeImages, resolveImages, cacheVisionImage, validateBytes, imageIdPattern, MAX_IMAGE_BYTES, MAX_IMAGES, UPLOAD_JSON_LIMIT }

@@ -34,7 +34,7 @@ const parseChunk = (buf, offset) => {
 
 // Read events starting from a byte offset. Returns parsed events, the new byte
 // offset, and any trailing partial line preserved for the next read.
-const readFrom = (sessionId, offset = 0, writeDir) => {
+const readFrom = (sessionId, offset = 0, writeDir, { maxBytes = Infinity } = {}) => {
   const file = paths.eventsFile(sessionId, writeDir)
   let stat
   try {
@@ -47,10 +47,18 @@ const readFrom = (sessionId, offset = 0, writeDir) => {
 
   const fd = fs.openSync(file, 'r')
   try {
-    const length = stat.size - offset
-    const buf = Buffer.alloc(length)
-    fs.readSync(fd, buf, 0, length, offset)
-    return parseChunk(buf, offset)
+    const chunks = []
+    let bytes = 0
+    while (offset + bytes < stat.size) {
+      const buf = Buffer.alloc(Math.min(stat.size - offset - bytes, Math.max(1, maxBytes)))
+      const count = fs.readSync(fd, buf, 0, buf.length, offset + bytes)
+      if (!count) break
+      const chunk = buf.subarray(0, count)
+      chunks.push(chunk)
+      bytes += count
+      if (chunk.includes(10)) break
+    }
+    return parseChunk(chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, bytes), offset)
   } finally {
     fs.closeSync(fd)
   }

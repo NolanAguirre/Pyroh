@@ -13,6 +13,7 @@ const registry = require('../registry')
 const { getUiSettings } = require('../store/uiSettings')
 const { isDelegatedChild } = require('../store/delegationBoundary')
 const internalReadOnly = require('./internalReadOnly')
+const delegationImages = require('./delegationImages')
 const { workspaceIdPattern } = require('./operationValidation')
 const provenance = require('../prompt/provenance')
 
@@ -411,6 +412,21 @@ const ticketScope = (root, topLevel) => {
   ]
 }
 
+const recordVisionImage = (context, { id, name, mimeType, size }) => withLock(context.sessionId, context.runId, file => {
+  const state = readJson(file)
+  if (!state || state.closed || state.visionCredentialHash !== context.hash) fail('Vision credential was revoked')
+  const images = state.visionImages ||= []
+  if (images.some(image => image.id === id)) return
+  images.push({ id, name, mimeType, size, sessionId: context.sessionId, visionWorkspaceId: context.workspaceId })
+  writeJson(file, state)
+})
+
+const imageList = (context, args) => {
+  stateFor(context)
+  assertSpawnDepth(store.loadSession(context.sessionId, config.writeDir))
+  return delegationImages.list(context, statesFor(context.sessionId), args)
+}
+
 const spawn = (context, args) => withLock(context.sessionId, context.runId, (file) => {
   const state = stateFor(context)
   const parent = store.loadSession(context.sessionId, config.writeDir)
@@ -433,6 +449,10 @@ const spawn = (context, args) => withLock(context.sessionId, context.runId, (fil
       identity.push(agent.workspaceId)
     }
     if (agent.diagrams) identity.push(diagramsId)
+    if (agent.imageIds !== undefined) {
+      delegationImages.validateIds(agent.imageIds)
+      identity.push({ imageIds: agent.imageIds })
+    }
     return { args: agent, key: hashOf(agent.retryKey), dontReturn: agent.dontReturn === true,
       requestHash: hashOf(JSON.stringify(identity)) }
   })
@@ -511,6 +531,7 @@ const spawn = (context, args) => withLock(context.sessionId, context.runId, (fil
     }
     return { ...request, workspaceId: workspace.id, target }
   })
+  delegationImages.prepare(context, parent, history, prepared)
   const createdAt = Date.now()
   batches[batchId] = { id: batchId, childKeys: keys, returnMode, createdAt }
   for (const request of prepared) {
@@ -523,7 +544,7 @@ const spawn = (context, args) => withLock(context.sessionId, context.runId, (fil
   }
   // Commit immutable membership and every reservation together before launch.
   writeJson(file, state)
-  for (const { key, args: agent, target, workspaceId } of prepared) {
+  for (const { key, args: agent, target, workspaceId, images } of prepared) {
     const child = records[key]
     try {
       const session = store.createSession({ workspaceId, ...target }, config.writeDir)
@@ -548,7 +569,7 @@ const spawn = (context, args) => withLock(context.sessionId, context.runId, (fil
         ...scope.map(part => ({ ...part, epicTicket: true, text: `\n\n${part.text}` })),
       ], { ...task, triggerText: agent.task, promptAutomationsParsed: true }) : task
       require('./Harness').spawnRun(session.id, target.mode === 'plan' ? 'plan' : 'run', {
-        mode: target.mode, prompt: promptProvenance.text, autoName: true, promptProvenance,
+        mode: target.mode, prompt: promptProvenance.text, autoName: true, promptProvenance, images,
         ...(root && !topLevel ? { epicLaunchToken: require('./epicWorker').launchToken } : {}),
         onPrepared: (run) => {
           child.runId = run.id
@@ -964,4 +985,4 @@ const guidance = (provider, child = false, { session, canDelegate: enabled, mode
 
 const withDeliveryLock = (sessionId, fn, options) => withLock(sessionId, 'delivery', fn, options)
 
-module.exports = { withDeliveryLock, childrenFor, childrenForAsync, hasPendingChildren, assertChildRun, isEpicTicket, canDelegate, canSpawn, canSelectWorkspace, open, authenticate, openWorkspace, authenticateWorkspace, revokeWorkspace, openVision, authenticateVision, revokeVision, diagrams, workspaceList, spawn, status, wait, stop, stopChildren, closeRun, cancelChild, recover, parentActive, parentAllowed, workflowAllowed, guidance, describe }
+module.exports = { withDeliveryLock, childrenFor, childrenForAsync, hasPendingChildren, assertChildRun, isEpicTicket, canDelegate, canSpawn, canSelectWorkspace, open, authenticate, openWorkspace, authenticateWorkspace, revokeWorkspace, openVision, authenticateVision, revokeVision, diagrams, workspaceList, imageList, recordVisionImage, spawn, status, wait, stop, stopChildren, closeRun, cancelChild, recover, parentActive, parentAllowed, workflowAllowed, guidance, describe }

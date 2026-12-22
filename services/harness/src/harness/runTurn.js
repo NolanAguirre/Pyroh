@@ -608,6 +608,13 @@ const runOneTurn = async ({
         if (readOnly) sendPrompt = provenance.prepend([
           provenance.section('system', 'Read-only digest restrictions', internalReadOnly.instructions),
         ], sendPrompt)
+        if (segmentImages.length) {
+          const ids = segmentImages.map(({ id }, index) => `${index + 1}. ${id}`).join('\n')
+          sendPrompt = provenance.assemble([
+            ...sendPrompt.sections,
+            provenance.section('context', 'Attached image IDs', `${sendPrompt.text ? '\n\n' : ''}Attached chat image IDs in order\n${ids}`),
+          ], sendPrompt)
+        }
         // A segment is an SDK send, not a model request. Persist even unsupported
         // and interrupted segments so a later steer cannot conceal missing usage.
         requestMetrics = createRequestMetrics({ provider: session.provider, segmentId: crypto.randomUUID(), startedAt: segmentStart })

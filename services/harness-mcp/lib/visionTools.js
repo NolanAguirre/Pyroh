@@ -61,7 +61,7 @@ const tools = [
   },
   {
     name: 'read_attachment',
-    description: 'Read a current workspace attachment. Auto returns a native image for supported images (PNG, JPEG, GIF, WebP) unless paging is requested, UTF-8 text for text/* and base64 otherwise. Returns attachment, format, content and next. Images use a native MCP image block with separate metadata and cannot be paged. For text and base64, pass next.offset as offset until next is null.',
+    description: 'Read a current workspace attachment. Auto returns a native image for supported images (PNG, JPEG, GIF, WebP) unless paging is requested, UTF-8 text for text/* and base64 otherwise. Returns attachment, format, content and next. Images use a native MCP image block with separate metadata and cannot be paged. After receiving an image, use attachment.id in harness_agents spawn agents[].imageIds to share it with same-workspace agents when delegation is available. For text and base64, pass next.offset as offset until next is null.',
     inputSchema: {
       type: 'object',
       properties: {
