@@ -194,6 +194,7 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
     sessions,
     sessionsReadyFor,
     sessionsHaveArchived,
+    sessionsFailed,
     showArchived,
     setShowArchived,
     archiveBusy,
@@ -230,10 +231,11 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
 
   const emptySelection = useRef(null)
   useEffect(() => {
-    if (!activeId || sessionsReadyFor !== activeWorkspaceId) {
+    if (!activeId || !activeWorkspaceId || sessionsReadyFor !== activeWorkspaceId) {
       emptySelection.current = null
       return
     }
+    if (sessionsFailed) return
     const selected = sessions.find(item => item.id === activeId)
     if (selected) {
       if (selected.workspaceId && selected.workspaceId !== activeWorkspaceId) {
@@ -258,7 +260,7 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
       return
     }
     go(activeWorkspaceId, null, { replace: true })
-  }, [activeId, activeWorkspaceId, sessions, sessionsReadyFor, sessionsHaveArchived, setShowArchived, go])
+  }, [activeId, activeWorkspaceId, sessions, sessionsReadyFor, sessionsHaveArchived, sessionsFailed, setShowArchived, go])
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -293,9 +295,11 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
   const onSelectJob = (job) => openSession(job.workspaceId || activeWorkspaceId, job.id)
 
   const workspace = workspaces.find((item) => item.id === activeWorkspaceId) || null
-  const sidebarSessions = sessionsReadyFor === activeWorkspaceId ? sessions : []
-  const workspaceSessions = useMemo(() => sidebarSessions.filter(session =>
-    session.workspaceId === activeWorkspaceId), [sidebarSessions, activeWorkspaceId])
+  const sidebarSessions = useMemo(() => sessionsHaveArchived ? sessions : sessions.filter(session => !session.archived),
+    [sessions, sessionsHaveArchived])
+  const workspaceSessions = useMemo(() => sessionsReadyFor === activeWorkspaceId
+    ? sessions.filter(session => session.workspaceId === activeWorkspaceId)
+    : [], [sessions, sessionsReadyFor, activeWorkspaceId])
   const activeSession = workspaceSessions.find((s) => s.id === activeId) || null
   const runningCount = runningJobs.filter(ACTIVE_JOB).length
   const panelAllowed = (id) => registry.panels.some((panel) => panel.id === id && (!panel.needsWorkspace || workspace))
@@ -432,13 +436,15 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
       devId="hr5r1c6"
       workspaces={workspaces}
       workspace={workspace}
-      sessions={sidebarSessions.filter(session => searchingSessionId || showArchived || !session.archived)}
+      sessions={sidebarSessions}
+      sessionsLoading={sessionsReadyFor !== activeWorkspaceId}
+      sessionsFailed={sessionsFailed}
       searchQuery={sessionSearchQuery}
       onSearchQueryChange={setSessionSearchQuery}
       showArchived={showArchived}
       onShowArchived={(value) => {
         setShowArchived(value)
-        if (!value && activeSession?.archived) go(activeWorkspaceId, null, { replace: true })
+        if (!value && !sessionsFailed && activeSession?.archived) go(activeWorkspaceId, null, { replace: true })
       }}
       onArchive={archiveSession}
       onArchiveSessions={archiveSessions}

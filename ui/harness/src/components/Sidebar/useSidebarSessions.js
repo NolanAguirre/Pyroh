@@ -38,11 +38,14 @@ const useSidebarSessions = ({ sessions, hierarchy, searchQuery, showArchived, wo
     mainSessions: filteredSessions.filter(s => s.pinned || !s.archived),
     archivedSessions: filteredSessions.filter(s => !s.pinned && s.archived),
   }), [filteredSessions])
-  const selectedPath = new Set([activeId, ...hierarchy.ancestorIds(activeId)])
-  const visibleArchived = archivedSessions.filter((session, index) =>
-    index < archivedLimit || selectedPath.has(session.id))
-  const shownSessions = [...mainSessions, ...visibleArchived]
-  const hiddenArchived = archivedSessions.length - visibleArchived.length
+  const shownSessions = useMemo(() => {
+    if (!archivedSessions.length) return mainSessions
+    const selectedPath = new Set([activeId, ...hierarchy.ancestorIds(activeId)])
+    const visibleArchived = archivedSessions.filter((session, index) =>
+      index < archivedLimit || selectedPath.has(session.id))
+    return [...mainSessions, ...visibleArchived]
+  }, [activeId, hierarchy, archivedLimit, mainSessions, archivedSessions])
+  const hiddenArchived = filteredSessions.length - shownSessions.length
 
   const sessionsToArchive = useMemo(() => {
     const unpinned = sessions

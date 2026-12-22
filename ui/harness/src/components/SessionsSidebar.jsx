@@ -246,6 +246,8 @@ const SessionsSidebar = ({
   workspace,
   providers,
   sessions = [],
+  sessionsLoading = false,
+  sessionsFailed = false,
   searchQuery = '',
   onSearchQueryChange,
   activeId,
@@ -309,7 +311,7 @@ const SessionsSidebar = ({
     workspaceNames,
     activeId,
   })
-  const topLevelCount = sessions.filter(hierarchy.isRoot).length
+  const topLevelCount = useMemo(() => sessions.filter(hierarchy.isRoot).length, [sessions, hierarchy])
 
   // Rows are memoized, so they get stable handlers that call the latest props.
   const handlers = useRef(null)
@@ -321,7 +323,7 @@ const SessionsSidebar = ({
     onPin: (...args) => handlers.current.onPin(...args),
   }), [])
 
-  const tree = hierarchy.tree(shownSessions)
+  const tree = useMemo(() => hierarchy.tree(shownSessions), [hierarchy, shownSessions])
   const topAgentIds = useMemo(() => {
     const ids = []
     const walk = (nodes) => {
@@ -593,7 +595,15 @@ const SessionsSidebar = ({
                 <p className="hint sidebar__empty-hint">Select a workspace above to view sessions.</p>
               </DevScope>
             )}
-            {workspace && sessions.length === 0 && (
+            {workspace && sessionsFailed && (
+              <p className="hint hint--error sidebar__error" role="status">
+                {sessions.length ? 'Could not refresh sessions. This list may be out of date.' : 'Could not load sessions. Retrying…'}
+              </p>
+            )}
+            {workspace && sessionsLoading && !sessionsFailed && !filteredSessions.length && (
+              <p className="hint sidebar__empty-hint" role="status">Loading sessions…</p>
+            )}
+            {workspace && !sessionsLoading && !sessionsFailed && sessions.length === 0 && (
               <DevScope id="g0x5m8v">
                 <div className="sidebar__empty-state">
                   <p className="hint">No sessions in this workspace yet.</p>
@@ -611,7 +621,7 @@ const SessionsSidebar = ({
                 </div>
               </DevScope>
             )}
-            {workspace && sessions.length > 0 && filteredSessions.length === 0 && (
+            {workspace && !sessionsLoading && !sessionsFailed && sessions.length > 0 && filteredSessions.length === 0 && (
               <DevScope id="y7k3c6n" state={{ search: Boolean(searchQuery) }}>
                 <p className="hint sidebar__empty-hint">No sessions match &ldquo;{searchQuery}&rdquo;</p>
               </DevScope>
