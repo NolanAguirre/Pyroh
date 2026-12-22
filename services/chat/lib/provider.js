@@ -1,5 +1,5 @@
 import { failure, providerFailure } from './errors.js'
-import { isOpenRouterModel, openRouterModelId } from './openrouter.js'
+import { integrationFor } from './integratedModels.js'
 
 const JSON_LIMIT = 32 * 1024 * 1024
 const LINE_LIMIT = 16 * 1024 * 1024
@@ -96,17 +96,18 @@ export const createProvider = (oauth, config) => {
   }
   const open = async (token, model, input, signal, options = {}) => {
     if (options.previous_response_id) throw failure(400, 'Continuation requires replaying the saved context', 'native_storage_unavailable')
-    const routed = isOpenRouterModel(model)
-    const provider = routed ? 'OpenRouter' : 'OpenAI'
-    const resource = routed ? config.openrouterResource : config.resource
+    const integration = integrationFor(model)
+    const provider = integration?.label ?? 'OpenAI'
+    const resource = integration ? integration.resource(config) : config.resource
+    const modelId = integration ? model.slice(integration.provider.length + 1) : model
     const headers = { 'Content-Type': 'application/json', Accept: 'text/event-stream' }
-    if (!routed) headers.Authorization = `Bearer ${token}`
+    if (!integration) headers.Authorization = `Bearer ${token}`
     let response
     try {
       response = await fetch(`${resource}/responses`, {
         method: 'POST',
         headers,
-        body: JSON.stringify({ ...options, model: routed ? openRouterModelId(model) : model, input, stream: true, store: false }),
+        body: JSON.stringify({ ...options, model: modelId, input, stream: true, store: false }),
         signal,
         redirect: 'error'
       })

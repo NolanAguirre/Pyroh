@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Badge, Button, DevScope, DropdownTypeahead, DropdownTypeaheadMenu, DropdownTypeaheadTrigger, Skeleton } from 'component-library'
 import createChatApi, { CHATGPT_FONT_SIZE_EVENT, CHATGPT_AUDIO_AUTO_SUBMIT_EVENT } from '../common/chatApi.js'
-import { REASONING_EFFORTS, getReasoningSelection, modelOptions, modelProvider, settingsPath } from '../common/chatDefaults.js'
+import { API_KEY_PROVIDERS, REASONING_EFFORTS, effortForModelChange, getReasoningSelection, modelOptions, modelProvider, settingsPath } from '../common/chatDefaults.js'
 import { attachmentType } from '../../../../services/chat/lib/attachmentTypes.js'
 import { conversationReference } from '../../../../services/chat/lib/references.js'
 import Composer from '../common/Composer.jsx'
@@ -94,7 +94,7 @@ const AccountOptions = ({
         </div>
         <Badge variant={connectionTone} size="small">{connectionLabel}</Badge>
       </div>
-      {auth?.authenticated && !planEnabled && <p className="chatgpt__hint">Available OpenRouter and Claude models work without a ChatGPT plan. See Settings for setup or sign in again for ChatGPT models.</p>}
+      {auth?.authenticated && !planEnabled && <p className="chatgpt__hint">Available OpenRouter, Venice and Claude models work without a ChatGPT plan. See Settings for setup or sign in again for ChatGPT models.</p>}
       <p className="chatgpt__hint">Accounts and saved chats are shared across devices using this server. No pairing is needed.</p>
       {!auth?.authenticated && <p className="chatgpt__hint">{auth?.account ? 'Reconnect this saved account to use your ChatGPT plan.' : 'Connect a ChatGPT account once to use it on all your devices.'}</p>}
       {auth?.accounts?.length > 0 && (
@@ -281,8 +281,9 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
   const selectedModel = models.find(item => item.id === activeModel)
   const activeModelName = selectedModel?.name || activeModel
   const provider = modelProvider(activeModel, selectedModel)
+  const apiKeyProvider = API_KEY_PROVIDERS[provider]
   const modelConnected = Boolean(accountId && selectedModel && (
-    provider === 'openrouter' || (provider === 'claude' ? claudeConnected : planEnabled)
+    apiKeyProvider || (provider === 'claude' ? claudeConnected : planEnabled)
   ))
   const showPlanWelcome = welcome && modelConnected && provider === 'openai'
   const activeReasoningEffort = turnSelection?.reasoningEffort ?? conversation?.reasoning_effort ?? (defaultsReady ? defaultsState.reasoningEffort : 'medium')
@@ -292,8 +293,8 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
   const filesEnabled = filesRequested && supportsTools
   const attachmentKinds = selectedModel?.attachment_kinds
   const unsupportedAttachments = attachments.items.some(item => Array.isArray(attachmentKinds) && !attachmentKinds.includes(attachmentType(item.filename)?.kind))
-  const connectionHint = provider === 'openrouter'
-    ? 'Check OpenRouter setup in Settings and refresh models, or choose another model.'
+  const connectionHint = apiKeyProvider
+    ? `Check ${apiKeyProvider.name} setup in Settings and refresh models, or choose another model.`
     : provider === 'claude'
       ? `Reconnect Claude Code in Settings, then refresh the connection. ${auth?.connections?.claude?.error || ''}`
       : 'Reconnect your ChatGPT plan from account Options, or choose another model.'
@@ -301,7 +302,7 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
     ? 'Choose an available model or check model connections in Chat and reload.'
     : activeModel && !modelConnected
     ? `Model "${activeModel}" is unavailable. ${connectionHint}`
-    : accountId && !models.length && !loading ? 'No models are available. Check OpenRouter or Claude Code in Settings, or reconnect your ChatGPT plan from account Options.'
+    : accountId && !models.length && !loading ? 'No models are available. Check OpenRouter, Venice or Claude Code in Settings, or reconnect your ChatGPT plan from account Options.'
     : unsupportedAttachments ? 'This model does not support one or more attached files. Remove them or choose another model.'
     : !effortAvailable ? 'This thinking effort is unavailable. Select an effort before sending.' : ''
   const saveTurnSelection = (key, value) => {
@@ -1094,7 +1095,7 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
                           const inUse = isActive && inWorkspace
                           const chatModel = models.find(item => item.id === chat.model)
                           const modelLabel = chatModel?.name || chat.model
-                          const showCacheTimer = modelProvider(chat.model, chatModel) !== 'openrouter' && (!isActive || provider !== 'openrouter')
+                          const showCacheTimer = !API_KEY_PROVIDERS[modelProvider(chat.model, chatModel)] && (!isActive || !apiKeyProvider)
                           return (
                             <DevScope id="rnpvzst" key={chat.id} state={{ chatId: chat.id, active: isActive, inUse, archived: Boolean(chat.archived), pinned: Boolean(chat.pinned) }}>
                               <div className={`chat-list__entry${chat.archived ? ' chat-list__entry--archived' : ''}${isActive ? ' chat-list__entry--active' : ''}${inUse ? ' chat-list__entry--in-use' : ''}${chat.pinned ? ' chat-list__entry--pinned' : ''}`}>
@@ -1239,7 +1240,7 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
                         <DropdownTypeahead
                           defaultValue={activeModel}
                           options={modelOptions(models, activeModel)}
-                          change={model => chooseTurnSettings({ model })}
+                          change={model => chooseTurnSettings({ model, reasoningEffort: effortForModelChange(models, model, activeReasoningEffort) })}
                           filterable
                         >
                           <DropdownTypeaheadTrigger placeholder={accountId ? 'Choose a model' : 'Sign in to choose'} disabled={settingsDisabled} aria-label="Model" />

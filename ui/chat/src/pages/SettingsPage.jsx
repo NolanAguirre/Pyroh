@@ -6,7 +6,7 @@ import SpeechSpeed from '../components/SpeechSpeed.jsx'
 import AudioAutoSend from '../components/AudioAutoSend.jsx'
 import WorkspaceDefaults from '../components/WorkspaceDefaults.jsx'
 import ClaudeConnection from '../components/ClaudeConnection.jsx'
-import { REASONING_EFFORTS, getReasoningSelection, modelOptions } from '../common/chatDefaults.js'
+import { API_KEY_PROVIDERS, REASONING_EFFORTS, effortForModelChange, getReasoningSelection, modelOptions } from '../common/chatDefaults.js'
 import { embedded } from '../common/embeddedChat.js'
 
 const api = createChatApi()
@@ -179,7 +179,6 @@ const SettingsPage = ({ accountId, workspaceId: selectedWorkspaceId, onDefaultsS
   const effectiveModel = defaultModel || models[0]?.id || ''
   const selectedModel = models.find(item => item.id === effectiveModel)
   const modelAvailable = Boolean(selectedModel)
-  const openRouterAvailable = models.some(item => item.provider === 'openrouter')
   const { reasoningEfforts, effortAvailable } = getReasoningSelection(selectedModel, effectiveModel, defaultReasoningEffort)
   const effortLabel = REASONING_EFFORTS.find(item => item.id === defaultReasoningEffort)?.name || defaultReasoningEffort || 'Choose an effort'
 
@@ -215,19 +214,24 @@ const SettingsPage = ({ accountId, workspaceId: selectedWorkspaceId, onDefaultsS
           <div id="claude-connection">
             <ClaudeConnection accountId={accountId} connection={auth?.connections?.claude} canManage={Boolean(auth?.account?.id === accountId)} onRefresh={refreshConnection} />
           </div>
-          <Card>
-            <CardHeader>OpenRouter</CardHeader>
-            <CardSection>
-              <div className="chatgpt-settings__actions row" id="openrouter">
-                <p className="chatgpt-settings__hint" role="status">
-                  {loading || refreshing ? 'Loading models…' : openRouterAvailable ? 'Available without a ChatGPT plan.' : 'No OpenRouter models available.'}
-                  {' '}Set <code>OPENROUTER_API_KEY</code> on the Chat service, then refresh models.
-                </p>
-                <Button type="button" variant="secondary" size="sm" disabled={loading || refreshing} loading={refreshing} onClick={refreshModels}>Refresh models</Button>
-              </div>
-              {refreshError && <p className="chatgpt-settings__error" role="alert">{refreshError}</p>}
-            </CardSection>
-          </Card>
+          {Object.entries(API_KEY_PROVIDERS).map(([provider, { name, key, service }]) => {
+            const available = models.some(item => item.provider === provider)
+            return (
+              <Card key={provider}>
+                <CardHeader>{name}</CardHeader>
+                <CardSection>
+                  <div className="chatgpt-settings__actions row" id={provider}>
+                    <p className="chatgpt-settings__hint" role="status">
+                      {loading || refreshing ? 'Loading models…' : available ? 'Available without a ChatGPT plan.' : `No ${name} models available.`}
+                      {' '}Set <code>{key}</code> on the {service} service, then refresh models.
+                    </p>
+                    <Button type="button" variant="secondary" size="sm" disabled={loading || refreshing} loading={refreshing} onClick={refreshModels}>Refresh models</Button>
+                  </div>
+                </CardSection>
+              </Card>
+            )
+          })}
+          {refreshError && <p className="chatgpt-settings__error" role="alert">{refreshError}</p>}
           <DevScope id="4hvzhna" state={{ creating, ready }}>
             <Card>
               <CardHeader>Workspaces</CardHeader>
@@ -267,11 +271,12 @@ const SettingsPage = ({ accountId, workspaceId: selectedWorkspaceId, onDefaultsS
                         <span>Default model</span>
                         <SelectDisplay selected={defaultModel} select={value => {
                           setDefaultModel(value || '')
+                          setDefaultReasoningEffort(effortForModelChange(models, value || models[0]?.id, defaultReasoningEffort))
                           setSaved(false)
                         }} options={[{ value: '', displayValue: models.length ? 'First available model' : 'No models available' }, ...modelOptions(models, defaultModel)]} disabled={!ready || loading || saving} />
                       </label>
                     </DevScope>
-                    {ready && !modelAvailable && <p className="chatgpt-settings__error" role="alert">{effectiveModel ? `Model "${effectiveModel}" is unavailable.` : 'No models are available.'} Choose another model or check <a href="#openrouter">OpenRouter</a>, <a href="#claude-connection">Claude Code</a> or your ChatGPT plan.</p>}
+                    {ready && !modelAvailable && <p className="chatgpt-settings__error" role="alert">{effectiveModel ? `Model "${effectiveModel}" is unavailable.` : 'No models are available.'} Choose another model or check <a href="#openrouter">OpenRouter</a>, <a href="#venice">Venice</a>, <a href="#claude-connection">Claude Code</a> or your ChatGPT plan.</p>}
                     {reasoningEfforts.length > 0 && <DevScope id="n7p3w1q" state={{ defaultReasoningEffort }}>
                       <label className="chatgpt-settings__field column">
                         <span>Default reasoning effort</span>

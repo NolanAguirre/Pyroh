@@ -3,6 +3,7 @@ import AttachmentList from './AttachmentList.jsx'
 import { ATTACHMENT_ACCEPT, attachmentType } from '../../../../services/chat/lib/attachmentTypes.js'
 import { AudioDictationRecovery, Button, DevScope, TextArea } from 'component-library'
 import { embedded } from './embeddedChat.js'
+import { API_KEY_PROVIDERS } from './chatDefaults.js'
 
 const PlayIcon = () => {
   return <svg className="composer__action-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 2.5v11l10-5.5z" /></svg>
@@ -47,7 +48,7 @@ const Composer = ({
     ? filesEnabled ? 'Ask anything or reference workspace files…' : 'Ask anything…'
     : embedded ? 'Choose an available model to chat…' : 'Connect a model to chat, or dictate a new Harness session…'
   const connectionHint = embedded ? 'Choose an available model to send messages'
-    : provider === 'openrouter' ? 'Check OpenRouter in Settings and refresh models'
+    : API_KEY_PROVIDERS[provider] ? `Check ${API_KEY_PROVIDERS[provider].name} in Settings and refresh models`
     : provider === 'claude' ? 'Reconnect Claude Code in Settings to send messages'
     : accountId ? 'Choose an available model or check connections in Settings' : 'Sign in to send messages'
   const attachmentAccept = Array.isArray(attachmentKinds)

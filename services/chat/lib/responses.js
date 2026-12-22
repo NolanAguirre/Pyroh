@@ -1,5 +1,5 @@
 import { failure, providerFailure } from './errors.js'
-import { isOpenRouterModel } from './openrouter.js'
+import { integrationFor } from './integratedModels.js'
 import { createTurnTools } from './turn-tools.js'
 import { interruptionMessage, toolArguments, toolHistoryOutput, toolResultMetadata } from './tool-activity.js'
 
@@ -24,7 +24,8 @@ const addUsage = (total, value) => {
 
 export const createResponses = (provider, files) => {
   const run = async ({ token, model, input, signal, accountId, workspaceId, chatReader, filesEnabled, toolsEnabled = true, spawn, childMode, instructions = null, reasoningEffort = null, onDelta, onText, onState, onTool, onProgress }) => {
-    const providerName = isOpenRouterModel(model) ? 'OpenRouter' : 'OpenAI'
+    const integration = integrationFor(model)
+    const providerName = integration?.label ?? 'OpenAI'
     const turn = await createTurnTools({ files, accountId, workspaceId, chatReader, filesEnabled, toolsEnabled, instructions, spawn, childMode, signal })
     const activity = []
     const rounds = []
@@ -64,7 +65,7 @@ export const createResponses = (provider, files) => {
         const options = {
           store: false,
           ...(requestContext.instructions !== null ? { instructions: requestContext.instructions } : {}),
-          ...(!isOpenRouterModel(model) || reasoningEffort ? { include: ['reasoning.encrypted_content'] } : {})
+          ...(!integration || reasoningEffort ? { include: ['reasoning.encrypted_content'] } : {})
         }
         if (toolsEnabled) {
           options.tools = turn.tools

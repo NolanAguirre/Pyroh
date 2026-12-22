@@ -1,13 +1,16 @@
 import { failure } from './errors.js'
-import { isOpenRouterModel } from './openrouter.js'
+import { createIntegratedCatalog, integrationFor, integrations } from './integratedModels.js'
 
 export const isClaudeModel = model => typeof model === 'string' && model.startsWith('claude:')
 export const modelProvider = model => {
-  if (isOpenRouterModel(model)) return 'openrouter'
-  return isClaudeModel(model) ? 'claude' : 'openai'
+  if (isClaudeModel(model)) return 'claude'
+  return integrationFor(model)?.provider ?? 'openai'
 }
 
-export const createModelCatalog = (openai, claude, openrouter) => {
+export const defaultEffort = model => modelProvider(model) === 'venice' ? 'high' : 'medium'
+
+export const createModelCatalog = (openai, claude, config) => {
+  const integrated = new Map(integrations.map(item => [item.provider, createIntegratedCatalog(config, item)]))
   const catalogs = {
     openai: async account => {
       if (!account.plan_enabled) return []
@@ -19,15 +22,15 @@ export const createModelCatalog = (openai, claude, openrouter) => {
         attachment_kinds: model.attachment_kinds ?? ['text', 'image', 'file']
       }))
     },
-    claude: account => claude.models(account.id),
-    openrouter: () => openrouter.models()
+    claude: account => claude.models(account.id)
   }
+  for (const [name, catalog] of integrated) catalogs[name] = catalog.models
   const models = async account => {
-    // A missing optional OpenRouter service must not change the signed-out catalog.
+    // Optional service outages should not hide other providers or change the signed-out catalog.
     const results = await Promise.allSettled([
       catalogs.openai(account),
       catalogs.claude(account),
-      catalogs.openrouter().catch(() => [])
+      ...Array.from(integrated.values(), catalog => catalog.models().catch(() => []))
     ])
     const catalog = results.flatMap(result => result.status === 'fulfilled' ? result.value : [])
     if (!catalog.length) {
@@ -44,7 +47,8 @@ export const createModelCatalog = (openai, claude, openrouter) => {
     return model
   }
   const modelMetadata = (accountId, model) => {
-    if (isOpenRouterModel(model)) return openrouter.modelMetadata(model)
+    const catalog = integrated.get(modelProvider(model))
+    if (catalog) return catalog.modelMetadata(model)
     return isClaudeModel(model) ? claude.modelMetadata(accountId, model) : openai.modelMetadata(accountId, model)
   }
   return { models, requireModel, modelMetadata, open: openai.open, consume: openai.consume }

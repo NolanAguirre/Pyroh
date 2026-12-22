@@ -5,9 +5,16 @@ export const REASONING_EFFORTS = [
   { id: 'xhigh', name: 'XHigh' },
 ]
 
+export const API_KEY_PROVIDERS = {
+  openrouter: { name: 'OpenRouter', key: 'OPENROUTER_API_KEY', service: 'Chat' },
+  venice: { name: 'Venice', key: 'VENICE_API_KEY', service: 'Venice' },
+}
+
 // Saved models may be absent from the current catalog.
 export const modelProvider = (modelId, model) => {
-  if (model?.provider === 'openrouter' || modelId?.startsWith('openrouter:')) return 'openrouter'
+  for (const provider of Object.keys(API_KEY_PROVIDERS)) {
+    if (model?.provider === provider || modelId?.startsWith(`${provider}:`)) return provider
+  }
   if (model?.provider === 'claude' || modelId?.startsWith('claude:')) return 'claude'
   return 'openai'
 }
@@ -15,7 +22,7 @@ export const modelProvider = (modelId, model) => {
 export const getReasoningSelection = (model, modelId, effort) => {
   const provider = modelProvider(modelId, model)
   // Keep the stored preference for other models when this one ignores effort.
-  if (provider === 'openrouter' && model?.supports_reasoning_effort === false) {
+  if (API_KEY_PROVIDERS[provider] && model?.supports_reasoning_effort === false) {
     return { reasoningEfforts: [], effortAvailable: true }
   }
   let reasoningEfforts = REASONING_EFFORTS.filter(item => {
@@ -26,6 +33,14 @@ export const getReasoningSelection = (model, modelId, effort) => {
     reasoningEfforts = REASONING_EFFORTS.map(item => ({ ...item, name: `${item.name} (not used by this model)` }))
   }
   return { reasoningEfforts, effortAvailable: reasoningEfforts.some(item => item.id === effort) }
+}
+
+export const effortForModelChange = (models, modelId, effort, inheritedEffort) => {
+  const model = models.find(item => item.id === modelId)
+  if (modelProvider(modelId, model) !== 'venice') return effort
+  const { reasoningEfforts, effortAvailable } = getReasoningSelection(model, modelId, effort || inheritedEffort)
+  if (effortAvailable) return effort
+  return reasoningEfforts.find(item => item.id === 'high')?.id || reasoningEfforts[0]?.id || effort
 }
 
 export const modelOptions = (models, selectedId) => {

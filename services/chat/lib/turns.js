@@ -6,7 +6,7 @@ import { createSubagents } from './subagents.js'
 import { createChatReader } from './chats.js'
 import { expandKanbanIds } from './kanban.js'
 import { createTurnQueue } from './turnQueue.js'
-import { modelProvider } from './modelCatalog.js'
+import { defaultEffort, modelProvider } from './modelCatalog.js'
 import spellcheck from '../../../packages/spellcheck/index.js'
 import { config } from './config.js'
 
@@ -275,12 +275,14 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
       if ([...jobs.values()].some(value => value.conversationId === id)) throw failure(409, 'This conversation already has a queued or running response')
       const conversation = await conversations.get(account.id, id, connection)
       const selectedModel = model ?? conversation.model
-      const selectedEffort = reasoningEffort ?? conversation.reasoning_effort ?? 'medium'
+      const switchingToVenice = selectedModel !== conversation.model && modelProvider(selectedModel) === 'venice'
+      const selectedEffort = reasoningEffort ?? (switchingToVenice ? defaultEffort(selectedModel) : conversation.reasoning_effort) ?? defaultEffort(selectedModel)
       const selectedCapabilities = await provider.requireModel(account, selectedModel, selectedEffort)
       const history = await conversations.messages(id, connection)
       if (history.some(message => ['pending', 'streaming'].includes(message.status))) throw failure(409, 'This conversation already has a queued or running response')
       const attached = await attachments.prepare(account.id, id, attachmentIds, history)
       const replayAttachments = history.filter(message => message.role === 'user' && message.status === 'completed').flatMap(message => message.provider_response?.attachments || [])
+      if (selectedCapabilities.provider === 'venice' && [...replayAttachments, ...attached].filter(file => file.kind === 'image').length > 10) throw failure(400, 'Venice accepts up to 10 images across the conversation. Start a new chat or choose a different model.', 'unsupported_attachment')
       if ([...replayAttachments, ...attached].some(file => !selectedCapabilities.attachment_kinds.includes(file.kind))) throw failure(400, 'This model does not support an attachment in this chat. Choose a compatible model or start a new chat with supported attachments.', 'unsupported_attachment')
       const providerState = conversationState(conversation, history)
       const userId = randomUUID()

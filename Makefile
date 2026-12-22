@@ -45,6 +45,7 @@ service_controls := $(addprefix services.,$(addsuffix .up,$(stack_services)) \
 .PHONY: services.notepad.bounce
 .PHONY: services.spellcheck.bounce packages.spellcheck.install
 .PHONY: services.terminal.bounce
+.PHONY: services.venice.help services.venice.install services.venice.start services.venice.bounce
 .PHONY: services.voice.bounce
 .PHONY: ec2.deploy ec2.tunnel
 
@@ -67,6 +68,7 @@ help: ## Show this help
 	@printf '%s\n' '  infrastructure.credentials.help Show key rotation and backup procedures'
 	@printf '%s\n' '  services.fal.{help,install,start,bounce}  Generic FAL proxy on localhost:6022'
 	@printf '%s\n' '  services.openrouter.{help,install,build,start,bounce}  OpenRouter API (requires OPENROUTER_API_KEY)'
+	@printf '%s\n' '  services.venice.{help,install,start,bounce}  Venice API on localhost:6025 (requires VENICE_API_KEY)'
 	@printf '%s\n' '  release / services.openrouter.release  Package OpenRouter locally under .release/'
 	@printf '%s\n' '  services.scheduler.{help,install,start,consumer,bounce}  Scheduled programs and jobs API on port 6023'
 	@printf '%s\n' '  services.qwen4.{help,install,install.python,install.quant,install.model,start,consumer,package,deploy}  Background text API on port 6021; local auto-start disabled'
@@ -271,6 +273,9 @@ release: services.openrouter.release
 
 services.openrouter.help services.openrouter.install services.openrouter.build services.openrouter.release services.openrouter.start services.openrouter.bounce:
 	$(MAKE) -C services/openrouter $(patsubst services.openrouter.%,%,$@)
+
+services.venice.help services.venice.install services.venice.start services.venice.bounce:
+	$(MAKE) -C services/venice $(patsubst services.venice.%,%,$@)
 
 services.scheduler.help services.scheduler.install services.scheduler.start services.scheduler.consumer services.scheduler.bounce:
 	$(MAKE) -C services/scheduler $(patsubst services.scheduler.%,%,$@)
@@ -617,6 +622,7 @@ install: services.harness.install services.chat.install ## Install all services 
 	$(MAKE) services.credentials.install
 	$(MAKE) services.fal.install
 	$(MAKE) services.openrouter.install
+	$(MAKE) services.venice.install
 	$(MAKE) services.scheduler.install
 	$(MAKE) services.mcpdevid.install
 	$(MAKE) services.harness-mcp.install
@@ -641,6 +647,7 @@ install.js: services.harness.install services.chat.install ## Install only JS pa
 	$(MAKE) services.credentials.install
 	$(MAKE) services.fal.install
 	$(MAKE) services.openrouter.install
+	$(MAKE) services.venice.install
 	$(MAKE) services.scheduler.install
 	$(MAKE) services.mcpdevid.install
 	$(MAKE) services.harness-mcp.install

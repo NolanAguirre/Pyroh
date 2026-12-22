@@ -1,5 +1,6 @@
 import { failure } from './errors.js'
 import { REASONING_EFFORTS } from './conversations.js'
+import { defaultEffort } from './modelCatalog.js'
 
 export const createSettings = (pool, workspaces, provider) => {
   const read = async accountId => {
@@ -31,7 +32,7 @@ export const createSettings = (pool, workspaces, provider) => {
     else if (typeof defaultModel !== 'string' || defaultModel.length > 200) throw failure(400, 'Choose a model from the model catalog')
 
     let defaultReasoningEffort = payload?.default_reasoning_effort
-    if (defaultReasoningEffort === undefined || defaultReasoningEffort === null || defaultReasoningEffort === '') defaultReasoningEffort = 'medium'
+    if (defaultReasoningEffort === undefined || defaultReasoningEffort === null || defaultReasoningEffort === '') defaultReasoningEffort = defaultEffort(defaultModel)
     if (typeof defaultReasoningEffort !== 'string' || !REASONING_EFFORTS.includes(defaultReasoningEffort)) throw failure(400, 'Choose a reasoning effort')
     if (defaultModel !== null) await provider.requireModel(account, defaultModel, defaultReasoningEffort)
 
