@@ -95,7 +95,7 @@ const assertManualTurn = session => {
   }
 }
 
-const spawnRun = (sessionId, action, { mode, prompt, images, promptProvenance, autoName = false, handoff, plugin, onPrepared, allowQueued = false, delegationDelivery, queuedMessage, forkStart = false, userSentAt, epicLaunchToken, kanbanTask }) => {
+const spawnRun = (sessionId, action, { mode, prompt, images, promptProvenance, autoName = false, handoff, plugin, onPrepared, allowQueued = false, delegationEligible, delegationDelivery, queuedMessage, forkStart = false, userSentAt, epicLaunchToken, kanbanTask }) => {
   const prepared = require('../store/promptAutomations').prepare(sessionId, require('../prompt/provenance').supplied(prompt, promptProvenance), config.writeDir)
   prompt = prepared.prompt.text
   promptProvenance = prepared.prompt
@@ -130,7 +130,7 @@ const spawnRun = (sessionId, action, { mode, prompt, images, promptProvenance, a
       sessionStore.listRuns(sessionId, config.writeDir).length === 0
     require('fs').rmSync(paths.controlFile(sessionId, config.writeDir), { force: true })
     if (allowQueued && runAfter.cancelled(sessionId)) throw stopped()
-    const createRun = () => sessionStore.createRun(sessionId, { mode, prompt, images, promptProvenance, handoff, plugin, delegationDelivery, queuedMessage, userSentAt }, config.writeDir)
+    const createRun = () => sessionStore.createRun(sessionId, { mode, prompt, images, promptProvenance, handoff, plugin, delegationEligible, delegationDelivery, queuedMessage, userSentAt }, config.writeDir)
     const epic = mode === 'epic' ? require('./epicExecutionStore') : null
     const preparationPrompt = plugin?.options?.prompt || prompt
     const run = epic ? epic.startPreparation(sessionId, preparationPrompt, createRun) : createRun()

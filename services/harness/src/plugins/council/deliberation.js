@@ -53,15 +53,22 @@ ${JSON.stringify(data)}`
     // A batch settles every seat before it can fail. Keep successful peers'
     // answers only for this exact phase, revalidating against the same data.
     const prior = member.turns?.at(-1)
+    if (vision && name === interrupted && prior?.phase === name && prior.status === 'failed') {
+      throw new Error(prior.error || `${member.id} failed during ${name}`)
+    }
+    let correction = ''
     if (name === interrupted && prior?.phase === name && prior.status === 'completed') {
       try { return parse(prior.result) }
       catch (error) {
-        member.error = errorText(error)
-        throw error
+        if (!vision || member.turns.at(-2)?.phase === name) {
+          member.error = errorText(error)
+          throw error
+        }
+        correction = `\n\nYour previous response was invalid. Correct it once using the same data. Validation error: ${errorText(error).slice(0, 500)}`
       }
     }
-    let correction = ''
-    for (const retry of [false, true]) {
+    const correcting = correction || (vision && prior?.phase === name && member.turns.at(-2)?.phase === name)
+    for (const retry of correcting ? [true] : [false, true]) {
       check()
       const raw = await turn(member, prompt + correction, name)
       check()
@@ -93,7 +100,8 @@ ${JSON.stringify(data)}`
     run.proposals = answers.filter(item => !item.concern).map(({ memberId, text, rationale }) => ({
       id: crypto.randomUUID(), text, sha256: digest(text), proposerId: memberId, origin: 'member', rationale,
     }))
-    phase('match')
+  }
+  if (phase('match')) {
     await prepareHistory()
     check()
   }
@@ -212,8 +220,11 @@ Return {"votes":[{"proposalId":"id","decision":"approve","reason":"why","depends
         round.proposal = await compose(composer, round, selection, previous)
       }
       phase(`ballot_${number}`)
+      const recorded = vision && interrupted === run.phase && round.ballots.length === members.length
       round.ballots = await batch(members, member => ratify(member, round.proposal))
-      for (const ballot of round.ballots) escalate(ballot.memberId, ballot)
+      if (!recorded) {
+        for (const ballot of round.ballots) escalate(ballot.memberId, ballot)
+      }
       if (round.ballots.every(ballot => ballot.approve)) {
         deferUnused(round, round.proposal.proposalIds, 'Outside the unanimously ratified group')
         return { status: 'agreed', reason: 'Every member ratified the exact final response', message: round.proposal.text }

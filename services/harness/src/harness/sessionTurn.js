@@ -46,20 +46,46 @@ const delegatedTurn = (runs, runId) => {
 const awaitTurn = options => {
   const { sessionId, runId, label, startedAt, deadline, fail, maxAnswer, followDelegation = false } = options
   return observe(options, (pid, retry) => {
-    const current = sessions.loadSession(sessionId, config.writeDir)
+    let current = sessions.loadSession(sessionId, config.writeDir)
     const runs = sessions.listRuns(sessionId, config.writeDir)
     if (!current || !runs.some(run => run.id === runId)) throw fail(`${label}: session or turn disappeared`)
-    const record = followDelegation ? delegatedTurn(runs, runId) : runs.at(-1)
+    let record = followDelegation ? delegatedTurn(runs, runId) : runs.at(-1)
     if (!record || (!followDelegation && record.id !== runId)) {
       throw fail(`${label}: session was changed by another turn`)
+    }
+    // A coordinator may disappear while a read-only daemon is still working.
+    // Reconcile its receipt under the lease before allowing a replacement.
+    const launchDeadline = (record.id === runId ? startedAt : record.startedAt) + 10000
+    if (options.recover && !pid && record.id === runId &&
+        (record.status === 'interrupted' || (options.shutdownStop && record.status === 'cancelled') ||
+          (record.status === 'running' && Date.now() >= launchDeadline))) {
+      let lock
+      try {
+        lock = locks.acquire(sessionId, config.writeDir, { exclusive: true })
+      } catch (error) {
+        if (error.status !== 409) throw error
+        retry(Date.now() + 100)
+        return
+      }
+      try {
+        if (record.status === 'running') sessions.recoverSession(sessionId, config.writeDir)
+        current = sessions.loadSession(sessionId, config.writeDir)
+        record = sessions.listRuns(sessionId, config.writeDir).at(-1)
+        if (record?.id !== runId) throw fail(`${label}: session was changed by another turn`)
+        if (record.status === 'interrupted' || (options.shutdownStop && record.status === 'cancelled')) return null
+      } finally { lock.release() }
     }
     if (current.status === 'awaiting_input') throw fail(`${label}: awaiting human input`)
     if (record.status !== 'running' && record.status !== 'completed') {
       throw fail(`${label}: ${record.status}: ${record.error || 'member turn failed'}`)
     }
-    if (deadline !== undefined && Date.now() >= deadline) throw fail(`${label}: turn timed out`)
+    if (deadline !== undefined && Date.now() >= deadline &&
+        !(options.recover && record.status === 'completed' && record.endedAt && record.endedAt <= deadline && !pid)) {
+      throw fail(`${label}: turn timed out`)
+    }
     if (followDelegation && current.status === 'subagent') return
-    if (['stopped', 'paused', 'error', 'disconnected', 'subagent', 'queued'].includes(current.status)) {
+    const recovered = options.recover && record.status === 'completed' && record.receiptRecovered && current.status === 'paused'
+    if (!recovered && ['stopped', 'paused', 'error', 'disconnected', 'subagent', 'queued'].includes(current.status)) {
       throw fail(`${label}: unexpected session state ${current.status}`)
     }
     if (pid) return
@@ -71,7 +97,6 @@ const awaitTurn = options => {
       }
       return record.result
     }
-    const launchDeadline = (record.id === runId ? startedAt : record.startedAt) + 10000
     if (Date.now() >= launchDeadline) throw fail(`${label}: member process exited without a result`)
     retry(launchDeadline)
   })

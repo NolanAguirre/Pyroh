@@ -102,6 +102,7 @@ const createVisionRuntime = (host, definition) => {
       cycle.endedAt = Date.now()
     }
     run.status = status
+    delete run.pendingRetry
     run.stopReason = { code, message }
     if (status === 'awaiting_user') run.pausedAt = Date.now()
     else run.endedAt = Date.now()
@@ -153,7 +154,7 @@ const createVisionRuntime = (host, definition) => {
     }
   }
 
-  const beginCycle = (run) => {
+  const beginCycle = (run, previous) => {
     let members
     let start
     try {
@@ -166,34 +167,25 @@ const createVisionRuntime = (host, definition) => {
       key: `${run.cycle}.${attempt}`, number: run.cycle, attempt, startedAt: Date.now(), endedAt: null,
       members, revisions: { start }, summaries: [], council: null, implementation: null, statusRefresh: null, outcome: null,
     }
+    if (previous && previous.number === cycle.number && canonical(previous.revisions.start) === canonical(start)) {
+      cycle.summaries = previous.summaries.filter(summary => summary.status === 'completed' &&
+        members.some(member => member.id === summary.memberId && member.provider === summary.provider && member.model === summary.model))
+    }
+    delete run.pendingRetry
     run.cycles.push(cycle)
     save(run)
     return cycle
   }
-  // Summarizer and council turns cannot be adopted by a new coordinator, so an
-  // attempt interrupted before agreement is closed and retried from fresh reads.
-  const abandon = (run, cycle) => {
-    for (const summary of cycle.summaries) {
-      if (summary.status !== 'running' && summary.status !== 'pending') continue
-      stopSession(summary.sessionId, summary.runId)
-      summary.status = 'failed'
-      summary.error = 'Interrupted before the council agreed'
+  const councilOrigin = (run, cycle) => ({
+    id: cycle.council.runId, visionId: run.id, cycleNumber: cycle.number,
+  })
+  const ownedCouncil = (run, cycle) => {
+    const current = council(run.workspaceId, 'get', { id: cycle.council.runId })
+    if (current && (!current.vision || current.workspaceId !== run.workspaceId ||
+        current.cycleKey !== `${run.id}:${cycle.number}`)) {
+      throw halt('failed', 'council_failed', 'Council does not belong to this Vision cycle')
     }
-    if (cycle.council?.status === 'running') {
-      try { council(run.workspaceId, 'stop', { id: cycle.council.runId }) }
-      catch (error) {
-        // A reserved ID may have no run. Otherwise a failed stop must not
-        // lead to a second deliberation during recovery.
-        if (error.status !== 404 || cycle.council.startedAt) {
-          throw halt('failed', 'council_failed', `Could not stop Council ${cycle.council.runId}: ${errorText(error)}`)
-        }
-      }
-      cycle.council.status = 'failed'
-      cycle.council.reason = 'Interrupted before the council agreed'
-    }
-    cycle.outcome = 'interrupted'
-    cycle.endedAt = Date.now()
-    save(run)
+    return current
   }
 
   const verifyBrief = (run, cycle, brief) => {
@@ -208,30 +200,49 @@ const createVisionRuntime = (host, definition) => {
     try {
       check(run)
       const api = host.api(run.workspaceId)
-      const session = api.sessions.create({ ...member, mode: 'ask' })
-      summary.sessionId = session.id
-      summary.status = 'running'
-      summary.startedAt = Date.now()
-      save(run)
-      api.storage.updateSession(session.id, {
-        name: `Vision ${run.id.slice(0, 8)} cycle ${cycle.number} / ${label}`, mode: 'ask',
-      })
-      const started = Harness.spawnRun(session.id, 'run', {
-        mode: 'ask',
-        prompt: promptFrom('summarize', () => definition.summarize({
-          ...contextFor(run, cycle), member: { id: member.id, provider: member.provider, model: member.model },
-        })),
-        onPrepared: (record) => {
-          summary.runId = record.id
-          save(run)
-        },
-      })
+      const recover = Boolean(summary.runId)
+      if (recover && !summary.sessionId) throw new Error(`${label}: missing original session`)
+      if (!summary.sessionId) {
+        summary.sessionId = api.sessions.create({ ...member, mode: 'ask' }).id
+        summary.status = 'running'
+        summary.startedAt = Date.now()
+        save(run)
+      } else {
+        const session = api.sessions.inspect(summary.sessionId)
+        if (session.workspaceId !== run.workspaceId || session.provider !== member.provider || session.model !== member.model) {
+          throw new Error(`${label}: session has changed`)
+        }
+      }
+      const { sessionId } = summary
+      if (!summary.runId) {
+        if (sessions.listRuns(sessionId, host.writeDir).length) throw new Error(`${label}: cannot identify the original turn`)
+        summary.status = 'running'
+        summary.startedAt = Date.now()
+        api.storage.updateSession(sessionId, {
+          name: `Vision ${run.id.slice(0, 8)} cycle ${cycle.number} / ${label}`, mode: 'ask',
+        })
+        Harness.spawnRun(sessionId, 'run', {
+          mode: 'ask', delegationEligible: false,
+          prompt: promptFrom('summarize', () => definition.summarize({
+            ...contextFor(run, cycle), member: { id: member.id, provider: member.provider, model: member.model },
+          })),
+          onPrepared: (record) => {
+            summary.runId = record.id
+            save(run)
+          },
+        })
+      }
       const brief = await awaitTurn({
-        sessionId: session.id, runId: started.id, label, startedAt: summary.startedAt,
-        followDelegation: true,
+        sessionId, runId: summary.runId, label, startedAt: summary.startedAt, recover,
+        followDelegation: recover && sessions.loadRun(sessionId, summary.runId, host.writeDir)?.delegationEligible !== false,
         deadline: summary.startedAt + SUMMARY_TIMEOUT_MS, ...waitOptions(run), fail: turnError, maxAnswer: MAX_BRIEF,
       })
-      requireLatest(session.id, summary.runId)
+      requireLatest(sessionId, summary.runId)
+      if (brief === null) {
+        summary.sessionId = null
+        summary.runId = null
+        return summarizeFor(run, cycle, definition, member, summary)
+      }
       try { verifyBrief(run, cycle, brief) }
       catch (error) { throw new Error(`${label}: ${errorText(error)}`) }
       summary.brief = brief
@@ -248,19 +259,27 @@ const createVisionRuntime = (host, definition) => {
       throw error
     }
   }
-  const summarize = async (run, cycle, definition, reuse = []) => {
+  const summarize = async (run, cycle, definition) => {
     check(run)
     run.phase = 'summarizing'
-    cycle.summaries = cycle.members.map(member => reuse.find(summary =>
-      summary.memberId === member.id && summary.status === 'completed' && summary.brief &&
-      summary.provider === member.provider && summary.model === member.model) || ({
-      memberId: member.id, provider: member.provider, model: member.model,
-      sessionId: null, runId: null, status: 'pending', brief: null, error: null,
-    }))
+    cycle.summaries = cycle.members.map(member => {
+      const saved = cycle.summaries.find(summary => summary.memberId === member.id &&
+        summary.provider === member.provider && summary.model === member.model)
+      if (saved?.status === 'completed') {
+        if (typeof saved.brief === 'string' && saved.brief.length <= MAX_BRIEF &&
+            saved.brief.includes(cycle.revisions.start.vision) && !/^\s*VISION UNAVAILABLE/i.test(saved.brief)) return saved
+      } else if (saved && ['pending', 'running', 'failed'].includes(saved.status)) return saved
+      return {
+        memberId: member.id, provider: member.provider, model: member.model,
+        sessionId: null, runId: null, status: 'pending', brief: null, error: null,
+      }
+    })
     save(run)
-    const results = await Promise.allSettled(cycle.members.map((member, index) => {
+    const results = await Promise.allSettled(cycle.members.map(async (member, index) => {
       const summary = cycle.summaries[index]
-      if (summary.status === 'pending') return summarizeFor(run, cycle, definition, member, summary)
+      if (summary.status === 'completed') return
+      if (summary.status === 'failed') throw turnError(summary.error || `${memberName(member)} summarizer failed`)
+      await summarizeFor(run, cycle, definition, member, summary)
     }))
     const failures = results.filter(result => result.status === 'rejected').map(result => result.reason)
     if (!failures.length) return
@@ -269,20 +288,22 @@ const createVisionRuntime = (host, definition) => {
     throw halt('failed', 'summary_failed', failures.map(errorText).join('\n'))
   }
 
-  const deliberate = async (run, cycle, definition, retryBody) => {
+  const deliberate = async (run, cycle, definition) => {
     check(run)
     run.phase = 'council'
-    const decision = { runId: retryBody ? cycle.council.runId : crypto.randomUUID(), status: 'running', phase: null, reason: null, handoff: null, title: null, rounds: 0, proposal: null, ballots: [] }
-    cycle.council = decision
+    const decision = cycle.council ??= {
+      runId: crypto.randomUUID(), status: 'running', phase: null, reason: null, handoff: null, title: null, rounds: 0, proposal: null, ballots: [],
+    }
     save(run)
     let result
     try {
-      // Council owns proposal selection and unanimous ratification of the exact handoff.
-      const origin = { id: decision.runId, visionId: run.id, cycleNumber: cycle.number }
-      let deliberation
-      if (retryBody) {
-        deliberation = council(run.workspaceId, 'retryVision', { ...origin, body: retryBody })
-      } else {
+      const origin = councilOrigin(run, cycle)
+      let deliberation = ownedCouncil(run, cycle)
+      if (run.pendingRetry) {
+        deliberation = council(run.workspaceId, 'retryVision', { ...origin, body: run.pendingRetry })
+        delete run.pendingRetry
+      } else if (!deliberation) {
+        if (decision.startedAt || decision.status !== 'running' || decision.rounds) throw new Error('Council run disappeared')
         const request = hook('deliberate', () => definition.deliberate(contextFor(run, cycle)))
         if (!request || typeof request.prompt !== 'string' || !request.prompt.trim()) throw halt('failed', 'configuration', "The mode's deliberate hook returned no prompt")
         deliberation = council(run.workspaceId, 'startVision', {
@@ -300,7 +321,7 @@ const createVisionRuntime = (host, definition) => {
         files: [council(run.workspaceId, 'runFile', { id: decision.runId }), store.stopFile(run.id)],
       }, () => {
         check(run)
-        const current = council(run.workspaceId, 'get', { id: decision.runId })
+        const current = council(run.workspaceId, 'resumeVision', origin)
         if (!current) throw new Error('Council run disappeared')
         if (decision.rounds !== current.rounds.length || decision.phase !== (current.phase ?? null)) {
           decision.rounds = current.rounds.length
@@ -312,7 +333,7 @@ const createVisionRuntime = (host, definition) => {
       check(run)
     } catch (error) {
       if (error.shutdown) throw error
-      try { council(run.workspaceId, 'stop', { id: decision.runId }) }
+      try { if (ownedCouncil(run, cycle)) council(run.workspaceId, 'stop', { id: decision.runId }) }
       catch (stopError) { if (stopError.status !== 404) process.stderr.write(`Vision mode council stop ${decision.runId}: ${errorText(stopError)}\n`) }
       decision.status = error.halt?.status === 'stopped' ? 'stopped' : 'failed'
       decision.reason = errorText(error)
@@ -385,8 +406,16 @@ const createVisionRuntime = (host, definition) => {
   const implement = async (run, cycle, definition) => {
     check(run)
     // Agreement gate: nothing is implemented without a unanimously approved handoff.
-    if (cycle.council?.status !== 'agreed' || !cycle.council.handoff) throw halt('failed', 'council_failed', 'No agreed handoff exists for this cycle')
+    const decision = cycle.council
+    if (decision?.status !== 'agreed' || !decision.handoff ||
+        (decision.proposal != null && decision.proposal !== decision.handoff) ||
+        hook('actionable', () => definition.actionable(decision.handoff)) !== true) {
+      throw halt('failed', 'council_failed', 'No agreed handoff exists for this cycle')
+    }
     if (cycle.implementation?.status === 'completed') return
+    if (['failed', 'stopped'].includes(cycle.implementation?.status)) {
+      throw halt('failed', 'implementation_failed', cycle.implementation.error || 'Implementation needs intervention')
+    }
     run.phase = 'implementing'
     let implementation = cycle.implementation
     try {
@@ -517,7 +546,7 @@ const createVisionRuntime = (host, definition) => {
         if (cycle.statusRefresh.resumed) assertRefreshResume(run, cycle, session)
         else requireLatest(sessionId, runId)
         Harness.spawnRun(sessionId, 'run', {
-          mode: 'agent', prompt: promptFrom('refresh', () => definition.refresh({ ...contextFor(run, cycle), handoff: cycle.council.handoff })),
+          mode: 'agent', delegationEligible: false, prompt: promptFrom('refresh', () => definition.refresh({ ...contextFor(run, cycle), handoff: cycle.council.handoff })),
           onPrepared: (record) => {
             cycle.statusRefresh.runId = record.id
             save(run)
@@ -541,7 +570,13 @@ const createVisionRuntime = (host, definition) => {
   })
   const refreshStatus = async (run, cycle, definition) => {
     check(run)
-    if (cycle.statusRefresh?.status === 'completed') return
+    if (cycle.statusRefresh?.status === 'completed') {
+      const recorded = cycle.revisions.end?.['current-status']
+      if (cycle.statusRefresh.updated ?? (recorded && recorded !== cycle.revisions.beforeImplementation?.['current-status'])) return
+    }
+    if (cycle.statusRefresh && cycle.statusRefresh.status !== 'running') {
+      throw halt('failed', 'status_not_refreshed', cycle.statusRefresh.error || 'Could not confirm the current-status update')
+    }
     run.phase = 'status'
     const { sessionId } = cycle.implementation
     const refresh = cycle.statusRefresh ??= newRefresh()
@@ -587,7 +622,7 @@ const createVisionRuntime = (host, definition) => {
       if (['running', 'pending'].includes(summary.status)) stopSession(summary.sessionId, summary.runId)
     }
     if (cycle.council?.status === 'running') {
-      try { council(run.workspaceId, 'stop', { id: cycle.council.runId }) }
+      try { if (ownedCouncil(run, cycle)) council(run.workspaceId, 'stop', { id: cycle.council.runId }) }
       catch (error) { host.log(`Council stop ${cycle.council.runId}: ${errorText(error)}`) }
     }
     if (cycle.implementation && (cycle.implementation.status !== 'completed' || cycle.statusRefresh?.status === 'running')) {
@@ -595,37 +630,69 @@ const createVisionRuntime = (host, definition) => {
     }
   }
 
-  // One cycle is summarization, the council decision, and completion of the
-  // agreed implementation step. Every stop is final or waits for the user:
-  // nothing here retries on its own.
-  const execute = async (run, retryBody) => {
+  const sourcesChanged = (run, cycle) => canonical(cycle.revisions.start) !== canonical(revisions(run.workspaceId))
+  const discardStale = (run, cycle) => {
+    if (cycle.council?.status === 'running') {
+      const current = ownedCouncil(run, cycle)
+      if (current?.status === 'running') council(run.workspaceId, 'stop', { id: current.id })
+      if (current?.status === 'stopped') throw halt('stopped', 'stopped', current.reason || 'The council was stopped')
+      cycle.council.status = current?.status === 'running' ? 'stopped' : current?.status || 'failed'
+    }
+    for (const summary of cycle.summaries) {
+      if (!['running', 'pending'].includes(summary.status)) continue
+      stopSession(summary.sessionId, summary.runId)
+      summary.status = 'failed'
+      summary.error = 'Vision documents changed during summarization'
+      summary.endedAt = Date.now()
+    }
+    cycle.outcome = 'documents_changed'
+    cycle.endedAt = Date.now()
+    delete run.pendingRetry
+    save(run)
+  }
+
+  const execute = async run => {
     try {
       while (true) {
         check(run)
         const definition = definitionFor(run)
         let cycle = run.cycles.at(-1)
-        if (cycle && !cycle.endedAt && !cycle.council?.handoff) {
-          abandon(run, cycle)
-          cycle = null
+        if (cycle && !cycle.endedAt && cycle.number !== run.cycle) throw new Error('Unexpected open Vision cycle')
+        if (!cycle || cycle.endedAt) {
+          if (run.pendingRetry && cycle?.number === run.cycle && cycle.outcome === 'council_failed' && !sourcesChanged(run, cycle)) {
+            cycle.members = run.retryMembers
+            cycle.outcome = null
+            cycle.endedAt = null
+            cycle.council.status = 'running'
+          } else {
+            cycle = beginCycle(run, run.pendingRetry || cycle?.outcome === 'interrupted' ? cycle : null)
+          }
         }
-        const sameSources = retryBody && canonical(cycle.revisions.start) === canonical(revisions(run.workspaceId))
-        if (sameSources && cycle.outcome === 'council_failed') {
-          // Continue the exact deliberation. Keep the original summary sessions
-          // and require unanimous ratification before starting any implementation.
-          cycle.members = run.retryMembers
-          cycle.outcome = null
-          cycle.endedAt = null
-          await deliberate(run, cycle, definition, retryBody)
-        } else if (!cycle?.council?.handoff || cycle.endedAt) {
-          const previous = cycle
-          cycle = beginCycle(run)
-          const reuse = sameSources && canonical(previous.revisions.start) === canonical(cycle.revisions.start)
-          await summarize(run, cycle, definition, reuse ? previous.summaries : [])
-          await deliberate(run, cycle, definition)
+        // Once a writable turn is reserved, only that session can finish
+        // the cycle. A status edit itself changes the document revisions.
+        if (!cycle.implementation && !cycle.statusRefresh) {
+          if (sourcesChanged(run, cycle)) {
+            discardStale(run, cycle)
+            continue
+          }
+          if (!cycle.council) {
+            await summarize(run, cycle, definition)
+            if (sourcesChanged(run, cycle)) {
+              discardStale(run, cycle)
+              continue
+            }
+          }
+          if (!cycle.council?.handoff) await deliberate(run, cycle, definition)
+          if (cycle.outcome === 'documents_changed') continue
+          if (sourcesChanged(run, cycle)) {
+            discardStale(run, cycle)
+            continue
+          }
         }
-        retryBody = null
-        if (cycle.outcome === 'documents_changed') continue
-        await implement(run, cycle, definition)
+        if (cycle.statusRefresh && cycle.implementation?.status !== 'completed') {
+          throw halt('failed', 'implementation_failed', 'Status refresh has no completed implementation')
+        }
+        if (cycle.implementation?.status !== 'completed') await implement(run, cycle, definition)
         await refreshStatus(run, cycle, definition)
         cycle.outcome = 'implemented'
         cycle.endedAt = Date.now()
@@ -647,9 +714,9 @@ const createVisionRuntime = (host, definition) => {
     } finally { active.delete(run.id) }
   }
   const pending = new Set()
-  const launch = (run, retryBody) => {
+  const launch = run => {
     active.set(run.id, new AbortController())
-    const task = new Promise(resolve => setImmediate(resolve)).then(() => execute(run, retryBody))
+    const task = new Promise(resolve => setImmediate(resolve)).then(() => execute(run))
       .catch(error => {
         host.log(`Run ${run.id}: ${errorText(error)}`)
         active.delete(run.id)
@@ -659,8 +726,7 @@ const createVisionRuntime = (host, definition) => {
 
   const abandoned = (run) => run.status === 'running' && (!ownerAlive(run.owner) ||
     (run.owner?.pid === owner.pid && (run.owner.token !== owner.token || !active.has(run.id))))
-  // A restarted API server continues its runs: before agreement the attempt is
-  // retried, after agreement the same implementer session is awaited again.
+  // Claim the open attempt before joining any existing sessions or council.
   const adopt = (id, workspaceId) => store.withLock(id, () => {
     const run = store.forWorkspace(workspaceId).read(id)
     if (!run || (run.mode || DEFAULT_MODE) !== host.mode || !abandoned(run)) return
@@ -799,8 +865,9 @@ const createVisionRuntime = (host, definition) => {
     run.endedAt = null
     run.owner = owner
     run.status = 'running'
+    if (retryBody) run.pendingRetry = retryBody
     save(run)
-    launch(run, retryBody)
+    launch(run)
     return store.publicRun(run)
   }
   const resumeRefresh = run => {

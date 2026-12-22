@@ -41,7 +41,7 @@ const createVisionModeStore = (writeDir) => {
   const clearStop = (id) => fs.rmSync(stopFile(id), { force: true })
   const publicRun = (run) => {
     if (!run) return null
-    const { owner, request, ...result } = run
+    const { owner, request, pendingRetry, ...result } = run
     return result
   }
 

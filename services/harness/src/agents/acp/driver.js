@@ -58,6 +58,11 @@ const createAcpDriver = ({ provider, label, tools, createClient, isHarnessMcpCal
     if (!active || active.done || params.sessionId !== sessionId) return CANCELLED
     const choices = params.options || []
     const selected = (choice) => ({ outcome: { outcome: 'selected', optionId: choice.optionId } })
+    if (tools.disableDelegation) {
+      const call = params.toolCall
+      const delegationTool = /^(?:run )?(?:task|agent|sub[ _-]?agent|delegate|spawn|launch[ _-]?agent|invoke[ _-]?agent)(?:\b|_)/i
+      if ([call?.kind, call?.title, call?.rawInput?.name].some(name => delegationTool.test(name))) return CANCELLED
+    }
     if (isHarnessMcpCall(params.toolCall || {})) {
       const allow = choices.find((choice) => choice.kind === 'allow_once') ||
         choices.find((choice) => String(choice.kind || '').startsWith('allow'))

@@ -139,11 +139,11 @@ const launchFields = (session, message) => {
   if (!message.mcpIncludes) return { queuedMessage }
   queuedMessage.mcpIncludes = message.mcpIncludes
   const ticket = require('./delegation').isEpicTicket(session)
-  if (!ticket && (!session.parentRunId || session.delegationDetached)) return { queuedMessage }
   const source = message.mcpRequest?.runId && store.loadRun(session.id, message.mcpRequest.runId, config.writeDir)
+  if (!ticket && (!session.parentRunId || session.delegationDetached) && source?.delegationEligible !== false) return { queuedMessage }
   if (!source || source.mode !== message.mode) fail('MCP activation requires its original session mode', 409)
   queuedMessage.mcpSourceRunId = source.id
-  return { queuedMessage, ...(ticket ? { epicLaunchToken: require('./epicWorker').launchToken } : {}) }
+  return { queuedMessage, delegationEligible: source.delegationEligible, ...(ticket ? { epicLaunchToken: require('./epicWorker').launchToken } : {}) }
 }
 
 const send = async (sessionId, messageId) => {

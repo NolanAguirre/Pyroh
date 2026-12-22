@@ -169,7 +169,7 @@ const runOneTurn = async ({
   const depth = session.depth ?? sessionStore.loadSession(session.id, writeDir)?.depth ?? 0
   const delegation = require('./delegation')
   const delegationSession = { ...session, depth }
-  const eligible = primitive && (delegationEligible ?? entry?.delegationEligible ?? true)
+  const eligible = primitive && run?.delegationEligible !== false && (delegationEligible ?? entry?.delegationEligible ?? true)
   const canDelegate = eligible && delegation.canSpawn(delegationSession)
   const canManageChildren = eligible && delegation.canDelegate(delegationSession) && delegation.hasPendingChildren(session.id)
   if (tools === undefined && inheritedConfiguration?.settings.tools !== undefined) tools = inheritedConfiguration.settings.tools
@@ -283,6 +283,7 @@ const runOneTurn = async ({
     const configuredTools = {
       ...(textOnly ? {} : driverTools({ askUser: readOnly ? undefined : askUser, harnessTools: allowedTools, session, extraMcpServers, selectedMcpIds: selectedMcp.ids })),
       disableNativeSpawning: promptFree || managed || Boolean(inheritedConfiguration?.tools.disableNativeSpawning),
+      ...(run?.delegationEligible === false && { disableDelegation: true }),
       ...(promptFree ? { summaryOnly: true } : {}),
       ...(kanbanAssistant ? { kanbanOnly: true } : {}),
       ...(session.internalRole === 'harness-briefing' ? { briefingOnly: true } : {}),
@@ -472,6 +473,7 @@ const runOneTurn = async ({
       const managedInstructions = managed
         ? [
           instructions,
+          run?.delegationEligible === false && 'Work directly. Do not delegate or spawn agents, even if workspace instructions request it.',
           leavingLeader && 'Leader mode is off. The following delegation guidance replaces the earlier Leader instructions.',
           (logicalMode === 'leader' || leavingLeader) && delegation.guidance(session.provider, child, {
             session: delegationSession, canDelegate: canDelegate && !textOnly, ...promptContext(),

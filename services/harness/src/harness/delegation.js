@@ -107,12 +107,13 @@ const open = (session, runId, baseMode, { delegationAllowed = false } = {}) => w
   // Persist discoverability before state: a crash must not orphan child work.
   trackRun(session.id, runId)
   const kanbanOnly = session.internalRole === 'kanban-assistant'
+  const run = store.loadRun(session.id, runId, config.writeDir)
   const epicPreparation = !kanbanOnly && !session.internalRole && !session.epicBlockerCouncil &&
     !internalReadOnly.isReadOnly(session) && !session.parentRunId && !session.epicJob &&
-    !delegationAllowed && store.loadRun(session.id, runId, config.writeDir)?.mode === 'epic'
+    !delegationAllowed && run?.mode === 'epic'
   writeJson(file, { ...previous, sessionId: session.id, runId, baseMode,
     epicPreparation,
-    delegationAllowed: kanbanOnly || session.epicBlockerCouncil ? false : delegationAllowed,
+    delegationAllowed: kanbanOnly || session.epicBlockerCouncil || run?.delegationEligible === false ? false : delegationAllowed,
     toolScope: kanbanOnly ? 'kanban' : internalReadOnly.isReadOnly(session) ? 'briefing-prune' : null,
     kanbanTarget: kanbanOnly ? session.kanbanTarget : null,
     credentialHash: hash, children: previous?.children || {} })

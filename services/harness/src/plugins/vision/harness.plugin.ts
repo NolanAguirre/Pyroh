@@ -19,7 +19,7 @@ const summarize = (context: CycleContext & { member: CycleMember }): string => `
 
 ${documentRules}
 Read the complete vision document and the complete current-status document. If current-status does not exist, say so and treat progress as unrecorded.
-Use subagents for independent read-only exploration of substantial questions about the workspace, dependencies and implementation gaps. Give each a distinct question and request concise evidence. Incorporate their findings in your final brief, distinguishing workspace evidence from recorded status. If delegation is unavailable, explore directly.
+Investigate the workspace, dependencies and implementation gaps directly. Do not delegate or spawn agents, even if workspace instructions request it. Distinguish workspace evidence from recorded status.
 
 The member will use your brief to propose related ideas for the next implementation cycle.
 - Focus on what remains: unmet requirements, dependencies and ordering, blockers, uncertainty, and anything recorded as unverified.
@@ -64,7 +64,7 @@ const deliberate = (context: CycleContext): { prompt: string, guidance: string }
   guidance,
   prompt: `Choose the next coherent set of work toward this workspace's vision.
 
-Use your private brief on the vision and current-status documents. Share only conclusions and references. Keep the brief and document text out of the discussion. Investigate specific details read-only in the workspace or through the Vision MCP. ${documentRules}
+Use your private brief on the vision and current-status documents. Share only conclusions and references. Keep the brief and document text out of the discussion. Investigate specific details yourself, read-only in the workspace or through the Vision MCP. Do not delegate or spawn agents during deliberation. ${documentRules}
 
 Use the Vision MCP as the authoritative vision. Never substitute a local vision file. ${context.completeVision
     ? 'Continue while any useful work remains within the vision. Only vote for completion when every requirement is fulfilled and further work needs new user direction. Explain the evidence and ask for that direction through USER INPUT NEEDED. An empty vision or a blocker needs clarification and cannot count as completion.'
@@ -111,6 +111,7 @@ Finish with a factual report: what you changed and where, each acceptance criter
 
 const refresh = ({ cycle, userInput }: CycleContext & { handoff: string }): string => `Vision mode, cycle ${cycle}: now refresh the current-status document so the next cycle decides from the real state.
 
+Implementation is over. Refresh the document yourself. Do not delegate or spawn agents.
 ${documentRules}
 Then replace current-status with edit, using the revision you read, or use create if it does not exist yet. On a revision conflict, read again and retry.
 
