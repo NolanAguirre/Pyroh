@@ -12,6 +12,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const KINDS = new Set(['start', 'step', 'decision', 'end'])
 const HANDLES = new Set(['top', 'right', 'bottom', 'left'])
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), { status }) }
+const summary = ({ id, title, modeId, updatedAt, revision }) => ({ id, title, modeId, updatedAt, revision })
 
 const diagramFields = body => {
   const { title, modeId, nodes, edges } = body || {}
@@ -77,8 +78,8 @@ const createDiagramStore = (workspaceId, writeDir = config.writeDir) => {
       .filter(file => file.isFile() && file.name.endsWith('.json') && UUID.test(file.name.slice(0, -5)))
       .map(file => readJson(path.join(dir, file.name)))
       .filter(Boolean)
-      .map(({ id, title, modeId, updatedAt, revision }) => ({ id, title, modeId, updatedAt, revision }))
-      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .map(summary)
+      .sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id))
   }
 
   const get = id => {
@@ -97,10 +98,34 @@ const createDiagramStore = (workspaceId, writeDir = config.writeDir) => {
     }
   }
 
+  const saveNew = (id, fields) => writeJson(fileFor(id), { id, ...fields, updatedAt: Date.now(), revision: 1 })
+
   const create = body => {
     const fields = diagramFields(body)
-    const id = crypto.randomUUID()
-    return write(() => writeJson(fileFor(id), { id, ...fields, updatedAt: Date.now(), revision: 1 }))
+    return write(() => saveNew(crypto.randomUUID(), fields))
+  }
+
+  const createMany = bodies => {
+    const prepared = bodies.map((body, index) => {
+      try {
+        return diagramFields(body)
+      } catch (error) {
+        fail(`diagrams[${index}]: ${error.message}`, error.status)
+      }
+    })
+    return write(() => {
+      const items = []
+      for (const fields of prepared) {
+        const id = crypto.randomUUID()
+        try {
+          items.push(summary(saveNew(id, fields)))
+        } catch (error) {
+          // Directory sync can fail after rename, so the last file may already be visible.
+          return { items, failedIndex: items.length, failedDiagramId: id, error: error.message }
+        }
+      }
+      return { items }
+    })
   }
 
   const modify = (id, revision, change) => {
@@ -127,7 +152,7 @@ const createDiagramStore = (workspaceId, writeDir = config.writeDir) => {
     syncDirectorySync(dir)
   })
 
-  return { list, get, create, update, remove }
+  return { list, get, create, createMany, update, remove }
 }
 
 module.exports = { createDiagramStore, nodeKinds: [...KINDS], edgeHandles: [...HANDLES] }
