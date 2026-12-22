@@ -1,5 +1,6 @@
 import express from 'express'
 import { failure, route } from '../lib/errors.js'
+import { requirePinnedConversation } from '../lib/embedded.js'
 
 const attachmentUpload = (sessions, conversations, attachments) => [
   async (request, response, next) => {
@@ -7,7 +8,7 @@ const attachmentUpload = (sessions, conversations, attachments) => [
       const account = await sessions.selected(request)
       if (request.get('X-ChatGPT-Account') !== account.id) throw failure(409, 'The selected account changed. Refresh before attaching files.')
       const ticket = attachments.pending(account.id, request.params.id)
-      await conversations.get(account.id, ticket.conversationId)
+      requirePinnedConversation(request, await conversations.get(account.id, ticket.conversationId))
       request.attachmentAccountId = account.id
       next()
     } catch (error) {

@@ -3,6 +3,7 @@ import { config } from './lib/config.js'
 import { pool } from './lib/database.js'
 import { createCredentials } from './lib/credentials.js'
 import { createSessions } from './lib/sessions.js'
+import { embeddedScope, embeddedConversation } from './lib/embedded.js'
 import { createOAuth } from './lib/oauth.js'
 import { createPairing } from './lib/pairing.js'
 import { createProvider } from './lib/provider.js'
@@ -103,6 +104,8 @@ app.route('/workspaces/:id/mcp/:provider')
   .delete(sessions.requireSelection, workspaceMcpDelete(oauth))
   .all((request, response) => response.set('Allow', 'PUT, DELETE').status(405).end())
 app.use(sessions.load)
+app.use(embeddedScope(workspaceStore))
+app.use('/conversations/:id', embeddedConversation(store))
 app.all('/mcp', mcp(sessions, store))
 app.get('/references/:referenceId', reference(sessions, store))
 app.get('/auth', auth(oauth))

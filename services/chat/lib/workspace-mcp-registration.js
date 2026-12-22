@@ -2,6 +2,7 @@ import { failure, requireUuid } from './errors.js'
 import { isWorkspaceMcpProvider } from './workspace-mcp.js'
 
 export const workspaceMcpRegistration = async (request, oauth) => {
+  if (request.get('sec-fetch-site') || request.get('sec-fetch-dest')) throw failure(403, 'Server registration required')
   const { provider, id } = request.params
   if (!isWorkspaceMcpProvider(provider)) throw failure(404, 'Unknown workspace MCP provider')
   const body = request.body

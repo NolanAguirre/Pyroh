@@ -35,7 +35,7 @@ export const createSessions = (pool, config) => {
         const result = await pool.query('SELECT id, active_account_id FROM chatgpt.local_sessions WHERE token_hash = $1 AND expires_at > NOW() AND NOT deleted', [hash])
         session = result.rows[0]
       }
-      if (requireSelection && !session?.active_account_id) return next(failure(401, 'A session with a selected account is required'))
+      if ((requireSelection || request.query.embedded !== undefined) && !session?.active_account_id) return next(failure(401, 'A session with a selected account is required'))
       if (!session) {
         const token = randomBytes(32).toString('base64url')
         const hash = createHash('sha256').update(token).digest('hex')
@@ -65,6 +65,11 @@ export const createSessions = (pool, config) => {
     return result.rows[0]
   }
   const current = async session => {
+    if (session.pinnedAccountId) {
+      const pinned = await account(session.id, session.pinnedAccountId)
+      if (pinned.active_account_id !== pinned.id) throw failure(409, 'The selected account changed', 'account_changed')
+      return pinned
+    }
     const available = await list(session.id)
     let selected = available.find(account => account.id === account.active_account_id)
     if (!selected) {

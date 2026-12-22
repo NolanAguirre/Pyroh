@@ -25,10 +25,11 @@ export const createUploads = files => {
     return { url: `/uploads/${encodePath(path)}?token=${token}`, workspace_id: workspaceId, path, expires_at: new Date(expiresAt).toISOString() }
   }
 
-  const put = async (accountId, token, path, buffer, signal) => {
+  const put = async (accountId, token, path, buffer, signal, pinnedWorkspaceId) => {
     const entry = typeof token === 'string' ? tokens.get(token) : null
     if (!entry) throw failure(403, 'Invalid upload token')
     if (entry.accountId !== accountId) throw failure(403, 'Upload token does not match the selected account')
+    if (pinnedWorkspaceId && entry.workspaceId !== pinnedWorkspaceId) throw failure(409, 'Upload token does not match the workspace', 'workspace_mismatch')
     if (entry.expiresAt <= Date.now()) {
       tokens.delete(token)
       throw failure(403, 'Upload token expired')

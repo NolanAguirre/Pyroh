@@ -121,7 +121,7 @@ export const createOAuth = (pool, credentials, sessions, config, connections) =>
   }
   const status = async session => {
     const selected = await sessions.current(session)
-    const available = await sessions.list(session.id)
+    const available = session.pinnedAccountId ? [selected] : await sessions.list(session.id)
     const accounts = await Promise.all(available.map(publicAccount))
     const account = accounts.find(value => value.id === selected?.id) || null
     const saved = selected ? await savedTokens(selected) : null

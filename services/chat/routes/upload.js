@@ -10,7 +10,7 @@ const upload = (sessions, uploads) => [
     const key = request.params.key
     const path = Array.isArray(key) ? key.join('/') : key
     const body = Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0)
-    response.json(await uploads.put(account.id, request.query.token, path, body, AbortSignal.timeout(UPLOAD_TIMEOUT_MS)))
+    response.json(await uploads.put(account.id, request.query.token, path, body, AbortSignal.timeout(UPLOAD_TIMEOUT_MS), request.pinnedWorkspaceId))
   })
 ]
 

@@ -38,6 +38,7 @@ export const scopedPath = path => {
   requireScope()
   const [route, search] = path.split('?')
   const params = new URLSearchParams(search)
+  params.set('embedded', '1')
   for (const [key, id] of Object.entries(pins)) {
     if (params.getAll(key).some(value => value !== id)) throw blockScope()
     params.set(key, id)
