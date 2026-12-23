@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Badge, Button, DevScope, ScrollingText } from 'component-library'
+import { isActiveJob } from '../common/jobs'
 
 const STATUS_VARIANT = {
   idle: 'neutral',
@@ -67,7 +68,7 @@ const RunningJobsNav = ({
   const nameById = Object.fromEntries(workspaces.map((item) => [item.id, item.name]))
 
   const visibleJobs = jobs.filter((job) => job.workspaceId !== 'w_system')
-  const activeJobs = visibleJobs.filter((j) => j.status === 'running' || j.status === 'awaiting_input' || j.status === 'subagent')
+  const activeJobs = visibleJobs.filter(isActiveJob)
   const displayedJobs = filterActiveOnly ? activeJobs : visibleJobs
 
   if (collapsed) {

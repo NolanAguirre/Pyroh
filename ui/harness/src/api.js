@@ -1,5 +1,6 @@
 import { createVoiceClient } from 'component-library'
 import { at, base, splitId, tagId } from './common/serviceRoutes'
+import { jobPriority } from './common/jobs'
 
 const fail = async (res) => {
   let body = null
@@ -237,9 +238,13 @@ const tagSubmission = (submission, machine) => {
   }
 }
 
-const sortSessions = (sessions, { orderBy = 'createdAt', order = 'desc', limit } = {}) => {
+const sortSessions = (sessions, { orderBy = 'createdAt', order = 'desc', limit, fields } = {}) => {
   const sign = order === 'asc' ? 1 : -1
-  const sorted = [...sessions].sort((a, b) => sign * ((a[orderBy] || 0) - (b[orderBy] || 0)))
+  const timestamp = session => session[orderBy] || (fields === 'jobs' && session.createdAt) || 0
+  const sorted = [...sessions].sort((a, b) => {
+    const priority = fields === 'jobs' ? jobPriority(a) - jobPriority(b) : 0
+    return priority || sign * (timestamp(a) - timestamp(b))
+  })
   return limit === undefined ? sorted : sorted.slice(0, limit)
 }
 
@@ -637,7 +642,7 @@ const createApi = scope => ({
       return sessions.map((session) => tagSession(session, machine))
     })
     if (lists.length === 1) return { sessions: lists[0] }
-    return { sessions: sortSessions(lists.flat(), { orderBy, order, limit }) }
+    return { sessions: sortSessions(lists.flat(), { orderBy, order, limit, fields }) }
   },
   createSession: ({ workspaceId, ...payload }) => {
     const { id, machine } = splitId(workspaceId)

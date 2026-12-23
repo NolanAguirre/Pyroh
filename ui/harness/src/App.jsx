@@ -29,7 +29,8 @@ import useAppViewport, { COMPACT_QUERY } from './useAppViewport'
 import useProviders from './useProviders'
 import useWorkspaceSessions from './useWorkspaceSessions'
 import { prefetchWorkspaces } from './useSessionList'
-import useRunningJobs, { ACTIVE_JOB } from './useRunningJobs'
+import useRunningJobs from './useRunningJobs'
+import { isActiveJob } from './common/jobs'
 import useRegistry from './useRegistry'
 import { onSurface, SESSION_SURFACE } from './common/modeSurfaces'
 import useTranscriptFontSize from './useTranscriptFontSize'
@@ -316,7 +317,7 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
     ? sessions.filter(session => session.workspaceId === activeWorkspaceId)
     : [], [sessions, sessionsReadyFor, activeWorkspaceId])
   const activeSession = workspaceSessions.find((s) => s.id === activeId) || null
-  const runningCount = runningJobs.filter(ACTIVE_JOB).length
+  const runningCount = runningJobs.filter(isActiveJob).length
   const panelAllowed = (id) => registry.panels.some((panel) => panel.id === id && (!panel.needsWorkspace || workspace))
   const closePanel = (id) => go(activeWorkspaceId, activeId, { view: null, ...(PANEL_CLOSE_PARAMS[id] || {}) })
 

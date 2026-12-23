@@ -303,6 +303,10 @@ const query = ({ workspaceId, includeArchived = false, includeAttached = false, 
   const direction = order === 'asc' ? 'ASC' : 'DESC'
   const isSidebar = fields === 'sidebar'
   const isJobs = fields === 'jobs'
+  if (isJobs) {
+    where.push('s.workspace_id IS NOT :systemWorkspaceId')
+    params.systemWorkspaceId = workspaceStore.SYSTEM_WORKSPACE_ID
+  }
   const columns = isSidebar
     ? sidebarColumns
     : isJobs
@@ -315,7 +319,14 @@ const query = ({ workspaceId, includeArchived = false, includeAttached = false, 
     ? " LEFT JOIN main.session p ON p.session_id = s.parent_session_id AND COALESCE(s.child_kind, '') != 'fork'"
     : ''
   let sql = `${attached ? attachedTree : ''}SELECT ${columns} FROM main.session s${joinSql}${where.length ? ` WHERE ${where.join(' AND ')}` : ''}`
-  sql += ` ORDER BY ${column} ${direction}, s.session_id ${direction}`
+  const jobOrder = isJobs
+    ? `CASE
+        WHEN s.status IN (${busy}, 'subagent') THEN 0
+        WHEN COALESCE(s.status, '') IN ('', 'idle') THEN 2
+        ELSE 1
+      END, `
+    : ''
+  sql += ` ORDER BY ${jobOrder}${column} ${direction}, s.session_id ${direction}`
   if (limit !== undefined) {
     sql += ' LIMIT :limit'
     params.limit = limit
