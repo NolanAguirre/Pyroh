@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import AttachmentList from './AttachmentList.jsx'
 import { ATTACHMENT_ACCEPT, attachmentType } from '../../../../services/chat/lib/attachmentTypes.js'
-import { AudioDictationRecovery, Button, DevScope, TextArea } from 'component-library'
+import { AudioDictationRecovery, Button, DevScope, DICTATION_FILE_ACCEPT, isDictationFile, TextArea } from 'component-library'
 import { embedded } from './embeddedChat.js'
 import { API_KEY_PROVIDERS } from './chatDefaults.js'
 
@@ -42,8 +42,13 @@ const Composer = ({
   attachmentScope,
 }) => {
   const picker = useRef(null)
+  const audioPicker = useRef(null)
   const [dragging, setDragging] = useState(false)
-  const uploadDisabled = disabled || sending || attachmentKinds?.length === 0
+  const [pickerError, setPickerError] = useState('')
+  const audioDisabled = dictationDisabled || sending || dictation.recording || dictation.recoverable
+    || (dictation.pending && !dictation.starting)
+  const uploadDisabled = disabled || sending || attachmentKinds?.length === 0 || dictation.importing
+  const dropDisabled = uploadDisabled && audioDisabled
   const placeholder = modelConnected
     ? filesEnabled ? 'Ask anything or reference workspace files…' : 'Ask anything…'
     : embedded ? 'Choose an available model to chat…' : 'Connect a model to chat, or dictate a new Harness session…'
@@ -56,13 +61,44 @@ const Composer = ({
     : ATTACHMENT_ACCEPT
   const send = event => {
     event?.preventDefault()
+    if (dictation.importing) return
     if (speechCommand?.active || !attachmentsBlocked) onSend(event)
+  }
+  const selectFiles = (selection, audioOnly = false) => {
+    const files = Array.from(selection || [])
+    if (!files.length) return
+    setPickerError('')
+    if (audioOnly || files.some(isDictationFile)) {
+      if (files.length !== 1) {
+        setPickerError('Choose one recording at a time. Attach other files separately.')
+        return
+      }
+      if (audioDisabled) {
+        setPickerError('Finish or cancel dictation before importing a recording.')
+        return
+      }
+      dictation.importFile(files[0])
+      return
+    }
+    if (uploadDisabled) {
+      setPickerError('Only audio recordings can be imported right now.')
+      return
+    }
+    onAttach?.(files)
+  }
+  const chooseFiles = event => {
+    selectFiles(event.target.files, event.target === audioPicker.current)
+    event.target.value = ''
   }
   const drop = event => {
     event.preventDefault()
     setDragging(false)
-    if (!uploadDisabled && event.dataTransfer.files.length) onAttach?.(event.dataTransfer.files)
+    if (!dropDisabled) selectFiles(event.dataTransfer.files)
   }
+
+  useEffect(() => {
+    setPickerError('')
+  }, [attachmentScope])
 
   useEffect(() => {
     if (dictationDisabled || sending) dictation.discard()
@@ -79,8 +115,8 @@ const Composer = ({
         onDragOver={event => {
           if (!Array.from(event.dataTransfer.types).includes('Files')) return
           event.preventDefault()
-          event.dataTransfer.dropEffect = uploadDisabled ? 'none' : 'copy'
-          setDragging(!uploadDisabled)
+          event.dataTransfer.dropEffect = dropDisabled ? 'none' : 'copy'
+          setDragging(!dropDisabled)
         }}
         onDragLeave={event => {
           if (!event.currentTarget.contains(event.relatedTarget)) setDragging(false)
@@ -104,11 +140,9 @@ const Composer = ({
         </div>}
         <AttachmentList key={attachmentScope} attachments={attachments} accountId={accountId} onRemove={onRemoveAttachment} disabled={sending} />
         {attachmentsBlocked && attachments.every(file => file.status === 'ready') && <p className="attachments__error" role="alert">{attachmentError || 'Attachments exceed this chat’s 20 MiB limit. Remove attachments or start a new chat.'}</p>}
-        <input ref={picker} className="composer__file-picker" type="file" multiple accept={attachmentAccept} disabled={uploadDisabled} aria-label="Choose attachments" onChange={event => {
-          const files = Array.from(event.target.files || [])
-          event.target.value = ''
-          if (files.length) onAttach?.(files)
-        }} />
+        {pickerError && <p className="attachments__error" role="alert">{pickerError}</p>}
+        <input key={`files-${attachmentScope}`} ref={picker} className="composer__file-picker" type="file" multiple accept={[attachmentAccept, DICTATION_FILE_ACCEPT].filter(Boolean).join(',')} disabled={uploadDisabled} aria-label="Choose attachments" onChange={chooseFiles} />
+        <input key={`audio-${attachmentScope}`} ref={audioPicker} className="composer__file-picker" type="file" accept={DICTATION_FILE_ACCEPT} disabled={audioDisabled} aria-label="Choose a recording to transcribe" onChange={chooseFiles} />
         <div className="row composer__footer">
           <div className="row composer__details">
             <span className={`composer__status-dot${modelConnected ? ' composer__status-dot--ready' : ''}`} aria-hidden="true" />
@@ -120,6 +154,7 @@ const Composer = ({
           </div>
           <div className="row composer__actions">
             <Button type="button" variant="secondary" size="sm" disabled={uploadDisabled} onClick={() => picker.current?.click()}>Attach files</Button>
+            <Button type="button" variant="secondary" size="sm" disabled={audioDisabled} onClick={() => audioPicker.current?.click()} title="Add a recording under 23 MB to your draft as text">Transcribe audio</Button>
             {speech.active ? (
               <span className="composer__icon-btn">
                 <Button
@@ -177,7 +212,7 @@ const Composer = ({
               </Button>
             </span>
             {(dictation.recording || dictation.pending) && <Button type="button" variant="ghost" size="sm" onClick={dictation.discard}>Cancel dictation</Button>}
-            <Button devId="6rexqjb" type="submit" variant="primary" size="sm" disabled={disabled || sending || (attachmentsBlocked && !speechCommand?.active) || (speechCommand?.locked && !speechCommand.canRetry) || (!draft.trim() && !attachments.length && !dictation.recording && !dictation.pending)} loading={sending || speechCommand?.busy}>{speechCommand?.active ? speechCommand.canRetry ? 'Retry first prompt' : 'Start session' : 'Send message'}</Button>
+            <Button devId="6rexqjb" type="submit" variant="primary" size="sm" disabled={disabled || sending || dictation.importing || (attachmentsBlocked && !speechCommand?.active) || (speechCommand?.locked && !speechCommand.canRetry) || (!draft.trim() && !attachments.length && !dictation.recording && !dictation.pending)} loading={sending || speechCommand?.busy}>{speechCommand?.active ? speechCommand.canRetry ? 'Retry first prompt' : 'Start session' : 'Send message'}</Button>
           </div>
         </div>
         <p id="chat-dictation-status" className="composer__dictation-status" role="status">{dictation.status}</p>

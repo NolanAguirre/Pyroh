@@ -81,8 +81,10 @@ const openLocalRecorder = ({ config, onStart, onAudio, onError, onCancel }) => {
         break
       case 'mic-connected':
         clearTimeout(timeout)
+        timeout = setTimeout(() => fail('Microphone access timed out. Try again or choose a saved recording.'), 60000)
         break
       case 'mic-started':
+        clearTimeout(timeout)
         onStart()
         break
       case 'mic-audio':

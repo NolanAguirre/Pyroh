@@ -90,7 +90,7 @@ const usePopupDictation = ({ scopeKey, contextKey, enabled = true, transcribeAud
   const record = () => {
     const operation = {}
     active.current = operation
-    setState({ ...idle, pending: true, status: 'Opening microphone…' })
+    setState({ ...idle, pending: true, starting: true, status: 'Opening microphone…' })
     operation.recorder = openLocalRecorder({
       config,
       onStart: () => setState({ ...idle, recording: true, status: 'Recording… Stop to transcribe.' }),
@@ -138,6 +138,32 @@ const usePopupDictation = ({ scopeKey, contextKey, enabled = true, transcribeAud
   }
 }
 
+// File imports use the device's transcription and recovery state. The next
+// microphone click still opens the configured recorder.
+const withFileImport = (popup, device) => {
+  if (device.pending || device.recoverable) return device
+  if (device.status || device.error) {
+    return {
+      ...device,
+      supported: popup.supported,
+      requiresGesture: true,
+      prepareMicrophone: undefined,
+      toggle: () => {
+        device.discard()
+        popup.toggle()
+      },
+    }
+  }
+  return {
+    ...popup,
+    importFile: file => {
+      if (popup.recording || popup.recoverable || (popup.pending && !popup.starting)) return
+      popup.discard()
+      device.importFile(file)
+    },
+  }
+}
+
 const useHttpDictation = options => {
   const popup = usePopupDictation(options)
   const device = useLiveDictation(options)
@@ -152,7 +178,8 @@ const useHttpDictation = options => {
         : ''),
     }
   }
-  if (!popup.error || popup.recoverable) return popup
+  const recorder = withFileImport(popup, device)
+  if (!popup.error || popup.recoverable) return recorder
 
   const chooseAudio = () => {
     popup.discard()
@@ -160,7 +187,7 @@ const useHttpDictation = options => {
     device.toggle()
   }
   return {
-    ...popup,
+    ...recorder,
     capture: <Button type="button" variant="secondary" size="sm" onClick={chooseAudio}>
       Record or choose audio on this device
     </Button>,
@@ -172,7 +199,7 @@ const useMicrophone = options => useLiveDictation({ ...options, allowFileCapture
 const useLiveWithRecorder = options => {
   const [separate, setSeparate] = useState(false)
   const [slowStart, setSlowStart] = useState(false)
-  const live = useMicrophone({ ...options, enabled: !separate && options.enabled !== false })
+  const live = useMicrophone(options)
   const popup = usePopupDictation(options)
   const wasRecording = useRef(false)
 
@@ -187,12 +214,12 @@ const useLiveWithRecorder = options => {
       return
     }
     // Only offer to cancel a pending microphone request, never an upload.
-    if (wasRecording.current) return
+    if (wasRecording.current || live.importing) return
     const timer = setTimeout(() => setSlowStart(true), 10000)
     return () => clearTimeout(timer)
-  }, [live.pending, live.recording])
+  }, [live.pending, live.recording, live.importing])
 
-  if (separate) return popup
+  if (separate) return withFileImport(popup, live)
   const canSwitch = live.pending ? slowStart : live.error && !live.recording && !live.recoverable
   if (!popup.localRecorder || !canSwitch) return live
 
