@@ -5,7 +5,6 @@ import {
   DropdownTypeaheadMenu,
   Button,
   DevScope,
-  sessionModelOptions,
   updateSessionPreset,
 } from 'component-library'
 import { apiFor } from '../api'
@@ -15,11 +14,11 @@ import GrokSettings from './GrokSettings'
 import ClaudeSettings from './ClaudeSettings'
 import ProviderPicker from '../common/ProviderPicker'
 import ModelPicker from '../common/ModelPicker'
-import { DEFAULT_PROVIDER, DEFAULT_CODEX_SETTINGS, DEFAULT_GROK_SETTINGS, DEFAULT_CLAUDE_SETTINGS, defaultSessionModel, providerSessionDefaults } from '../newSessionDefaults'
+import { DEFAULT_CODEX_SETTINGS, DEFAULT_GROK_SETTINGS, DEFAULT_CLAUDE_SETTINGS, defaultSessionModel, providerSessionDefaults, sessionFormDefaults } from '../newSessionDefaults'
 
 const defaultLabels = {
-  provider: 'Global provider',
-  model: 'Saved model',
+  global: 'Global provider',
+  model: 'Model',
   workspace: 'Workspace',
 }
 
@@ -62,17 +61,14 @@ const SessionForm = ({
   popup,
   onCreated,
 }) => {
-  const [context, setContext] = useState(() => api.cachedSessionDefaults()?.harness)
+  const [config, setConfig] = useState(() => api.cachedSessionDefaults())
   const [overrides, setOverrides] = useState(defaults)
-  const provider = overrides.provider || context?.provider || DEFAULT_PROVIDER
-  const preset = providerSessionDefaults(context, provider, providers)
-  const explicitModel = 'model' in overrides
-  const model = explicitModel ? overrides.model ?? null : preset.model
-  const options = explicitModel ? { [provider]: sessionModelOptions(preset, model) } : preset
-  const codex = { ...DEFAULT_CODEX_SETTINGS, reasoningEffort: '', ...options.codex, ...overrides.codex }
-  const grok = { ...DEFAULT_GROK_SETTINGS, ...options.grok, ...overrides.grok }
-  const claude = { ...DEFAULT_CLAUDE_SETTINGS, ...options.claude, ...overrides.claude }
-  const settings = { codex, grok, claude }[provider]
+  const { provider, model, options, source, edited, workspacePreset, globalPreset } =
+    sessionFormDefaults(config, selectedWorkspace?.id, providers, overrides)
+  const settings = options && { ...options, reasoningEffort: options.reasoningEffort || '', ...overrides[provider] }
+  const codex = provider === 'codex' ? settings : DEFAULT_CODEX_SETTINGS
+  const grok = provider === 'grok' ? settings : DEFAULT_GROK_SETTINGS
+  const claude = provider === 'claude' ? settings : DEFAULT_CLAUDE_SETTINGS
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const [createdSession, setCreatedSession] = useState(null)
@@ -91,7 +87,7 @@ const SessionForm = ({
   const submissionLock = useRef(false)
 
   const workspaceOptions = (workspaces || []).map((item) => ({ value: item.id, displayValue: item.name }))
-  const defaultsReady = Boolean(context)
+  const defaultsReady = Boolean(config?.harness)
 
   useEffect(() => {
     let cancelled = false
@@ -110,19 +106,21 @@ const SessionForm = ({
     return () => { cancelled = true }
   }, [api, favoritesAttempt])
 
-  useEffect(() => {
+  const changeSelection = next => {
     setSaveDefaultsError('')
     setSavedScope(null)
-  }, [selectedWorkspace?.id, defaultsAttempt, overrides])
+    setError(null)
+    setOverrides(next)
+  }
 
   useEffect(() => {
     let cancelled = false
     setDefaultsError('')
     api.preloadSessionDefaults()
       .then(config => {
-        if (!cancelled && !submissionLock.current) setContext(config.harness)
+        if (!cancelled && !submissionLock.current) setConfig(config)
       })
-      .catch(err => { if (!cancelled && !context) setDefaultsError(err.message) })
+      .catch(err => { if (!cancelled && !defaultsReady) setDefaultsError(err.message) })
     return () => { cancelled = true }
   }, [api, defaultsAttempt])
 
@@ -154,13 +152,31 @@ const SessionForm = ({
   }
 
   const implemented = Boolean(current?.implemented)
-  const selectedModel = current?.models?.find(entry => entry.id === model) || defaultSessionModel(current)
+  const selectedModel = model ? current?.models?.find(entry => entry.id === model) : defaultSessionModel(current)
+  const base = workspacePreset || globalPreset
+  const sourceLabel = source === 'model' ? 'Saved model default'
+    : `${defaultLabels[source]} ${model === base.model ? 'default' : 'settings'}`
 
   const changeSetting = (currentSettings, value) => {
     if (submissionLock.current || createdSession) return
-    setError(null)
     const changes = Object.fromEntries(Object.entries(value).filter(([key, next]) => currentSettings[key] !== next))
-    setOverrides({ ...overrides, provider, [provider]: { ...overrides[provider], ...changes } })
+    changeSelection({ ...overrides, provider, [provider]: { ...overrides[provider], ...changes } })
+  }
+
+  const savePreset = async scope => {
+    const preset = { provider, model: model || null, ...(settings ? { [provider]: settings } : {}) }
+    if (scope === 'workspace' || scope === 'clear') {
+      return api.saveWorkspaceSessionDefaults(selectedWorkspace.id, provider, scope === 'clear' ? null : preset)
+    }
+    const latest = await api.getSessionDefaults(selectedWorkspace.id)
+    const previous = providerSessionDefaults(latest.harness, provider, providers)
+    const next = scope === 'model'
+      ? { ...previous, models: { ...previous.models, [model]: settings } }
+      : { ...previous, ...preset }
+    return api.saveSessionDefaults({
+      ...latest,
+      harness: updateSessionPreset(latest.harness, next),
+    }, selectedWorkspace.id)
   }
 
   const saveDisabled = busy || savingDefaults || !defaultsReady || Boolean(createdSession) || !implemented || !selectedWorkspace || Boolean(current?.error)
@@ -172,16 +188,13 @@ const SessionForm = ({
     setSaveDefaultsError('')
     setSavedScope(null)
     try {
-      const config = await api.getSessionDefaults(selectedWorkspace.id)
-      const previous = providerSessionDefaults(config.harness, provider, providers)
-      const next = scope === 'model'
-        ? { ...previous, models: { ...previous.models, [model]: settings } }
-        : { ...previous, model: model || null, ...(settings ? { [provider]: settings } : {}) }
-      const saved = await api.saveSessionDefaults({
-        ...config,
-        harness: updateSessionPreset(config.harness, next),
-      }, selectedWorkspace.id)
-      setContext(saved.harness)
+      const saved = await savePreset(scope)
+      setConfig(saved)
+      if (scope === 'clear' || scope === 'workspace' || (scope === 'global' && !workspacePreset)) {
+        setOverrides({ provider })
+      } else if (scope === 'model' && model !== workspacePreset?.model) {
+        setOverrides({ provider, model })
+      }
       setSavedScope(scope)
     } catch (err) {
       setSaveDefaultsError(err.message)
@@ -265,8 +278,7 @@ const SessionForm = ({
               disabled={busy || savingDefaults || Boolean(createdSession)}
               onChange={(value) => {
                 if (submissionLock.current || createdSession) return
-                setError(null)
-                setOverrides({ provider: value })
+                changeSelection({ provider: value })
               }}
             />
           </div>
@@ -284,13 +296,12 @@ const SessionForm = ({
               allowDefault
               onChange={(value) => {
                 if (submissionLock.current || createdSession) return
-                setError(null)
                 const next = { provider, model: value || null }
-                if (overrides[provider] && !Object.hasOwn(preset.models || {}, value)) {
+                if (overrides[provider] && (value || null) !== workspacePreset?.model && !Object.hasOwn(globalPreset.models || {}, value)) {
                   next[provider] = { ...overrides[provider] }
                   delete next[provider].reasoningEffort
                 }
-                setOverrides(next)
+                changeSelection(next)
               }}
             />
             </div>
@@ -320,6 +331,8 @@ const SessionForm = ({
           {defaultsReady && (
             <div className="new-session__source" role="status">
               {sourceLabel}
+              {edited && ' · Edited'}
+              {settings?.reasoningEffort && selectedModel?.defaultReasoningEffort && ` · Built-in reasoning is ${selectedModel.defaultReasoningEffort}`}
             </div>
           )}
           <div className={provider === 'codex' ? undefined : 'is-inactive'} inert={provider !== 'codex'}>
@@ -352,8 +365,8 @@ const SessionForm = ({
             type="button"
             size="sm"
             title="Save the model and settings for this provider across workspaces"
-            onClick={() => saveDefaults('provider')}
-            loading={savingScope === 'provider'}
+            onClick={() => saveDefaults('global')}
+            loading={savingScope === 'global'}
             disabled={saveDisabled}
           >
             Save global defaults
@@ -380,8 +393,25 @@ const SessionForm = ({
           >
             Save workspace defaults
           </Button>
-          {savingDefaults ? <span className="hint" role="status">Saving {defaultLabels[savingScope].toLowerCase()} defaults…</span> : null}
-          {savedScope ? <span className="hint" role="status">{defaultLabels[savedScope]} defaults saved.</span> : null}
+          {workspacePreset && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              title="Remove this provider’s workspace settings and load its global defaults"
+              onClick={() => saveDefaults('clear')}
+              loading={savingScope === 'clear'}
+              disabled={saveDisabled}
+            >
+              Clear workspace defaults
+            </Button>
+          )}
+          {savingDefaults && <span className="hint" role="status">
+            {savingScope === 'clear' ? 'Clearing workspace defaults…' : `Saving ${defaultLabels[savingScope].toLowerCase()} defaults…`}
+          </span>}
+          {savedScope && <span className="hint" role="status">
+            {savedScope === 'clear' ? 'Workspace defaults cleared.' : `${defaultLabels[savedScope]} defaults saved.`}
+          </span>}
         </div>
         {saveDefaultsError ? <p className="hint hint--error" role="alert">{saveDefaultsError}</p> : null}
         {!defaultsReady && !defaultsError ? <p className="hint" role="status">Loading session defaults…</p> : null}

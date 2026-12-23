@@ -1,3 +1,6 @@
+import { sessionModelOptions } from 'component-library'
+import { splitId } from './common/serviceRoutes'
+
 export const DEFAULT_PROVIDER = 'codex'
 export const DEFAULT_CODEX_SETTINGS = { reasoningEffort: 'high', sandbox: 'danger-full-access', approvalPolicy: 'never', webSearch: 'cached' }
 export const DEFAULT_GROK_SETTINGS = { reasoningEffort: '' }
@@ -21,6 +24,23 @@ export const providerSessionDefaults = (context, provider, catalog = []) => {
     ...(provider === 'grok' ? { grok: { ...DEFAULT_GROK_SETTINGS, reasoningEffort: model?.defaultReasoningEffort || '' } } : {}),
     ...(provider === 'claude' ? { claude: { ...DEFAULT_CLAUDE_SETTINGS, reasoningEffort: model?.defaultReasoningEffort || '' } } : {}),
   }
+}
+
+export const sessionFormDefaults = (config, workspaceId, providers, overrides) => {
+  const context = config?.harness
+  const provider = overrides.provider || context?.provider || DEFAULT_PROVIDER
+  const globalPreset = providerSessionDefaults(context, provider, providers)
+  const workspacePreset = config?.workspaces?.[splitId(workspaceId).id]?.[provider]
+  const base = workspacePreset || globalPreset
+  const explicitModel = Object.hasOwn(overrides, 'model')
+  const model = explicitModel ? overrides.model ?? null : base.model
+  // A workspace preset owns all settings for its starting model, even on re-selection.
+  const useModel = explicitModel && model && model !== workspacePreset?.model && Object.hasOwn(globalPreset.models || {}, model)
+  const source = useModel ? 'model' : workspacePreset ? 'workspace' : 'global'
+  const options = useModel ? sessionModelOptions(globalPreset, model)
+    : model === base.model ? base[provider] : sessionModelOptions(base, model)
+  const edited = Object.entries(overrides[provider] || {}).some(([key, value]) => value !== (options?.[key] ?? ''))
+  return { provider, model, options, source, edited, workspacePreset, globalPreset }
 }
 
 export const defaultSessionOptions = (providers) => {

@@ -8,6 +8,7 @@ const { normalizeGrokOptions } = require('../agents/providers/grokOptions')
 const { normalizeClaudeOptions } = require('../agents/providers/claudeOptions')
 
 const CONTEXTS = ['harness', 'external']
+const WORKSPACE_ID = /^w_[a-z0-9_]+$/i
 const NORMALIZERS = { codex: normalizeCodexOptions, grok: normalizeGrokOptions, claude: normalizeClaudeOptions }
 const storageOptions = (writeDir) => ({ writeDir, legacy: () => readJson(paths.sessionDefaultsFile(writeDir), {}) })
 
@@ -57,6 +58,32 @@ const normalizePreset = (value) => {
     }
   }
   return preset
+}
+
+const normalizeWorkspacePreset = (provider, value) => {
+  requireObject(value, 'workspace preset')
+  if (value.provider !== provider) throw invalid(`workspace preset must use ${provider}`)
+  for (const key of Object.keys(value)) {
+    if (!['provider', 'model', provider].includes(key)) throw invalid(`Unknown workspace preset field: ${key}`)
+  }
+  return normalizePreset(value)
+}
+
+const workspacePresets = (stored) => {
+  const workspaces = {}
+  for (const [id, entries] of Object.entries(stored || {})) {
+    if (!WORKSPACE_ID.test(id) || !entries || typeof entries !== 'object' || Array.isArray(entries)) continue
+    const providers = {}
+    for (const [provider, value] of Object.entries(entries)) {
+      try {
+        providers[provider] = normalizeWorkspacePreset(provider, value)
+      } catch (err) {
+        if (err.status !== 400) throw err
+      }
+    }
+    if (Object.keys(providers).length) workspaces[id] = providers
+  }
+  return workspaces
 }
 
 const catalogPreset = (provider, catalog, context) => {
@@ -132,6 +159,8 @@ const buildDefaults = (catalog, stored) => {
       if (err.status !== 400) throw err
     }
   }
+  const workspaces = workspacePresets(stored?.workspaces)
+  if (Object.keys(workspaces).length) defaults.workspaces = workspaces
   return defaults
 }
 
@@ -156,36 +185,79 @@ const preloadSessionDefaults = (writeDir) => {
   cache = { writeDir, stored, catalog, defaults: buildDefaults(catalog, stored) }
 }
 
+const updateDefaults = (writeDir, update) => {
+  const catalog = readCatalog()
+  const stored = updateSection('sessionDefaults', current => update(current, catalog), storageOptions(writeDir))
+  const defaults = buildDefaults(catalog, stored)
+  if (cache && cache.writeDir === writeDir) cache = { writeDir, stored, catalog, defaults }
+  return defaults
+}
+
 const saveSessionDefaults = (value, writeDir) => {
   requireObject(value, 'session defaults')
   for (const key of Object.keys(value)) {
-    if (!CONTEXTS.includes(key)) throw invalid(`Unknown session defaults context: ${key}`)
+    if (!CONTEXTS.includes(key) && key !== 'workspaces') throw invalid(`Unknown session defaults context: ${key}`)
   }
-  const catalog = readCatalog()
-  const previous = getSessionDefaults(writeDir)
-  const saved = Object.fromEntries(CONTEXTS.map((context) => [context, normalizeContext(value[context], catalog, context, previous[context])]))
-  updateSection('sessionDefaults', () => saved, storageOptions(writeDir))
-  if (cache && cache.writeDir === writeDir) cache = { writeDir, stored: saved, catalog, defaults: saved }
-  return saved
+  return updateDefaults(writeDir, (current, catalog) => {
+    const previous = buildDefaults(catalog, current)
+    const saved = { ...current }
+    for (const context of CONTEXTS) {
+      saved[context] = normalizeContext(value[context], catalog, context, previous[context])
+    }
+    return saved
+  })
+}
+
+const patchWorkspaceSessionDefaults = (workspaceId, value, writeDir) => {
+  if (typeof workspaceId !== 'string' || !WORKSPACE_ID.test(workspaceId)) throw invalid('Invalid workspace ID')
+  const workspace = require('./workspaceStore').loadWorkspace(workspaceId, writeDir)
+  if (!workspace || workspace.deleted) throw Object.assign(new Error('workspace not found'), { status: 404 })
+  requireObject(value, 'workspace session defaults')
+  for (const key of Object.keys(value)) {
+    if (key !== 'provider' && key !== 'preset') throw invalid(`Unknown workspace session defaults field: ${key}`)
+  }
+  const { provider, preset } = value
+  if (!listProviders().includes(provider)) throw invalid(`unknown provider: ${provider}`)
+  const normalized = preset === null ? null : normalizeWorkspacePreset(provider, preset)
+  return updateDefaults(writeDir, current => {
+    const saved = { ...current }
+    const workspaces = { ...current.workspaces }
+    const providers = { ...workspaces[workspaceId] }
+    if (normalized === null) delete providers[provider]
+    else providers[provider] = normalized
+    if (Object.keys(providers).length) workspaces[workspaceId] = providers
+    else delete workspaces[workspaceId]
+    if (Object.keys(workspaces).length) saved.workspaces = workspaces
+    else delete saved.workspaces
+    return saved
+  })
+}
+
+const sessionOptions = (provider, model, base, workspace) => {
+  if (workspace && (model === undefined || model === workspace.model)) return workspace[provider]
+  if (typeof model === 'string' && base.models && Object.hasOwn(base.models, model)) return base.models[model]
+  if (workspace) return { ...workspace[provider], reasoningEffort: null }
+  return base[provider]
 }
 
 // Apply only at caller entry points so delegated and workflow sessions retain their inheritance rules.
-const resolveSessionDefaults = (request = {}, writeDir) => {
+const resolveSessionDefaults = (request = {}, writeDir, workspaceId) => {
   requireObject(request, 'session request')
   const context = validateContext(request.defaultsContext === undefined ? 'external' : request.defaultsContext)
-  const saved = getSessionDefaults(writeDir)[context]
+  const defaults = getSessionDefaults(writeDir)
+  const saved = defaults[context]
   const provider = request.provider === undefined ? saved.provider : request.provider
   const base = Object.hasOwn(saved.providers, provider) ? saved.providers[provider] : catalogPreset(provider, readCatalog(), context)
-  const model = request.model === undefined ? base.model : request.model
+  const workspace = context === 'harness' && workspaceId ? defaults.workspaces?.[workspaceId]?.[provider] : undefined
+  const model = request.model === undefined ? (workspace || base).model : request.model
   const resolved = { provider, model }
   if (Object.hasOwn(NORMALIZERS, provider)) {
     const explicit = request[provider]
     if (explicit !== undefined) requireObject(explicit, `${provider} options`)
-    const options = typeof request.model === 'string' && base.models && Object.hasOwn(base.models, request.model)
-      ? base.models[request.model] : base[provider]
+    const options = sessionOptions(provider, request.model, base, workspace)
     resolved[provider] = { ...options, ...explicit }
   }
   return normalizePreset(resolved)
 }
 
-module.exports = { preloadSessionDefaults, getSessionDefaults, saveSessionDefaults, resolveSessionDefaults, validateContext }
+module.exports = { preloadSessionDefaults, getSessionDefaults, saveSessionDefaults, patchWorkspaceSessionDefaults, resolveSessionDefaults, validateContext }

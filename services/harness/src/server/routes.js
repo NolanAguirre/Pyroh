@@ -57,6 +57,7 @@ router.post('/epic-executions/:id/control', require('../routes/controlEpicExecut
 
 router.get('/session-defaults', require('../routes/getSessionDefaults'))
 router.put('/session-defaults', require('../routes/saveSessionDefaults'))
+router.patch('/workspaces/:id/session-defaults', require('../routes/patchWorkspaceSessionDefaults'))
 router.get('/model-settings', require('../routes/getModelSettings'))
 router.patch('/model-settings', require('../routes/patchModelSettings'))
 

@@ -8,7 +8,7 @@ const createSession = (req, res) => {
   try {
     const session = Harness.createSession({
       workspaceId: body.workspaceId,
-      ...resolveSessionDefaults(body, config.writeDir),
+      ...resolveSessionDefaults(body, config.writeDir, body.workspaceId),
     })
     res.status(201).json({ session })
   } catch (err) {

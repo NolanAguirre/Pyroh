@@ -426,9 +426,14 @@ const createApi = scope => ({
   cachedSessionDefaults: () => sessionDefaults.get(defaultsScope(scope))?.config,
   preloadSessionDefaults: () => loadSessionDefaults(scope, true),
   getSessionDefaults: workspaceId => loadSessionDefaults(workspaceId ? splitId(workspaceId).machine : scope),
-  saveSessionDefaults: (config, workspaceId) => {
+  saveSessionDefaults: ({ harness, external }, workspaceId) => {
     const machine = workspaceId ? splitId(workspaceId).machine : scope
-    return send('PUT', at(machine, '/api/session-defaults'), config).then(json)
+    return send('PUT', at(machine, '/api/session-defaults'), { harness, external }).then(json)
+      .then(saved => cacheSessionDefaults(machine, saved))
+  },
+  saveWorkspaceSessionDefaults: (workspaceId, provider, preset) => {
+    const { id, machine } = splitId(workspaceId)
+    return send('PATCH', at(machine, `/api/workspaces/${encodeURIComponent(id)}/session-defaults`), { provider, preset }).then(json)
       .then(saved => cacheSessionDefaults(machine, saved))
   },
   getModeReport: async (workspaceId, mode, groupId, { signal } = {}) => {
