@@ -1,9 +1,8 @@
 import { CheckboxDisplay, DevScope } from 'component-library'
+import { modelLabel } from '../../common/modelLabel'
 import { providerLabel } from '../../common/providers'
 
-const RUN_AFTER_LIMIT = 5
-
-const RUN_AFTER_STATUSES = new Set(['running', 'awaiting_input', 'subagent'])
+const RUN_AFTER_STATUSES = new Set(['running', 'awaiting_input', 'subagent', 'queued'])
 
 // Only top-level sessions are targets; forks count as top-level, matching the sidebar.
 const isTopLevel = (session) => !session.parentSessionId || session.childKind === 'fork'
@@ -11,12 +10,13 @@ const isTopLevel = (session) => !session.parentSessionId || session.childKind ==
 export const eligibleRunAfterSessions = (sessions, sessionId) => (sessions || [])
   .filter((item) => item.id !== sessionId && isTopLevel(item) && RUN_AFTER_STATUSES.has(item.status))
   .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0) || String(a.id).localeCompare(String(b.id)))
-  .slice(0, RUN_AFTER_LIMIT)
 
 const optionLabel = (session) => {
-  const name = session.name || 'Untitled session'
+  const queued = session.status === 'queued'
+  const preview = queued && (session.queuedPreview || session.runAfter?.prompt)?.slice(0, 80).replace(/\s+/g, ' ').trim()
+  const name = session.name || preview || (queued ? session.id : 'Untitled session')
   const detail = [providerLabel(session.provider), modelLabel(session.model)].filter(Boolean).join(' / ')
-  return detail ? `${name} · ${detail}` : name
+  return [queued && 'Queued', name, detail].filter(Boolean).join(' · ')
 }
 
 const RunAfterControl = ({ sessions, checked, sessionId, onChecked, onSession, disabled = false }) => {
@@ -33,7 +33,7 @@ const RunAfterControl = ({ sessions, checked, sessionId, onChecked, onSession, d
           checked={on}
           toggle={() => onChecked(!on)}
           disabled={disabled || unavailable}
-          title={unavailable ? 'No running session to wait for' : 'Run this prompt after another session'}
+          title={unavailable ? 'No running or queued session to wait for' : 'Run this prompt after another session'}
         />
         {on && (
           <select
@@ -57,4 +57,3 @@ const RunAfterControl = ({ sessions, checked, sessionId, onChecked, onSession, d
 }
 
 export default RunAfterControl
-import { modelLabel } from '../../common/modelLabel'

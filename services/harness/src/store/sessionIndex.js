@@ -228,6 +228,8 @@ const version = () => {
 
 const sidebarColumns = `
   s.session_id, s.workspace_id, s.name, s.provider, s.model, s.status,
+  CASE WHEN s.status = 'queued' AND s.name IS NULL
+    THEN SUBSTR(JSON_EXTRACT(s.data, '$.runAfter.prompt'), 1, 80) END AS queued_preview,
   s.pinned, s.archived, s.mode, s.created_at, s.updated_at,
   s.composer_started, s.parent_session_id, s.child_kind, s.source_session_id,
   s.parent_workspace_id, s.parent_session_name, s.total_tokens, s.duration_ms, s.epic_job,
@@ -248,6 +250,7 @@ const sidebarRowFromColumns = (row) => {
     id: row.session_id,
     workspaceId,
     name: row.name,
+    ...(row.queued_preview && { queuedPreview: row.queued_preview }),
     provider: row.provider,
     model: row.model,
     status: row.status,

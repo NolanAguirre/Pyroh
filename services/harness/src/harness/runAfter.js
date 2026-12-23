@@ -50,6 +50,37 @@ const boundEnded = (depSession, boundRun) => {
   return false
 }
 
+const assertAcyclic = (sessionId, dependency) => {
+  const seen = new Set([sessionId])
+  let current = dependency
+  while (current?.status === 'queued' && current.runAfter?.sessionId) {
+    seen.add(current.id)
+    const nextId = current.runAfter.sessionId
+    if (seen.has(nextId)) fail('run after would create a circular dependency', 400)
+    if (current.runAfter.runId) break
+    current = sessionStore.loadSession(nextId, config.writeDir)
+  }
+}
+
+const dependencyEnded = (session) => {
+  const { runAfter } = session
+  const dep = sessionStore.loadSession(runAfter.sessionId, config.writeDir)
+  if (runAfter.runId) {
+    return boundEnded(dep, sessionStore.loadRun(runAfter.sessionId, runAfter.runId, config.writeDir))
+  }
+
+  // Only first prompts can be queued. Launch copies createdAt to userSentAt,
+  // so a cancelled prompt cannot attach its waiters to a later submission.
+  if (dep?.status === 'queued') return Boolean(dep.runAfter && dep.runAfter.createdAt !== runAfter.queuedAt)
+  const bound = sessionStore.listRuns(runAfter.sessionId, config.writeDir)
+    .find(run => run.userSentAt === runAfter.queuedAt)
+  if (boundEnded(dep, bound)) return true
+  sessionStore.updateSession(session.id, {
+    runAfter: { ...runAfter, runId: bound.id },
+  }, config.writeDir)
+  return false
+}
+
 const replyEntry = (session, mode) => {
   const workspace = registry.sessionWorkspace(session)
   const harness = workspace ? registry.makeHarnessApi(workspace, session) : undefined
@@ -137,11 +168,6 @@ const launchLocked = (session) => {
     at: Date.now(),
   })
   try {
-    sessionStore.updateSession(session.id, { runAfter: null }, config.writeDir)
-    if (cancelled(session.id)) {
-      cancelQueued(sessionStore.loadSession(session.id, config.writeDir) || session)
-      return null
-    }
     return require('./Harness').spawnRun(session.id, entry.id === 'plan' ? 'plan' : 'run', {
       mode,
       prompt,
@@ -182,7 +208,8 @@ const dispatchOne = (sessionId, retryAt = () => {}) => {
       cancelQueued(session)
       return null
     }
-    if (!session.runAfter?.sessionId || !session.runAfter?.runId || session.runAfter.prompt == null || !session.runAfter.mode) {
+    const { runAfter } = session
+    if (!runAfter?.sessionId || (!runAfter.runId && !Number.isFinite(runAfter.queuedAt)) || runAfter.prompt == null || !runAfter.mode) {
       failLaunch(session, 'Queued run is missing its prompt')
       return null
     }
@@ -193,9 +220,7 @@ const dispatchOne = (sessionId, retryAt = () => {}) => {
       failLaunch(session, 'Queued run failed to start')
       return null
     }
-    const dep = sessionStore.loadSession(session.runAfter.sessionId, config.writeDir)
-    const bound = sessionStore.loadRun(session.runAfter.sessionId, session.runAfter.runId, config.writeDir)
-    if (!boundEnded(dep, bound)) return null
+    if (!dependencyEnded(session)) return null
     return launchLocked(session)
   } finally {
     lock.release()
@@ -223,15 +248,23 @@ const enqueue = (session, { prompt, mode, runAfterSessionId, promptProvenance, i
     fail('runAfterSessionId must be a session in the same workspace', 400)
   }
   replyEntry(session, mode)
-  const bound = sessionStore.listRuns(dep.id, config.writeDir).at(-1)
-  if (!bound) fail('run after session has no run', 400)
-  if (boundEnded(dep, bound)) return null
+  let target
+  if (dep.status === 'queued') {
+    if (!Number.isFinite(dep.runAfter?.createdAt)) fail('queued session has no pending prompt', 409)
+    assertAcyclic(session.id, dep)
+    target = { runId: null, queuedAt: dep.runAfter.createdAt }
+  } else {
+    const bound = sessionStore.listRuns(dep.id, config.writeDir).at(-1)
+    if (!bound) fail('run after session has no run', 400)
+    if (boundEnded(dep, bound)) return null
+    target = { runId: bound.id }
+  }
   clearClaim(session.id)
   clearCancel(session.id)
   const runAfter = {
     createdAt: Date.now(),
     sessionId: dep.id,
-    runId: bound.id,
+    ...target,
     prompt: prompt == null ? '' : String(prompt),
     ...(images?.length ? { images } : {}),
     ...(promptProvenance ? { promptProvenance } : {}),
@@ -246,7 +279,7 @@ const enqueue = (session, { prompt, mode, runAfterSessionId, promptProvenance, i
     type: 'status',
     status: 'queued',
     runAfterSessionId: dep.id,
-    runAfterRunId: bound.id,
+    runAfterRunId: runAfter.runId,
   }, config.writeDir)
   const started = dispatchOne(session.id)
   if (started) return started

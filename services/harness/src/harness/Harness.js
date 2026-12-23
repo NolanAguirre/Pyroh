@@ -136,7 +136,9 @@ const spawnRun = (sessionId, action, { mode, prompt, images, promptProvenance, a
     const run = epic ? epic.startPreparation(sessionId, preparationPrompt, createRun) : createRun()
     onPrepared?.(run)
     if (promptProvenance.promptAutomationId && !prompt.trim() && !images.length) {
-      return sessionStore.updateRun(sessionId, run.id, { status: 'completed', endedAt: Date.now(), result: '' }, config.writeDir)
+      const completed = sessionStore.updateRun(sessionId, run.id, { status: 'completed', endedAt: Date.now(), result: '' }, config.writeDir)
+      if (allowQueued) sessionStore.updateSession(sessionId, { status: 'idle', runAfter: null }, config.writeDir)
+      return completed
     }
     const naming = autoName && firstUnnamedRun && prepareChatName(prompt)
     // Capture older task launches before a follow-up clears their progress state.
@@ -144,6 +146,7 @@ const spawnRun = (sessionId, action, { mode, prompt, images, promptProvenance, a
       kanbanTask?.itemId, session.epicJob?.ticketId, epic?.preparationEpicId(preparationPrompt))
     sessionStore.updateSession(sessionId, {
       status: 'running',
+      ...(allowQueued ? { runAfter: null } : {}),
       ...(naming ? { name: naming.name, autoNamePending: true } : {}),
       ...(cardIds.length ? { kanbanCardIds: cardIds } : {}),
       ...(kanbanTask ? { kanbanTask: { ...kanbanTask, runId: run.id } }

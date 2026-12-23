@@ -64,6 +64,7 @@ const sameSessionRow = (a, b) => a.updatedAt === b.updatedAt
   && a.lastInteractionAt === b.lastInteractionAt
   && a.status === b.status
   && a.name === b.name
+  && a.queuedPreview === b.queuedPreview
   && a.composerStarted === b.composerStarted
   && a.totals?.tokens?.total === b.totals?.tokens?.total
   && a.totals?.durationMs === b.totals?.durationMs
