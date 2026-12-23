@@ -1,7 +1,7 @@
 import { Button } from 'component-library'
 import { shapes } from './flow'
 
-const Inspector = ({ history, node, edge, onRemove, labelRef }) => {
+const Inspector = ({ history, node, edge, onRemove, labelRef, diagrams, diagramId }) => {
   const { flow, change, finishEdit } = history
   const item = node || edge
   if (!item) {
@@ -26,6 +26,7 @@ const Inspector = ({ history, node, edge, onRemove, labelRef }) => {
   }
   const name = id => flow.nodes.find(entry => entry.id === id)?.data.label
   const label = node ? node.data.label : edge.label
+  const reference = node?.data.referencedDiagramId
 
   return (
     <section className="diagrams__section column" key={item.id}>
@@ -47,6 +48,22 @@ const Inspector = ({ history, node, edge, onRemove, labelRef }) => {
           onChange={event => setLabel(event.target.value)} onBlur={finishEdit} />
       </label>
       {node && !label.trim() && <p className="diagrams__error">Enter a label before saving.</p>}
+      {node && (
+        <label className="column">
+          Linked diagram
+          <select value={reference || ''} onChange={event => updateNode({ referencedDiagramId: event.target.value || undefined })}>
+            <option value="">No linked diagram</option>
+            {reference && !diagrams.some(item => item.id === reference) && (
+              <option value={reference} disabled>Unavailable ({reference})</option>
+            )}
+            {diagrams.map(item => (
+              <option key={item.id} value={item.id} disabled={item.id === diagramId}>
+                {item.title}{item.id === diagramId ? ' (current)' : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
     </section>
   )
 }

@@ -11,6 +11,10 @@ const position = { x: { type: 'number' }, y: { type: 'number' } }
 const node = {
   kind: { type: 'string', enum: ['start', 'step', 'decision', 'end'] },
   label: { type: 'string', minLength: 1, maxLength: 240 },
+  referencedDiagramId: {
+    anyOf: [uuid, { type: 'null' }],
+    description: 'UUID of a diagram in this workspace. Set referencedDiagramId to null to clear the link. Omit it on edit_node to keep the current link.',
+  },
   ...position,
 }
 const handle = { type: 'string', enum: ['top', 'right', 'bottom', 'left'] }
@@ -39,10 +43,10 @@ const writes = [
     createFields, ['title']),
   tool('create_many', 'Save 1 to 100 independent workspace diagrams. Each uses the create format with its own node keys and automatic layout. All inputs are validated before saving. Returns items with IDs and revisions in input order. On write failure, items contains confirmed saves. Read failedDiagramId before retrying from the zero-based failedIndex to avoid duplicates.',
     { diagrams: { type: 'array', minItems: 1, maxItems: 100, items: schema(createFields, ['title']) } }, ['diagrams']),
-  change('update', 'Rename with title alone. To replace the entire graph supply both nodes and edges, keeping existing UUIDs where needed. Other fields are preserved.', { title, ...graph }),
+  change('update', 'Rename with title alone. To replace the entire graph supply both nodes and edges, including existing UUIDs and referencedDiagramId values you want to keep. Other fields are preserved.', { title, ...graph }),
   change('delete', 'Permanently delete the saved diagram at this revision.'),
   change('add_node', 'Add a node. Kind defaults to step. Omit both coordinates for free space, or supply both x and y.', node, ['label']),
-  change('edit_node', 'Change label, kind or coordinates of one node, keeping omitted fields and connections.', { nodeId: uuid, ...node }, ['nodeId']),
+  change('edit_node', 'Change the label, kind, coordinates or diagram link of one node. Set referencedDiagramId to null to clear the link. Omitted fields and connections are preserved.', { nodeId: uuid, ...node }, ['nodeId']),
   change('move_node', 'Move one node to absolute x and y coordinates.', { nodeId: uuid, ...position }, ['nodeId', 'x', 'y']),
   change('remove_node', 'Delete one node and all its incoming and outgoing connections.', { nodeId: uuid }, ['nodeId']),
   change('connect', 'Connect two saved node UUIDs, optionally labeling the branch. Omit handles for automatic choices.', connection, ['source', 'target']),

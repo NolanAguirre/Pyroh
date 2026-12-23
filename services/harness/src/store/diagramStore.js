@@ -30,14 +30,21 @@ const diagramFields = body => {
   }
 
   const cleanNodes = nodes.map(node => {
-    const { id, kind, label, x, y } = node || {}
+    const { id, kind, label, x, y, referencedDiagramId } = node || {}
     addId(id)
     if (!KINDS.has(kind)) fail('invalid node kind')
     if (typeof label !== 'string' || !label.trim() || label.length > 240) {
       fail('node label must be 1 to 240 characters')
     }
     if (!Number.isFinite(x) || !Number.isFinite(y)) fail('node coordinates must be finite numbers')
-    return { id, kind, label, x, y }
+    const cleanNode = { id, kind, label, x, y }
+    if (referencedDiagramId != null) {
+      if (typeof referencedDiagramId !== 'string' || !UUID.test(referencedDiagramId)) {
+        fail('referencedDiagramId must be a UUID or null')
+      }
+      cleanNode.referencedDiagramId = referencedDiagramId.toLowerCase()
+    }
+    return cleanNode
   })
 
   const nodeIds = new Set(cleanNodes.map(node => node.id))

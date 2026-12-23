@@ -50,15 +50,17 @@ export const exampleFlow = () => {
 
 export const fromDiagram = ({ title, modeId, nodes, edges }) => ({
   title, modeId, edges,
-  nodes: nodes.map(({ id, kind, label, x, y }) => ({
-    id, type: 'shape', data: { kind, label }, position: { x, y },
+  nodes: nodes.map(({ id, kind, label, x, y, referencedDiagramId }) => ({
+    id, type: 'shape', data: { kind, label, referencedDiagramId }, position: { x, y },
   })),
 })
 
 // Measurements, focus and selection belong to the canvas only.
 export const toDiagram = ({ title, modeId, nodes, edges }) => ({
   title: title.trim(), modeId,
-  nodes: nodes.map(({ id, data: { kind, label }, position: { x, y } }) => ({ id, kind, label: label.trim(), x, y })),
+  nodes: nodes.map(({ id, data: { kind, label, referencedDiagramId }, position: { x, y } }) => ({
+    id, kind, label: label.trim(), x, y, ...(referencedDiagramId && { referencedDiagramId }),
+  })),
   edges: edges.map(({ id, source, target, sourceHandle, targetHandle, label }) => ({
     id, source, target, sourceHandle, targetHandle, label: label.trim(),
   })),

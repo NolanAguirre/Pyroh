@@ -6,7 +6,7 @@ const { loadWorkspace } = require('../store/workspaceStore')
 const { createDiagramStore, nodeKinds, edgeHandles } = require('../store/diagramStore')
 const { arrange, placeNode, chooseHandles, checkConnections } = require('./diagramLayout')
 
-const nodeFields = ['kind', 'label', 'x', 'y']
+const nodeFields = ['kind', 'label', 'x', 'y', 'referencedDiagramId']
 const edgeFields = ['source', 'target', 'sourceHandle', 'targetHandle', 'label']
 const mutations = new Map([
   ['update', ['title', 'nodes', 'edges']],
@@ -73,12 +73,12 @@ const graph = ({ nodes = [], edges = [] }) => {
   }
   const vertices = nodes.map((node, index) => {
     fields(node, ['id', 'key', ...nodeFields], `nodes[${index}]`)
-    const { id = randomUUID(), kind = 'step', label, key = node.id ?? label, x, y } = node
+    const { id = randomUUID(), kind = 'step', label, key = node.id ?? label, x, y, referencedDiagramId } = node
     if (typeof label !== 'string' || !label.trim()) throw invalid(`nodes[${index}].label is required`)
     register(id, id)
     register(key, id)
     positionProvided(node)
-    return { id, kind, label, x, y }
+    return { id, kind, label, x, y, referencedDiagramId }
   })
   const endpoint = (key, name) => {
     if (!refs.has(key)) throw invalid(`${name} must reference a node key or UUID in nodes`)

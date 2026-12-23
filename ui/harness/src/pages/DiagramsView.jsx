@@ -132,7 +132,8 @@ const DiagramEditor = ({ workspace, modes, onBack, navigationGuard, library }) =
             </label>
           </section>
           <ShapeTools history={history} />
-          <Inspector history={history} node={node} edge={edge} onRemove={removeSelected} labelRef={labelRef} />
+          <Inspector history={history} node={node} edge={edge} onRemove={removeSelected} labelRef={labelRef}
+            diagrams={list} diagramId={saved?.id} />
           <div className="diagrams__footer">
             {saved ? (
               <Button devId="diagrams-delete" variant="ghost" size="sm" addClassName="diagrams__remove" onClick={remove}>Delete diagram</Button>
@@ -148,7 +149,7 @@ const DiagramEditor = ({ workspace, modes, onBack, navigationGuard, library }) =
             <Button devId="diagrams-undo" size="sm" variant="secondary" disabled={!canUndo} onClick={undo}>Undo</Button>
             <Button devId="diagrams-redo" size="sm" variant="secondary" disabled={!canRedo} onClick={redo}>Redo</Button>
           </div>
-          <FlowCanvas history={history} onEdit={() => labelRef.current?.select()} />
+          <FlowCanvas history={history} diagrams={list} diagramId={saved?.id} onEdit={() => labelRef.current?.select()} />
         </div>
       </main>
     </div>
