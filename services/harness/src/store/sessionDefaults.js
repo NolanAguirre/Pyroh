@@ -30,6 +30,17 @@ const normalizeOptions = (provider, value) => {
   }
 }
 
+const normalizeModels = (provider, models) => {
+  requireObject(models, `${provider} model defaults`)
+  return Object.fromEntries(Object.entries(models).map(([model, options]) => {
+    if (!model.trim()) throw invalid('model id must be a nonempty string')
+    requireObject(options, `${provider} model options`)
+    if (Object.hasOwn(NORMALIZERS, provider)) return [model, normalizeOptions(provider, options)]
+    if (Object.keys(options).length) throw invalid(`${provider} does not support model options`)
+    return [model, {}]
+  }))
+}
+
 const normalizePreset = (value) => {
   requireObject(value, 'session preset')
   for (const key of Object.keys(value)) {
@@ -84,7 +95,9 @@ const normalizeContext = (value, catalog, context, previous) => {
     for (const provider of Object.keys(NORMALIZERS)) {
       if (legacy[provider] !== undefined) providers[provider] = { ...providers[provider], [provider]: preset[provider] }
     }
+    const { models } = providers[preset.provider]
     providers[preset.provider] = { provider: preset.provider, model: preset.model,
+      ...(models === undefined ? {} : { models }),
       ...(Object.hasOwn(NORMALIZERS, preset.provider) ? { [preset.provider]: preset[preset.provider] } : {}),
     }
   } else {
@@ -93,14 +106,19 @@ const normalizeContext = (value, catalog, context, previous) => {
       if (!listProviders().includes(provider)) throw invalid(`unknown provider: ${provider}`)
       requireObject(entry, `${provider} preset`)
       if (entry.provider !== undefined && entry.provider !== provider) throw invalid(`provider preset must use ${provider}`)
-      providers[provider] = normalizePreset({ ...entry, provider })
+      const { models, ...fields } = entry
+      const normalized = normalizePreset({ ...fields, provider })
+      const savedModels = models === undefined ? providers[provider].models : normalizeModels(provider, models)
+      if (savedModels !== undefined) normalized.models = savedModels
+      providers[provider] = normalized
     }
   }
   if (context === 'external' && !providers.codex.codex.reasoningEffort) {
     providers.codex = { ...providers.codex, codex: { ...providers.codex.codex, reasoningEffort: 'high' } }
   }
   // Keep the selected preset at the top level for existing readers.
-  return { ...providers[preset.provider], providers }
+  const { models, ...selected } = providers[preset.provider]
+  return { ...selected, providers }
 }
 
 const buildDefaults = (catalog, stored) => {
@@ -163,7 +181,9 @@ const resolveSessionDefaults = (request = {}, writeDir) => {
   if (Object.hasOwn(NORMALIZERS, provider)) {
     const explicit = request[provider]
     if (explicit !== undefined) requireObject(explicit, `${provider} options`)
-    resolved[provider] = normalizeOptions(provider, { ...base[provider], ...explicit })
+    const options = typeof request.model === 'string' && base.models && Object.hasOwn(base.models, request.model)
+      ? base.models[request.model] : base[provider]
+    resolved[provider] = { ...options, ...explicit }
   }
   return normalizePreset(resolved)
 }
