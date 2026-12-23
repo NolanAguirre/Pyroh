@@ -43,8 +43,31 @@ const diagramsUrl = (workspaceId, diagramId) => {
 
 // Multi-machine: ids from a remote machine carry an `@<machine>` suffix and
 // their requests go through nginx at /m/<machine>/. No machines = local only.
+const ROUTES_CACHE_KEY = 'harness.cache.routes.v1'
+const readCachedMachines = () => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(ROUTES_CACHE_KEY) || 'null')
+    if (!saved || typeof saved !== 'object') return null
+    return {
+      revision: typeof saved.revision === 'string' ? saved.revision : null,
+      self: typeof saved.self === 'string' ? saved.self : null,
+      machines: Array.isArray(saved.machines) ? saved.machines.filter(item => typeof item === 'string') : [],
+    }
+  } catch {
+    return null
+  }
+}
+
+const writeCachedMachines = (routes) => {
+  try {
+    localStorage.setItem(ROUTES_CACHE_KEY, JSON.stringify(routes))
+  } catch {
+    // ignore storage errors
+  }
+}
+
 let machinesRequest = null
-let lastRoutes = null
+let lastRoutes = readCachedMachines()
 const loadMachines = () => {
   if (!machinesRequest) {
     const request = fetch(at(null, '/machines.json'), { cache: 'no-store' })
@@ -59,6 +82,7 @@ const loadMachines = () => {
         }
         const changed = lastRoutes && JSON.stringify(lastRoutes) !== JSON.stringify(routes)
         lastRoutes = routes
+        writeCachedMachines(routes)
         if (changed) window.dispatchEvent(new Event('pyroh:remotes-changed'))
         return routes
       })
@@ -244,6 +268,7 @@ const getUiSettings = async (scope, { signal } = {}) => {
 
 const createApi = scope => ({
   machine: scope,
+  cachedMachines: () => lastRoutes,
   subscribeRoute: (id, listener) => {
     if (!splitId(id).machine) return () => {}
     window.addEventListener('pyroh:remotes-changed', listener)
@@ -508,10 +533,10 @@ const createApi = scope => ({
       .then((data) => ({ ...data, workspace: tagWorkspace(data.workspace, machine) }))
   },
   // Allowed modes and panels; global scope when there is no workspace.
-  getRegistry: (workspaceId) => {
-    if (!workspaceId) return fetch(at(scope, '/api/registry')).then(json)
+  getRegistry: (workspaceId, { signal } = {}) => {
+    if (!workspaceId) return fetch(at(scope, '/api/registry'), { signal }).then(json)
     const { id, machine } = splitId(workspaceId)
-    return fetch(at(machine, `/api/workspaces/${encodeURIComponent(id)}/registry`)).then(json)
+    return fetch(at(machine, `/api/workspaces/${encodeURIComponent(id)}/registry`), { signal }).then(json)
   },
   // Allowed modes offered on one surface, such as kanban-epic.
   listDiagrams: (workspaceId, signal) =>
@@ -562,7 +587,7 @@ const createApi = scope => ({
     const { id, machine } = splitId(workspaceId)
     return fetch(at(machine, `/api/workspaces/${encodeURIComponent(id)}/registry/explain${query}`), { signal }).then(json)
   },
-  listSessions: async (workspaceId, includeArchived = false, { orderBy, order, limit, active, includeAttached, fields } = {}) => {
+  listSessions: async (workspaceId, includeArchived = false, { orderBy, order, limit, active, includeAttached, fields, signal } = {}) => {
     const query = new URLSearchParams({ includeArchived: String(includeArchived) })
     if (orderBy !== undefined) query.set('orderBy', orderBy)
     if (order !== undefined) query.set('order', order)
@@ -573,11 +598,12 @@ const createApi = scope => ({
       if (includeAttached) query.set('includeAttached', 'true')
       if (fields === 'sidebar') query.set('fields', fields)
       const path = `/api/workspaces/${encodeURIComponent(id)}/sessions`
-      const data = await fetch(at(machine, `${path}?${query}`)).then(json)
+      const data = await fetch(at(machine, `${path}?${query}`), { signal }).then(json)
       return { ...data, sessions: data.sessions.map(session => tagSession(session, machine)) }
     }
+    if (fields === 'jobs') query.set('fields', fields)
     const lists = await eachMachine(async (machine) => {
-      const { sessions } = await fetch(at(machine, `/api/sessions?${query}`)).then(json)
+      const { sessions } = await fetch(at(machine, `/api/sessions?${query}`), { signal }).then(json)
       return sessions.map((session) => tagSession(session, machine))
     })
     if (lists.length === 1) return { sessions: lists[0] }

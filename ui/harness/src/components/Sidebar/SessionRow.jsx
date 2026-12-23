@@ -1,10 +1,65 @@
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Badge, DevScope, ScrollingText } from 'component-library'
 import { ChevronIcon, PinIcon, RestoreIcon, TrashIcon } from './icons'
 import { formatCompactNumber, formatDuration } from '../../format'
 import { providerLabel } from '../../common/providers'
 import { STATUS_VARIANT } from '../../common/sessionStatus'
+import { modelLabel } from '../../common/modelLabel'
 import { sidebarName } from './visionLabels'
+
+const HOUR_MS = 60 * 60 * 1000
+const MAX_FORMAT_CACHE = 1024
+const dateFormatter = new Intl.DateTimeFormat()
+const dateTimeFormatter = new Intl.DateTimeFormat(undefined, {
+  year: 'numeric',
+  month: 'numeric',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+  second: '2-digit',
+})
+const formattedTimestamps = new Map()
+
+const formatInteractionDates = (timestamp, baseMs) => {
+  const cached = formattedTimestamps.get(timestamp)
+  if (cached) return cached
+  const date = new Date(baseMs)
+  const entry = {
+    dateLabel: dateFormatter.format(date),
+    fullLabel: dateTimeFormatter.format(date),
+  }
+  formattedTimestamps.set(timestamp, entry)
+  if (formattedTimestamps.size > MAX_FORMAT_CACHE) {
+    formattedTimestamps.delete(formattedTimestamps.keys().next().value)
+  }
+  return entry
+}
+
+// Share one 1s ticker across all recent rows; older rows only show a static date.
+const clockListeners = new Set()
+let clockNow = Date.now()
+let clockTimer = null
+
+const subscribeClock = (listener) => {
+  clockListeners.add(listener)
+  if (!clockTimer) {
+    clockNow = Date.now()
+    clockTimer = window.setInterval(() => {
+      clockNow = Date.now()
+      clockListeners.forEach(item => item())
+    }, 1000)
+  }
+  return () => {
+    clockListeners.delete(listener)
+    if (!clockListeners.size && clockTimer) {
+      window.clearInterval(clockTimer)
+      clockTimer = null
+    }
+  }
+}
+
+const subscribeStatic = () => () => {}
+const getClockNow = () => clockNow
 
 const interactionVariant = (provider, model, elapsedMs) => {
   const providerName = (provider || '').toLowerCase()
@@ -29,25 +84,20 @@ const interactionVariant = (provider, model, elapsedMs) => {
 
 const LastInteraction = memo(({ timestamp, provider, model }) => {
   const baseMs = timestamp ? Date.parse(timestamp) : NaN
-  const [now, setNow] = useState(() => Date.now())
+  const valid = Number.isFinite(baseMs)
+  const needsTick = valid && (Date.now() - baseMs < HOUR_MS)
+  const now = useSyncExternalStore(needsTick ? subscribeClock : subscribeStatic, getClockNow)
 
-  useEffect(() => {
-    if (!Number.isFinite(baseMs)) return
-    setNow(Date.now())
-    const interval = window.setInterval(() => setNow(Date.now()), 1000)
-    return () => window.clearInterval(interval)
-  }, [baseMs])
+  if (!valid) return null
 
-  if (!Number.isFinite(baseMs)) return null
-
-  const elapsedMs = Math.max(0, now - baseMs)
+  const elapsedMs = Math.max(0, (needsTick ? now : Date.now()) - baseMs)
   const elapsedSeconds = Math.floor(elapsedMs / 1000)
-  const baseDate = new Date(baseMs)
-  const label = elapsedMs >= 60 * 60 * 1000
-    ? baseDate.toLocaleDateString()
+  const { dateLabel, fullLabel } = formatInteractionDates(timestamp, baseMs)
+  const label = elapsedMs >= HOUR_MS
+    ? dateLabel
     : `${Math.floor(elapsedSeconds / 60)}:${String(elapsedSeconds % 60).padStart(2, '0')}`
   const variant = interactionVariant(provider, model, elapsedMs)
-  const description = `Last chat interaction: ${baseDate.toLocaleString()}`
+  const description = `Last chat interaction: ${fullLabel}`
 
   return (
     <time
@@ -327,4 +377,3 @@ const SessionRow = memo(({
 })
 
 export default SessionRow
-import { modelLabel } from '../../common/modelLabel'

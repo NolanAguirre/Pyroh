@@ -28,6 +28,7 @@ import useWorkspaces from './useWorkspaces'
 import useAppViewport, { COMPACT_QUERY } from './useAppViewport'
 import useProviders from './useProviders'
 import useWorkspaceSessions from './useWorkspaceSessions'
+import { prefetchWorkspaces } from './useSessionList'
 import useRunningJobs, { ACTIVE_JOB } from './useRunningJobs'
 import useRegistry from './useRegistry'
 import { onSurface, SESSION_SURFACE } from './common/modeSurfaces'
@@ -265,6 +266,11 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
   }, [activeId, activeWorkspaceId, sessions, sessionsReadyFor, sessionsHaveArchived, sessionsFailed, setShowArchived, go])
 
   useEffect(() => {
+    if (!workspacesLoaded || !activeWorkspaceId || sessionsReadyFor !== activeWorkspaceId) return
+    prefetchWorkspaces(workspaces.map(item => item.id), activeWorkspaceId)
+  }, [workspacesLoaded, workspaces, activeWorkspaceId, sessionsReadyFor])
+
+  useEffect(() => {
     const timer = setInterval(() => {
       loadSessions()
       loadRunningJobs()
@@ -299,7 +305,8 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
   const workspace = workspaces.find((item) => item.id === activeWorkspaceId) || null
   const sidebarSessions = useMemo(() => sessionsHaveArchived ? sessions : sessions.filter(session => !session.archived),
     [sessions, sessionsHaveArchived])
-  const workspaceSessions = useMemo(() => sessionsReadyFor === activeWorkspaceId
+  const workspaceSessions = useMemo(() => (sessionsReadyFor === activeWorkspaceId
+    || sessions.some(session => session.workspaceId === activeWorkspaceId))
     ? sessions.filter(session => session.workspaceId === activeWorkspaceId)
     : [], [sessions, sessionsReadyFor, activeWorkspaceId])
   const activeSession = workspaceSessions.find((s) => s.id === activeId) || null

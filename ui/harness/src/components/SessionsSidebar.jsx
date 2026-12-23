@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Badge,
   Popup,
@@ -27,7 +27,7 @@ import { ICONS, Icon, TrashIcon } from './Sidebar/icons'
 
 const COLLAPSED_KEY = 'harness.sidebar.collapsed'
 const EXPANDED_SESSIONS_KEY = 'harness.sidebar.expandedSessions'
-const SUBAGENT_PAGE_SIZE = 10
+const SUBAGENT_PAGE_SIZE = 50
 
 const readIds = (key) => {
   try {
@@ -222,10 +222,10 @@ const SubagentList = ({ nodes, parentId, collapsedGroups, renderSessions, select
 
   useEffect(() => {
     if (!loading) return
-    const timer = window.setTimeout(() => {
+    const frame = window.requestAnimationFrame(() => {
       setLimit(current => current + SUBAGENT_PAGE_SIZE)
-    }, 50)
-    return () => window.clearTimeout(timer)
+    })
+    return () => window.cancelAnimationFrame(frame)
   }, [limit, loading])
 
   return (
@@ -666,4 +666,4 @@ const SessionsSidebar = ({
   )
 }
 
-export default SessionsSidebar
+export default memo(SessionsSidebar)

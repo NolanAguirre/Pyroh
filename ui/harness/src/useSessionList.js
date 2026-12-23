@@ -11,6 +11,45 @@ const withScopedPaths = session => {
   return { ...session, sidebarPaths }
 }
 
+const samePathEntry = (a, b) => {
+  if (a === b) return true
+  if (!a || !b) return false
+  return a.kind === b.kind
+    && a.id === b.id
+    && a.role === b.role
+    && a.memberId === b.memberId
+    && a.cycle === b.cycle
+    && a.attempt === b.attempt
+    && a.prior === b.prior
+    && a.title === b.title
+    && a.createdAt === b.createdAt
+    && a.resume?.token === b.resume?.token
+    && a.resume?.step === b.resume?.step
+    && a.resume?.workspaceId === b.resume?.workspaceId
+}
+
+const samePath = (a, b) => {
+  if (a === b) return true
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false
+  let index = 0
+  while (index < a.length) {
+    if (!samePathEntry(a[index], b[index])) return false
+    index += 1
+  }
+  return true
+}
+
+const samePaths = (a, b) => {
+  if (a === b) return true
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false
+  let index = 0
+  while (index < a.length) {
+    if (!samePath(a[index], b[index])) return false
+    index += 1
+  }
+  return true
+}
+
 const sameSessionRow = (a, b) => a.updatedAt === b.updatedAt
   && a.sidebarOnly === b.sidebarOnly
   && a.workspaceId === b.workspaceId
@@ -34,10 +73,10 @@ const sameSessionRow = (a, b) => a.updatedAt === b.updatedAt
   && a.sourceSessionId === b.sourceSessionId
   && a.sidebarSummarizerOf === b.sidebarSummarizerOf
   && a.sidebarPartial === b.sidebarPartial
-  && JSON.stringify(a.sidebarPaths) === JSON.stringify(b.sidebarPaths)
-  && JSON.stringify(a.sidebarPath) === JSON.stringify(b.sidebarPath)
   && Boolean(a.pinned) === Boolean(b.pinned)
   && Boolean(a.archived) === Boolean(b.archived)
+  && samePath(a.sidebarPath, b.sidebarPath)
+  && samePaths(a.sidebarPaths, b.sidebarPaths)
 
 const reconcile = (previous, list) => {
   const byId = new Map(previous.map(item => [item.id, item]))
@@ -50,13 +89,70 @@ const reconcile = (previous, list) => {
     ? previous : next
 }
 
-// WorkspaceApp remounts on machine changes. Keep only recent lists, including
-// their pending reads, keyed by the complete UI workspace ID and archive mode.
-const LIST_LIMIT = 8
+// WorkspaceApp remounts on machine changes. Keep recent lists in memory and
+// persist compact sidebar snapshots so reload and rapid switches paint instantly.
+const LIST_LIMIT = 128
+const PERSIST_LIMIT = 24
+const PERSIST_ROW_CAP = 800
+const STORAGE_PREFIX = 'harness.cache.sidebar.v1:'
+const STORAGE_INDEX_KEY = 'harness.cache.sidebar.index.v1'
+
 const lists = new Map()
 const listeners = new Set()
 const archives = new Map()
 const empty = []
+let activeListKey = null
+let activeRequests = 0
+
+const readPersistedRows = (key) => {
+  try {
+    const raw = localStorage.getItem(`${STORAGE_PREFIX}${key}`)
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+const persistRows = (key, rows) => {
+  if (!key || !Array.isArray(rows) || rows.length > PERSIST_ROW_CAP) return
+  try {
+    const compact = rows.map(({ sidebarPaths, ...row }) => row)
+    localStorage.setItem(`${STORAGE_PREFIX}${key}`, JSON.stringify(compact))
+    const savedIndex = JSON.parse(localStorage.getItem(STORAGE_INDEX_KEY) || '[]')
+    const keys = Array.isArray(savedIndex) ? savedIndex.filter(item => typeof item === 'string' && item !== key) : []
+    keys.push(key)
+    while (keys.length > PERSIST_LIMIT) {
+      const evicted = keys.shift()
+      localStorage.removeItem(`${STORAGE_PREFIX}${evicted}`)
+    }
+    localStorage.setItem(STORAGE_INDEX_KEY, JSON.stringify(keys))
+  } catch {
+    // Ignore storage quota errors; in-memory cache still holds the list.
+  }
+}
+
+const ensureEntry = (key, workspaceId, includeArchived) => {
+  if (!key) return null
+  let entry = lists.get(key)
+  if (!entry) {
+    const persisted = readPersistedRows(key)
+    entry = {
+      workspaceId,
+      includeArchived,
+      ...(persisted && { snapshot: { rows: persisted, failed: false } }),
+    }
+    lists.set(key, entry)
+    if (lists.size > LIST_LIMIT) {
+      const oldestKey = lists.keys().next().value
+      const oldest = lists.get(oldestKey)
+      oldest?.controller?.abort()
+      lists.delete(oldestKey)
+    }
+  }
+  return entry
+}
 
 const subscribe = listener => {
   listeners.add(listener)
@@ -64,30 +160,107 @@ const subscribe = listener => {
 }
 const notify = () => listeners.forEach(listener => listener())
 
-const refresh = (key, workspaceId, includeArchived) => {
-  if (!workspaceId || archives.has(workspaceId)) return
-  const entry = lists.get(key) || { workspaceId, includeArchived }
+const scheduleIdle = (callback) => {
+  if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+    const id = window.requestIdleCallback(callback, { timeout: 250 })
+    return () => window.cancelIdleCallback(id)
+  }
+  const id = window.setTimeout(callback, 40)
+  return () => window.clearTimeout(id)
+}
+
+const prefetchQueue = []
+const queuedPrefetches = new Set()
+let prefetchRunning = false
+let cancelScheduledPrefetch = null
+
+const runNextPrefetch = () => {
+  cancelScheduledPrefetch = null
+  if (prefetchRunning) return
+  if (activeRequests > 0) {
+    cancelScheduledPrefetch = scheduleIdle(runNextPrefetch)
+    return
+  }
+  while (prefetchQueue.length) {
+    const workspaceId = prefetchQueue.shift()
+    queuedPrefetches.delete(workspaceId)
+    const key = `${workspaceId}:false`
+    const existing = lists.get(key)
+    if (existing?.snapshot?.response || existing?.request || archives.has(workspaceId)) continue
+    prefetchRunning = true
+    refresh(key, workspaceId, false, { prefetch: true }).finally(() => {
+      prefetchRunning = false
+      if (prefetchQueue.length && !cancelScheduledPrefetch) {
+        cancelScheduledPrefetch = scheduleIdle(runNextPrefetch)
+      }
+    })
+    return
+  }
+}
+
+export const prefetchWorkspaces = (workspaceIds = [], currentWorkspaceId = null) => {
+  const { machine: currentMachine } = splitId(currentWorkspaceId)
+  for (const workspaceId of workspaceIds) {
+    if (!workspaceId || workspaceId === currentWorkspaceId || queuedPrefetches.has(workspaceId)) continue
+    if (splitId(workspaceId).machine !== currentMachine) continue
+    const key = `${workspaceId}:false`
+    const existing = lists.get(key)
+    if (existing?.snapshot?.response || existing?.request) continue
+    queuedPrefetches.add(workspaceId)
+    prefetchQueue.push(workspaceId)
+  }
+  if (prefetchQueue.length && !prefetchRunning && !cancelScheduledPrefetch) {
+    cancelScheduledPrefetch = scheduleIdle(runNextPrefetch)
+  }
+}
+
+const refresh = (key, workspaceId, includeArchived, { prefetch = false } = {}) => {
+  if (!workspaceId || archives.has(workspaceId)) return Promise.resolve()
+  const entry = ensureEntry(key, workspaceId, includeArchived)
   lists.delete(key)
   lists.set(key, entry)
-  if (lists.size > LIST_LIMIT) lists.delete(lists.keys().next().value)
-  if (entry.request) return entry.request
+  if (lists.size > LIST_LIMIT) {
+    const oldestKey = lists.keys().next().value
+    lists.get(oldestKey)?.controller?.abort()
+    lists.delete(oldestKey)
+  }
+  if (entry.request) {
+    if (!prefetch) entry.prefetch = false
+    return entry.request
+  }
 
-  const request = api.listSessions(workspaceId, includeArchived, { includeAttached: true, fields: 'sidebar' })
+  const controller = new AbortController()
+  if (!prefetch) activeRequests += 1
+  const trackedActive = !prefetch
+  const request = api.listSessions(workspaceId, includeArchived, {
+    includeAttached: true,
+    fields: 'sidebar',
+    signal: controller.signal,
+  })
     .then(({ sessions }) => {
       if (entry.request !== request) return
-      const rows = reconcile(entry.snapshot?.rows || empty, sessions)
+      const previous = entry.snapshot?.rows || empty
+      const rows = reconcile(previous, sessions)
       entry.snapshot = { ...entry.snapshot, rows, response: {}, failed: false }
+      if (rows !== previous || !previous.length) persistRows(key, rows)
     })
-    .catch(() => {
+    .catch((err) => {
       if (entry.request !== request) return
+      if (controller.signal.aborted || err?.name === 'AbortError') return
       entry.snapshot = { ...entry.snapshot, failed: true }
     })
     .finally(() => {
+      if (trackedActive) activeRequests = Math.max(0, activeRequests - 1)
       if (entry.request !== request) return
+      const aborted = controller.signal.aborted
       entry.request = null
-      if (lists.get(key) === entry) notify()
+      entry.controller = null
+      entry.prefetch = false
+      if (!aborted && lists.get(key) === entry && (!prefetch || key === activeListKey)) notify()
     })
   entry.request = request
+  entry.controller = controller
+  entry.prefetch = prefetch
   return request
 }
 
@@ -95,14 +268,17 @@ const refresh = (key, workspaceId, includeArchived) => {
 // An outstanding read may have captured the old value, even on a cold load.
 export const updateSessionLists = (workspaceId, update) => {
   const { machine } = splitId(workspaceId)
-  for (const entry of lists.values()) {
+  for (const [key, entry] of lists.entries()) {
     if (splitId(entry.workspaceId).machine !== machine) continue
     const previous = entry.snapshot?.rows || empty
     const rows = update(previous, entry.workspaceId, entry.includeArchived)
     if (rows === previous && !entry.request) continue
     const reload = entry.request ? {} : entry.snapshot?.reload
+    entry.controller?.abort()
     entry.request = null
+    entry.controller = null
     entry.snapshot = { ...entry.snapshot, rows, reload }
+    persistRows(key, rows)
   }
   notify()
 }
@@ -111,7 +287,11 @@ export const setPendingArchive = (workspaceId, change) => {
   if (change) {
     archives.set(workspaceId, change)
     for (const entry of lists.values()) {
-      if (entry.workspaceId === workspaceId) entry.request = null
+      if (entry.workspaceId === workspaceId) {
+        entry.controller?.abort()
+        entry.request = null
+        entry.controller = null
+      }
     }
   } else {
     archives.delete(workspaceId)
@@ -121,17 +301,26 @@ export const setPendingArchive = (workspaceId, change) => {
 
 const useSessionList = (workspaceId, includeArchived) => {
   const key = workspaceId && `${workspaceId}:${includeArchived}`
-  const snapshot = useSyncExternalStore(subscribe, () => lists.get(key)?.snapshot)
+  if (key) ensureEntry(key, workspaceId, includeArchived)
+  const snapshot = useSyncExternalStore(subscribe, () => (key ? lists.get(key)?.snapshot : undefined))
   const archiveChange = useSyncExternalStore(subscribe, () => archives.get(workspaceId))
   // A cached response can paint the sidebar but cannot decide the selection.
-  const initialResponse = useMemo(() => lists.get(key)?.snapshot?.response, [key])
+  const initialResponse = useMemo(() => (key ? lists.get(key)?.snapshot?.response : undefined), [key])
   const ready = Boolean(snapshot?.response && snapshot.response !== initialResponse)
   const loadSessions = useCallback(() => refresh(key, workspaceId, includeArchived),
     [key, workspaceId, includeArchived])
 
   useEffect(() => {
+    const previousKey = activeListKey
+    activeListKey = key
+    if (previousKey && previousKey !== key) {
+      const previous = lists.get(previousKey)
+      if (previous?.request && !previous.prefetch) {
+        previous.controller?.abort()
+      }
+    }
     loadSessions()
-  }, [loadSessions, archiveChange, snapshot?.reload])
+  }, [key, loadSessions, archiveChange, snapshot?.reload])
 
   return {
     sessions: snapshot?.rows || empty,
