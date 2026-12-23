@@ -23,9 +23,9 @@ case "$1" in
 esac
 app=$2
 case "$app" in
-    agent-spawn|analytics|categorizer|chat|editor|git|harness|harness-mcp|kanban|kokoro|mcp-memory|mcpdevid|memory|nats|nginx|notepad|openrouter|spellcheck|terminal|voice|wavenet)
+    agent-spawn|analytics|categorizer|chat|editor|git|harness|harness-mcp|kanban|kokoro|mcp-memory|mcpdevid|memory|nats|nginx|notepad|openrouter|spellcheck|terminal|venice|voice|wavenet)
         ;;
-    credentials|fal|scheduler|venice)
+    credentials|fal|scheduler)
         if [ "$action" != bounce ]; then
             echo "$action: unsupported service $app" >&2
             exit 2
