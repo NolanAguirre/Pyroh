@@ -1,6 +1,7 @@
 import { CheckboxDisplay, DevScope } from 'component-library'
 import { modelLabel } from '../../common/modelLabel'
 import { providerLabel } from '../../common/providers'
+import { runAfterTitle } from './runAfter'
 
 const RUN_AFTER_STATUSES = new Set(['running', 'awaiting_input', 'subagent', 'queued'])
 
@@ -13,8 +14,7 @@ export const eligibleRunAfterSessions = (sessions, sessionId) => (sessions || []
 
 const optionLabel = (session) => {
   const queued = session.status === 'queued'
-  const preview = queued && (session.queuedPreview || session.runAfter?.prompt)?.slice(0, 80).replace(/\s+/g, ' ').trim()
-  const name = session.name || preview || (queued ? session.id : 'Untitled session')
+  const name = runAfterTitle(session) || (queued ? `Untitled session · ${session.id.slice(0, 8)}` : 'Untitled session')
   const detail = [providerLabel(session.provider), modelLabel(session.model)].filter(Boolean).join(' / ')
   return [queued && 'Queued', name, detail].filter(Boolean).join(' · ')
 }

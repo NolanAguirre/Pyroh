@@ -5,6 +5,7 @@ import { urlWithSelection } from '../../appUrl'
 import ProviderPrompt from './ProviderPrompt'
 import { RunLinks } from './RunLinks'
 import SessionImagePreviews from '../Session/SessionImagePreviews'
+import { rawPrompt } from '../Session/runAfter'
 import { speechItemId } from './speechSources'
 
 const CopyIcon = () => (
@@ -37,8 +38,11 @@ const UserMessage = ({ event, sessionId }) => {
   const [copied, setCopied] = useState(false)
   const [whole, setWhole] = useState(false)
   const dependency = event.runAfter
-  const text = event.text || dependency?.prompt || ''
-  const captured = event.providerPrompt
+  const text = dependency?.prompt ?? event.text ?? ''
+  const captured = dependency ? null : event.providerPrompt
+  const rewritten = dependency?.promptProvenance?.rewrittenText
+  const hasRewrite = Boolean(rewritten && rewritten !== rawPrompt(dependency))
+  const images = dependency?.images?.length ? dependency.images : event.images || event.providerPrompt?.images
   const copyText = captured ? captured.text : text
   const href = dependency ? loadSessionHref(event) : ''
 
@@ -54,11 +58,12 @@ const UserMessage = ({ event, sessionId }) => {
     <DevScope id="hr9k4u2" state={{ runId: event.runId, queued: Boolean(dependency), captured: Boolean(captured), whole, answer: Boolean(event.answer), steer: Boolean(event.steer) }}>
       <div className="tx tx--user">
         <div className="tx__user-header">
-          <span className="tx__user-tag">{captured ? 'Agent prompt' : 'You'}</span>
+          <span className="tx__user-tag">{dependency ? 'Prepared prompt' : captured ? 'Agent prompt' : 'You'}</span>
           {captured && <span className="tx__steer-tag">Exact input</span>}
           {event.answer && <span className="tx__steer-tag">Answer</span>}
           {event.steer && <span className="tx__steer-tag">Steer</span>}
           {dependency && <span className="tx__steer-tag">Queued</span>}
+          {hasRewrite && <span className="tx__steer-tag">Rewritten</span>}
           <span className="tx__user-actions">
             {captured && (
               <DevScope id="w4n8k2p" state={{ whole }}>
@@ -76,7 +81,7 @@ const UserMessage = ({ event, sessionId }) => {
               <button
                 type="button"
                 className="tx__user-copy"
-                aria-label={copied ? 'Copied' : captured ? 'Copy exact agent prompt' : 'Copy message'}
+                aria-label={copied ? 'Copied' : dependency ? 'Copy prepared prompt' : captured ? 'Copy exact agent prompt' : 'Copy message'}
                 title={copied ? 'Copied' : captured ? 'Copy exact agent prompt' : 'Copy'}
                 onClick={copy}
               >
@@ -86,7 +91,13 @@ const UserMessage = ({ event, sessionId }) => {
           </span>
         </div>
         {captured ? <ProviderPrompt prompt={captured} sourceId={speechItemId(event)} devId="md9l4wi" plain={whole} /> : <div className="tx__user-body" data-speech-source-id={speechItemId(event)}><RunLinks text={text} /></div>}
-        <SessionImagePreviews images={event.images || captured?.images || dependency?.images} sessionId={sessionId || event.viewerSessionId} />
+        {hasRewrite && !text.includes(rewritten) && (
+          <div className="tx__user-rewrite column">
+            <span className="tx__user-tag">Rewritten text</span>
+            <div className="tx__user-body"><RunLinks text={rewritten} /></div>
+          </div>
+        )}
+        <SessionImagePreviews images={images} sessionId={sessionId || event.viewerSessionId} />
         {!captured && !dependency && (event.runPrompt || event.steer) && (
           <DevScope id="8yxr6ek" state={{ runPrompt: Boolean(event.runPrompt) }}>
             <p className="tx__prompt-note">Saved message. The full agent prompt has not been captured.</p>

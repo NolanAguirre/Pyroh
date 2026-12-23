@@ -116,7 +116,16 @@ const useSessionEvents = (sessionId) => {
     return result
   }
 
-  return { events, session, runs, children, queuedMessages, submissions, questions, pendingQuestions, answerQuestion, connected, loadError }
+  const updateRunAfter = async (prompt, revision) => {
+    const { session: saved } = await api.updateRunAfter(sessionId, { prompt, revision })
+    // A newer edit or the start of the run may already have arrived over SSE.
+    setSession(current => {
+      if (current && (current.status !== 'queued' || (current.runAfter?.revision ?? null) !== revision)) return current
+      return saved
+    })
+  }
+
+  return { events, session, runs, children, queuedMessages, submissions, questions, pendingQuestions, answerQuestion, updateRunAfter, connected, loadError }
 }
 
 export default useSessionEvents

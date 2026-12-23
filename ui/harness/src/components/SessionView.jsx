@@ -22,6 +22,7 @@ import NewChatTarget from './Session/NewChatTarget'
 import useWorkflowTarget from './Session/useWorkflowTarget'
 import ModeToggle from './Session/ModeToggle'
 import RunAfterControl, { eligibleRunAfterSessions } from './Session/RunAfterControl'
+import { runAfterTitle } from './Session/runAfter'
 import SessionHeader from './Session/SessionHeader'
 import SessionInspector from './Session/SessionInspector'
 import { linkedSession } from './RunAnalytics/sessionLink'
@@ -42,7 +43,6 @@ const FALLBACK_MODES = [{
   placeholder: 'Ask the agent to do something (⌘↵ to send)…',
 }]
 
-const QUEUED_RUN_AFTER = { prompt: '' }
 const COMPACT_SPLIT = { defaultSize: 144, minSize: 112, maxSize: 320, storageKey: 'harness.composer.height.compact' }
 const DESKTOP_SPLIT = { defaultSize: 420, minSize: 200, maxSize: 900, storageKey: 'harness.composer.height' }
 const forkRetryStorageKey = (sessionId) => `harness.forkRetry.${sessionId}`
@@ -252,6 +252,12 @@ const SessionContent = ({ devId, sessionId, initialSession, session, feed, provi
 
   const status = session?.status || 'idle'
   const queued = status === 'queued'
+  const queuedPrompt = useMemo(() => {
+    if (!queued || linkedTurn || !session.runAfter) return null
+    const dependency = sessions.find(item => item.id === session.runAfter.sessionId)
+    const sessionTitle = runAfterTitle(dependency) || session.runAfter.sessionTitle
+    return { ...session.runAfter, sessionTitle }
+  }, [queued, linkedTurn, session.runAfter, sessions])
   const isBusy = status === 'running' || status === 'awaiting_input'
   const disconnected = status === 'disconnected'
   const specialRun = isDecompose || isNewChat || Boolean(active?.newSession) || workflowTarget.enabled
@@ -396,6 +402,11 @@ const SessionContent = ({ devId, sessionId, initialSession, session, feed, provi
 
   const refresh = () => {
     if (onChanged) onChanged()
+  }
+
+  const saveQueuedPrompt = async (text, revision) => {
+    await feed.updateRunAfter(text, revision)
+    refresh()
   }
 
   const showAllTurns = () => {
@@ -644,7 +655,8 @@ const SessionContent = ({ devId, sessionId, initialSession, session, feed, provi
               questions={shownQuestions}
               renderPlanActions={renderPlanActions}
               fontSize={transcriptFontSize}
-              queued={!linkedTurn && queued ? (session.runAfter || QUEUED_RUN_AFTER) : null}
+              queued={queuedPrompt}
+              onSaveQueuedPrompt={saveQueuedPrompt}
               workspaceId={session.workspaceId}
               viewerSessionId={sessionId}
               onOpenFile={['delegation', 'workflow'].includes(session.childKind) ? undefined : onOpenFile}

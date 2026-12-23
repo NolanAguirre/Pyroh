@@ -211,8 +211,8 @@ const sessionUrl = (sessionId, suffix = '') => {
   return { machine, url: at(machine, `/api/sessions/${encodeURIComponent(id)}${suffix}`) }
 }
 
-const patchSession = (sessionId, body) => {
-  const { machine, url } = sessionUrl(sessionId)
+const patchSession = (sessionId, body, suffix = '') => {
+  const { machine, url } = sessionUrl(sessionId, suffix)
   return send('PATCH', url, body).then(json).then((data) => ({ ...data, session: tagSession(data.session, machine) }))
 }
 
@@ -663,6 +663,7 @@ const createApi = scope => ({
   setSessionArchived: (id, archived) => patchSession(id, { archived }),
   markComposerStarted: id => patchSession(id, { composerStarted: true }),
   setSessionName: (id, name) => patchSession(id, { name }),
+  updateRunAfter: (id, { prompt, revision }) => patchSession(id, { prompt, revision: revision ?? null }, '/run-after'),
   setSessionPinned: (id, pinned) => patchSession(id, { pinned }),
   getSession: (id, { signal } = {}) => {
     const { machine, url } = sessionUrl(id)

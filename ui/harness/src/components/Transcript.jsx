@@ -7,6 +7,7 @@ import LogRun from './Transcript/LogRun'
 import StructuredBlock from './Transcript/StructuredBlock'
 import ToolCallBlock from './Transcript/ToolCallBlock'
 import UserMessage from './Transcript/UserMessage'
+import RawPrompt from './Transcript/RawPrompt'
 import MessageFiles from './Transcript/MessageFiles'
 import { ReplyRunLinks } from './Transcript/RunLinks'
 import { FileLinkProvider } from '../common/TextWithLinks'
@@ -44,7 +45,7 @@ const renderPart = (renderPlanActions, viewerSessionId, workspaceId, onOpenFile)
   return <StructuredBlock key={key} event={event} />
 }
 
-const Transcript = ({ devId, events, runs = [], questions = [], renderPlanActions, fontSize, queued = null, workspaceId, viewerSessionId, onOpenFile, speechRef }) => {
+const Transcript = ({ devId, events, runs = [], questions = [], renderPlanActions, fontSize, queued = null, onSaveQueuedPrompt, workspaceId, viewerSessionId, onOpenFile, speechRef }) => {
   const chats = useMemo(() => {
     const missing = runs.flatMap((run) => {
       const message = errorText(run.error || run.transcriptError)
@@ -67,6 +68,7 @@ const Transcript = ({ devId, events, runs = [], questions = [], renderPlanAction
           className="transcript"
           style={Number.isInteger(fontSize) ? { '--transcript-font-size': `${fontSize}px` } : undefined}
         >
+          {onSaveQueuedPrompt && <RawPrompt key={viewerSessionId} runAfter={queued} onSave={onSaveQueuedPrompt} />}
           {chats.length === 1 && !chats[0].parts.length && (
             <div className="transcript__empty">
               <div className="transcript__empty-icon">💬</div>
