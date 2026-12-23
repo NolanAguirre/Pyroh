@@ -81,7 +81,10 @@ const StoryPanel = ({ devId, visible, api, accountId, conversationId, scope, dra
     else drafts.delete(target)
     setDraft(next)
   }
-  const settings = draft.edits || settingsOf(story)
+  const started = story.scenes.length > 0
+  const settings = draft.edits
+    ? started ? { ...draft.edits, standing_directions: story.standing_directions } : draft.edits
+    : settingsOf(story)
   const dirty = !sameSettings(settings, story)
   const conflict = dirty && draft.base !== story.revision
   const { skeleton, standing_directions: standing, enabled } = settings
@@ -216,10 +219,19 @@ const StoryPanel = ({ devId, visible, api, accountId, conversationId, scope, dra
             <details className="story-panel__settings" open>
               <summary>Story settings</summary>
               <div className="story-panel__fields column">
-                <DevScope id="uir1yst" state={{ locked }}>
+              <DevScope id="uir1yst" state={{ locked: locked || started }}>
                   <label className="column">
                     Standing directions
-                    <textarea rows={3} maxLength={16000} disabled={locked} value={standing} placeholder="Voice, point of view, and guidance for every scene" onChange={event => edit({ standing_directions: event.target.value })} />
+                    <textarea
+                      rows={3}
+                      maxLength={16000}
+                      readOnly={started}
+                      disabled={locked && !started}
+                      value={standing}
+                      placeholder={started ? 'No standing directions' : 'Voice, point of view, and guidance for every scene'}
+                      onChange={event => edit({ standing_directions: event.target.value })}
+                    />
+                    <span className="chatgpt__hint">{started ? 'Locked after the first scene. Use the composer to guide the next scene.' : 'These directions apply to every scene and lock after the first.'}</span>
                   </label>
                 </DevScope>
                 <div className="story-panel__bar row">

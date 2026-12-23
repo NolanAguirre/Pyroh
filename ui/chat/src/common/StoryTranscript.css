@@ -77,7 +77,7 @@
   white-space: pre-wrap;
 }
 
-.story-transcript__direction--preview {
+.story-transcript__direction[data-preview] {
   position: absolute;
   bottom: 100%;
   inset-inline: 0;
@@ -87,4 +87,16 @@
   overflow-y: auto;
   box-shadow: var(--shadow-md);
   z-index: 1;
+}
+
+.story-transcript__direction[data-preview="below"] {
+  bottom: auto;
+  top: 100%;
+}
+
+@media (max-width: 44rem) {
+  .story-transcript__end,
+  .story-transcript__direction {
+    scroll-margin-bottom: 45dvh;
+  }
 }

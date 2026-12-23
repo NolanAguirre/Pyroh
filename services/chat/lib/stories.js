@@ -46,7 +46,7 @@ export const createStories = ({ pool, sessions, store, provider, oauth, claude }
              c.story_skeleton AS skeleton, c.story_directions AS standing_directions,
              c.story_active_id AS active_id, c.story_error AS error,
              COALESCE(JSONB_AGG(JSONB_BUILD_OBJECT('id', s.id, 'prose', s.prose,
-               'beats', s.completed_beat_ids) ORDER BY s.revision)
+               'direction', s.direction, 'beats', s.completed_beat_ids) ORDER BY s.revision)
                FILTER (WHERE s.id IS NOT NULL), '[]'::JSONB) AS manuscript
       FROM chatgpt.conversations AS c
       LEFT JOIN chatgpt.story_scenes AS s ON s.conversation_id = c.id AND NOT s.deleted
@@ -58,7 +58,7 @@ export const createStories = ({ pool, sessions, store, provider, oauth, claude }
     const completed = new Set(manuscript.flatMap(scene => scene.beats))
     return {
       enabled, revision, skeleton, standing_directions, active_id, error,
-      scenes: manuscript.map(({ id, prose }) => ({ id, prose })),
+      scenes: manuscript.map(({ id, prose, direction }) => ({ id, prose, direction })),
       completed_beat_ids: skeleton.map(beat => beat.id).filter(id => completed.has(id))
     }
   }
@@ -71,6 +71,9 @@ export const createStories = ({ pool, sessions, store, provider, oauth, claude }
       SET story_enabled = $4, story_skeleton = $5, story_directions = $6,
           story_revision = story_revision + 1, story_error = NULL, updated_at = NOW()
       WHERE id = $1 AND account_id = $2 AND story_revision = $3 AND NOT deleted AND story_active_id IS NULL
+        AND (story_directions::TEXT = $6::public.citext::TEXT OR NOT EXISTS (
+          SELECT 1 FROM chatgpt.story_scenes AS s WHERE s.conversation_id = $1 AND NOT s.deleted
+        ))
     `, [requireUuid(id), account.id, body.revision, body.enabled, JSON.stringify(roadmap(body.skeleton)), directionText(body.standing_directions)])
     if (!result.rowCount) throw conflict()
     return read(account, id)
@@ -116,10 +119,10 @@ export const createStories = ({ pool, sessions, store, provider, oauth, claude }
             AND story_enabled AND NOT deleted
           RETURNING id, story_revision
         )
-        INSERT INTO chatgpt.story_scenes (id, conversation_id, revision, prose, completed_beat_ids)
-        SELECT $3, id, story_revision, $8, $9 FROM finished
+        INSERT INTO chatgpt.story_scenes (id, conversation_id, revision, prose, completed_beat_ids, direction)
+        SELECT $3, id, story_revision, $8, $9, $10 FROM finished
       `, [id, account.id, story.active_id, story.revision, model, effort,
-        scene.prose.trim().replace(/\s+/g, ' ').slice(0, 80), scene.prose, scene.completed_beat_ids])
+        scene.prose.trim().replace(/\s+/g, ' ').slice(0, 80), scene.prose, scene.completed_beat_ids, direction])
     } catch (error) {
       if (!signal.aborted) logUnexpectedError(error, { boundary: 'story', action: 'continue' })
       await release(account, id, story.active_id, signal.aborted ? 'Story generation was interrupted. Try again.' : publicError(error))

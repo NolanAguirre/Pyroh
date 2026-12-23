@@ -4,9 +4,9 @@ import './StoryTranscript.css'
 
 const SceneDirection = ({ number, direction }) => {
   const id = useId()
-  const [preview, setPreview] = useState(false)
+  const [preview, setPreview] = useState('')
   const [pinned, setPinned] = useState(false)
-  const expanded = preview || pinned
+  const expanded = Boolean(preview) || pinned
   const panel = useRef(null)
 
   useEffect(() => {
@@ -17,13 +17,17 @@ const SceneDirection = ({ number, direction }) => {
     <div
       className="story-transcript__break"
       onPointerEnter={event => {
-        if (event.pointerType === 'mouse') setPreview(true)
+        if (event.pointerType !== 'mouse') return
+        const rule = event.currentTarget
+        const viewport = rule.closest('.transcript').getBoundingClientRect()
+        const above = rule.getBoundingClientRect().top - Math.max(0, viewport.top)
+        setPreview(above < window.innerHeight / 4 ? 'below' : 'above')
       }}
-      onPointerLeave={() => setPreview(false)}
+      onPointerLeave={() => setPreview('')}
       onKeyDown={event => {
         if (event.key === 'Escape') {
           setPinned(false)
-          setPreview(false)
+          setPreview('')
         }
       }}
     >
@@ -34,7 +38,7 @@ const SceneDirection = ({ number, direction }) => {
         aria-controls={id}
         aria-expanded={expanded}
         onClick={() => {
-          setPreview(false)
+          setPreview('')
           setPinned(!pinned)
         }}
       >
@@ -43,13 +47,14 @@ const SceneDirection = ({ number, direction }) => {
         </svg>
       </button>
       <div
-        className={`story-transcript__direction${pinned ? '' : ' story-transcript__direction--preview'}`}
+        className="story-transcript__direction"
+        data-preview={pinned || !preview ? undefined : preview}
         id={id}
         ref={panel}
         hidden={!expanded}
       >
         <strong>Direction for scene {number}</strong>
-        <p>{direction || 'No additional direction for this scene.'}</p>
+        <p>{direction == null ? 'The direction for this scene was not saved.' : direction.trim() ? direction : 'No additional direction for this scene.'}</p>
       </div>
     </div>
   )
@@ -88,7 +93,7 @@ const StoryTranscript = ({ scenes, writing }) => {
               </article>
             </DevScope>
           ))}
-          <div ref={end} />
+          <div className="story-transcript__end" ref={end} />
         </div>
       </div>
     </DevScope>
