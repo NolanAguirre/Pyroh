@@ -3,6 +3,7 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { Button, speechSourcePositions } from 'component-library'
 import { MarkdownLink } from '../../common/TextWithLinks'
+import { displayFileLinks } from './fileLinks'
 
 const PlanMarkdown = ({ plan, sourceId }) => {
   const [raw, setRaw] = useState(false)
@@ -38,7 +39,7 @@ const PlanMarkdown = ({ plan, sourceId }) => {
         ? <pre className="tx__pre tx__markdown-raw" data-speech-source-id={sourceId}>{plan}</pre>
         : (
           <div className="tx__markdown" data-speech-source-id={sourceId}>
-            <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[speechSourcePositions]} components={{ a: MarkdownLink }}>{plan}</ReactMarkdown>
+            <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[speechSourcePositions]} components={{ a: MarkdownLink }}>{displayFileLinks(plan)}</ReactMarkdown>
           </div>
         )}
     </div>

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Button, FileIcon } from 'component-library'
 import api from '../../api'
+import { messageFileText } from './fileLinks'
 
 const MessageFiles = ({ text, workspaceId, onOpenFile }) => {
   const [result, setResult] = useState(null)
@@ -8,7 +9,7 @@ const MessageFiles = ({ text, workspaceId, onOpenFile }) => {
   useEffect(() => {
     if (!workspaceId || !text) return
     const controller = new AbortController()
-    api.fsMessageFiles(workspaceId, text, { signal: controller.signal })
+    api.fsMessageFiles(workspaceId, messageFileText(text), { signal: controller.signal })
       .then(({ files }) => {
         if (!controller.signal.aborted) setResult({ text, workspaceId, files })
       })

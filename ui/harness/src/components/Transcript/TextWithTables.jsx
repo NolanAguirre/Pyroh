@@ -1,4 +1,5 @@
 import { AIOutput } from 'component-library'
+import { displayFileLinks } from './fileLinks'
 import MermaidDiagram from './MermaidDiagram'
 
 const renderCode = ({ language, text, closed, fallback }) => {
@@ -6,8 +7,8 @@ const renderCode = ({ language, text, closed, fallback }) => {
   return fallback
 }
 
-const TextWithTables = ({ text, sourceId }) => {
-  return <AIOutput text={text} sourceId={sourceId} classPrefix="transcript" renderCode={renderCode} />
+const TextWithTables = ({ text, sourceId, fileLinks }) => {
+  return <AIOutput text={displayFileLinks(text, fileLinks)} sourceId={sourceId} classPrefix="transcript" renderCode={renderCode} />
 }
 
 export default TextWithTables

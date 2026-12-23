@@ -7,12 +7,13 @@ import { ReplyRunLinks } from './RunLinks'
 import { speechItemId } from './speechSources'
 
 const LogChunk = ({ event, workspaceId, onOpenFile }) => {
+  const fileLinks = Boolean(workspaceId && onOpenFile)
   switch (event.type) {
     case 'question_message':
       return (
         <div className="transcript__question">
           <strong>Agent question</strong>
-          <TextWithTables text={event.text || ''} sourceId={speechItemId(event)} />
+          <TextWithTables text={event.text || ''} sourceId={speechItemId(event)} fileLinks={fileLinks} />
         </div>
       )
     case 'text':
@@ -20,7 +21,7 @@ const LogChunk = ({ event, workspaceId, onOpenFile }) => {
         <div>
           {event.finalReply && onOpenFile && <MessageFiles text={event.text} workspaceId={workspaceId} onOpenFile={onOpenFile} />}
           {event.finalReply && <ReplyRunLinks text={event.text} workspaceId={workspaceId} />}
-          <TextWithTables text={event.text} sourceId={speechItemId(event)} />
+          <TextWithTables text={event.text} sourceId={speechItemId(event)} fileLinks={fileLinks} />
         </div>
       ) : null
     case 'thinking':
