@@ -1,5 +1,4 @@
-// Move whole rows and columns together. Anchor the first open box so its
-// center stays put even when the graph grows above it or to its left.
+// Insert space along each axis, keeping the first open box in place.
 const spread = (items, axis, size, gap, neighbors, anchor) => {
   const ordered = [...items].sort((a, b) => a[axis] - b[axis])
   const original = anchor[axis]
@@ -42,10 +41,11 @@ const bounds = (items, rem) => {
 }
 
 export const referenceLayout = ({ flow, diagramId, diagrams, expanded, measurements, toggle, rem }) => {
+  const visible = new Set()
+  if (!flow.nodes.some(node => node.data.referencedDiagramId)) return { ...flow, visible }
   const titles = new Map(diagrams.map(item => [item.id, item.title]))
   const nodes = []
   const edges = []
-  const visible = new Set()
 
   // Include the referencing node in the path so repeated links expand independently.
   const layout = (graph, prefix, ancestors) => {
@@ -82,7 +82,7 @@ export const referenceLayout = ({ flow, diagramId, diagrams, expanded, measureme
     for (const item of items) {
       const { node, id, reference, child, measured } = item
       const position = { x: item.x + dx, y: item.y + dy }
-      const frame = child && { width: child.width / rem + 'rem', height: child.height / rem + 'rem' }
+      const frame = child && { width: child.width, height: child.height }
       nodes.push({
         ...node, id, position, measured, zIndex: layer + 1,
         data: { ...node.data, reference, frame, nested: !!prefix },

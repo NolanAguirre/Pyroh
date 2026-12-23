@@ -4,24 +4,51 @@ import {
 } from '@xyflow/react'
 import { Button } from 'component-library'
 import { addShape, makeEdge, shapes } from './flow'
+import useDiagramReferences from './useDiagramReferences'
+
+const ReferenceButton = ({ reference }) => {
+  const { title, cyclic, expanded, message, toggle } = reference
+  const action = expanded ? 'Collapse' : 'Expand'
+  const description = cyclic ? 'Circular reference' : message || action
+  return (
+    <button type="button" className="flow-shape__reference nodrag nopan" disabled={cyclic}
+      title={`${description}: ${title}`} aria-expanded={expanded}
+      aria-label={cyclic ? `Circular reference to ${title}` : `${action} ${title}`}
+      onDoubleClick={event => event.stopPropagation()}
+      onClick={event => {
+        event.stopPropagation()
+        toggle()
+      }}>
+      {!cyclic && (
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path d={expanded ? 'M3 8h10' : 'M3 8h10M8 3v10'} stroke="currentColor" strokeWidth="2" />
+        </svg>
+      )}
+      <span>{cyclic ? 'Circular reference' : message || title}</span>
+    </button>
+  )
+}
 
 const Shape = ({ data }) => {
+  const { frame, reference, nested } = data
   return (
-    <div className={`flow-shape flow-shape--${data.kind}`}>
-      {data.kind === 'decision' && (
+    <div className={`flow-shape flow-shape--${data.kind}${frame ? ' flow-shape--expanded' : ''}`} style={frame}>
+      {!frame && data.kind === 'decision' && (
         <svg className="flow-shape__diamond" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
           <polygon points="50,0 100,50 50,100 0,50" vectorEffect="non-scaling-stroke" />
         </svg>
       )}
       <span className="flow-shape__label" title={data.label}>{data.label || shapes[data.kind]}</span>
+      {reference && <ReferenceButton reference={reference} />}
       {Object.values(Position).map(side => {
-        return <Handle key={side} id={side} type="source" position={side} aria-label={`Connect from ${side}`} />
+        return <Handle key={side} id={side} type="source" position={side} isConnectable={!nested}
+          className={nested ? 'flow-shape__anchor' : ''} aria-label={`Connect from ${side}`} />
       })}
     </div>
   )
 }
 
-const Transition = ({ id, sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, markerEnd, label, selected }) => {
+const Transition = ({ id, sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, markerEnd, label, selected, data }) => {
   const [path, x, y] = getSmoothStepPath({
     sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, borderRadius: 12,
   })
@@ -31,7 +58,8 @@ const Transition = ({ id, sourceX, sourceY, sourcePosition, targetX, targetY, ta
       {label && (
         <EdgeLabelRenderer>
           <div className={`flow-link nodrag nopan${selected ? ' flow-link--selected' : ''}`}
-            style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)` }}>
+            style={{ zIndex: data?.layer, pointerEvents: data?.layer ? 'none' : undefined,
+              transform: `translate(-50%, -50%) translate(${x}px, ${y}px)` }}>
             {label}
           </div>
         </EdgeLabelRenderer>
@@ -83,10 +111,16 @@ export const ShapeTools = ({ history }) => {
   )
 }
 
-const FlowCanvas = ({ history, onEdit }) => {
-  const { flow, change, onNodesChange, onEdgesChange } = history
+const FlowCanvas = ({ history, onEdit, diagramId, diagrams }) => {
+  const { flow, change, onEdgesChange } = history
+  const { nodes, edges, changeNodes, hasFrames, collapseAll } = useDiagramReferences({ history, diagramId, diagrams })
+  const edit = (event, item) => {
+    if (!item.id.includes('/')) onEdit()
+  }
+  const validConnection = ({ source, target }) => !!source && !!target && source !== target
+    && !source.includes('/') && !target.includes('/')
   const connect = ({ source, target, sourceHandle, targetHandle }) => {
-    if (source === target || flow.edges.some(edge => edge.source === source && edge.target === target
+    if (!validConnection({ source, target }) || flow.edges.some(edge => edge.source === source && edge.target === target
       && edge.sourceHandle === sourceHandle && edge.targetHandle === targetHandle)) return
     const edge = makeEdge(source, target, sourceHandle, targetHandle)
     change(current => ({
@@ -97,11 +131,18 @@ const FlowCanvas = ({ history, onEdit }) => {
 
   return (
     <div className="diagrams__canvas">
-      <ReactFlow nodes={flow.nodes} edges={flow.edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
-        onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={connect}
-        onNodeDoubleClick={onEdit} onEdgeDoubleClick={onEdit}
+      {hasFrames && (
+        <div className="diagrams__collapse">
+          <Button devId="diagrams-collapse" size="sm" variant="secondary" onClick={collapseAll}
+            title="Collapse all diagrams to move shapes">Collapse all</Button>
+        </div>
+      )}
+      <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
+        onNodesChange={changeNodes} onEdgesChange={onEdgesChange} onConnect={connect}
+        onNodeDoubleClick={edit} onEdgeDoubleClick={edit}
+        nodesDraggable={!hasFrames} elevateNodesOnSelect={!hasFrames} elevateEdgesOnSelect={!hasFrames}
         nodeOrigin={origin} defaultEdgeOptions={edgeOptions} connectionMode={ConnectionMode.Loose}
-        isValidConnection={connection => connection.source !== connection.target}
+        isValidConnection={validConnection}
         fitView fitViewOptions={fitOptions} minZoom={0.1} maxZoom={2.5} colorMode="dark"
         deleteKeyCode={null} multiSelectionKeyCode={null} selectionKeyCode={null}
         zoomOnDoubleClick={false} edgesReconnectable={false}>

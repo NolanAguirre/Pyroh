@@ -55,6 +55,7 @@ const useDiagramReferences = ({ history, diagramId, diagrams }) => {
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
   const view = useMemo(() => referenceLayout({ flow, diagramId, diagrams, expanded, measurements, toggle, rem }),
     [flow, diagramId, diagrams, expanded, measurements, toggle, rem])
+  const hasFrames = view.nodes.some(node => node.data.frame)
 
   // Relinking, undo, deletion and collapsing a parent retire its entire subtree.
   useEffect(() => {
@@ -80,14 +81,13 @@ const useDiagramReferences = ({ history, diagramId, diagrams }) => {
     if (!node) return
     const { width, height } = store.getState()
     const { position, data: { frame } } = node
-    const fit = frame && Math.min(1, width / ((parseFloat(frame.width) + 8) * rem),
-      height / ((parseFloat(frame.height) + 8) * rem))
+    const fit = frame && Math.min(1, width / (frame.width + 8 * rem), height / (frame.height + 8 * rem))
     canvas.setCenter(position.x, position.y, { zoom: zoom ?? fit ?? canvas.getZoom(), duration: 220 })
   }, [view, canvas, store, rem])
 
   const changeNodes = changes => {
-    const root = changes.filter(change => !change.id.includes('/'))
-    const sizes = changes.filter(change => change.id.includes('/') && change.dimensions)
+    const root = changes.filter(change => !change.id?.includes('/') && !(hasFrames && change.type === 'position'))
+    const sizes = changes.filter(change => change.id?.includes('/') && change.dimensions)
     if (sizes.length) {
       setMeasurements(current => {
         const next = new Map(current)
@@ -100,7 +100,7 @@ const useDiagramReferences = ({ history, diagramId, diagrams }) => {
 
   return {
     nodes: view.nodes, edges: view.edges, changeNodes,
-    hasFrames: view.nodes.some(node => node.data.frame),
+    hasFrames,
     collapseAll: () => {
       setExpanded(new Map())
       canvas.fitView({ nodes: flow.nodes, padding: 0.17, maxZoom: 1.1, duration: 220 })
