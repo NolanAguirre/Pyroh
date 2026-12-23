@@ -12,7 +12,7 @@ const node = {
   kind: { type: 'string', enum: ['start', 'step', 'decision', 'end'] },
   label: { type: 'string', minLength: 1, maxLength: 240 },
   referencedDiagramId: {
-    anyOf: [uuid, { type: 'null' }],
+    ...uuid, type: ['string', 'null'],
     description: 'UUID of a diagram in this workspace. Set referencedDiagramId to null to clear the link. Omit it on edit_node to keep the current link.',
   },
   ...position,

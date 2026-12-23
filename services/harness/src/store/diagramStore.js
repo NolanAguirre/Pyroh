@@ -107,9 +107,25 @@ const createDiagramStore = (workspaceId, writeDir = config.writeDir) => {
 
   const saveNew = (id, fields) => writeJson(fileFor(id), { id, ...fields, updatedAt: Date.now(), revision: 1 })
 
+  const validateReferences = (nodes, previous = [], prefix = '') => {
+    // Keep unrelated edits possible if a previously linked diagram was deleted.
+    const existing = new Map(previous.map(node => [node.id, node.referencedDiagramId]))
+    const checked = new Set()
+    for (const [index, { id, referencedDiagramId: target }] of nodes.entries()) {
+      if (!target || existing.get(id) === target || checked.has(target)) continue
+      if (readJson(fileFor(target))?.id !== target) {
+        fail(`${prefix}nodes[${index}].referencedDiagramId must reference a diagram in this workspace`)
+      }
+      checked.add(target)
+    }
+  }
+
   const create = body => {
     const fields = diagramFields(body)
-    return write(() => saveNew(crypto.randomUUID(), fields))
+    return write(() => {
+      validateReferences(fields.nodes)
+      return saveNew(crypto.randomUUID(), fields)
+    })
   }
 
   const createMany = bodies => {
@@ -121,6 +137,7 @@ const createDiagramStore = (workspaceId, writeDir = config.writeDir) => {
       }
     })
     return write(() => {
+      prepared.forEach(({ nodes }, index) => validateReferences(nodes, [], `diagrams[${index}].`))
       const items = []
       for (const fields of prepared) {
         const id = crypto.randomUUID()
@@ -146,9 +163,11 @@ const createDiagramStore = (workspaceId, writeDir = config.writeDir) => {
   }
 
   const update = (id, body) => modify(id, body?.revision, (file, current) => {
+    const fields = diagramFields(body)
+    validateReferences(fields.nodes, current.nodes)
     return writeJson(file, {
       id: current.id,
-      ...diagramFields(body),
+      ...fields,
       updatedAt: Date.now(),
       revision: current.revision + 1,
     })
