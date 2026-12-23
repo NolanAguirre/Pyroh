@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
+import { useCallback, useDeferredValue, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import api from './api'
 import { splitId, tagId } from './common/serviceRoutes'
 
@@ -90,7 +90,7 @@ const reconcile = (previous, list) => {
 }
 
 // WorkspaceApp remounts on machine changes. Keep recent lists in memory and
-// persist compact sidebar snapshots so reload and rapid switches paint instantly.
+// persist compact sidebar snapshots for reloads.
 const LIST_LIMIT = 128
 const PERSIST_LIMIT = 24
 const PERSIST_ROW_CAP = 800
@@ -137,12 +137,7 @@ const ensureEntry = (key, workspaceId, includeArchived) => {
   if (!key) return null
   let entry = lists.get(key)
   if (!entry) {
-    const persisted = readPersistedRows(key)
-    entry = {
-      workspaceId,
-      includeArchived,
-      ...(persisted && { snapshot: { rows: persisted, failed: false } }),
-    }
+    entry = { workspaceId, includeArchived }
     lists.set(key, entry)
     if (lists.size > LIST_LIMIT) {
       const oldestKey = lists.keys().next().value
@@ -242,7 +237,11 @@ const refresh = (key, workspaceId, includeArchived, { prefetch = false } = {}) =
       const previous = entry.snapshot?.rows || empty
       const rows = reconcile(previous, sessions)
       entry.snapshot = { ...entry.snapshot, rows, response: {}, failed: false }
-      if (rows !== previous || !previous.length) persistRows(key, rows)
+      if (rows !== previous || !previous.length) {
+        scheduleIdle(() => {
+          if (lists.get(key)?.snapshot?.rows === rows) persistRows(key, rows)
+        })
+      }
     })
     .catch((err) => {
       if (entry.request !== request) return
@@ -301,12 +300,10 @@ export const setPendingArchive = (workspaceId, change) => {
 
 const useSessionList = (workspaceId, includeArchived) => {
   const key = workspaceId && `${workspaceId}:${includeArchived}`
-  if (key) ensureEntry(key, workspaceId, includeArchived)
   const snapshot = useSyncExternalStore(subscribe, () => (key ? lists.get(key)?.snapshot : undefined))
   const archiveChange = useSyncExternalStore(subscribe, () => archives.get(workspaceId))
-  // A cached response can paint the sidebar but cannot decide the selection.
-  const initialResponse = useMemo(() => (key ? lists.get(key)?.snapshot?.response : undefined), [key])
-  const ready = Boolean(snapshot?.response && snapshot.response !== initialResponse)
+  const visit = useMemo(() => ({ key, initial: lists.get(key)?.snapshot }), [key])
+  const [paintedVisit, setPaintedVisit] = useState(null)
   const loadSessions = useCallback(() => refresh(key, workspaceId, includeArchived),
     [key, workspaceId, includeArchived])
 
@@ -317,15 +314,43 @@ const useSessionList = (workspaceId, includeArchived) => {
       const previous = lists.get(previousKey)
       if (previous?.request && !previous.prefetch) {
         previous.controller?.abort()
+        previous.request = null
+        previous.controller = null
       }
     }
     loadSessions()
   }, [key, loadSessions, archiveChange, snapshot?.reload])
 
+  // Fetch immediately, but let the workspace and loading bar paint before
+  // reading storage or mounting a cached tree, even on a quick return visit.
+  useEffect(() => {
+    if (!visit.key) return
+    let frame = window.requestAnimationFrame(() => {
+      frame = window.requestAnimationFrame(() => {
+        const entry = lists.get(visit.key)
+        if (entry && !entry.snapshot?.rows) {
+          const rows = readPersistedRows(visit.key)
+          if (rows) {
+            entry.snapshot = { ...entry.snapshot, rows }
+            notify()
+          }
+        }
+        setPaintedVisit(visit)
+      })
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [visit])
+
+  // Keep the first tree render interruptible even when the request finishes
+  // after the first paint. Never display rows from a previous visit.
+  const visibleVisit = useDeferredValue(paintedVisit === visit && snapshot ? visit : null)
+  const visible = visibleVisit === visit ? snapshot : undefined
+  // Only a fresh response can validate the selected session.
+  const ready = Boolean(visible?.response && visible.response !== visit.initial?.response)
   return {
-    sessions: snapshot?.rows || empty,
+    sessions: visible?.rows || empty,
     sessionsReadyFor: ready ? workspaceId : null,
-    sessionsFailed: Boolean(snapshot?.failed),
+    sessionsFailed: Boolean(visible?.failed && visible !== visit.initial),
     archiveChange,
     loadSessions,
   }

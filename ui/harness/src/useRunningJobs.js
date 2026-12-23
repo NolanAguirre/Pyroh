@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { startTransition, useCallback, useEffect, useRef, useState } from 'react'
 import api from './api'
 
 const sameJob = (a, b) => a.id === b.id
@@ -25,6 +25,7 @@ const reconcileJobs = (previous, next) => {
 // The jobs query prioritizes active and other non-idle sessions before limiting.
 const useRunningJobs = limit => {
   const [runningJobs, setRunningJobs] = useState([])
+  const [jobsStatus, setJobsStatus] = useState('loading')
   const inFlight = useRef(null)
 
   const loadRunningJobs = useCallback(() => {
@@ -39,9 +40,15 @@ const useRunningJobs = limit => {
       fields: 'jobs',
     })
       .then(({ sessions }) => {
-        if (!signal.aborted) setRunningJobs(prev => reconcileJobs(prev, sessions))
+        if (signal.aborted) return
+        startTransition(() => {
+          setRunningJobs(prev => reconcileJobs(prev, sessions))
+          setJobsStatus('ready')
+        })
       })
-      .catch(() => {})
+      .catch(() => {
+        if (!signal.aborted) setJobsStatus('failed')
+      })
       .finally(() => {
         if (!signal.aborted) inFlight.current = null
       })
@@ -57,7 +64,7 @@ const useRunningJobs = limit => {
     }
   }, [loadRunningJobs])
 
-  return { runningJobs: runningJobs.length > limit ? runningJobs.slice(0, limit) : runningJobs, loadRunningJobs }
+  return { runningJobs: runningJobs.length > limit ? runningJobs.slice(0, limit) : runningJobs, jobsStatus, loadRunningJobs }
 }
 
 export default useRunningJobs

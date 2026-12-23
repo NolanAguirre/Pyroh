@@ -12,6 +12,7 @@ import {
   Tooltip,
 } from 'component-library'
 import CopyButton from '../common/CopyButton'
+import SessionListProgress from '../common/SessionListProgress'
 import api from '../api'
 import { splitId } from '../common/serviceRoutes'
 import NewSessionForm from './NewSessionForm'
@@ -476,6 +477,7 @@ const SessionsSidebar = ({
   }
 
   const { id: workspaceId, machine } = splitId(workspace?.id)
+  const loading = Boolean(workspace && sessionsLoading && !sessionsFailed)
   const showAiArchive = toolSettings.showAiArchiveButton && workspaceId && splitId(workspaceId).id !== 'w_system'
     && workspace.name !== '_system' && workspace.name !== `_system@${machine}`
   const archiveOlderTitle = sessionsToArchive.length
@@ -584,12 +586,16 @@ const SessionsSidebar = ({
                     <Icon d={ICONS.archive} /> AI
                   </Button>
                 )}
-                <Tooltip placement="top-right">
-                  <span tabIndex={0} aria-label={`${topLevelCount} top-level sessions / ${sessions.length} total sessions`}>
-                    <Badge size="small" variant="neutral">{topLevelCount} / {sessions.length}</Badge>
-                  </span>
-                  <span>{topLevelCount} top-level sessions<br />{sessions.length} total sessions</span>
-                </Tooltip>
+                {sessions.length === 0 && (loading || sessionsFailed) ? (
+                  <Badge size="small" variant="neutral">…</Badge>
+                ) : (
+                  <Tooltip placement="top-right">
+                    <span tabIndex={0} aria-label={`${topLevelCount} top-level sessions / ${sessions.length} total sessions`}>
+                      <Badge size="small" variant="neutral">{topLevelCount} / {sessions.length}</Badge>
+                    </span>
+                    <span>{topLevelCount} top-level sessions<br />{sessions.length} total sessions</span>
+                  </Tooltip>
+                )}
               </div>
             </div>
           </DevScope>
@@ -608,7 +614,8 @@ const SessionsSidebar = ({
         )}
 
         <DevScope id="h8l2q9r" state={{ count: filteredSessions.length }}>
-          <div className="sidebar__list">
+          <div className="sidebar__list" aria-busy={loading}>
+            {loading && <SessionListProgress label="Loading sessions" />}
             {!workspace && workspaces.length > 0 && (
               <DevScope id="e4b7d1t">
                 <p className="hint sidebar__empty-hint">Select a workspace above to view sessions.</p>
@@ -619,7 +626,7 @@ const SessionsSidebar = ({
                 {sessions.length ? 'Could not refresh sessions. This list may be out of date.' : 'Could not load sessions. Retrying…'}
               </p>
             )}
-            {workspace && sessionsLoading && !sessionsFailed && !filteredSessions.length && (
+            {loading && !filteredSessions.length && (
               <p className="hint sidebar__empty-hint" role="status">Loading sessions…</p>
             )}
             {workspace && !sessionsLoading && !sessionsFailed && sessions.length === 0 && (

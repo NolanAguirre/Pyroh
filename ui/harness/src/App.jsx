@@ -219,7 +219,7 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
     pinSession,
   } = useWorkspaceSessions(activeWorkspaceId, activeId, leaveSession, searchingSessionId)
   const registry = useRegistry(activeWorkspaceId)
-  const { runningJobs, loadRunningJobs } = useRunningJobs(toolSettings.jobListLimit)
+  const { runningJobs, jobsStatus, loadRunningJobs } = useRunningJobs(toolSettings.jobListLimit)
 
   useEffect(() => {
     if (!workspacesLoaded) return
@@ -310,6 +310,7 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
   const onSelectJob = (job) => openSession(job.workspaceId || activeWorkspaceId, job.id)
 
   const workspace = workspaces.find((item) => item.id === activeWorkspaceId) || null
+  const sessionsLoading = sessionsReadyFor !== activeWorkspaceId
   const sidebarSessions = useMemo(() => sessionsHaveArchived ? sessions : sessions.filter(session => !session.archived),
     [sessions, sessionsHaveArchived])
   const workspaceSessions = useMemo(() => (sessionsReadyFor === activeWorkspaceId
@@ -453,7 +454,7 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
       workspaces={workspaces}
       workspace={workspace}
       sessions={sidebarSessions}
-      sessionsLoading={sessionsReadyFor !== activeWorkspaceId}
+      sessionsLoading={sessionsLoading}
       sessionsFailed={sessionsFailed}
       searchQuery={sessionSearchQuery}
       onSearchQueryChange={setSessionSearchQuery}
@@ -582,6 +583,8 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
           workspace={workspace}
           workspaces={workspaces}
           sessions={workspaceSessions}
+          sessionsLoading={sessionsLoading}
+          sessionsFailed={sessionsFailed}
           providers={providers}
           modes={registry.modes.filter((mode) => onSurface(mode, SESSION_SURFACE))}
           onCreated={onCreated}
@@ -596,6 +599,7 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
     <RunningJobsNav
       devId="hr3v8p2"
       jobs={runningJobs}
+      jobsStatus={jobsStatus}
       workspaces={workspaces}
       activeId={councilId ? null : activeId}
       onSelect={onSelectJob}

@@ -1,0 +1,30 @@
+.session-list-progress {
+  flex: none;
+  height: 0.25rem;
+  overflow: hidden;
+  border-radius: 0.25rem;
+  background: var(--bg-elev-2);
+}
+
+.session-list-progress::before {
+  content: '';
+  display: block;
+  width: 40%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  animation: session-list-slide 1s ease-in-out infinite alternate;
+}
+
+@keyframes session-list-slide {
+  to {
+    transform: translateX(150%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .session-list-progress::before {
+    animation: none;
+    width: 100%;
+  }
+}

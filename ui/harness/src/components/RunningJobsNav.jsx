@@ -1,6 +1,8 @@
-import { useState } from 'react'
+import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { Badge, Button, DevScope, ScrollingText } from 'component-library'
 import { isActiveJob } from '../common/jobs'
+import { modelLabel } from '../common/modelLabel'
+import SessionListProgress from '../common/SessionListProgress'
 
 const STATUS_VARIANT = {
   idle: 'neutral',
@@ -15,7 +17,7 @@ const STATUS_VARIANT = {
   subagent: 'primary',
 }
 
-const JobRow = ({ job, workspaceName, active, onSelect }) => {
+const JobRow = memo(({ job, workspaceName, active, onSelect }) => {
   const isRunning = job.status === 'running' || job.status === 'awaiting_input'
   const label = job.name || (job.model ? `${job.provider} · ${modelLabel(job.model)}` : job.provider)
   return (
@@ -46,11 +48,12 @@ const JobRow = ({ job, workspaceName, active, onSelect }) => {
       </button>
     </DevScope>
   )
-}
+})
 
 const RunningJobsNav = ({
   devId,
   jobs = [],
+  jobsStatus = 'ready',
   workspaces = [],
   activeId,
   onSelect,
@@ -65,6 +68,11 @@ const RunningJobsNav = ({
     if (onCollapsedChange) onCollapsedChange(value)
   }
   const [filterActiveOnly, setFilterActiveOnly] = useState(false)
+  const selectRef = useRef(onSelect)
+  useLayoutEffect(() => { selectRef.current = onSelect }, [onSelect])
+  const selectJob = useCallback(job => selectRef.current(job), [])
+  const loading = jobsStatus === 'loading'
+  const countsAvailable = jobsStatus === 'ready' || jobs.length > 0
   const nameById = Object.fromEntries(workspaces.map((item) => [item.id, item.name]))
 
   const visibleJobs = jobs.filter((job) => job.workspaceId !== 'w_system')
@@ -83,7 +91,7 @@ const RunningJobsNav = ({
               title="Expand Jobs panel"
             >
               <span className="jobs-nav__collapsed-text">Jobs</span>
-              <Badge size="small" variant={activeJobs.length > 0 ? 'info' : 'neutral'} count={activeJobs.length || visibleJobs.length} showZero />
+              {countsAvailable && <Badge size="small" variant={activeJobs.length > 0 ? 'info' : 'neutral'} count={activeJobs.length || visibleJobs.length} showZero />}
             </button>
           </DevScope>
         </aside>
@@ -102,7 +110,7 @@ const RunningJobsNav = ({
                 className={`jobs-nav__tab${!filterActiveOnly ? ' jobs-nav__tab--active' : ''}`}
                 onClick={() => setFilterActiveOnly(false)}
               >
-                All ({visibleJobs.length})
+                All{countsAvailable && ` (${visibleJobs.length})`}
               </button>
             </DevScope>
             <DevScope id="ugtnyfv" state={{ selected: filterActiveOnly, count: activeJobs.length }}>
@@ -111,7 +119,7 @@ const RunningJobsNav = ({
                 className={`jobs-nav__tab${filterActiveOnly ? ' jobs-nav__tab--active' : ''}`}
                 onClick={() => setFilterActiveOnly(true)}
               >
-                Active ({activeJobs.length})
+                Active{countsAvailable && ` (${activeJobs.length})`}
               </button>
             </DevScope>
             <div className="jobs-nav__header-actions">
@@ -129,8 +137,12 @@ const RunningJobsNav = ({
         </DevScope>
 
         <DevScope id="8gz83r1" state={{ count: displayedJobs.length, active: filterActiveOnly }}>
-          <div className="jobs-nav__list">
-            {displayedJobs.length === 0 && (
+          <div className="jobs-nav__list" aria-busy={loading}>
+            {loading && <SessionListProgress label="Loading jobs" />}
+            {jobsStatus === 'failed' && (
+              <p className="hint hint--error" role="status">Could not refresh jobs. Retrying…</p>
+            )}
+            {jobsStatus === 'ready' && displayedJobs.length === 0 && (
               <DevScope id="hr9q4t0">
                 <div className="jobs-nav__empty">
                   <p className="hint">{filterActiveOnly ? 'No active background jobs.' : 'No recent jobs.'}</p>
@@ -143,7 +155,7 @@ const RunningJobsNav = ({
                 job={job}
                 workspaceName={nameById[job.workspaceId] || job.cwd}
                 active={job.id === activeId}
-                onSelect={onSelect}
+                onSelect={selectJob}
               />
             ))}
           </div>
@@ -155,4 +167,3 @@ const RunningJobsNav = ({
 }
 
 export default RunningJobsNav
-import { modelLabel } from '../common/modelLabel'
