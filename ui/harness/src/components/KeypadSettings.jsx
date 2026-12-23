@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
-import { Button } from 'component-library'
+import { Button, DevScope } from 'component-library'
 import { KEYPAD_KEYS, conflictingHotkey, keypadCode, keyForCode, sharedCode } from '../keypad'
 import KeypadLighting from './KeypadLighting'
 import '../styles/keypad.css'
@@ -14,29 +14,31 @@ const keyName = key => {
   return key.label
 }
 
-const KeypadButton = ({ item, selected, action, select }) => {
+const KeypadButton = ({ devId, item, selected, action, select }) => {
   const turn = turns.includes(item)
   const description = `${keyName(item)} · ${action || 'Unassigned'}`
   return (
-    <button
-      type="button"
-      className={turn ? 'keypad__turn' : 'keypad__key'}
-      data-key={item.id}
-      aria-label={description}
-      aria-pressed={selected}
-      title={description}
-      onClick={() => select(item)}
-    >
-      <span className="keypad__legend">
-        {turn && (
-          <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M3 8a7 7 0 1 1 1 7M3 3v5h5" />
-          </svg>
-        )}
-        {item.label}
-      </span>
-      {action && <span className="keypad__assignment">{action}</span>}
-    </button>
+    <DevScope id={devId} state={{ id: item.id, selected }}>
+      <button
+        type="button"
+        className={turn ? 'keypad__turn' : 'keypad__key'}
+        data-key={item.id}
+        aria-label={description}
+        aria-pressed={selected}
+        title={description}
+        onClick={() => select(item)}
+      >
+        <span className="keypad__legend">
+          {turn && (
+            <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M3 8a7 7 0 1 1 1 7M3 3v5h5" />
+            </svg>
+          )}
+          {item.label}
+        </span>
+        {action && <span className="keypad__assignment">{action}</span>}
+      </button>
+    </DevScope>
   )
 }
 
@@ -128,7 +130,7 @@ const KeypadSettings = ({ bindings, actions, onChange, ready, saving, refresh, e
   const renderKey = item => {
     const actionId = bindings[item.id]?.action
     const label = actionId && (actions.find(option => option.id === actionId)?.label || 'Unavailable')
-    return <KeypadButton key={item.id} item={item} selected={item === selected} action={label} select={select} />
+    return <KeypadButton devId="7n0yvwf" key={item.id} item={item} selected={item === selected} action={label} select={select} />
   }
 
   return (
@@ -136,13 +138,15 @@ const KeypadSettings = ({ bindings, actions, onChange, ready, saving, refresh, e
       <header className="keypad__header">
         <h2 ref={heading} tabIndex={-1}>Keychron Q0 Max</h2>
         <p className="hint">{lighting ? 'Choose a lighting effect for the whole keypad.' : 'Click a key or press it to preview.'} Actions pause while this panel is open.</p>
-        <button type="button" hidden={lighting || busy} className="keypad__skip" onClick={() => learnButton.current.focus()}>
-          Edit selected key
-        </button>
+        <DevScope id="1gkinwt">
+          <button type="button" hidden={lighting || busy} className="keypad__skip" onClick={() => learnButton.current.focus()}>
+            Edit selected key
+          </button>
+        </DevScope>
         <div className="keypad__views row" role="group" aria-label="Keypad settings">
-          <Button type="button" size="sm" variant={lighting ? 'secondary' : 'primary'}
+          <Button devId="vtn6qvu" type="button" size="sm" variant={lighting ? 'secondary' : 'primary'}
             aria-pressed={!lighting} onClick={() => setLighting(false)}>Bindings</Button>
-          <Button type="button" size="sm" variant={lighting ? 'primary' : 'secondary'}
+          <Button devId="nwgfgp3" type="button" size="sm" variant={lighting ? 'primary' : 'secondary'}
             aria-pressed={lighting} onClick={() => {
               pendingNotice.current = null
               setLearning(false)
@@ -159,71 +163,75 @@ const KeypadSettings = ({ bindings, actions, onChange, ready, saving, refresh, e
           <div className="keypad__turns">{turns.map(renderKey)}</div>
         </div>
         <div hidden={!lighting}>
-          <KeypadLighting onPreview={setPreviewColor} />
+          <KeypadLighting devId="6lr2030" onPreview={setPreviewColor} />
         </div>
         <div className="keypad__settings column" hidden={lighting}>
-          <section className="keypad__editor card-section column" aria-label="Selected key">
-            <div className="keypad__heading">
-              <h3 aria-live="polite">{keyName(selected)}</h3>
-              <span className="hint">{assigned.length} of {KEYPAD_KEYS.length} assigned</span>
-            </div>
-            <div className="field">
-              <span className="field__label">Browser code</span>
-              <div className="keypad__code">
-                <code>{code || 'No code'}</code>
-                <Button ref={learnButton} type="button" size="sm" disabled={busy} variant={learning ? 'primary' : 'secondary'}
-                  aria-pressed={learning} onClick={() => {
-                    setNotice('')
-                    setLearning(!learning)
-                  }}>
-                  {learning ? 'Cancel' : 'Learn code'}
-                </Button>
+          <DevScope id="uxryuzv" state={{ id, learning, ready, saving }}>
+            <section className="keypad__editor card-section column" aria-label="Selected key">
+              <div className="keypad__heading">
+                <h3 aria-live="polite">{keyName(selected)}</h3>
+                <span className="hint">{assigned.length} of {KEYPAD_KEYS.length} assigned</span>
               </div>
-              {!code && !learning && <p className="hint">Learn a code before choosing an action.</p>}
-              {code !== selected.code && <p className="hint">Factory code · {selected.code || 'None'}</p>}
-            </div>
-            <label className="field">
-              <span className="field__label">Harness action</span>
-              <select className="select" value={action} disabled={busy || learning || !code || Boolean(owner)}
-                onChange={event => save(code, event.target.value, event.target.value ? 'Action saved.' : 'Action cleared.')}>
-                <option value="">Unassigned</option>
-                {action && !current && <option value={action} disabled>Unavailable action</option>}
-                {actions.map(option => {
-                  return (
-                    <option key={option.id} value={option.id} disabled={!option.available}>
-                      {option.label}{option.available ? '' : ' (unavailable)'}
-                    </option>
-                  )
-                })}
-              </select>
-            </label>
-            <div className="keypad__feedback" aria-live="polite">
-              {!ready && !error && <p className="hint">Loading bindings…</p>}
-              {saving && <p className="hint">Saving binding…</p>}
-              {['nextWorkspace', 'previousWorkspace'].includes(action) && (
-                <p className="hint">Move through the workspace list with favorites first. Press Enter to switch or Escape to cancel.</p>
-              )}
-              {learning && <p className="keypad__listening">Press a single key. Escape cancels.</p>}
-              {notice && <p className={learning ? 'hint hint--warn' : 'hint'}>{notice}</p>}
-              {owner && <p className="hint hint--warn">{code} belongs to {keyName(owner)}. Clear its action or learn another code.</p>}
-              {sharedCode(code) && (
-                <p className="hint hint--warn">
-                  Binding {code} affects every keyboard.
-                  {code === 'Tab' && ' It can interrupt focus navigation.'}
-                  {code === 'Escape' && ' It can replace the usual cancel shortcut.'}
-                </p>
-              )}
-              {shortcut && <p className="hint hint--warn">A keypad action takes priority over “{shortcut}” on this code.</p>}
-            </div>
-            {error && <p className="hint hint--error" role="alert">{error}</p>}
-            <div className="keypad__actions">
-              {error && <Button type="button" variant="secondary" size="sm" onClick={refresh}>Reload bindings</Button>}
-              <Button type="button" variant="secondary" size="sm" disabled={busy || learning || !action}
-                onClick={() => save(code, '', 'Action cleared.')}>Clear action</Button>
-              <Button type="button" variant="ghost" size="sm" disabled={busy || learning || !bindings[id]}
-                onClick={() => save(selected.code, '', 'Factory key restored.')}>Reset key</Button>
-            </div>
-          </section>
+              <div className="field">
+                <span className="field__label">Browser code</span>
+                <div className="keypad__code">
+                  <code>{code || 'No code'}</code>
+                  <Button devId="64fa75v" ref={learnButton} type="button" size="sm" disabled={busy} variant={learning ? 'primary' : 'secondary'}
+                    aria-pressed={learning} onClick={() => {
+                      setNotice('')
+                      setLearning(!learning)
+                    }}>
+                    {learning ? 'Cancel' : 'Learn code'}
+                  </Button>
+                </div>
+                {!code && !learning && <p className="hint">Learn a code before choosing an action.</p>}
+                {code !== selected.code && <p className="hint">Factory code · {selected.code || 'None'}</p>}
+              </div>
+              <DevScope id="hddryen" state={{ action }}>
+                <label className="field">
+                  <span className="field__label">Harness action</span>
+                  <select className="select" value={action} disabled={busy || learning || !code || Boolean(owner)}
+                    onChange={event => save(code, event.target.value, event.target.value ? 'Action saved.' : 'Action cleared.')}>
+                    <option value="">Unassigned</option>
+                    {action && !current && <option value={action} disabled>Unavailable action</option>}
+                    {actions.map(option => {
+                      return (
+                        <option key={option.id} value={option.id} disabled={!option.available}>
+                          {option.label}{option.available ? '' : ' (unavailable)'}
+                        </option>
+                      )
+                    })}
+                  </select>
+                </label>
+              </DevScope>
+              <div className="keypad__feedback" aria-live="polite">
+                {!ready && !error && <p className="hint">Loading bindings…</p>}
+                {saving && <p className="hint">Saving binding…</p>}
+                {['nextWorkspace', 'previousWorkspace'].includes(action) && (
+                  <p className="hint">Move through the workspace list with favorites first. Press Enter to switch or Escape to cancel.</p>
+                )}
+                {learning && <p className="keypad__listening">Press a single key. Escape cancels.</p>}
+                {notice && <p className={learning ? 'hint hint--warn' : 'hint'}>{notice}</p>}
+                {owner && <p className="hint hint--warn">{code} belongs to {keyName(owner)}. Clear its action or learn another code.</p>}
+                {sharedCode(code) && (
+                  <p className="hint hint--warn">
+                    Binding {code} affects every keyboard.
+                    {code === 'Tab' && ' It can interrupt focus navigation.'}
+                    {code === 'Escape' && ' It can replace the usual cancel shortcut.'}
+                  </p>
+                )}
+                {shortcut && <p className="hint hint--warn">A keypad action takes priority over “{shortcut}” on this code.</p>}
+              </div>
+              {error && <p className="hint hint--error" role="alert">{error}</p>}
+              <div className="keypad__actions">
+                {error && <Button devId="vc0s0xq" type="button" variant="secondary" size="sm" onClick={refresh}>Reload bindings</Button>}
+                <Button devId="85xj9mb" type="button" variant="secondary" size="sm" disabled={busy || learning || !action}
+                  onClick={() => save(code, '', 'Action cleared.')}>Clear action</Button>
+                <Button devId="w4vgxke" type="button" variant="ghost" size="sm" disabled={busy || learning || !bindings[id]}
+                  onClick={() => save(selected.code, '', 'Factory key restored.')}>Reset key</Button>
+              </div>
+            </section>
+          </DevScope>
           <div className="keypad__notes column">
             <p className="hint">Bindings save automatically on this Harness machine and work across domains. Harness must have focus. Shortcuts pause in inputs, editors and terminals. Chat Record/Stop also works while typing in the chat prompt.</p>
             <p className="hint">Browsers see the same code across keyboards. Here, Tab moves focus and Escape closes the panel.</p>

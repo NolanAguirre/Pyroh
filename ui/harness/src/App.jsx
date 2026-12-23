@@ -620,10 +620,11 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
           <DesktopLayout sidebar={sidebar} main={mainPane} jobs={jobsNav} jobsCollapsed={!sidebarTool && jobsCollapsed} />
         )}
         {activeTool && createPortal(PANEL_COMPONENTS[activeTool.id](), toolHost)}
-        <PopupDisplay devId="kp9v3az" isOpen={keypadOpen} close={() => setKeypadOpen(false)} lockScroll panelClassName="keypad-panel sidebar__toolbar-popup">
+        <PopupDisplay devId="kp9v3az" contentDevId="68m2tc5" closeDevId="1my7ezo" backdropDevId="kul40zc"
+          isOpen={keypadOpen} close={() => setKeypadOpen(false)} lockScroll panelClassName="keypad-panel sidebar__toolbar-popup">
           <KeypadSettings {...keypad} hotkeys={hotkeySettings.hotkeys} />
         </PopupDisplay>
-        <PopupDisplay devId="yxkyepe" isOpen={notesOpen} close={() => setNotesOpen(false)} panelClassName="notepad-panel sidebar__toolbar-popup">
+        <PopupDisplay devId="yxkyepe" contentDevId="5upn4zc" isOpen={notesOpen} close={() => setNotesOpen(false)} panelClassName="notepad-panel sidebar__toolbar-popup">
           <Notepad devId="x72v4pe" />
         </PopupDisplay>
         <PopupDisplay devId="vcdrfva" contentDevId="bjuewcf" isOpen={recordingOpen} close={() => setRecordingOpen(false)} lockScroll panelClassName="session-recording__popup sidebar__toolbar-popup">
@@ -642,16 +643,14 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
             return true
           }} />
         </PopupDisplay>
-        <PopupDisplay devId="b8r2f6g" isOpen={briefing.isOpen} close={briefing.close} showClose={false} lockScroll panelClassName="briefing__popup sidebar__toolbar-popup">
+        <PopupDisplay devId="b8r2f6g" contentDevId="nqqz9a5" isOpen={briefing.isOpen} close={briefing.close} showClose={false} lockScroll panelClassName="briefing__popup sidebar__toolbar-popup">
           <Briefing briefing={briefing} onOpenSession={(workspaceId, sessionId) => {
             briefing.close()
             openSession(workspaceId, sessionId)
           }} />
         </PopupDisplay>
-        <PopupDisplay isOpen={kanbanOpen} close={() => setKanbanOpen(false)} closeOnEscape={false} showClose={false} lockScroll panelClassName="kanban__popup sidebar__toolbar-popup">
-          <DevScope id="8rkeenj">
-            <KanbanView key={activeWorkspaceId || 'no-workspace'} devId="wkboard" scoped workspace={workspace} workspaces={workspaces} providers={providers} onCreated={onCreated} onOpenSession={openSession} onBack={() => setKanbanOpen(false)} />
-          </DevScope>
+        <PopupDisplay devId="it3fzwx" contentDevId="8rkeenj" isOpen={kanbanOpen} close={() => setKanbanOpen(false)} closeOnEscape={false} showClose={false} lockScroll panelClassName="kanban__popup sidebar__toolbar-popup">
+          <KanbanView key={activeWorkspaceId || 'no-workspace'} devId="wkboard" scoped workspace={workspace} workspaces={workspaces} providers={providers} onCreated={onCreated} onOpenSession={openSession} onBack={() => setKanbanOpen(false)} />
         </PopupDisplay>
       </DevScope>
     </>

@@ -19,7 +19,7 @@ import { ICONS, Icon } from './icons'
 
 // Header buttons come from registry panels; these are their DevScope ids.
 const PANEL_DEV_IDS = {
-  diagrams: 'diagrams-menu',
+  diagrams: 'diudbsf',
   kanban: '8j9wmbj',
   editor: 'f2a6rat',
   terminal: 'gh4tt4y',
@@ -27,7 +27,7 @@ const PANEL_DEV_IDS = {
   'code-stats': 'c7q2x9a',
   analytics: 'vqx75km',
   usage: 'f5dhw0q',
-  scheduler: 'scheduler-menu',
+  scheduler: 'q8yk5t4',
   registry: 'r3g8x2k',
   memories: 'm7e4q2z',
   council: 'qu2zgmg',
@@ -112,7 +112,7 @@ const SidebarAction = ({ action, menu, openDictionary, layoutSettings }) => {
   )
   if (!opensPopup) return button
   return (
-    <Popup devId={action.popupId} panelClassName={`${action.panelClass || 'ui-settings-panel'} sidebar__toolbar-popup`}
+    <Popup devId={action.popupId} contentDevId={action.contentDevId} panelClassName={`${action.panelClass || 'ui-settings-panel'} sidebar__toolbar-popup`}
       showBack={Boolean(menu)} backDevId={action.backDevId} onCloseButton={menu?.close}>
       {closeAfterCreate ? cloneElement(content, {
         onCreated: result => {
@@ -161,7 +161,9 @@ const MoreMenu = ({ popup, items, layoutSettings, workspace }) => {
             {visible.length ? (
               <div className="sidebar__more-menu-grid">
                 {visible.map(action => (
-                  <SidebarAction key={action.id} action={action} menu={popup} openDictionary={() => setTab(1)} layoutSettings={layoutSettings} />
+                  <DevScope id="97sczi1" key={action.id} state={{ id: action.id }}>
+                    <SidebarAction action={action} menu={popup} openDictionary={() => setTab(1)} layoutSettings={layoutSettings} />
+                  </DevScope>
                 ))}
               </div>
             ) : (
@@ -233,7 +235,7 @@ const SidebarHeader = ({
     {
       id: 'new-session', label: 'New session', title: 'Start a new session', description: 'Start a session in this workspace',
       buttonId: 'hr4b7s1', icon: ICONS.session, primary: true, disabled: !workspace,
-      popupId: 'hr6d3q8', panelClass: 'new-session-panel',
+      popupId: 'hr6d3q8', contentDevId: 'pmnymgw', panelClass: 'new-session-panel',
       content: <NewSessionForm devId="hr4q8c0" providers={providers} workspace={workspace} onCreated={onCreated} />,
     },
   ]
@@ -241,7 +243,7 @@ const SidebarHeader = ({
     {
       id: 'dictionary', label: 'Dictionary', description: 'Add or remove spellcheck words and phrases',
       buttonId: 'd7w5k9m', icon: 'M8 4C6 2 3 2 1 3v10c2-1 5-1 7 1 2-2 5-2 7-1V3c-2-1-5-1-7 1v10',
-      popupId: 'p5m2d9w',
+      popupId: 'p5m2d9w', contentDevId: '37ujekl',
       content: (
         <SettingsPanel title="Dictionary">
           <SpellcheckDictionary key={workspace?.id} devId="33hfytz" autoFocus={shouldFocusSearch()} />
@@ -251,22 +253,22 @@ const SidebarHeader = ({
     {
       id: 'new-workspace', label: 'New workspace', title: 'Create a new workspace',
       description: 'Point a workspace at a project root directory', icon: ICONS.workspace,
-      buttonId: 'hr2p9x5', popupId: 'hr8v4j2', backDevId: 'p2w6n8c', panelClass: 'new-session-panel new-workspace-panel',
+      buttonId: 'hr2p9x5', popupId: 'hr8v4j2', contentDevId: 'a7tqbgm', backDevId: 'p2w6n8c', panelClass: 'new-session-panel new-workspace-panel',
       content: <NewWorkspaceForm devId="hr0k6t2" onCreated={onWorkspaceCreated} />,
     },
     {
       id: 'settings', label: 'General settings', description: 'Appearance, audio, and defaults', icon: ICONS.settings,
       settingLabels: GENERAL_SETTINGS_LABELS,
-      buttonId: 'k4m8q2w', popupId: 'n7p3v6c', backDevId: 'q9m4t2h',
+      buttonId: 'k4m8q2w', popupId: 'n7p3v6c', contentDevId: 'wmswth9', backDevId: 'q9m4t2h',
       content: <UiSettingsForm devId="b2x9t5h" {...settings} toolSettings={toolSettings} error={settingsError} />,
     },
     {
       id: 'sidebar-layout', label: 'Sidebar layout', description: 'Arrange actions in the header and More menu',
-      buttonId: 'g3p7t8c', popupId: 'f9q6b2s', backDevId: 'w7c2n8m',
+      buttonId: 'g3p7t8c', popupId: 'f9q6b2s', contentDevId: 'h58ymyb', backDevId: 'w7c2n8m',
     },
     {
       id: 'hotkeys', label: 'Hotkeys', description: 'Key bindings for chat, panels, and navigation', icon: ICONS.hotkeys,
-      buttonId: 'ajzjh8e', popupId: 'hk3p8m2', backDevId: 'v6c1r8d',
+      buttonId: 'ajzjh8e', popupId: 'hk3p8m2', contentDevId: '27inl17', backDevId: 'v6c1r8d',
       content: (
         <SettingsPanel title="Hotkeys" hint="Shortcuts are saved on disk.">
           <HotkeySettings devId="wbt9ktk" {...hotkeySettings} />
@@ -280,7 +282,7 @@ const SidebarHeader = ({
     },
     {
       id: 'remotes', label: 'Remotes', description: 'Other Pyroh instances this one can reach', icon: ICONS.remotes,
-      buttonId: 'itk95lc', popupId: 'rm6t4v9', backDevId: 'n3k7w5s',
+      buttonId: 'itk95lc', popupId: 'rm6t4v9', contentDevId: 'rgww7p5', backDevId: 'n3k7w5s',
       content: (
         <SettingsPanel title="Remotes" hint="Only manual routes are saved on disk.">
           <DevScope id="snw3mkk"><RemoteSettings /></DevScope>
@@ -289,7 +291,7 @@ const SidebarHeader = ({
     },
     {
       id: 'models', label: 'Modes and nodes', description: 'Model targets for modes and nodes', icon: ICONS.models,
-      buttonId: 'bbhg3a7', popupId: 'md5n9q2', backDevId: 'h8f2p6j',
+      buttonId: 'bbhg3a7', popupId: 'md5n9q2', contentDevId: '65zkp4o', backDevId: 'h8f2p6j',
       content: (
         <SettingsPanel title="Modes and nodes" hint="Saved for this workspace.">
           <DevScope id="qguhscm"><ModelSettings key={workspace?.id || 'global'} workspaceId={workspace?.id} /></DevScope>
@@ -299,7 +301,7 @@ const SidebarHeader = ({
     {
       id: 'providers', label: 'Providers', description: 'Choose which providers appear first when selecting a model',
       icon: 'M2 3h12M2 8h12M2 13h12M5 1.5v3M11 6.5v3M7 11.5v3',
-      buttonId: 'pv7j3m2', popupId: 'pv6h4t8', backDevId: 'pv5r9w2',
+      buttonId: 'pv7j3m2', popupId: 'pv6h4t8', contentDevId: 'ti9exlf', backDevId: 'pv5r9w2',
       content: (
         <SettingsPanel title="Providers" hint="Turn a provider off to move it to More in this browser. You can still select it and its models. The current selection stays visible.">
           <ProviderVisibilitySettings />
@@ -308,7 +310,7 @@ const SidebarHeader = ({
     },
     {
       id: 'defaults', label: 'New session defaults', description: 'Starting provider and model for new sessions', icon: ICONS.defaults,
-      buttonId: 'xi7631b', popupId: 'sd8w1c4', backDevId: 't4y9b1m',
+      buttonId: 'xi7631b', popupId: 'sd8w1c4', contentDevId: 'sjuzfab', backDevId: 't4y9b1m',
       content: (
         <SettingsPanel title="New session defaults" hint="Saved on disk.">
           <DevScope id="5nemsj0"><SessionDefaultsSettings /></DevScope>
@@ -317,7 +319,7 @@ const SidebarHeader = ({
     },
     {
       id: 'setup', label: 'Setup', description: 'Environment files, defaults, and credentials', icon: ICONS.setup,
-      buttonId: '3iwnq4x', popupId: 's4t8p2e', backDevId: 'c7d3x5a',
+      buttonId: '3iwnq4x', popupId: 's4t8p2e', contentDevId: 'tvkw2k5', backDevId: 'c7d3x5a',
       content: (
         <SettingsPanel title="Setup" hint="Environment profile files are saved on disk.">
           <DevScope id="8mo190c"><SetupSettings /></DevScope>
