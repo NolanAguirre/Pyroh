@@ -17,6 +17,12 @@ import ProviderPicker from '../common/ProviderPicker'
 import ModelPicker from '../common/ModelPicker'
 import { DEFAULT_PROVIDER, DEFAULT_CODEX_SETTINGS, DEFAULT_GROK_SETTINGS, DEFAULT_CLAUDE_SETTINGS, defaultSessionModel, providerSessionDefaults } from '../newSessionDefaults'
 
+const defaultLabels = {
+  provider: 'Global provider',
+  model: 'Saved model',
+  workspace: 'Workspace',
+}
+
 const NewSessionForm = ({ workspace, workspaces, defaults = {}, providers, ...props }) => {
   const initialWorkspaceId = defaults.workspaceId || workspace?.id || ''
   const [workspaceId, setWorkspaceId] = useState(initialWorkspaceId)
@@ -26,7 +32,7 @@ const NewSessionForm = ({ workspace, workspaces, defaults = {}, providers, ...pr
 
   return (
     <SessionForm
-      key={api.machine || ''}
+      key={selectedWorkspace?.id || ''}
       {...props}
       api={api}
       providers={catalog}
@@ -310,7 +316,12 @@ const SessionForm = ({
           </div>
         </DevScope>
 
-        <div className="new-session__provider-settings">
+        <div className={`new-session__provider-settings new-session__provider-settings--${source}`}>
+          {defaultsReady && (
+            <div className="new-session__source" role="status">
+              {sourceLabel}
+            </div>
+          )}
           <div className={provider === 'codex' ? undefined : 'is-inactive'} inert={provider !== 'codex'}>
             <CodexSettings devId="t3q8j5n" value={codex} model={selectedModel} onChange={value => changeSetting(codex, value)} />
           </div>
@@ -340,11 +351,12 @@ const SessionForm = ({
           <Button
             type="button"
             size="sm"
+            title="Save the model and settings for this provider across workspaces"
             onClick={() => saveDefaults('provider')}
             loading={savingScope === 'provider'}
             disabled={saveDisabled}
           >
-            Save provider defaults
+            Save global defaults
           </Button>
           {settings && (
             <Button
@@ -358,8 +370,18 @@ const SessionForm = ({
               Save model defaults
             </Button>
           )}
-          {savingDefaults ? <span className="hint" role="status">Saving {savingScope} defaults…</span> : null}
-          {savedScope ? <span className="hint" role="status">{savedScope === 'model' ? 'Model' : 'Provider'} defaults saved.</span> : null}
+          <Button
+            type="button"
+            size="sm"
+            title={`Save this provider’s model and settings for ${selectedWorkspace?.name || 'this workspace'} only`}
+            onClick={() => saveDefaults('workspace')}
+            loading={savingScope === 'workspace'}
+            disabled={saveDisabled}
+          >
+            Save workspace defaults
+          </Button>
+          {savingDefaults ? <span className="hint" role="status">Saving {defaultLabels[savingScope].toLowerCase()} defaults…</span> : null}
+          {savedScope ? <span className="hint" role="status">{defaultLabels[savedScope]} defaults saved.</span> : null}
         </div>
         {saveDefaultsError ? <p className="hint hint--error" role="alert">{saveDefaultsError}</p> : null}
         {!defaultsReady && !defaultsError ? <p className="hint" role="status">Loading session defaults…</p> : null}

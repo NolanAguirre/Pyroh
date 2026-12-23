@@ -1,11 +1,9 @@
 import { DevScope, DropdownTypeahead, DropdownTypeaheadTrigger, DropdownTypeaheadMenu } from 'component-library'
+import { reasoningChoices } from '../common/reasoningChoices'
 
 const CodexSettings = ({ devId, value, model, onChange }) => {
   const fields = [
-    { key: 'reasoningEffort', label: 'Reasoning effort', choices: [
-      { value: '', displayValue: `Model default${model?.defaultReasoningEffort ? ` (${model.defaultReasoningEffort})` : ''}` },
-      ...(model?.supportedReasoningEfforts || []).map((effort) => ({ value: effort.reasoningEffort, displayValue: effort.reasoningEffort })),
-    ] },
+    { key: 'reasoningEffort', label: 'Reasoning effort', choices: reasoningChoices(model) },
     { key: 'sandbox', label: 'File access', choices: [
       { value: 'read-only', displayValue: 'Read only' },
       { value: 'workspace-write', displayValue: 'Write in workspace' },

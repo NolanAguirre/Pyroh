@@ -1,10 +1,7 @@
 import { DevScope, DropdownTypeahead, DropdownTypeaheadTrigger, DropdownTypeaheadMenu } from 'component-library'
+import { reasoningChoices } from '../common/reasoningChoices'
 
 const GrokSettings = ({ devId, value, model, onChange }) => {
-  const choices = [
-    { value: '', displayValue: `Model default${model?.defaultReasoningEffort ? ` (${model.defaultReasoningEffort})` : ''}` },
-    ...(model?.supportedReasoningEfforts || []).map((effort) => ({ value: effort.reasoningEffort, displayValue: effort.reasoningEffort })),
-  ]
   return (
     <DevScope id={devId} state={{ effort: value.reasoningEffort }}>
       <div className="provider-settings provider-settings--single">
@@ -14,7 +11,7 @@ const GrokSettings = ({ devId, value, model, onChange }) => {
             <DropdownTypeahead
               key={`${value.reasoningEffort || ''}:${model?.id || ''}`}
               defaultValue={value.reasoningEffort || ''}
-              options={choices}
+              options={reasoningChoices(model)}
               change={(setting) => onChange({ ...value, reasoningEffort: setting })}
             >
               <DropdownTypeaheadTrigger />

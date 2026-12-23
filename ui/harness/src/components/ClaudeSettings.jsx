@@ -1,11 +1,9 @@
 import { DevScope, DropdownTypeahead, DropdownTypeaheadTrigger, DropdownTypeaheadMenu } from 'component-library'
+import { reasoningChoices } from '../common/reasoningChoices'
 
 const ClaudeSettings = ({ devId, value, model, onChange }) => {
   const fields = [
-    { key: 'reasoningEffort', label: 'Reasoning effort', choices: [
-      { value: '', displayValue: 'Model default' },
-      ...(model?.supportedReasoningEfforts || []).map((effort) => ({ value: effort.reasoningEffort, displayValue: effort.reasoningEffort })),
-    ] },
+    { key: 'reasoningEffort', label: 'Reasoning effort', choices: reasoningChoices(model) },
     { key: 'permissionMode', label: 'Permissions', choices: [
       { value: 'default', displayValue: 'Ask when needed' },
       { value: 'acceptEdits', displayValue: 'Auto-accept file edits' },

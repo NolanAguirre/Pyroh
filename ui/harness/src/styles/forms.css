@@ -665,11 +665,32 @@
 }
 
 .new-session__provider-settings {
+  --default-color: var(--text-dim);
   display: grid;
   padding: 1rem;
   background: var(--bg);
-  border: 0.0625rem solid var(--border);
+  border: 0.0625rem solid color-mix(in srgb, var(--default-color) 65%, var(--border));
   border-radius: 0.625rem;
+}
+
+.new-session__provider-settings--global {
+  --default-color: var(--accent);
+}
+
+.new-session__provider-settings--model {
+  --default-color: #c4a2ff;
+}
+
+.new-session__provider-settings--workspace {
+  --default-color: var(--success);
+}
+
+.new-session__provider-settings > .new-session__source {
+  grid-area: 1 / 1;
+  color: var(--default-color);
+  font-size: 0.75rem;
+  font-weight: 600;
+  margin-bottom: 0.75rem;
 }
 
 .new-session__model-selector {
@@ -697,7 +718,7 @@
 }
 
 .new-session__provider-settings > * {
-  grid-area: 1 / 1;
+  grid-area: 2 / 1;
   min-width: 0;
 }
 
