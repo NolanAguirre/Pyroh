@@ -7,6 +7,7 @@ import AttachmentList from './AttachmentList.jsx'
 import { messageSpeechId } from './useSpeech.js'
 import { messageReference } from '../../../../services/chat/lib/references.js'
 import ReferenceCopy from './ReferenceCopy.jsx'
+import copyText from './copyText.js'
 import useSpeechSelection from './useSpeechSelection.js'
 
 const SUGGESTIONS = [
@@ -63,30 +64,37 @@ const CheckIcon = () => {
 }
 
 const MessageCopy = ({ text, label = 'Copy message' }) => {
-  const [copied, setCopied] = useState(false)
+  const [status, setStatus] = useState('')
+  const copied = status === 'Copied'
 
   useEffect(() => {
-    if (!copied) return undefined
-    const timeout = setTimeout(() => setCopied(false), 2000)
+    if (!status) return undefined
+    const timeout = setTimeout(() => setStatus(''), 2000)
     return () => clearTimeout(timeout)
-  }, [copied])
+  }, [status])
 
-  const copy = () => {
-    navigator.clipboard?.writeText(text).then(() => {
-      setCopied(true)
-    }).catch(() => {})
+  const copy = async () => {
+    try {
+      await copyText(text)
+      setStatus('Copied')
+    } catch {
+      setStatus('Copy failed')
+    }
   }
 
   return (
-    <button
-      type="button"
-      className="message__copy"
-      aria-label={copied ? 'Copied' : label}
-      title={copied ? 'Copied' : 'Copy'}
-      onClick={copy}
-    >
-      {copied ? <CheckIcon /> : <CopyIcon />}
-    </button>
+    <>
+      {status && !copied && <span className="message__copy-error" role="status" data-speech-ignore>{status}</span>}
+      <button
+        type="button"
+        className="message__copy"
+        aria-label={copied ? 'Copied' : label}
+        title={status || 'Copy'}
+        onClick={copy}
+      >
+        {copied ? <CheckIcon /> : <CopyIcon />}
+      </button>
+    </>
   )
 }
 

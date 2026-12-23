@@ -1280,6 +1280,20 @@ select:focus,
   flex-shrink: 0;
 }
 
+.clipboard__field {
+  position: fixed;
+  top: 0;
+  left: 0;
+  opacity: 0;
+  pointer-events: none;
+  font-size: 1rem;
+}
+
+.message__copy-error {
+  color: var(--danger-text);
+  font-size: 0.75rem;
+}
+
 .message__copy {
   display: inline-flex;
   align-items: center;

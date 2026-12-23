@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import copyText from './copyText.js'
 
 const ReferenceCopy = ({ reference, label }) => {
   const [status, setStatus] = useState('')
@@ -16,7 +17,7 @@ const ReferenceCopy = ({ reference, label }) => {
   const copy = async event => {
     event.stopPropagation()
     try {
-      await navigator.clipboard.writeText(reference)
+      await copyText(reference)
       setStatus('Copied')
     } catch {
       setStatus('Copy failed. Select the ID to copy it.')
