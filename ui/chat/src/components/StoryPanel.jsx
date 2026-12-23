@@ -4,7 +4,6 @@ import StoryTranscript from '../common/StoryTranscript.jsx'
 import './StoryPanel.css'
 
 const emptyStory = {
-  enabled: false,
   skeleton: [],
   standing_directions: '',
   scenes: [],
@@ -13,9 +12,7 @@ const emptyStory = {
 }
 
 const storyPath = id => `/conversations/${encodeURIComponent(id)}/story`
-const settingsOf = ({ enabled, skeleton, standing_directions }) => ({ enabled, skeleton, standing_directions })
-const sameSettings = (left, right) => left.enabled === right.enabled
-  && left.standing_directions === right.standing_directions
+const sameSettings = (left, right) => left.standing_directions === right.standing_directions
   && left.skeleton.length === right.skeleton.length
   && left.skeleton.every(({ id, text }, index) => id === right.skeleton[index].id && text === right.skeleton[index].text)
 
@@ -82,18 +79,15 @@ const StoryPanel = ({ devId, visible, api, accountId, conversationId, scope, dra
     setDraft(next)
   }
   const started = story.scenes.length > 0
-  const settings = draft.edits
-    ? started ? { ...draft.edits, standing_directions: story.standing_directions } : draft.edits
-    : settingsOf(story)
+  const { skeleton, standing_directions: standing } = started || !draft.edits ? story : draft.edits
+  const settings = { skeleton, standing_directions: standing }
   const dirty = !sameSettings(settings, story)
   const conflict = dirty && draft.base !== story.revision
-  const { skeleton, standing_directions: standing, enabled } = settings
   const total = skeleton.reduce((sum, beat) => sum + beat.text.length, 0)
   const completed = new Set(story.completed_beat_ids)
   const invalid = total > 32000 || skeleton.length > 200 || skeleton.some(beat => !beat.text.trim() || beat.text.length > 2000) || standing.length > 16000
   const locked = disabled || Boolean(active || pending)
-  const blocked = locked || conflict || invalid || (!conversationId && !modelReady)
-  const canContinue = enabled && !blocked && modelReady && draft.direction.length <= 16000
+  const canContinue = !locked && !conflict && !invalid && modelReady && draft.direction.length <= 16000
   const continueStory = event => {
     event.preventDefault()
     if (canContinue) submit('continue')
@@ -138,21 +132,16 @@ const StoryPanel = ({ devId, visible, api, accountId, conversationId, scope, dra
           }
           if (action === 'cancel') {
             current = await post('/cancel', { active_id: active })
-          } else {
-            if (dirty) {
-              current = await post('', { revision: current.revision, ...settings })
-              setStory(current)
-              next.edits = null
-            }
-            if (action === 'continue' && !current.active_id) {
-              current = await post('/continue', {
-                revision: current.revision,
-                model,
-                reasoning_effort: effort,
-                direction: draft.direction,
-              })
-              next.direction = ''
-            }
+          } else if (!current.active_id) {
+            current = await post('/continue', {
+              revision: current.revision,
+              ...(dirty ? settings : {}),
+              model,
+              reasoning_effort: effort,
+              direction: draft.direction,
+            })
+            next.edits = null
+            next.direction = ''
           }
           setStory(current)
         } catch (failure) {
@@ -171,28 +160,9 @@ const StoryPanel = ({ devId, visible, api, accountId, conversationId, scope, dra
   }
 
   return (
-    <DevScope id={devId} state={{ conversationId: conversationId || null, enabled, dirty, locked }}>
+    <DevScope id={devId} state={{ conversationId: conversationId || null, started, dirty, locked }}>
       <section className="story-panel" aria-label="Story">
         <aside className="story-panel__sidebar column" aria-label="Story configuration">
-          <DevScope id="097ykwx" state={{ enabled, dirty, blocked }}>
-            <div className="story-panel__bar row">
-              <DevScope id="mpo2v6z" state={{ enabled, locked }}>
-                <label className="row">
-                  <input type="checkbox" checked={enabled} disabled={locked} onChange={event => edit({ enabled: event.target.checked })} />
-                  Story mode
-                </label>
-              </DevScope>
-              <span className="chatgpt__hint">{dirty ? 'Unsaved settings' : enabled ? 'On' : 'Off'}</span>
-              <DevScope id="oj5g2sz">
-                <Button type="button" size="sm" variant="secondary" disabled={blocked || !dirty} onClick={() => submit('save')}>Save settings</Button>
-              </DevScope>
-              {dirty && (
-                <DevScope id="zv2a868">
-                  <Button type="button" size="sm" variant="ghost" disabled={Boolean(pending)} onClick={() => remember({ direction: draft.direction })}>Discard edits</Button>
-                </DevScope>
-              )}
-            </div>
-          </DevScope>
           {(draft.error || readError || story.error) && (
             <DevScope id="o0404ab" state={{ readFailed: Boolean(readError) }}>
               <div className="chatgpt__alert chatgpt__alert--error row" role="alert">
@@ -208,7 +178,7 @@ const StoryPanel = ({ devId, visible, api, accountId, conversationId, scope, dra
           {conflict && (
             <DevScope id="ysjos4z" state={{ locked }}>
               <div className="chatgpt__alert row" role="alert">
-                Saved settings or scenes changed. Discard edits to load saved settings, or keep your edits for the next save.
+                Story settings changed. Discard your edits or keep them for the first scene.
                 <DevScope id="j9ksb5k">
                   <Button type="button" size="sm" variant="secondary" disabled={locked} onClick={() => remember({ ...draft, base: story.revision, error: '' })}>Keep edits</Button>
                 </DevScope>
@@ -219,7 +189,15 @@ const StoryPanel = ({ devId, visible, api, accountId, conversationId, scope, dra
             <details className="story-panel__settings" open>
               <summary>Story settings</summary>
               <div className="story-panel__fields column">
-              <DevScope id="uir1yst" state={{ locked: locked || started }}>
+                <div className="story-panel__bar row">
+                  <span className="chatgpt__hint">{started ? 'Standing directions and the skeleton are locked. Use the composer to guide the next scene.' : 'Standing directions and the skeleton lock after the first scene.'}</span>
+                  {dirty && (
+                    <DevScope id="zv2a868">
+                      <Button type="button" size="sm" variant="ghost" disabled={Boolean(pending)} onClick={() => remember({ direction: draft.direction })}>Discard edits</Button>
+                    </DevScope>
+                  )}
+                </div>
+                <DevScope id="uir1yst" state={{ locked: locked || started }}>
                   <label className="column">
                     Standing directions
                     <textarea
@@ -231,7 +209,6 @@ const StoryPanel = ({ devId, visible, api, accountId, conversationId, scope, dra
                       placeholder={started ? 'No standing directions' : 'Voice, point of view, and guidance for every scene'}
                       onChange={event => edit({ standing_directions: event.target.value })}
                     />
-                    <span className="chatgpt__hint">{started ? 'Locked after the first scene. Use the composer to guide the next scene.' : 'These directions apply to every scene and lock after the first.'}</span>
                   </label>
                 </DevScope>
                 <div className="story-panel__bar row">
@@ -243,18 +220,22 @@ const StoryPanel = ({ devId, visible, api, accountId, conversationId, scope, dra
                     <div className="story-panel__beat column">
                       <div className="story-panel__bar row">
                         <label htmlFor={beat.id}>Beat {index + 1}{completed.has(beat.id) && ' · Complete'}</label>
-                        <DevScope id="j26jlrr" state={{ beatId: beat.id }}>
-                          <Button type="button" variant="ghost" size="sm" disabled={locked || !index} onClick={() => move(index, -1)}>Up</Button>
-                        </DevScope>
-                        <DevScope id="xx5stqi" state={{ beatId: beat.id }}>
-                          <Button type="button" variant="ghost" size="sm" disabled={locked || index === skeleton.length - 1} onClick={() => move(index, 1)}>Down</Button>
-                        </DevScope>
-                        <DevScope id="waxk1c4" state={{ beatId: beat.id }}>
-                          <Button type="button" variant="ghost" size="sm" disabled={locked} onClick={() => edit({ skeleton: skeleton.filter(item => item.id !== beat.id) })}>Remove</Button>
-                        </DevScope>
+                        {!started && (
+                          <>
+                            <DevScope id="j26jlrr" state={{ beatId: beat.id }}>
+                              <Button type="button" variant="ghost" size="sm" disabled={locked || !index} onClick={() => move(index, -1)}>Up</Button>
+                            </DevScope>
+                            <DevScope id="xx5stqi" state={{ beatId: beat.id }}>
+                              <Button type="button" variant="ghost" size="sm" disabled={locked || index === skeleton.length - 1} onClick={() => move(index, 1)}>Down</Button>
+                            </DevScope>
+                            <DevScope id="waxk1c4" state={{ beatId: beat.id }}>
+                              <Button type="button" variant="ghost" size="sm" disabled={locked} onClick={() => edit({ skeleton: skeleton.filter(item => item.id !== beat.id) })}>Remove</Button>
+                            </DevScope>
+                          </>
+                        )}
                       </div>
-                      <DevScope id="b4ey9c3" state={{ beatId: beat.id, locked }}>
-                        <textarea id={beat.id} rows={2} maxLength={2000} disabled={locked} value={beat.text} onChange={event => edit({ skeleton: skeleton.map(item => item.id === beat.id ? { ...item, text: event.target.value } : item) })} />
+                      <DevScope id="b4ey9c3" state={{ beatId: beat.id, locked: locked || started }}>
+                        <textarea id={beat.id} rows={2} maxLength={2000} readOnly={started} disabled={locked && !started} value={beat.text} onChange={event => edit({ skeleton: skeleton.map(item => item.id === beat.id ? { ...item, text: event.target.value } : item) })} />
                       </DevScope>
                     </div>
                   </DevScope>
@@ -264,12 +245,14 @@ const StoryPanel = ({ devId, visible, api, accountId, conversationId, scope, dra
                     <p role="alert">Fill in each beat and keep the skeleton within 32,000 characters.</p>
                   </DevScope>
                 )}
-                <div className="story-panel__bar row">
-                  <DevScope id="5l26oaw">
-                    <Button type="button" variant="secondary" size="sm" disabled={locked || skeleton.length >= 200 || total >= 32000} onClick={() => edit({ skeleton: [...skeleton, { id: crypto.randomUUID(), text: '' }] })}>Add beat</Button>
-                  </DevScope>
-                  <span className="chatgpt__hint">{skeleton.length} / 200 beats · {total} / 32000 characters</span>
-                </div>
+                {!started && (
+                  <div className="story-panel__bar row">
+                    <DevScope id="5l26oaw">
+                      <Button type="button" variant="secondary" size="sm" disabled={locked || skeleton.length >= 200 || total >= 32000} onClick={() => edit({ skeleton: [...skeleton, { id: crypto.randomUUID(), text: '' }] })}>Add beat</Button>
+                    </DevScope>
+                    <span className="chatgpt__hint">{skeleton.length} / 200 beats · {total} / 32000 characters</span>
+                  </div>
+                )}
               </div>
             </details>
           </DevScope>
@@ -306,9 +289,9 @@ const StoryPanel = ({ devId, visible, api, accountId, conversationId, scope, dra
                     </>
                   ) : (
                     <>
-                      <span className="composer__details">{!enabled ? 'Turn on story mode to continue.' : !modelReady ? 'Choose an available model to continue.' : 'Leave blank to continue without a new direction.'}</span>
-                      <DevScope id="bb6jcxf" state={{ dirty, enabled, blocked, modelReady }}>
-                        <Button type="submit" variant="primary" disabled={!canContinue}>{dirty ? 'Save and continue' : 'Continue story'}</Button>
+                      <span className="composer__details">{!modelReady ? 'Choose an available model to continue.' : 'Leave blank to continue without a new direction.'}</span>
+                      <DevScope id="bb6jcxf" state={{ started, canContinue, modelReady }}>
+                        <Button type="submit" variant="primary" disabled={!canContinue}>{started ? 'Continue story' : 'Start story'}</Button>
                       </DevScope>
                     </>
                   )}

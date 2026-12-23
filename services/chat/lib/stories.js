@@ -71,9 +71,12 @@ export const createStories = ({ pool, sessions, store, provider, oauth, claude }
       SET story_enabled = $4, story_skeleton = $5, story_directions = $6,
           story_revision = story_revision + 1, story_error = NULL, updated_at = NOW()
       WHERE id = $1 AND account_id = $2 AND story_revision = $3 AND NOT deleted AND story_active_id IS NULL
-        AND (story_directions::TEXT = $6::public.citext::TEXT OR NOT EXISTS (
-          SELECT 1 FROM chatgpt.story_scenes AS s WHERE s.conversation_id = $1 AND NOT s.deleted
-        ))
+        AND (
+          (story_skeleton = $5::JSONB AND story_directions::TEXT = $6::public.citext::TEXT)
+          OR NOT EXISTS (
+            SELECT 1 FROM chatgpt.story_scenes AS s WHERE s.conversation_id = $1 AND NOT s.deleted
+          )
+        )
     `, [requireUuid(id), account.id, body.revision, body.enabled, JSON.stringify(roadmap(body.skeleton)), directionText(body.standing_directions)])
     if (!result.rowCount) throw conflict()
     return read(account, id)
@@ -134,6 +137,9 @@ export const createStories = ({ pool, sessions, store, provider, oauth, claude }
   const start = async (account, id, body) => {
     checkRevision(body.revision)
     const direction = directionText(body.direction ?? '')
+    const hasSettings = body.skeleton !== undefined || body.standing_directions !== undefined
+    const skeleton = hasSettings ? JSON.stringify(roadmap(body.skeleton)) : null
+    const standing = hasSettings ? directionText(body.standing_directions) : null
     const conversation = await store.get(account.id, id)
     const model = body.model ?? conversation.model
     if (typeof model !== 'string' || !model || model.length > 200) throw failure(400, 'Choose a model from the model catalog.')
@@ -153,10 +159,16 @@ export const createStories = ({ pool, sessions, store, provider, oauth, claude }
     try {
       const claim = await pool.query(`
         UPDATE chatgpt.conversations
-        SET story_active_id = $4, story_revision = story_revision + 1, story_error = NULL, updated_at = NOW()
+        SET story_enabled = TRUE, story_active_id = $4,
+            story_skeleton = COALESCE($5::JSONB, story_skeleton),
+            story_directions = COALESCE($6::public.citext, story_directions),
+            story_revision = story_revision + 1, story_error = NULL, updated_at = NOW()
         WHERE id = $1 AND account_id = $2 AND story_revision = $3 AND NOT deleted
-          AND story_enabled AND story_active_id IS NULL
-      `, [id, account.id, body.revision, activeId])
+          AND story_active_id IS NULL
+          AND ($5::JSONB IS NULL OR NOT EXISTS (
+            SELECT 1 FROM chatgpt.story_scenes AS s WHERE s.conversation_id = $1 AND NOT s.deleted
+          ))
+      `, [id, account.id, body.revision, activeId, skeleton, standing])
       if (!claim.rowCount) throw conflict()
       const story = await read(account, id)
       if (story.active_id !== activeId) throw conflict()
