@@ -22,7 +22,7 @@ const reconcileJobs = (previous, next) => {
   })
 }
 
-// The jobs query prioritizes active and other non-idle sessions before limiting.
+// Active jobs come first, then the most recently updated chats.
 const useRunningJobs = limit => {
   const [runningJobs, setRunningJobs] = useState([])
   const [jobsStatus, setJobsStatus] = useState('loading')

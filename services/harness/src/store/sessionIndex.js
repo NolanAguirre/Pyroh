@@ -344,11 +344,7 @@ const query = ({ workspaceId, includeArchived = false, includeAttached = false, 
     : ''
   let sql = `${attached ? attachedTree : ''}SELECT ${columns} FROM main.session s${joinSql}${where.length ? ` WHERE ${where.join(' AND ')}` : ''}`
   const jobOrder = isJobs
-    ? `CASE
-        WHEN s.status IN (${busy}, 'subagent') THEN 0
-        WHEN COALESCE(s.status, '') IN ('', 'idle') THEN 2
-        ELSE 1
-      END, `
+    ? `CASE WHEN s.status IN (${busy}, 'subagent') THEN 0 ELSE 1 END, `
     : ''
   sql += ` ORDER BY ${jobOrder}${column} ${direction}, s.session_id ${direction}`
   if (limit !== undefined) {
