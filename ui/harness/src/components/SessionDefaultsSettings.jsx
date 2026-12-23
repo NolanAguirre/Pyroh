@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Button, DropdownTypeahead, DropdownTypeaheadTrigger, DropdownTypeaheadMenu } from 'component-library'
+import { Button, DropdownTypeahead, DropdownTypeaheadTrigger, DropdownTypeaheadMenu, sessionModelOptions, updateSessionPreset } from 'component-library'
 import { useWorkspaceApi, useWorkspaceId } from '../common/workspaceApi'
 import useProviders, { loadProviders } from '../useProviders'
 import ProviderPicker from '../common/ProviderPicker'
@@ -79,11 +79,7 @@ const SessionDefaultsSettings = () => {
               ...(value.model && !models.some(item => item.id === value.model) ? [{ value: value.model, displayValue: modelLabel(value.model) }] : []),
               ...models.map(item => ({ value: item.id, displayValue: modelLabel(item) })),
             ]
-            const update = next => change(context.id, {
-              ...preset,
-              ...(editingProvider === preset.provider ? next : {}),
-              providers: { ...preset.providers, [editingProvider]: next },
-            })
+            const update = next => change(context.id, updateSessionPreset(preset, next))
 
             return (
               <section key={context.id} className="session-defaults__preset card-section column" aria-label={`${context.label} defaults`}>
@@ -93,9 +89,7 @@ const SessionDefaultsSettings = () => {
                   <span className="field__label">Default provider</span>
                   <ProviderPicker label="Default provider" providers={providers} value={preset.provider} disabled={saving} onChange={next => {
                     setEditing(previous => ({ ...previous, [context.id]: editingProvider }))
-                    const updated = { ...preset, ...providerSessionDefaults(preset, next, providers) }
-                    delete updated[preset.provider]
-                    change(context.id, updated)
+                    change(context.id, updateSessionPreset(preset, providerSessionDefaults(preset, next, providers), true))
                   }} />
                 </div>
                 <div className="field">
@@ -114,7 +108,7 @@ const SessionDefaultsSettings = () => {
                   <span className="field__label">Model</span>
                   <DropdownTypeahead key={`${value.provider}:${value.model || ''}`} defaultValue={value.model || ''} options={modelOptions}
                     change={model => update({ ...value, model: model || null,
-                      ...(value[value.provider] ? { [value.provider]: { ...value[value.provider], reasoningEffort: '' } } : {}),
+                      ...(value[value.provider] ? { [value.provider]: sessionModelOptions(value, model) } : {}),
                     })}>
                     <DropdownTypeaheadTrigger />
                     <DropdownTypeaheadMenu />

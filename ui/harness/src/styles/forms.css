@@ -771,6 +771,10 @@
   box-shadow: 0 0 0 0.0625rem var(--accent);
 }
 
+.new-session__defaults {
+  flex-wrap: wrap;
+}
+
 .new-session__actions {
   display: flex;
   justify-content: flex-end;
