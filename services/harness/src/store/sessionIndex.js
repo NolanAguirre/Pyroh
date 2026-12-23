@@ -1,6 +1,7 @@
 const fs = require('fs')
 const path = require('path')
 const crypto = require('crypto')
+const { EventEmitter } = require('node:events')
 const { DatabaseSync } = require('node:sqlite')
 const config = require('../config')
 const paths = require('./paths')
@@ -12,6 +13,7 @@ const { createRelationshipIndex } = require('./groups/relationships')
 const HARNESS_MAINTENANCE_WORKER = process.env.HARNESS_MAINTENANCE_WORKER
 const BUSY = ['running', 'awaiting_input']
 const MAX_CACHED_QUERIES = 64
+const events = new EventEmitter()
 
 const data = Object.create(null)
 data.db = null
@@ -129,15 +131,27 @@ const ownerByCwd = (session, workspaces) => {
   return owner ? owner.id : null
 }
 
-// Unknown statuses and providers are registered so their rows still satisfy the lookups.
-const writeRow = (session, mtimeMs, workspaceId) => {
+// Only advance cached pages if visibility and timestamp are the sole sidebar
+// changes. In particular, a parent rename or move can affect other rows.
+const archiveVersion = row => {
+  const previous = cachedPrepare(data.db, `
+    SELECT workspace_id AS workspaceId, name, provider, model, status, pinned, mode,
+      created_at AS createdAt, composer_started AS composerStarted,
+      parent_session_id AS parentSessionId, child_kind AS childKind, source_session_id AS sourceSessionId,
+      parent_workspace_id AS parentWorkspaceId, parent_session_name AS parentSessionName,
+      total_tokens AS totalTokens, duration_ms AS durationMs, epic_job AS epicJob,
+      epic_execution_workspace_id AS epicExecutionWorkspaceId
+    FROM main.session WHERE session_id = ?
+  `).get(row.sessionId)
+  if (previous && Object.keys(previous).every(key => previous[key] === row[key])) return version()
+}
+
+const writeRow = (session, mtimeMs, workspaceId, trackArchive = false) => {
   const statements = data.statements
-  if (session.status) statements.addStatus.run(session.status)
-  if (session.provider) statements.addProvider.run(session.provider)
   const slimJob = slimEpicJob(session.epicJob)
   const totalTokens = Number.isFinite(session.totals?.tokens?.total) ? Math.trunc(session.totals.tokens.total) : 0
   const durationMs = Number.isFinite(session.totals?.durationMs) ? Math.trunc(session.totals.durationMs) : 0
-  statements.upsert.run({
+  const row = {
     id: crypto.randomUUID(),
     status: session.status || null,
     provider: session.provider || null,
@@ -162,7 +176,13 @@ const writeRow = (session, mtimeMs, workspaceId) => {
     data: JSON.stringify(session),
     createdAt: session.createdAt ?? 0,
     updatedAt: session.updatedAt ?? null,
-  })
+  }
+  const before = trackArchive && row.archived && events.listenerCount('archive') && archiveVersion(row)
+  // Unknown statuses and providers are registered so their rows still satisfy the lookups.
+  if (session.status) statements.addStatus.run(session.status)
+  if (session.provider) statements.addProvider.run(session.provider)
+  const { changes } = statements.upsert.run(row)
+  if (before && changes) return { before, after: version(), id: row.sessionId, updatedAt: row.updatedAt }
 }
 
 // Never throws: a failed index write must not break the caller's file write.
@@ -172,14 +192,17 @@ const upsert = (session, mtimeMs, writeDir = config.writeDir) => {
     const workspaceId = paths.locateSession(session.id, writeDir)?.workspaceId ||
       session.workspaceId ||
       ownerByCwd(session, workspaceStore.listWorkspaces(writeDir))
+    // Capture both versions under the writer lock, then publish only after commit.
+    let archive
     db.exec('BEGIN IMMEDIATE')
     try {
-      writeRow(session, mtimeMs, workspaceId)
+      archive = writeRow(session, mtimeMs, workspaceId, true)
       db.exec('COMMIT')
     } catch (err) {
       db.exec('ROLLBACK')
       throw err
     }
+    if (archive) events.emit('archive', archive)
   } catch (err) {
     report(err)
   }
@@ -558,6 +581,7 @@ const waitForInitialSeed = (ready) => {
 
 module.exports = {
   upsert,
+  onArchive: listener => events.on('archive', listener),
   version,
   query,
   contains,

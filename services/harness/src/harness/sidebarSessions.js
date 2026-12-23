@@ -109,11 +109,14 @@ const sessionSignature = session => [
 ].join('\t')
 
 const load = (options, version, previous) => {
-  const sessions = sessionIndex.query(options)
+  const sessions = new Map()
+  const workspaces = new Map()
   const times = new Map()
   const signatures = new Map()
-  for (const session of sessions) {
-    const { id } = session
+  for (const session of sessionIndex.query(options)) {
+    const { id, workspaceId } = session
+    sessions.set(id, session)
+    workspaces.set(workspaceId, (workspaces.get(workspaceId) || 0) + 1)
     times.set(id, previous?.times.get(id) || { id, at: null, refreshAt: 0, loaded: false })
     signatures.set(id, sessionSignature(session))
   }
@@ -122,8 +125,8 @@ const load = (options, version, previous) => {
       if (!times.has(id)) unqueueInteraction(item)
     }
   }
-  const workspaces = [...new Set(sessions.map(session => session.workspaceId))]
   return {
+    options,
     version,
     sessions,
     times,
@@ -137,6 +140,34 @@ const load = (options, version, previous) => {
     }),
   }
 }
+
+sessionIndex.onArchive(({ before, after, id, updatedAt }) => {
+  for (const page of pages.values()) {
+    if (page.version !== before) continue
+    const { includeArchived, orderBy, limit } = page.options
+    const session = page.sessions.get(id)
+    if (includeArchived) {
+      // A timestamp change can also bring an off-page session into view.
+      if (orderBy === 'updatedAt') continue
+      if (session) page.sessions.set(id, { ...session, archived: true, updatedAt })
+    } else if (session) {
+      // A full page needs a replacement row from the index.
+      if (page.sessions.size === limit) continue
+      unqueueInteraction(page.times.get(id))
+      page.times.delete(id)
+      page.sessions.delete(id)
+      page.signatures.delete(id)
+      page.paths?.delete(id)
+      const remaining = page.workspaces.get(session.workspaceId) - 1
+      if (remaining) page.workspaces.set(session.workspaceId, remaining)
+      else {
+        page.workspaces.delete(session.workspaceId)
+        page.versions?.delete(session.workspaceId)
+      }
+    }
+    page.version = after
+  }
+})
 
 const list = options => {
   const key = JSON.stringify(options)
@@ -155,23 +186,24 @@ const list = options => {
   // state (including epic titles and vision recovery) can change without
   // touching any edges, so also bound the lifetime of the path snapshot.
   const now = Date.now()
-  const versions = page.workspaces.map(workspaceId => groupVersion(workspaceId, now))
-  if (!page.paths || now >= page.refreshAt || !page.versions || versions.length !== page.versions.length
-      || versions.some((value, i) => value !== page.versions[i])) {
-    page.paths = sidebarPath.forSessions(page.sessions, { snapshotOnly: true })
+  const versions = new Map()
+  for (const id of page.workspaces.keys()) versions.set(id, groupVersion(id, now))
+  if (!page.paths || now >= page.refreshAt || !page.versions || versions.size !== page.versions.size
+      || [...versions].some(([id, value]) => value !== page.versions.get(id))) {
+    page.paths = sidebarPath.forSessions(page.sessions.values(), { snapshotOnly: true })
     page.previousSignatures = page.signatures
     page.versions = versions
     page.refreshAt = now + GROUP_REFRESH_MS
   } else if (page.previousSignatures !== page.signatures) {
-    const dirty = page.sessions.filter(session => {
+    const dirty = [...page.sessions.values()].filter(session => {
       const cached = page.paths.get(session.id)
       return !cached || cached.sidebarPartial ||
         page.previousSignatures?.get(session.id) !== page.signatures.get(session.id)
     })
-    if (dirty.length || page.paths.size !== page.sessions.length) {
+    if (dirty.length || page.paths.size !== page.sessions.size) {
       const resolved = dirty.length ? sidebarPath.forSessions(dirty, { snapshotOnly: true }) : null
       const nextPaths = new Map()
-      for (const { id } of page.sessions) {
+      for (const id of page.sessions.keys()) {
         const entry = resolved?.get(id) || page.paths.get(id)
         if (entry) nextPaths.set(id, entry)
       }
@@ -179,7 +211,7 @@ const list = options => {
     }
     page.previousSignatures = page.signatures
   }
-  return page.sessions.map(session => ({
+  return Array.from(page.sessions.values(), session => ({
     ...session,
     ...page.paths.get(session.id),
     lastInteractionAt: interaction(page.times.get(session.id), session, now),
