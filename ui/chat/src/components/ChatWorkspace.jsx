@@ -13,6 +13,7 @@ import useAttachments from '../common/useAttachments.js'
 import Transcript from '../common/Transcript.jsx'
 import { DownloadIcon, PinIcon, RestoreIcon, TrashIcon } from '../common/ConversationIcons.jsx'
 import CacheTimer from './CacheTimer.jsx'
+import StoryPanel from './StoryPanel.jsx'
 import ChatMetrics from './ChatMetrics.jsx'
 import ChatSubagents from './ChatSubagents.jsx'
 import ContextSpend from './ContextSpend.jsx'
@@ -181,6 +182,7 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
   const [conversation, setConversation] = useState(null)
   const [messages, setMessages] = useState([])
   const [view, setView] = useState('chat')
+  const storyDrafts = useRef(new Map())
   const [metrics, setMetrics] = useState(null)
   const [metricsLoading, setMetricsLoading] = useState(false)
   const [metricsError, setMetricsError] = useState('')
@@ -769,6 +771,35 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
     }
   }
 
+  const runStoryAction = async action => {
+    if (activity.current || loading || isSending()) return
+    const signal = requests.current.signal
+    const version = selection.current
+    const current = () => !signal.aborted && version === selection.current
+    let target = conversation
+    setActing(true)
+    try {
+      if (!target) {
+        const result = await api.post('/conversations', {
+          account_id: accountId,
+          workspace_id: workspaceId || null,
+          model: activeModel,
+          reasoning_effort: activeReasoningEffort,
+        }, { signal })
+        target = result.conversation
+      }
+      if (current()) await action(target.id, signal)
+    } finally {
+      if (current() && target && !conversation) {
+        setConversation(target)
+        setConversations(chats => [target, ...chats])
+        saveTurnSelection(`${selectionScope}:${target.id}`, { model: activeModel, reasoningEffort: activeReasoningEffort })
+        loadDraft(target.id)
+      }
+      if (!signal.aborted) setActing(false)
+    }
+  }
+
   const addAttachments = async files => {
     if (settingsDisabled || !modelConnected || !effortAvailable || activity.current || isSending()) return
     if (Array.from(files).some(file => Array.isArray(attachmentKinds) && !attachmentKinds.includes(attachmentType(file.name)?.kind))) {
@@ -1226,6 +1257,9 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
                         <DevScope id="be982y3" state={{ tabId: 'chat', active: view === 'chat' }}>
                           <Button type="button" role="tab" aria-selected={view === 'chat'} variant={view === 'chat' ? 'secondary' : 'ghost'} size="sm" onClick={() => setView('chat')}>Chat</Button>
                         </DevScope>
+                        {accountId && (
+                          <Button type="button" role="tab" aria-selected={view === 'story'} variant={view === 'story' ? 'secondary' : 'ghost'} size="sm" disabled={loading || acting || sending || dictation.recording || dictation.pending} onClick={() => setView('story')}>Story</Button>
+                        )}
                         <DevScope id="8kv3vza" state={{ tabId: 'metrics', active: view === 'metrics' }}>
                           <Button type="button" role="tab" aria-selected={view === 'metrics'} variant={view === 'metrics' ? 'secondary' : 'ghost'} size="sm" onClick={() => setView('metrics')}>Metrics</Button>
                         </DevScope>
@@ -1321,7 +1355,23 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
                   )}
                 </div>
               )}
-              {view === 'metrics' ? (
+              {accountId && (
+                <StoryPanel
+                  key={`${selectionScope}:${conversation?.id || 'new'}`}
+                  visible={view === 'story'}
+                  api={api}
+                  accountId={accountId}
+                  conversationId={conversation?.id}
+                  scope={selectionScope}
+                  drafts={storyDrafts.current}
+                  model={activeModel}
+                  effort={activeReasoningEffort}
+                  modelReady={!settingsDisabled && modelConnected && effortAvailable}
+                  disabled={loading || acting || sending || turnBusy || turnUnconfirmed}
+                  runAction={runStoryAction}
+                />
+              )}
+              {view === 'story' ? null : view === 'metrics' ? (
                 <div className="chatgpt__metrics-pane">
                   {conversation ? <ChatMetrics metrics={metrics?.conversationId === conversation.id ? metrics : null} loading={metricsLoading} error={metricsError} /> : <p className="chatgpt__hint">Select a chat to see its context and token usage.</p>}
                 </div>

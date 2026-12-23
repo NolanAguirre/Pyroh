@@ -1,0 +1,92 @@
+.story-panel {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  padding: 1.25rem max(1rem, calc((100% - 48rem) / 2)) 2.5rem;
+  gap: 1.25rem;
+  font-size: 0.9375rem;
+}
+
+.story-panel > * {
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.story-panel__bar {
+  flex-wrap: wrap;
+  gap: 0.625rem;
+}
+
+.story-panel__bar > label {
+  margin-right: auto;
+  gap: 0.5rem;
+  font-weight: 600;
+}
+
+.story-panel__settings,
+.story-panel__fields.card-section {
+  padding: 1rem;
+  background: var(--bg-elev);
+  border: 0.0625rem solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.story-panel__settings summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.story-panel__settings .story-panel__fields {
+  margin-top: 1rem;
+}
+
+.story-panel__fields {
+  gap: 1rem;
+}
+
+.story-panel__fields label,
+.story-panel__beat {
+  gap: 0.5rem;
+  font-size: 0.875rem;
+}
+
+.story-panel textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 4rem;
+  padding: 0.75rem;
+  background: var(--bg-sidebar);
+  color: var(--text);
+  border: 0.0625rem solid var(--border);
+  border-radius: 0.5rem;
+  line-height: 1.5;
+}
+
+.story-panel textarea:focus-visible {
+  outline: 0.125rem solid var(--accent-bright);
+}
+
+.story-panel__manuscript {
+  gap: 1.25rem;
+  padding-block: 0.75rem;
+}
+
+.story-panel__scene {
+  white-space: pre-wrap;
+  font-size: var(--chatgpt-font-size, 1rem);
+  line-height: 1.8;
+}
+
+.story-panel__scene + .story-panel__scene {
+  padding-top: 1.25rem;
+  border-top: 0.0625rem solid var(--border);
+}
+
+@media (max-width: 44rem) {
+  .story-panel {
+    flex: 1 0 auto;
+    overflow: visible;
+  }
+}

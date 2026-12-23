@@ -51,7 +51,7 @@ export const createClaude = ({ config, files }) => {
   const modelMetadata = catalog.modelMetadata
   const loginInstructions = async accountId => (await accounts.prepare(accountId)).login
 
-  const run = async ({ model, input, signal, accountId, workspaceId = null, chatReader, filesEnabled = false, spawn, childMode, instructions = null, reasoningEffort = null, onDelta, onText, onState, onTool, onProgress }) => {
+  const run = async ({ model, input, signal, accountId, workspaceId = null, chatReader, filesEnabled = false, spawn, childMode, instructions = null, reasoningEffort = null, onDelta, onText, onState, onTool, onProgress, textOnly = false }) => {
     if (disconnecting.has(accountId)) throw claudeError('Claude is disconnecting.', 'claude_disconnecting', 409)
     if (typeof model !== 'string' || !model.startsWith('claude:')) throw claudeError('Choose an available Claude model', 'claude_invalid_model', 400)
     if (reasoningEffort && !['low', 'medium', 'high', 'xhigh'].includes(reasoningEffort)) throw claudeError('Choose a supported Claude reasoning effort', 'claude_invalid_effort', 400)
@@ -60,7 +60,9 @@ export const createClaude = ({ config, files }) => {
     // Validate all history and attachments before authentication probes or tools.
     const payload = prepareClaudeInput(input)
     if (signal?.aborted) throw claudeError('Claude request cancelled', 'aborted', 499)
-    const turn = await createTurnTools({ files, accountId, workspaceId, chatReader, filesEnabled, instructions, spawn, childMode, signal })
+    const turn = textOnly
+      ? { allowed: new Set(), localTools: [], instructions, roundLimit: 1 }
+      : await createTurnTools({ files, accountId, workspaceId, chatReader, filesEnabled, instructions, spawn, childMode, signal })
     const { allowed } = turn
     const controller = new AbortController()
     if (!running.has(accountId)) running.set(accountId, new Set())
@@ -70,7 +72,7 @@ export const createClaude = ({ config, files }) => {
     if (signal?.aborted) abort()
     const runId = `claude_${randomUUID()}`
     const inputInstructions = childMode ? 'The JSON conversation contains your assigned task. Use only the provided workspace file tools.' : claudeReplayInstructions
-    const currentInstructions = [inputInstructions, turn.instructions].join('\n\n')
+    const currentInstructions = textOnly ? instructions : [inputInstructions, turn.instructions].join('\n\n')
     const requestContext = {
       model,
       reasoning: reasoningEffort ? { effort: reasoningEffort } : null,
@@ -262,6 +264,9 @@ export const createClaude = ({ config, files }) => {
       }
       if (event.type === 'result') {
         if (terminal) throw claudeError('Claude returned more than one terminal result', 'claude_protocol_error')
+        if (textOnly && (typeof event.result !== 'string' || !event.result.trim() || (event.stop_reason && event.stop_reason !== 'end_turn'))) {
+          throw claudeError('Claude did not return a complete text response', 'claude_response_failed')
+        }
         terminal = { subtype: event.subtype, isError: Boolean(event.is_error), denied: Array.isArray(event.permission_denials) && event.permission_denials.length > 0 }
         usage = normalizeClaudeUsage(event.usage)
         if (!terminal.isError && terminal.subtype === 'success' && typeof event.result === 'string' && event.result.trim()) {
@@ -285,7 +290,7 @@ export const createClaude = ({ config, files }) => {
       requestContext.reasoning = effectiveEffort ? { effort: effectiveEffort } : null
       controller.signal.throwIfAborted()
       directory = await mkdtemp(path.join(connection.account.cwd, 'turn-'))
-      bridge = await createClaudeBridge({
+      if (!textOnly) bridge = await createClaudeBridge({
         tools: turn.tools.map(tool => ({ name: tool.name, description: tool.description, inputSchema: tool.parameters })),
         callLimit: turn.callLimit,
         execute,
@@ -293,7 +298,7 @@ export const createClaude = ({ config, files }) => {
       })
       const mcpPath = path.join(directory, 'mcp.json')
       const instructionsPath = path.join(directory, 'instructions.txt')
-      await writeFile(mcpPath, JSON.stringify(bridge.config), { mode: 0o600, flag: 'wx' })
+      await writeFile(mcpPath, JSON.stringify(bridge?.config ?? { mcpServers: {} }), { mode: 0o600, flag: 'wx' })
       await writeFile(instructionsPath, currentInstructions, { mode: 0o600, flag: 'wx' })
       const args = [
         ...connection.account.baseArgs,
@@ -301,7 +306,7 @@ export const createClaude = ({ config, files }) => {
         '--model', model.slice('claude:'.length),
         '--tools', '',
         '--strict-mcp-config', '--mcp-config', mcpPath,
-        '--allowedTools', bridge.allowedTools.join(','),
+        ...(bridge ? ['--allowedTools', bridge.allowedTools.join(',')] : []),
         '--permission-mode', 'dontAsk', '--permission-prompts', 'none',
         '--no-session-persistence', '--disable-slash-commands', '--no-chrome',
         '--max-turns', String(turn.roundLimit),
@@ -320,6 +325,7 @@ export const createClaude = ({ config, files }) => {
       contextUsage.finish(state)
       rounds.push({ id: runId, status: state, usage, completed_at: new Date().toISOString() })
       await update()
+      if (textOnly) return visibleText
     } catch (error) {
       const cancelled = controller.signal.aborted || signal?.aborted
       controller.abort()

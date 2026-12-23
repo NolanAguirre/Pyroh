@@ -78,7 +78,7 @@ export const checkChatResult = (path, result, method = 'GET') => {
       for (const chat of result.conversations) requireConversation(chat)
     } else if (action === 'metrics') {
       if (result.metrics?.conversationId !== id) throw blockScope()
-    } else if (action !== 'attachments') {
+    } else if (action !== 'attachments' && action !== 'story') {
       requireConversation(result.conversation, action === 'fork' ? null : id)
     }
   }

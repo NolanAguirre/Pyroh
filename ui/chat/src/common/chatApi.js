@@ -23,7 +23,7 @@ const createChatApi = (machine = chatMachine) => {
     if (!response.ok) {
       const result = await response.json().catch(() => ({}))
       checkScopeError(response.status, result)
-      throw new Error(typeof result.error === 'string' ? result.error : 'The request could not be completed.')
+      throw Object.assign(new Error(typeof result.error === 'string' ? result.error : 'The request could not be completed.'), { status: response.status })
     }
     return response
   }

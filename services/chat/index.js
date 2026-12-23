@@ -16,6 +16,11 @@ import settings from './routes/settings.js'
 import settingsUpdate from './routes/settingsUpdate.js'
 import workspaceSettingsUpdate from './routes/workspaceSettingsUpdate.js'
 import { createWorkspaces } from './lib/workspaces.js'
+import { createStories } from './lib/stories.js'
+import storyRead from './routes/storyRead.js'
+import storySave from './routes/storySave.js'
+import storyContinue from './routes/storyContinue.js'
+import storyCancel from './routes/storyCancel.js'
 import { createTurns } from './lib/turns.js'
 import { createUsage } from './lib/usage.js'
 import { createFiles } from './lib/files.js'
@@ -80,6 +85,7 @@ const usage = createUsage(pool, {
 })
 const uploads = createUploads(files)
 const attachments = createAttachments(config.writeDir)
+const stories = createStories({ pool, sessions, store, provider, oauth, claude })
 const turns = createTurns(pool, store, oauth, provider, files, sessions, config.stateDir, attachments, claude)
 oauth.setOnLogout(accountId => claude.disconnect(accountId, () => turns.cancelAccount(accountId)))
 const app = express()
@@ -110,7 +116,7 @@ app.all('/mcp', mcp(sessions, store))
 app.get('/references/:referenceId', reference(sessions, store))
 app.get('/auth', auth(oauth))
 app.get('/auth/claude', authClaude(sessions, connections))
-app.post('/auth/claude/disconnect', authClaudeDisconnect(sessions, claude, connections, turns))
+app.post('/auth/claude/disconnect', authClaudeDisconnect(sessions, claude, connections, turns, stories))
 app.post('/auth/start', authStart(oauth))
 app.post('/auth/select', authSelect(oauth))
 app.post('/auth/logout', authLogout(oauth))
@@ -133,6 +139,10 @@ app.get('/conversations/:id/export', conversationExport(sessions, store))
 app.post('/conversations/:id/archive', conversationArchive(sessions, store))
 app.post('/conversations/:id/pin', conversationPin(sessions, store))
 app.post('/conversations/:id/rename', conversationRename(sessions, store))
+app.get('/conversations/:id/story', storyRead(sessions, stories))
+app.post('/conversations/:id/story', storySave(sessions, stories))
+app.post('/conversations/:id/story/continue', storyContinue(sessions, stories))
+app.post('/conversations/:id/story/cancel', storyCancel(sessions, stories))
 app.post('/conversations/:id/messages', messageCreate(sessions, turns))
 app.post('/conversations/:id/attachments', attachmentCreate(sessions, store, attachments))
 app.get('/conversations/:id/attachments/:attachmentId', attachmentRead(sessions, store, attachments))
@@ -176,7 +186,7 @@ const shutdown = async () => {
   })
   try {
     const closed = Promise.all([close(server), close(callbackServer)])
-    await turns.stop()
+    await Promise.all([turns.stop(), stories.stop()])
     await closed
     runtimeConnection?.release()
     await pool.end()
@@ -201,6 +211,7 @@ try {
   await credentials.initialize()
   // The runtime lock prevents startup recovery or rotating refreshes racing another service process.
   await turns.initialize()
+  await stories.initialize()
   ready = true
 } catch {
   console.error('Chat setup incomplete: check database deployment, state directory, and single-instance startup')
