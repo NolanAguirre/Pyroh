@@ -2,6 +2,7 @@ const createSpeechSource = require('./speechSource')
 
 const isFilePath = (text) => {
   let value = text.trim().replace(/^<(.+)>$/, '$1').replace(/^(\*{1,2}|__)(.+)\1$/, '$2')
+  value = value.replace(/^file:\/\/(?=\/)/i, '')
   if (/^[a-z][a-z\d+.-]*:\/\//i.test(value) || value.startsWith('//')) return false
   try { value = decodeURIComponent(value) } catch { /* Keep literal percent signs. */ }
   value = value.replace(/[.,;!?]+$/, '').replace(/(?::\d+(?::\d+)?(?:[-–—]\d+)?|#L\d+(?:C\d+)?(?:[-–—]L?\d+(?:C\d+)?)?)$/, '')
@@ -13,7 +14,8 @@ const sanitizeSpeechText = async (prompt, withSource = false) => {
   const { prepareSpeechMarkdown } = await import('./speechMarkdown.mjs')
   const labels = []
   const source = createSpeechSource(prompt)
-  mapSpeechLinks(prepareSpeechMarkdown(prompt, source.edit), label => {
+  mapSpeechLinks(prepareSpeechMarkdown(prompt, source.edit), (label, destination) => {
+    if (isFilePath(destination)) return isFilePath(label) ? '' : label
     const index = labels.push(label ? `link to ${label}` : 'link') - 1
     return `\uE000${index}\uE001`
   }, source.edit, source.protect, source.exclude)

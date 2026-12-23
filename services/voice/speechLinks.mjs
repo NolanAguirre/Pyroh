@@ -72,10 +72,13 @@ export const mapSpeechLinks = (source, render, onEdits = () => {}, protect = () 
     const label = text.slice(start + 1, close)
     let end = close + 1
     let linked = false
+    let destination = ''
     if (text[end] === '(') {
       const destinationEnd = closingBracket(text, end, '(', ')')
       // A read-aloud snapshot may end while a streamed destination is incomplete.
       end = destinationEnd < 0 ? (text.indexOf('\n', end) < 0 ? text.length : text.indexOf('\n', end)) : destinationEnd + 1
+      destination = text.slice(close + 2, destinationEnd < 0 ? end : destinationEnd).trim()
+        .replace(/\s+(?:"[^"]*"|'[^']*'|\([^()]*\))$/, '')
       linked = true
     } else if (text[end] === '[') {
       const referenceEnd = closingBracket(text, end, '[', ']')
@@ -89,7 +92,7 @@ export const mapSpeechLinks = (source, render, onEdits = () => {}, protect = () 
     if (linked) {
       exclude(index, start + 1)
       exclude(close, end)
-      const replacement = image ? speechLinkLabel(label) : render(speechLinkLabel(label))
+      const replacement = image ? speechLinkLabel(label) : render(speechLinkLabel(label), destination)
       result += replacement
       links.push({ start: index, end, replacement })
       index = end
