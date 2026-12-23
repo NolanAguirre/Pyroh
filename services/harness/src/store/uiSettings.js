@@ -9,6 +9,8 @@ const DEFAULT_TRANSCRIPT_FONT_SIZE = 13
 const DEFAULT_CHATGPT_TRANSCRIPT_FONT_SIZE = 15
 const DEFAULT_MAX_SUBAGENT_DEPTH = 2
 const MAX_SUBAGENT_DEPTH = 10
+const DEFAULT_JOB_LIST_LIMIT = 20
+const MAX_JOB_LIST_LIMIT = 100
 const MIN_TTS_SPEED = 0.5
 const MAX_TTS_SPEED = 2
 const MIN_CHATGPT_TTS_SPEED = 0.25
@@ -92,6 +94,9 @@ const findHotkeyConflict = (bindings) => {
 const parseMaxSubagentDepth = (value) =>
   Number.isInteger(value) && value >= 0 && value <= MAX_SUBAGENT_DEPTH ? value : null
 
+const parseJobListLimit = value =>
+  Number.isInteger(value) && value >= 1 && value <= MAX_JOB_LIST_LIMIT ? value : null
+
 const parseBoolean = (value) => (typeof value === 'boolean' ? value : null)
 
 const parseSpellcheckDictionary = value => {
@@ -166,6 +171,7 @@ const normalize = (stored) => {
     transcriptFontSize: size == null ? DEFAULT_TRANSCRIPT_FONT_SIZE : size,
     chatgptTranscriptFontSize: chatgptSize == null ? DEFAULT_CHATGPT_TRANSCRIPT_FONT_SIZE : chatgptSize,
     maxSubagentDepth: depth == null ? DEFAULT_MAX_SUBAGENT_DEPTH : depth,
+    jobListLimit: parseJobListLimit(stored?.jobListLimit) ?? DEFAULT_JOB_LIST_LIMIT,
     sessionNaming: naming == null ? true : naming,
     showAiArchiveButton: parseBoolean(stored?.showAiArchiveButton) ?? true,
     inPageTools: parseBoolean(stored?.inPageTools) ?? true,
@@ -206,6 +212,7 @@ const saveUiSettings = (patch, writeDir) => normalize(updateSection('ui', (store
     ['transcriptFontSize', parseTranscriptFontSize, MIN_TRANSCRIPT_FONT_SIZE, MAX_TRANSCRIPT_FONT_SIZE],
     ['chatgptTranscriptFontSize', parseTranscriptFontSize, MIN_TRANSCRIPT_FONT_SIZE, MAX_TRANSCRIPT_FONT_SIZE],
     ['maxSubagentDepth', parseMaxSubagentDepth, 0, MAX_SUBAGENT_DEPTH],
+    ['jobListLimit', parseJobListLimit, 1, MAX_JOB_LIST_LIMIT],
     ['sessionNaming', parseBoolean],
     ['showAiArchiveButton', parseBoolean],
     ['spellcheckEnabled', parseBoolean],

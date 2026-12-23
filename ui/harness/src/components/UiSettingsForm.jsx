@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { Button, DevScope, FormRange, FormSearch, FormToggle } from 'component-library'
 import { useWorkspaceApi } from '../common/workspaceApi'
 import { uiSettingsLabels } from '../common/uiSettingsLabels'
+import { MAX_JOB_LIST_LIMIT } from '../common/jobs'
 import TtsVoiceSettings from '../common/TtsVoiceSettings'
 import { getTtsMode, getTtsSelection } from '../common/ttsMode'
 import WavenetSettings from './WavenetSettings'
@@ -316,7 +317,7 @@ const UiSettingsForm = ({
       id: 'sessions',
       navLabel: 'Sessions & agents',
       title: 'Sessions & agents',
-      description: 'Session naming, AI archiving, subagent delegation depth, and background briefings.',
+      description: 'Session naming, the Jobs panel, AI archiving, subagent delegation depth, and background briefings.',
       error: briefingSettingsError,
       items: [
         {
@@ -339,6 +340,21 @@ const UiSettingsForm = ({
           ),
         },
         ...(toolSettings ? [{
+          id: 'job-list-limit',
+          searchText: `${uiSettingsLabels.jobListLimit} sidebar running agents active recent idle count limit maximum`,
+          content: (
+            <RangeSettingRow
+              label={uiSettingsLabels.jobListLimit}
+              hint="Show active agents first, then other non-idle sessions. Recent idle sessions fill any remaining slots."
+              name="jobListLimit"
+              value={toolSettings.jobListLimit}
+              min={1}
+              max={MAX_JOB_LIST_LIMIT}
+              step={1}
+              onChange={toolSettings.onJobListLimit}
+            />
+          ),
+        }, {
           id: 'show-ai-archive-button',
           searchText: `${uiSettingsLabels.showAiArchiveButton} sessions sidebar chats`,
           content: (

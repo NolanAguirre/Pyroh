@@ -219,7 +219,7 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
     pinSession,
   } = useWorkspaceSessions(activeWorkspaceId, activeId, leaveSession, searchingSessionId)
   const registry = useRegistry(activeWorkspaceId)
-  const { runningJobs, loadRunningJobs } = useRunningJobs()
+  const { runningJobs, loadRunningJobs } = useRunningJobs(toolSettings.jobListLimit)
 
   useEffect(() => {
     if (!workspacesLoaded) return

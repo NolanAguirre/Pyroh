@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import api from './api'
 
-const JOB_LIST_LIMIT = 20
-
 const sameJob = (a, b) => a.id === b.id
   && a.workspaceId === b.workspaceId
   && a.name === b.name
@@ -25,29 +23,41 @@ const reconcileJobs = (previous, next) => {
 }
 
 // The jobs query prioritizes active and other non-idle sessions before limiting.
-const useRunningJobs = () => {
+const useRunningJobs = limit => {
   const [runningJobs, setRunningJobs] = useState([])
   const inFlight = useRef(null)
 
   const loadRunningJobs = useCallback(() => {
-    if (inFlight.current) return inFlight.current
-    inFlight.current = api.listSessions(null, false, {
+    if (inFlight.current) return inFlight.current.promise
+    const controller = new AbortController()
+    const { signal } = controller
+    const promise = api.listSessions(null, false, {
       orderBy: 'updatedAt',
       order: 'desc',
-      limit: JOB_LIST_LIMIT,
+      limit,
+      signal,
       fields: 'jobs',
     })
-      .then(({ sessions }) => setRunningJobs(prev => reconcileJobs(prev, sessions)))
+      .then(({ sessions }) => {
+        if (!signal.aborted) setRunningJobs(prev => reconcileJobs(prev, sessions))
+      })
       .catch(() => {})
-      .finally(() => { inFlight.current = null })
-    return inFlight.current
-  }, [])
+      .finally(() => {
+        if (!signal.aborted) inFlight.current = null
+      })
+    inFlight.current = { controller, promise }
+    return promise
+  }, [limit])
 
   useEffect(() => {
     loadRunningJobs()
+    return () => {
+      inFlight.current?.controller.abort()
+      inFlight.current = null
+    }
   }, [loadRunningJobs])
 
-  return { runningJobs, loadRunningJobs }
+  return { runningJobs: runningJobs.length > limit ? runningJobs.slice(0, limit) : runningJobs, loadRunningJobs }
 }
 
 export default useRunningJobs

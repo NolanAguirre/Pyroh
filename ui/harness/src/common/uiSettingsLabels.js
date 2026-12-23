@@ -3,6 +3,7 @@ export const uiSettingsLabels = {
   inPageTools: 'Open tools in the right sidebar',
   spellcheck: 'Spellcheck',
   sessionNaming: 'Session naming',
+  jobListLimit: 'Sessions shown in Jobs',
   showAiArchiveButton: 'Show AI archive button',
   briefingAgents: 'Briefing agents',
   briefingSystemPrompts: 'Briefing system prompts',

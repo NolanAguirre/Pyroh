@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { useWorkspaceApi } from './common/workspaceApi'
+import { DEFAULT_JOB_LIST_LIMIT, MAX_JOB_LIST_LIMIT } from './common/jobs'
 
 // Enqueue every edit immediately. The API serializes saves across mounted views.
 const useTranscriptFontSize = () => {
   const api = useWorkspaceApi()
   const [transcriptFontSize, setTranscriptFontSize] = useState(13)
   const [maxSubagentDepth, setMaxSubagentDepth] = useState(2)
+  const [jobListLimit, setJobListLimit] = useState(DEFAULT_JOB_LIST_LIMIT)
   const [ttsSpeed, setTtsSpeed] = useState(1)
   const [ttsMode, setTtsMode] = useState('cloud')
   const [ttsVoice, setTtsVoice] = useState('')
@@ -39,6 +41,9 @@ const useTranscriptFontSize = () => {
         setShowAiArchiveButton(settings?.showAiArchiveButton ?? true)
         if (!settings) return
         setSidebarLayout(settings.sidebarLayout ?? { header: [], more: [] })
+        if (!settingsRevision.current.jobListLimit && Number.isInteger(settings.jobListLimit)) {
+          setJobListLimit(settings.jobListLimit)
+        }
         if (!inPageToolsTouched.current) setInPageTools(settings.inPageTools ?? true)
         if (!transcriptFontTouched.current && Number.isInteger(settings.transcriptFontSize)) {
           setTranscriptFontSize(settings.transcriptFontSize)
@@ -126,6 +131,13 @@ const useTranscriptFontSize = () => {
     saveSetting({ transcriptFontSize: next })
   }
 
+  const changeJobListLimit = value => {
+    const next = Number(value)
+    if (!Number.isInteger(next) || next < 1 || next > MAX_JOB_LIST_LIMIT) return
+    setJobListLimit(next)
+    saveSetting({ jobListLimit: next })
+  }
+
   const changeMaxSubagentDepth = (value) => {
     const next = Number(value)
     if (!Number.isInteger(next) || next < 0 || next > 10) return
@@ -208,6 +220,7 @@ const useTranscriptFontSize = () => {
   }
 
   const toolSettings = {
+    jobListLimit, onJobListLimit: changeJobListLimit,
     inPageTools, onInPageTools: changeInPageTools, inPageToolsSaving,
     sidebarLayout, saveSidebarLayout,
     showAiArchiveButton, onShowAiArchiveButton: changeAiArchiveButton, aiArchiveButtonSaving,
