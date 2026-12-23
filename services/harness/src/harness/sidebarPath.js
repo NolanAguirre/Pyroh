@@ -14,11 +14,11 @@ const fallback = (session, contains) => {
 // A request owns the snapshot and all memoized associations. A missing group
 // can drop a branch but must never break the session list or a direct URL.
 const inWorkspace = (workspaceId, visit, options) => {
-  const known = new Map()
+  let known = null
   const contains = id => {
     if (!matches(id, SESSION)) return false
-    if (!known.has(id)) known.set(id, sessionIndex.contains(workspaceId, id))
-    return known.get(id)
+    if (!known) known = sessionIndex.workspaceSessionIds(workspaceId)
+    return known.has(id)
   }
   return createRelationshipIndex(workspaceId).navigation(contains, visit, options)
 }

@@ -621,6 +621,7 @@ const list = async (workspaceId, { includeArchived = false, includeAttached = fa
   await sessionIndex.whenReady()
   const options = { workspaceId, includeArchived, includeAttached, active, orderBy, order, limit, fields }
   if (workspaceId && fields === 'sidebar') return require('./sidebarSessions')(options)
+  if (fields === 'jobs') return sessionIndex.query(options)
   const workspaces = new Map((await workspaceStore.listWorkspacesAsync(config.writeDir))
     .map(workspace => [workspace.id, workspace]))
   const sessions = sessionIndex.query(options)

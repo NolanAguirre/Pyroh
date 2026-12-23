@@ -9,11 +9,14 @@ const kanbanCardIds = require('./kanbanCardIds')
 const { readJsonAsync } = require('./jsonFile')
 const { createRelationshipIndex } = require('./groups/relationships')
 
+const HARNESS_MAINTENANCE_WORKER = process.env.HARNESS_MAINTENANCE_WORKER
 const BUSY = ['running', 'awaiting_input']
+const MAX_CACHED_QUERIES = 64
 
 const data = Object.create(null)
 data.db = null
 data.statements = null
+data.queryCache = null
 data.ready = null
 data.reconciling = null
 data.lastError = null
@@ -25,15 +28,32 @@ const report = (err) => {
   process.stderr.write(`${message}\n`)
 }
 
+const slimEpicJob = (epicJob) => {
+  if (!epicJob || typeof epicJob !== 'object') return null
+  return {
+    ...(epicJob.executionId !== undefined && { executionId: epicJob.executionId }),
+    ...(epicJob.ticketId !== undefined && { ticketId: epicJob.ticketId }),
+    ...(epicJob.preparationSessionId !== undefined && { preparationSessionId: epicJob.preparationSessionId }),
+    ...(epicJob.executionWorkspaceId !== undefined && { executionWorkspaceId: epicJob.executionWorkspaceId }),
+    ...(epicJob.epicTitle !== undefined && { epicTitle: epicJob.epicTitle }),
+  }
+}
+
 const prepare = (db) => ({
   addStatus: db.prepare('INSERT OR IGNORE INTO main.session_status (name) VALUES (?)'),
   addProvider: db.prepare('INSERT OR IGNORE INTO main.provider (name) VALUES (?)'),
   upsert: db.prepare(`
     INSERT INTO main.session AS s (
       id, status, provider, session_id, workspace_id, name, model, archived, pinned,
+      mode, composer_started, parent_session_id, child_kind, source_session_id,
+      parent_workspace_id, parent_session_name, total_tokens, duration_ms,
+      epic_execution_workspace_id, epic_job,
       source_mtime_ms, data, created_at, updated_at
     ) VALUES (
       :id, :status, :provider, :sessionId, :workspaceId, :name, :model, :archived, :pinned,
+      :mode, :composerStarted, :parentSessionId, :childKind, :sourceSessionId,
+      :parentWorkspaceId, :parentSessionName, :totalTokens, :durationMs,
+      :epicExecutionWorkspaceId, :epicJob,
       :mtimeMs, :data, :createdAt, :updatedAt
     )
     ON CONFLICT (session_id) DO UPDATE SET
@@ -44,6 +64,17 @@ const prepare = (db) => ({
       model = excluded.model,
       archived = excluded.archived,
       pinned = excluded.pinned,
+      mode = excluded.mode,
+      composer_started = excluded.composer_started,
+      parent_session_id = excluded.parent_session_id,
+      child_kind = excluded.child_kind,
+      source_session_id = excluded.source_session_id,
+      parent_workspace_id = excluded.parent_workspace_id,
+      parent_session_name = excluded.parent_session_name,
+      total_tokens = excluded.total_tokens,
+      duration_ms = excluded.duration_ms,
+      epic_execution_workspace_id = excluded.epic_execution_workspace_id,
+      epic_job = excluded.epic_job,
       source_mtime_ms = excluded.source_mtime_ms,
       data = excluded.data,
       created_at = excluded.created_at,
@@ -52,6 +83,7 @@ const prepare = (db) => ({
   `),
   remove: db.prepare('DELETE FROM main.session WHERE session_id = ?'),
   mtimes: db.prepare('SELECT session_id, workspace_id, source_mtime_ms FROM main.session'),
+  workspaceIds: db.prepare('SELECT session_id FROM main.session WHERE workspace_id = ?'),
 })
 
 // WAL and a busy timeout let the server, daemons, and CLI write concurrently.
@@ -61,18 +93,34 @@ const open = () => {
   try {
     // This is a rebuildable mirror. API writes must not freeze requests while
     // another process holds the writer lock; reconciliation repairs a miss.
-    db.exec(`PRAGMA busy_timeout = ${process.env.HARNESS_MAINTENANCE_WORKER === '1' ? 1000 : 50}`)
+    db.exec(`PRAGMA busy_timeout = ${HARNESS_MAINTENANCE_WORKER === '1' ? 1000 : 50}`)
     db.exec('PRAGMA journal_mode = WAL')
     db.exec('PRAGMA foreign_keys = ON')
     const table = db.prepare("SELECT 1 FROM main.sqlite_master WHERE type = 'table' AND name = 'session'").get()
     if (!table) throw new Error(`main.session is missing in ${config.dbPath}; run \`make db.harness.deploy\``)
     data.statements = prepare(db)
+    data.queryCache = new Map()
   } catch (err) {
     db.close()
     throw err
   }
   data.db = db
   return db
+}
+
+const cachedPrepare = (db, sql) => {
+  const cached = data.queryCache.get(sql)
+  if (cached) {
+    data.queryCache.delete(sql)
+    data.queryCache.set(sql, cached)
+    return cached
+  }
+  const statement = db.prepare(sql)
+  data.queryCache.set(sql, statement)
+  if (data.queryCache.size > MAX_CACHED_QUERIES) {
+    data.queryCache.delete(data.queryCache.keys().next().value)
+  }
+  return statement
 }
 
 const ownerByCwd = (session, workspaces) => {
@@ -86,6 +134,9 @@ const writeRow = (session, mtimeMs, workspaceId) => {
   const statements = data.statements
   if (session.status) statements.addStatus.run(session.status)
   if (session.provider) statements.addProvider.run(session.provider)
+  const slimJob = slimEpicJob(session.epicJob)
+  const totalTokens = Number.isFinite(session.totals?.tokens?.total) ? Math.trunc(session.totals.tokens.total) : 0
+  const durationMs = Number.isFinite(session.totals?.durationMs) ? Math.trunc(session.totals.durationMs) : 0
   statements.upsert.run({
     id: crypto.randomUUID(),
     status: session.status || null,
@@ -96,6 +147,17 @@ const writeRow = (session, mtimeMs, workspaceId) => {
     model: session.model ?? null,
     archived: session.archived ? 1 : 0,
     pinned: session.pinned ? 1 : 0,
+    mode: session.mode ?? null,
+    composerStarted: typeof session.composerStarted === 'boolean' ? (session.composerStarted ? 1 : 0) : null,
+    parentSessionId: session.parentSessionId ?? null,
+    childKind: session.childKind ?? null,
+    sourceSessionId: session.sourceSessionId ?? null,
+    parentWorkspaceId: session.parentWorkspaceId ?? null,
+    parentSessionName: session.parentSessionName ?? null,
+    totalTokens,
+    durationMs,
+    epicExecutionWorkspaceId: session.epicJob?.executionWorkspaceId ?? null,
+    epicJob: slimJob ? JSON.stringify(slimJob) : null,
     mtimeMs,
     data: JSON.stringify(session),
     createdAt: session.createdAt ?? 0,
@@ -142,48 +204,70 @@ const version = () => {
 }
 
 const sidebarColumns = `
-  s.data, s.workspace_id,
-  CASE WHEN json_extract(s.data, '$.parentSessionId') IS NOT NULL
-    AND COALESCE(json_extract(s.data, '$.childKind'), '') != 'fork'
-    THEN (SELECT json_object('workspaceId', p.workspace_id, 'name', p.name)
-          FROM main.session p WHERE p.session_id = json_extract(s.data, '$.parentSessionId'))
-  END AS parent
+  s.session_id, s.workspace_id, s.name, s.provider, s.model, s.status,
+  s.pinned, s.archived, s.mode, s.created_at, s.updated_at,
+  s.composer_started, s.parent_session_id, s.child_kind, s.source_session_id,
+  s.parent_workspace_id, s.parent_session_name, s.total_tokens, s.duration_ms, s.epic_job,
+  p.session_id AS joined_parent_id, p.workspace_id AS joined_parent_workspace_id, p.name AS joined_parent_name
 `
 
-const sidebarRow = (session, row) => {
-  const { id, name, provider, model, status, pinned, archived, mode, createdAt, updatedAt,
-    composerStarted, totals, parentSessionId, childKind, sourceSessionId, epicJob } = session
-  const workspaceId = row.workspace_id ?? session.workspaceId
-  const parent = row.parent && JSON.parse(row.parent)
-  const parentWorkspaceId = parent?.workspaceId ?? session.parentWorkspaceId
+const jobsColumns = `
+  s.session_id, s.workspace_id, s.name, s.provider, s.model, s.status,
+  s.pinned, s.archived, s.created_at, s.updated_at
+`
+
+const sidebarRowFromColumns = (row) => {
+  const workspaceId = row.workspace_id
+  const hasParent = Boolean(row.joined_parent_id)
+  const parentWorkspaceId = hasParent ? row.joined_parent_workspace_id : row.parent_workspace_id
   return {
-    sidebarOnly: true, id, workspaceId, name, provider, model, status, pinned, archived, mode,
-    createdAt, updatedAt, composerStarted, parentSessionId, childKind, sourceSessionId,
+    sidebarOnly: true,
+    id: row.session_id,
+    workspaceId,
+    name: row.name,
+    provider: row.provider,
+    model: row.model,
+    status: row.status,
+    pinned: Boolean(row.pinned),
+    archived: Boolean(row.archived),
+    mode: row.mode,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    ...(row.composer_started !== null && { composerStarted: Boolean(row.composer_started) }),
+    parentSessionId: row.parent_session_id || undefined,
+    childKind: row.child_kind || undefined,
+    sourceSessionId: row.source_session_id || undefined,
     ...(parentWorkspaceId && parentWorkspaceId !== workspaceId && { parentWorkspaceId }),
-    parentSessionName: parent ? parent.name : session.parentSessionName,
-    totals: { tokens: { total: totals?.tokens?.total ?? 0 }, durationMs: totals?.durationMs ?? 0 },
-    ...(epicJob && { epicJob: {
-      executionId: epicJob.executionId,
-      ticketId: epicJob.ticketId,
-      preparationSessionId: epicJob.preparationSessionId,
-      executionWorkspaceId: epicJob.executionWorkspaceId,
-      epicTitle: epicJob.epicTitle,
-    } }),
+    parentSessionName: hasParent ? row.joined_parent_name : (row.parent_session_name || undefined),
+    totals: { tokens: { total: row.total_tokens || 0 }, durationMs: row.duration_ms || 0 },
+    ...(row.epic_job && { epicJob: JSON.parse(row.epic_job) }),
   }
 }
+
+const jobRowFromColumns = (row) => ({
+  id: row.session_id,
+  workspaceId: row.workspace_id,
+  name: row.name,
+  provider: row.provider,
+  model: row.model,
+  status: row.status,
+  pinned: Boolean(row.pinned),
+  archived: Boolean(row.archived),
+  createdAt: row.created_at,
+  updatedAt: row.updated_at,
+})
 
 // Project a sidebar branch across workspace boundaries without moving records
 // or widening the default workspace list. UNION also handles returning branches.
 const attachedTree = `
-  WITH RECURSIVE links(id, parent) AS MATERIALIZED (
-    SELECT session_id, json_extract(data, '$.parentSessionId') FROM main.session
-    WHERE json_extract(data, '$.parentSessionId') IS NOT NULL
-      AND COALESCE(json_extract(data, '$.childKind'), '') != 'fork'
-  ), tree(id) AS (
-    SELECT session_id FROM main.session
-    WHERE workspace_id = :workspaceId OR json_extract(data, '$.epicJob.executionWorkspaceId') = :workspaceId
+  WITH RECURSIVE tree(id) AS (
+    SELECT session_id FROM main.session WHERE workspace_id = :workspaceId
     UNION
-    SELECT links.id FROM links JOIN tree ON links.parent = tree.id
+    SELECT session_id FROM main.session WHERE epic_execution_workspace_id = :workspaceId
+    UNION
+    SELECT s.session_id FROM main.session s
+    JOIN tree ON s.parent_session_id = tree.id
+    WHERE COALESCE(s.child_kind, '') != 'fork'
   )
 `
 
@@ -193,42 +277,54 @@ const query = ({ workspaceId, includeArchived = false, includeAttached = false, 
   const params = {}
   const attached = workspaceId && includeAttached
   if (workspaceId) {
-    where.push(attached ? 'session_id IN (SELECT id FROM tree)' : 'workspace_id = :workspaceId')
+    where.push(attached ? 's.session_id IN (SELECT id FROM tree)' : 's.workspace_id = :workspaceId')
     params.workspaceId = workspaceId
   }
-  if (!includeArchived) where.push('archived = 0')
+  if (!includeArchived) where.push('s.archived = 0')
   if (statuses) {
     if (!statuses.length) return []
-    where.push(`status IN (${statuses.map((status, index) => {
+    where.push(`s.status IN (${statuses.map((status, index) => {
       params[`status${index}`] = status
       return `:status${index}`
     }).join(', ')})`)
   }
   if (provider) {
-    where.push('provider = :provider')
+    where.push('s.provider = :provider')
     params.provider = provider
   }
   if (updatedSince !== undefined) {
-    where.push('updated_at >= :updatedSince')
+    where.push('s.updated_at >= :updatedSince')
     params.updatedSince = updatedSince
   }
   const busy = BUSY.map((status) => `'${status}'`).join(', ')
-  if (active === true) where.push(`status IN (${busy})`)
-  if (active === false) where.push(`COALESCE(status, '') NOT IN (${busy})`)
-  const column = orderBy === 'updatedAt' ? 'COALESCE(updated_at, created_at)' : 'created_at'
+  if (active === true) where.push(`s.status IN (${busy})`)
+  if (active === false) where.push(`COALESCE(s.status, '') NOT IN (${busy})`)
+  const column = orderBy === 'updatedAt' ? 'COALESCE(s.updated_at, s.created_at)' : 's.created_at'
   const direction = order === 'asc' ? 'ASC' : 'DESC'
-  const columns = fields === 'sidebar' ? sidebarColumns : attached ? `s.data, CASE WHEN json_extract(s.data, '$.parentWorkspaceId') IS NOT NULL THEN
-    (SELECT p.name FROM main.session p WHERE p.session_id = json_extract(s.data, '$.parentSessionId'))
-    END AS parent_name` : 's.data'
-  let sql = `${attached ? attachedTree : ''}SELECT ${columns} FROM main.session s${where.length ? ` WHERE ${where.join(' AND ')}` : ''}`
-  sql += ` ORDER BY ${column} ${direction}, session_id ${direction}`
+  const isSidebar = fields === 'sidebar'
+  const isJobs = fields === 'jobs'
+  const columns = isSidebar
+    ? sidebarColumns
+    : isJobs
+      ? jobsColumns
+      : attached
+        ? 's.data, CASE WHEN s.parent_workspace_id IS NOT NULL THEN p.name END AS parent_name'
+        : 's.data'
+  const joinParent = isSidebar || (!isJobs && attached)
+  const joinSql = joinParent
+    ? " LEFT JOIN main.session p ON p.session_id = s.parent_session_id AND COALESCE(s.child_kind, '') != 'fork'"
+    : ''
+  let sql = `${attached ? attachedTree : ''}SELECT ${columns} FROM main.session s${joinSql}${where.length ? ` WHERE ${where.join(' AND ')}` : ''}`
+  sql += ` ORDER BY ${column} ${direction}, s.session_id ${direction}`
   if (limit !== undefined) {
     sql += ' LIMIT :limit'
     params.limit = limit
   }
-  const sessions = db.prepare(sql).all(params).map(row => {
+  const rows = cachedPrepare(db, sql).all(params)
+  if (isSidebar) return rows.map(sidebarRowFromColumns)
+  if (isJobs) return rows.map(jobRowFromColumns)
+  const sessions = rows.map(row => {
     const session = JSON.parse(row.data)
-    if (fields === 'sidebar') return sidebarRow(session, row)
     if (row.parent_name) session.parentSessionName = row.parent_name
     return session
   })
@@ -242,6 +338,11 @@ const contains = (workspaceId, id) => {
   return Boolean(data.statements.contains.get(workspaceId, id))
 }
 
+const workspaceSessionIds = (workspaceId) => {
+  open()
+  return new Set(data.statements.workspaceIds.all(workspaceId).map(row => row.session_id))
+}
+
 const membershipCandidates = () => open().prepare(`
   SELECT session_id AS id, workspace_id AS workspaceId FROM main.session
   WHERE json_type(data, '$.councilRunId') IS NOT NULL OR json_type(data, '$.visionModeRunId') IS NOT NULL
@@ -252,10 +353,10 @@ const kanbanSessions = historical => {
   open()
   data.statements.kanbanSessions ??= data.db.prepare(`
     SELECT session_id AS id, workspace_id AS workspaceId, name, status, created_at AS createdAt, archived,
-      json_extract(data, '$.mode') AS mode,
+      mode,
       json_extract(data, '$.kanbanCardIds') AS cardIds,
       json_extract(data, '$.kanbanTask.itemId') AS taskId,
-      json_extract(data, '$.epicJob.ticketId') AS ticketId
+      json_extract(epic_job, '$.ticketId') AS ticketId
     FROM main.session
     WHERE workspace_id IS NOT NULL AND (
       cardIds IS NOT NULL OR taskId IS NOT NULL OR ticketId IS NOT NULL
@@ -278,8 +379,8 @@ const descendants = (sessionId) => {
       SELECT ?
       UNION
       SELECT s.session_id FROM main.session s
-      JOIN tree ON json_extract(s.data, '$.parentSessionId') = tree.id
-      WHERE COALESCE(json_extract(s.data, '$.childKind'), '') != 'fork'
+      JOIN tree ON s.parent_session_id = tree.id
+      WHERE COALESCE(s.child_kind, '') != 'fork'
     )
     SELECT session_id AS id, archived FROM main.session
     WHERE session_id IN (SELECT id FROM tree) AND session_id != ?
@@ -344,8 +445,10 @@ const readChanged = async (source) => {
 
 const inBatches = async (items, visit, size = 32) => {
   const results = []
-  for (let at = 0; at < items.length; at += size) {
+  let at = 0
+  while (at < items.length) {
     results.push(...await Promise.all(items.slice(at, at + size).map(visit)))
+    at += size
   }
   return results
 }
@@ -371,7 +474,8 @@ const reconcileOnce = async (writeDir, force) => {
   ]
   // Short transactions allow API writes between batches; an unchanged sweep
   // never takes the SQLite writer lock.
-  for (let at = 0; at < changes.length; at += 64) {
+  let at = 0
+  while (at < changes.length) {
     db.exec('BEGIN IMMEDIATE')
     try {
       for (const change of changes.slice(at, at + 64)) change()
@@ -380,6 +484,7 @@ const reconcileOnce = async (writeDir, force) => {
       db.exec('ROLLBACK')
       throw err
     }
+    at += 64
     await new Promise(resolve => setImmediate(resolve))
   }
   // Reuse this sweep's deltas for moved, removed or externally restored
@@ -434,6 +539,7 @@ module.exports = {
   version,
   query,
   contains,
+  workspaceSessionIds,
   membershipCandidates,
   kanbanSessions,
   descendants,

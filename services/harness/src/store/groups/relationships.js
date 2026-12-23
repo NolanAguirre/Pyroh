@@ -8,10 +8,87 @@ const { createCache } = require('./relationshipCache')
 
 const MAX_DEPTH = 32
 const MAX_EDGES = 2000
+const SNAPSHOT_MEMORY_LIMIT = 10000
+const emptyRows = []
+const stamps = new Map()
+
+const bumpStamp = workspaceId => {
+  if (!workspaceId) return
+  stamps.set(workspaceId, (stamps.get(workspaceId) || 0) + 1)
+}
+
+const writeStamp = workspaceId => stamps.get(workspaceId) || 0
+
 const bound = (value, maximum) => {
   if (value == null) return maximum
   if (!Number.isSafeInteger(value) || value < 1) throw invalid('Invalid traversal limit')
   return Math.min(value, maximum)
+}
+
+const cmpText = (a, b) => (a < b ? -1 : a > b ? 1 : 0)
+
+const compareForward = (a, b) => cmpText(a.parent_run, b.parent_run)
+  || cmpText(a.child_type, b.child_type)
+  || cmpText(a.child_id, b.child_id)
+  || cmpText(a.child_run, b.child_run)
+  || cmpText(a.key, b.key)
+
+const compareReverse = (a, b) => cmpText(a.child_run, b.child_run)
+  || cmpText(a.parent_type, b.parent_type)
+  || cmpText(a.parent_id, b.parent_id)
+  || cmpText(a.parent_run, b.parent_run)
+  || cmpText(a.key, b.key)
+
+// Build an in-memory adjacency lookup for one navigation snapshot so listing
+// hundreds of sessions does not issue hundreds of correlated SQLite queries.
+const snapshotNavigation = db => {
+  const count = db.prepare('SELECT COUNT(*) AS count FROM edge').get().count
+  if (count === 0) return () => () => emptyRows
+  if (count > SNAPSHOT_MEMORY_LIMIT) return reverse => adjacent(db, reverse, true)
+
+  const rows = db.prepare('SELECT key, parent_type, parent_id, parent_run, child_type, child_id, child_run, entry FROM edge').all()
+  const turnPairs = new Set()
+  for (const row of rows) {
+    if (row.parent_type === 'session' && row.child_type === 'session' && row.child_run !== '') {
+      turnPairs.add(`${row.parent_id}\0${row.parent_run}\0${row.child_id}`)
+    }
+  }
+  const byChildAll = new Map()
+  const byChildExact = new Map()
+  const byParentAll = new Map()
+  const byParentExact = new Map()
+  const push = (map, key, row) => {
+    const bucket = map.get(key)
+    if (bucket) bucket.rows.push(row)
+    else map.set(key, { sorted: false, rows: [row] })
+  }
+  for (const row of rows) {
+    const suppressed = row.parent_type === 'session' && row.child_run === ''
+      && turnPairs.has(`${row.parent_id}\0${row.parent_run}\0${row.child_id}`)
+    push(byChildExact, `${row.child_type}\0${row.child_id}\0${row.child_run}`, row)
+    if (!suppressed) {
+      push(byChildAll, `${row.child_type}\0${row.child_id}`, row)
+      push(byParentAll, `${row.parent_type}\0${row.parent_id}`, row)
+      push(byParentExact, `${row.parent_type}\0${row.parent_id}\0${row.parent_run}`, row)
+    }
+  }
+  const readBucket = (map, key, compare, limit) => {
+    const bucket = map.get(key)
+    if (!bucket) return emptyRows
+    if (!bucket.sorted) {
+      if (bucket.rows.length > 1) bucket.rows.sort(compare)
+      bucket.sorted = true
+    }
+    return bucket.rows.length > limit ? bucket.rows.slice(0, limit) : bucket.rows
+  }
+  return reverse => {
+    const allMap = reverse ? byChildAll : byParentAll
+    const exactMap = reverse ? byChildExact : byParentExact
+    const compare = reverse ? compareReverse : compareForward
+    return (node, root, limit) => (root && node.type === 'session' && !node.runId
+      ? readBucket(allMap, `${node.type}\0${node.id}`, compare, limit)
+      : readBucket(exactMap, `${node.type}\0${node.id}\0${node.runId || ''}`, compare, limit))
+  }
 }
 
 // Only a root session without runId selects all its turns. A session-only
@@ -34,6 +111,11 @@ const adjacent = (db, reverse, navigation = false) => {
   return (node, root, limit) => root && node.type === 'session' && !node.runId
     ? all.all(node.type, node.id, limit)
     : exact.all(node.type, node.id, node.runId || '', limit)
+}
+
+const parseEntry = row => {
+  if (!row.parsedEntry) row.parsedEntry = JSON.parse(row.entry)
+  return row.parsedEntry
 }
 
 const traverse = (workspaceId, db, sources, status, root, reverse, recursive, depth, limit, neighbors = adjacent(db, reverse)) => {
@@ -82,7 +164,7 @@ const traverse = (workspaceId, db, sources, status, root, reverse, recursive, de
         warn('cycle', next)
         continue
       }
-      const edge = { parent, child, entry: JSON.parse(row.entry) }
+      const edge = { parent, child, entry: parseEntry(row) }
       if (sources.visible && !sources.visible(edge)) continue
       const path = [...trail, edge]
       result.paths.push(path)
@@ -123,16 +205,22 @@ const createRelationshipIndex = (workspaceId, writeDir = config.writeDir) => {
     const records = new Map()
     // A nested target (or a Council opened by ID) can be outstanding even
     // when its parent has already converted. Probe only indexed legacy keys.
-    const hint = db.prepare(`
-      SELECT entry FROM edge WHERE parent_type = ? AND parent_id = ? AND parent_run = ''
-        AND key LIKE 'legacy:%' LIMIT 1
-    `)
+    let hint = null
+    const readHint = (type, id) => {
+      if (!hint) {
+        hint = db.prepare(`
+          SELECT entry FROM edge WHERE parent_type = ? AND parent_id = ? AND parent_run = ''
+            AND key LIKE 'legacy:%' LIMIT 1
+        `)
+      }
+      return hint.get(type, id)
+    }
     const record = (node, legacyId) => {
       const key = node.type + ':' + node.id
       if (!records.has(key)) {
         try {
           const state = groups.group(node.type, node.id).read()
-          const pending = !state && (legacyId || JSON.parse(hint.get(node.type, node.id)?.entry || '{}').legacyId)
+          const pending = !state && (legacyId || JSON.parse(readHint(node.type, node.id)?.entry || '{}').legacyId)
           records.set(key, { state: pending ? legacy.read(node, pending) : state, published: Boolean(state) })
         } catch { records.set(key, null) }
       }
@@ -143,8 +231,9 @@ const createRelationshipIndex = (workspaceId, writeDir = config.writeDir) => {
       if (entry.legacyId && record(parent, entry.legacyId)?.published) return false
       return exists(parent) && exists(child)
     }
+    const makeNeighbors = snapshotNavigation(db)
     const select = (reverse, recursive) => {
-      const neighbors = adjacent(db, reverse, true)
+      const neighbors = makeNeighbors(reverse)
       return target => traverse(workspaceId, db, { exists, visible }, status, identity(workspaceId, target),
         reverse, recursive, MAX_DEPTH, MAX_EDGES, neighbors)
     }
@@ -175,6 +264,7 @@ const createRelationshipIndex = (workspaceId, writeDir = config.writeDir) => {
   const reconcile = (force = false, sessions = []) => {
     try {
       const result = cache.reconcile(force, [...sessions].map(id => ({ node: { type: 'session', id } })))
+      bumpStamp(workspaceId)
       return { workspaceId, ...result, partial: Boolean(result.failures || result.active) }
     } catch (error) {
       return { workspaceId, partial: true, error: error.code || 'index_unavailable' }
@@ -194,6 +284,7 @@ const createRelationshipIndex = (workspaceId, writeDir = config.writeDir) => {
       const node = identity(workspaceId, target)
       if (node.type === 'session') throw invalid('Expected a group')
       cache.refresh({ node })
+      bumpStamp(workspaceId)
     },
   }
 }
@@ -213,6 +304,7 @@ const withRelationshipWrite = (workspaceId, writeDir, source, write) => {
   try { return write() }
   finally {
     try { finish?.() } catch (error) { report(error) }
+    bumpStamp(workspaceId)
   }
 }
 
@@ -237,4 +329,4 @@ const writeLineage = (file, previous, record, writeDir = config.writeDir) => {
   return withRelationshipWrite(workspaceId, writeDir, { node }, write)
 }
 
-module.exports = { createRelationshipIndex, withRelationshipWrite, writeLineage }
+module.exports = { createRelationshipIndex, withRelationshipWrite, writeLineage, writeStamp }

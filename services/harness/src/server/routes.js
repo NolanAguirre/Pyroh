@@ -135,6 +135,7 @@ router.get('/workdir', (req, res) => {
 
 router.get('/workspaces', async (_req, res) => {
   const workspaces = (await Harness.listWorkspaces()).filter((workspace) => !workspace.deleted)
+  require('../harness/sidebarSessions').warmWorkspaces(workspaces.map(workspace => workspace.id))
   res.json({ workspaces })
 })
 
@@ -379,7 +380,7 @@ router.post('/workspaces/:id/sessions', require('../routes/createWorkspaceSessio
 router.post('/workspaces/:id/ai-archive', require('../routes/aiArchive'))
 
 router.get('/sessions', async (req, res) => {
-  await sendSessionList(req, res, req.query.workspaceId)
+  await sendSessionList(req, res, req.query.workspaceId, req.query.fields === 'jobs' ? 'jobs' : 'list')
 })
 
 router.post('/sessions', require('../routes/createSession'))
