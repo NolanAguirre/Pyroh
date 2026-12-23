@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { Button } from 'component-library'
+import { Button, DevScope } from 'component-library'
 import { useWorkspaceApi } from '../common/workspaceApi'
 import { uiSettingsLabels } from '../common/uiSettingsLabels'
 import { applicationServerKey, keyMatches, pushUnavailableReason, registerPushWorker } from '../common/pushNotifications'
 
-const PushNotificationSettings = () => {
+const PushNotificationSettings = ({ devId }) => {
   const api = useWorkspaceApi()
   const [device, setDevice] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -87,31 +87,33 @@ const PushNotificationSettings = () => {
   const statusTone = enabled ? 'active' : denied ? 'warn' : 'neutral'
 
   return (
-    <div className="general-settings__row row push-notifications">
-      <div className="general-settings__copy column">
-        <div className="general-settings__title-row row">
-          <span className="general-settings__label">{uiSettingsLabels.notifications}</span>
-          {!unavailable && (
-            <span className={`general-settings__badge general-settings__badge--${statusTone}`} role="status">
-              {statusText}
-            </span>
-          )}
+    <DevScope id={devId} state={{ enabled, denied, busy, unavailable: Boolean(unavailable), error: Boolean(error) }}>
+      <div className="general-settings__row row push-notifications">
+        <div className="general-settings__copy column">
+          <div className="general-settings__title-row row">
+            <span className="general-settings__label">{uiSettingsLabels.notifications}</span>
+            {!unavailable && (
+              <span className={`general-settings__badge general-settings__badge--${statusTone}`} role="status">
+                {statusText}
+              </span>
+            )}
+          </div>
+          <span className="hint">Allows alerts for sessions where you choose “Notify me when this task finishes”. Alerts include the session name and a short outcome. Push may work while Harness is closed.</span>
+          {unavailable && <span className="hint">{unavailable}</span>}
+          {!unavailable && denied && <span className="hint hint--warn">Notifications are blocked. Allow them in browser or system settings, then reload.</span>}
+          {!unavailable && device?.enabled && !enabled && !denied && <span className="hint hint--warn">The server key changed. Disable notifications, then enable them again.</span>}
+          {error && <span className="hint hint--error" role="alert">{error}</span>}
         </div>
-        <span className="hint">Allows alerts for sessions where you choose “Notify me when this task finishes”. Alerts include the session name and a short outcome. Push may work while Harness is closed.</span>
-        {unavailable && <span className="hint">{unavailable}</span>}
-        {!unavailable && denied && <span className="hint hint--warn">Notifications are blocked. Allow them in browser or system settings, then reload.</span>}
-        {!unavailable && device?.enabled && !enabled && !denied && <span className="hint hint--warn">The server key changed. Disable notifications, then enable them again.</span>}
-        {error && <span className="hint hint--error" role="alert">{error}</span>}
+        {!unavailable && (
+          <div className="general-settings__control general-settings__actions row">
+            <Button devId="exwz5yb" type="button" variant={device?.enabled ? 'secondary' : 'primary'} size="sm" disabled={busy || !device || (!device.enabled && denied)} onClick={device?.enabled ? disable : enable}>
+              {device?.enabled ? 'Disable notifications' : 'Enable notifications'}
+            </Button>
+            {error && <Button devId="eq4uepy" type="button" variant="secondary" size="sm" disabled={busy} onClick={() => setReload(value => value + 1)}>Reload settings</Button>}
+          </div>
+        )}
       </div>
-      {!unavailable && (
-        <div className="general-settings__control general-settings__actions row">
-          <Button type="button" variant={device?.enabled ? 'secondary' : 'primary'} size="sm" disabled={busy || !device || (!device.enabled && denied)} onClick={device?.enabled ? disable : enable}>
-            {device?.enabled ? 'Disable notifications' : 'Enable notifications'}
-          </Button>
-          {error && <Button type="button" variant="secondary" size="sm" disabled={busy} onClick={() => setReload(value => value + 1)}>Reload settings</Button>}
-        </div>
-      )}
-    </div>
+    </DevScope>
   )
 }
 

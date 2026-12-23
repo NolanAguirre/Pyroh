@@ -1,23 +1,25 @@
 import { useEffect, useId, useState } from 'react'
-import { Button, FormLabel, FormSelect } from 'component-library'
+import { Button, DevScope, FormLabel, FormSelect } from 'component-library'
 import { uiSettingsLabels } from './uiSettingsLabels'
 
-const VoiceSelect = ({ label, value, options, onChange, disabled }) => {
+const VoiceSelect = ({ devId, label, value, options, onChange, disabled }) => {
   const name = useId()
   return (
-    <div className="field column">
-      <FormLabel field={{ name }}>{label}</FormLabel>
-      <FormSelect disabled={disabled} field={{
-        name,
-        value: String(options.findIndex(option => option.id === value)),
-        options: options.map((option, index) => ({ value: String(index), displayValue: option.label })),
-        onChange: event => onChange(options[Number(event.target.value)].id),
-      }} />
-    </div>
+    <DevScope id={devId} state={{ disabled }}>
+      <div className="field column">
+        <FormLabel field={{ name }}>{label}</FormLabel>
+        <FormSelect disabled={disabled} field={{
+          name,
+          value: String(options.findIndex(option => option.id === value)),
+          options: options.map((option, index) => ({ value: String(index), displayValue: option.label })),
+          onChange: event => onChange(options[Number(event.target.value)].id),
+        }} />
+      </div>
+    </DevScope>
   )
 }
 
-const TtsVoiceSettings = ({ client, voice = '', speakerId = '', onChange, disabled = false, timeoutMs = 5000 }) => {
+const TtsVoiceSettings = ({ devId, client, voice = '', speakerId = '', onChange, disabled = false, timeoutMs = 5000 }) => {
   const [catalog, setCatalog] = useState(null)
   const [loading, setLoading] = useState(true)
   const [attempt, setAttempt] = useState(0)
@@ -59,20 +61,22 @@ const TtsVoiceSettings = ({ client, voice = '', speakerId = '', onChange, disabl
   const missingSpeaker = catalog?.available && selected && speakerId !== '' && narrator === ''
 
   return (
-    <div className="column" aria-busy={loading}>
-      <VoiceSelect label={uiSettingsLabels.ttsVoice} value={voice} options={options} disabled={disabled || loading}
-        onChange={next => onChange({ ttsVoice: next, ttsSpeakerId: '' })} />
-      {catalog?.available && speakers.length > 1 && <VoiceSelect label={uiSettingsLabels.narrator} value={narrator}
-        options={narratorOptions} disabled={disabled || loading}
-        onChange={next => onChange({ ttsVoice: voice, ttsSpeakerId: next })} />}
-      {loading && <p className="hint" role="status">Loading voices…</p>}
-      {unavailable && <>
-        <p className="hint" role="status">Voice list unavailable. Your saved choice is kept.</p>
-        <Button type="button" size="sm" variant="secondary" disabled={disabled} onClick={() => setAttempt(value => value + 1)}>Retry voices</Button>
-      </>}
-      {missingVoice && <p className="hint">The saved voice is unavailable. Choose a voice or use the default.</p>}
-      {missingSpeaker && <p className="hint">The saved narrator is unavailable. Playback uses the voice’s default narrator.</p>}
-    </div>
+    <DevScope id={devId} state={{ loading, unavailable, disabled }}>
+      <div className="column" aria-busy={loading}>
+        <VoiceSelect devId="wz9066y" label={uiSettingsLabels.ttsVoice} value={voice} options={options} disabled={disabled || loading}
+          onChange={next => onChange({ ttsVoice: next, ttsSpeakerId: '' })} />
+        {catalog?.available && speakers.length > 1 && <VoiceSelect devId="ynoo18p" label={uiSettingsLabels.narrator} value={narrator}
+          options={narratorOptions} disabled={disabled || loading}
+          onChange={next => onChange({ ttsVoice: voice, ttsSpeakerId: next })} />}
+        {loading && <p className="hint" role="status">Loading voices…</p>}
+        {unavailable && <>
+          <p className="hint" role="status">Voice list unavailable. Your saved choice is kept.</p>
+          <Button devId="8muvv91" type="button" size="sm" variant="secondary" disabled={disabled} onClick={() => setAttempt(value => value + 1)}>Retry voices</Button>
+        </>}
+        {missingVoice && <p className="hint">The saved voice is unavailable. Choose a voice or use the default.</p>}
+        {missingSpeaker && <p className="hint">The saved narrator is unavailable. Playback uses the voice’s default narrator.</p>}
+      </div>
+    </DevScope>
   )
 }
 

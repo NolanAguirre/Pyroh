@@ -12,11 +12,6 @@ import { usePromptGroupingStore, usePromptGrouping } from '../common/promptGroup
 const MIN_TRANSCRIPT_FONT_SIZE = 12
 const MAX_TRANSCRIPT_FONT_SIZE = 24
 
-const OptionalScope = ({ id, state, children }) => {
-  if (!id) return children
-  return <DevScope id={id} state={state}>{children}</DevScope>
-}
-
 const ToggleSettingRow = ({
   devId,
   devState,
@@ -32,7 +27,7 @@ const ToggleSettingRow = ({
   onChange,
 }) => {
   return (
-    <OptionalScope id={devId} state={devState}>
+    <DevScope id={devId} state={devState}>
       <label className={`general-settings__row general-settings__row--toggle row${disabled ? ' general-settings__row--disabled' : ''}`}>
         <span className="general-settings__copy column">
           <span className="general-settings__title-row row">
@@ -44,14 +39,16 @@ const ToggleSettingRow = ({
           {error && <span className="hint hint--error" role="alert">{error}</span>}
         </span>
         <span className="general-settings__control">
-          <FormToggle
-            aria-label={ariaLabel}
-            disabled={disabled}
-            field={{ value: checked, onChange: event => onChange(event.target.checked) }}
-          />
+          <DevScope id="aehjrcw" state={{ setting: devId, checked, disabled: Boolean(disabled) }}>
+            <FormToggle
+              aria-label={ariaLabel}
+              disabled={disabled}
+              field={{ value: checked, onChange: event => onChange(event.target.checked) }}
+            />
+          </DevScope>
         </span>
       </label>
-    </OptionalScope>
+    </DevScope>
   )
 }
 
@@ -72,7 +69,7 @@ const RangeSettingRow = ({
 }) => {
   const inputId = `${useId()}-${name}`
   return (
-    <OptionalScope id={devId} state={devState}>
+    <DevScope id={devId} state={devState}>
       <div className="general-settings__row general-settings__row--range row">
         <div className="general-settings__copy column">
           <div className="general-settings__title-row row">
@@ -82,18 +79,20 @@ const RangeSettingRow = ({
           {hint && <span className="hint">{hint}</span>}
         </div>
         <div className="general-settings__control general-settings__control--range">
-          <FormRange
-            min={min}
-            max={max}
-            step={step}
-            showValue={showValue}
-            aria-label={label}
-            aria-valuetext={valueText}
-            field={{ name: inputId, value, onChange: event => onChange(event.target.value) }}
-          />
+          <DevScope id="clctmd8" state={{ name, value }}>
+            <FormRange
+              min={min}
+              max={max}
+              step={step}
+              showValue={showValue}
+              aria-label={label}
+              aria-valuetext={valueText}
+              field={{ name: inputId, value, onChange: event => onChange(event.target.value) }}
+            />
+          </DevScope>
         </div>
       </div>
-    </OptionalScope>
+    </DevScope>
   )
 }
 
@@ -303,6 +302,8 @@ const UiSettingsForm = ({
           searchText: `${uiSettingsLabels.inPageTools} sidebar layout terminal editor git split full page`,
           content: (
             <ToggleSettingRow
+              devId="w5t3zml"
+              devState={{ inPageTools: toolSettings.inPageTools }}
               label={uiSettingsLabels.inPageTools}
               hint="Open terminal, editor, and Git beside chat. Turn off to open them as full pages."
               disabled={toolSettings.inPageToolsSaving}
@@ -344,6 +345,8 @@ const UiSettingsForm = ({
           searchText: `${uiSettingsLabels.jobListLimit} sidebar running agents active recent idle count limit maximum`,
           content: (
             <RangeSettingRow
+              devId="de3lbb5"
+              devState={{ jobListLimit: toolSettings.jobListLimit }}
               label={uiSettingsLabels.jobListLimit}
               hint="Show active agents first, then other non-idle sessions. Recent idle sessions fill any remaining slots."
               name="jobListLimit"
@@ -359,6 +362,8 @@ const UiSettingsForm = ({
           searchText: `${uiSettingsLabels.showAiArchiveButton} sessions sidebar chats`,
           content: (
             <ToggleSettingRow
+              devId="wcis2bk"
+              devState={{ showAiArchiveButton: toolSettings.showAiArchiveButton }}
               label={uiSettingsLabels.showAiArchiveButton}
               hint="Show the button for archiving chats with AI in the sessions sidebar."
               disabled={toolSettings.showAiArchiveButton == null || toolSettings.aiArchiveButtonSaving}
@@ -390,6 +395,8 @@ const UiSettingsForm = ({
           searchText: `${uiSettingsLabels.briefingAgents} summaries memory writes briefs digests background jobs`,
           content: (
             <ToggleSettingRow
+              devId="cjtc61u"
+              devState={{ briefingAgentsEnabled }}
               label={uiSettingsLabels.briefingAgents}
               hint="Turn off to pause new session summaries, memory writes, briefs, and digests. Running jobs can finish. Saved briefs and memories stay available."
               disabled={briefingAgentsEnabled == null || briefingSettingsSaving}
@@ -403,6 +410,8 @@ const UiSettingsForm = ({
           searchText: `${uiSettingsLabels.briefingSystemPrompts} briefing instructions format comparisons coverage`,
           content: (
             <ToggleSettingRow
+              devId="frbllx0"
+              devState={{ briefingSystemPrompts }}
               label={uiSettingsLabels.briefingSystemPrompts}
               hint="Include detailed briefing instructions for format, comparisons, and coverage. Applies to the next requested briefing. Earlier instructions remain in its conversation history."
               disabled={!briefingAgentsEnabled || briefingSettingsLoading || briefingSettingsSaving}
@@ -443,6 +452,8 @@ const UiSettingsForm = ({
           searchText: `${uiSettingsLabels.audioAutoSubmit} dictation microphone recording transcribe send`,
           content: (
             <ToggleSettingRow
+              devId="lcrzzz5"
+              devState={{ audioAutoSubmit }}
               label={uiSettingsLabels.audioAutoSubmit}
               hint="Send the prompt, including existing text, after recording finishes transcribing."
               disabled={audioAutoSubmitSaving}
@@ -472,6 +483,8 @@ const UiSettingsForm = ({
           searchText: `${uiSettingsLabels.showPluginDisabledPrompts} global workspace plugins prompt box`,
           content: (
             <ToggleSettingRow
+              devId="e838my9"
+              devState={{ showPluginDisabledPrompts }}
               label={uiSettingsLabels.showPluginDisabledPrompts}
               hint="Show prompts disabled by global or workspace plugins in the prompt box."
               error={promptVisibilityError}
@@ -494,6 +507,8 @@ const UiSettingsForm = ({
           searchText: `${uiSettingsLabels.ttsSpeed} playback rate read-aloud faster slower briefings`,
           content: (
             <RangeSettingRow
+              devId="5ak2x0n"
+              devState={{ ttsSpeed }}
               label={uiSettingsLabels.ttsSpeed}
               badge={`${ttsSpeed}×`}
               hint="Below 1× is slower. Above 1× is faster; try 1.5× for faster speech. Applies to new Harness read-aloud and briefings. Audio already generated keeps its original speed."
@@ -513,6 +528,8 @@ const UiSettingsForm = ({
           searchText: `${uiSettingsLabels.cloudTts} text-to-speech wavenet cloud local speech`,
           content: (
             <ToggleSettingRow
+              devId="k4e4an3"
+              devState={{ effectiveTtsMode }}
               label="Text-to-speech"
               ariaLabel={uiSettingsLabels.cloudTts}
               badge={effectiveTtsMode === 'cloud' ? 'Cloud' : 'Local'}
@@ -530,6 +547,7 @@ const UiSettingsForm = ({
           content: (
             <div className="general-settings__row general-settings__row--block general-settings__voice column">
               <TtsVoiceSettings
+                devId="uar75hk"
                 key={`${ttsMode}:${effectiveTtsMode}`}
                 client={api}
                 timeoutMs={effectiveTtsMode === 'cloud' ? null : 5000}
@@ -546,7 +564,7 @@ const UiSettingsForm = ({
           searchText: `${uiSettingsLabels.wavenet} ${uiSettingsLabels.pitch} ${uiSettingsLabels.pronunciation} semitones dictionary phrase say as`,
           content: (
             <div className="general-settings__row general-settings__row--block column">
-              <WavenetSettings client={api} disabled={ttsSelectionSaving} />
+              <WavenetSettings devId="bg3qz2b" client={api} disabled={ttsSelectionSaving} />
             </div>
           ),
         }] : []),
@@ -561,7 +579,7 @@ const UiSettingsForm = ({
         {
           id: 'push-notifications',
           searchText: `${uiSettingsLabels.notifications} push alerts browser session task finishes`,
-          content: <PushNotificationSettings />,
+          content: <PushNotificationSettings devId="8h3nzcw" />,
         },
       ],
     },
@@ -593,69 +611,90 @@ const UiSettingsForm = ({
             <p className="hint">Global settings are saved on disk.</p>
           </div>
           <div className="general-settings__search">
-            <FormSearch
-              aria-label="Filter settings"
-              placeholder="Filter settings..."
-              field={{ value: query, onChange: event => setQuery(event.target.value) }}
-            />
+            <DevScope id="msfx4v1" state={{ category, filtering: Boolean(needle) }}>
+              <FormSearch
+                aria-label="Filter settings"
+                placeholder="Filter settings..."
+                field={{ value: query, onChange: event => setQuery(event.target.value) }}
+              />
+            </DevScope>
           </div>
         </div>
         <div className="general-settings__workspace row">
           <nav className="general-settings__nav column" aria-label="Settings categories">
             {navItems.map(item => (
-              <button
-                key={item.id}
-                type="button"
-                className={`general-settings__nav-item row${category === item.id ? ' general-settings__nav-item--active' : ''}`}
-                aria-pressed={category === item.id}
-                onClick={() => setCategory(item.id)}
-              >
-                <span className="general-settings__nav-label">{item.label}</span>
-                <span className="general-settings__nav-count">{item.count}</span>
-              </button>
+              <DevScope id="9upv202" key={item.id} state={{ id: item.id, active: category === item.id }}>
+                <button
+                  type="button"
+                  className={`general-settings__nav-item row${category === item.id ? ' general-settings__nav-item--active' : ''}`}
+                  aria-pressed={category === item.id}
+                  onClick={() => setCategory(item.id)}
+                >
+                  <span className="general-settings__nav-label">{item.label}</span>
+                  <span className="general-settings__nav-count">{item.count}</span>
+                </button>
+              </DevScope>
             ))}
           </nav>
           <div className="ui-settings__body general-settings__content column">
             {(settingsLoadError || error) && (
               <div className="general-settings__alerts column">
-                {settingsLoadError && <p className="hint hint--error" role="alert">{settingsLoadError}</p>}
-                {error && <p className="hint hint--error" role="alert">{error}</p>}
+                {settingsLoadError && (
+                  <DevScope id="bygivss">
+                    <p className="hint hint--error" role="alert">{settingsLoadError}</p>
+                  </DevScope>
+                )}
+                {error && (
+                  <DevScope id="a4pfgci">
+                    <p className="hint hint--error" role="alert">{error}</p>
+                  </DevScope>
+                )}
               </div>
             )}
             {visibleSections.length > 0 ? visibleSections.map(section => (
-              <section key={section.id} className="general-settings__section card-section column" aria-labelledby={`general-settings-${section.id}`}>
-                <div className="general-settings__section-header column">
-                  <h3 id={`general-settings-${section.id}`} className="general-settings__section-title">{section.title}</h3>
-                  <p className="general-settings__section-desc hint">{section.description}</p>
-                </div>
-                <div className="general-settings__list column">
-                  {section.matchingItems.map(item => (
-                    <div key={item.id} className="general-settings__item">
-                      {item.content}
-                    </div>
-                  ))}
-                </div>
-                {section.error && <p className="general-settings__section-error hint hint--error" role="alert">{section.error}</p>}
-              </section>
-            )) : (
-              <div className="general-settings__empty card-section column">
-                <p className="hint">
-                  {category !== 'all' && totalMatches > 0
-                    ? 'No matching settings in this category.'
-                    : `No settings match "${query.trim()}".`}
-                </p>
-                <div className="general-settings__actions row">
-                  {category !== 'all' && totalMatches > 0 ? (
-                    <Button type="button" variant="secondary" size="sm" onClick={() => setCategory('all')}>
-                      Show all matches ({totalMatches})
-                    </Button>
-                  ) : (
-                    <Button type="button" variant="secondary" size="sm" onClick={() => setQuery('')}>
-                      Clear filter
-                    </Button>
+              <DevScope id="93p82zi" key={section.id} state={{ id: section.id }}>
+                <section className="general-settings__section card-section column" aria-labelledby={`general-settings-${section.id}`}>
+                  <div className="general-settings__section-header column">
+                    <h3 id={`general-settings-${section.id}`} className="general-settings__section-title">{section.title}</h3>
+                    <p className="general-settings__section-desc hint">{section.description}</p>
+                  </div>
+                  <div className="general-settings__list column">
+                    {section.matchingItems.map(item => (
+                      <DevScope id="owi51o7" key={item.id} state={{ id: item.id }}>
+                        <div className="general-settings__item">
+                          {item.content}
+                        </div>
+                      </DevScope>
+                    ))}
+                  </div>
+                  {section.error && (
+                    <DevScope id="7h2o0hh" state={{ id: section.id }}>
+                      <p className="general-settings__section-error hint hint--error" role="alert">{section.error}</p>
+                    </DevScope>
                   )}
+                </section>
+              </DevScope>
+            )) : (
+              <DevScope id="k82xpnb" state={{ category, totalMatches }}>
+                <div className="general-settings__empty card-section column">
+                  <p className="hint">
+                    {category !== 'all' && totalMatches > 0
+                      ? 'No matching settings in this category.'
+                      : `No settings match "${query.trim()}".`}
+                  </p>
+                  <div className="general-settings__actions row">
+                    {category !== 'all' && totalMatches > 0 ? (
+                      <Button devId="rrcyrip" type="button" variant="secondary" size="sm" onClick={() => setCategory('all')}>
+                        Show all matches ({totalMatches})
+                      </Button>
+                    ) : (
+                      <Button devId="8ehg3tg" type="button" variant="secondary" size="sm" onClick={() => setQuery('')}>
+                        Clear filter
+                      </Button>
+                    )}
+                  </div>
                 </div>
-              </div>
+              </DevScope>
             )}
           </div>
         </div>

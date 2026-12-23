@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { Button, FormRange } from 'component-library'
+import { Button, DevScope, FormRange } from 'component-library'
 import { uiSettingsLabels } from '../common/uiSettingsLabels'
 import './WavenetSettings.css'
 
-const WavenetSettings = ({ client, disabled = false }) => {
+const WavenetSettings = ({ devId, client, disabled = false }) => {
   const id = useId()
   const busy = useRef(false)
   const nextRow = useRef(0)
@@ -63,55 +63,67 @@ const WavenetSettings = ({ client, disabled = false }) => {
   const locked = disabled || !loaded || saving
 
   return (
-    <div className="wavenet-settings column" aria-busy={saving}>
-      <h3 className="wavenet-settings__title">{uiSettingsLabels.wavenet}</h3>
-      <label className="wavenet-settings__field column">
-        <span>Pitch: {pitch > 0 ? '+' : ''}{pitch} semitones</span>
-        <FormRange min={-20} max={20} step={0.5} showValue={false} disabled={locked}
-          aria-label={uiSettingsLabels.pitch} aria-valuetext={`${pitch} semitones`}
-          field={{ name: `${id}-pitch`, value: pitch, onChange: event => {
-            setPitch(Number(event.target.value))
-            setStatus('')
-          } }} />
-        <span className="wavenet-settings__hint">0 is the normal pitch. Negative values lower the voice; positive values raise it.</span>
-      </label>
-      <div className="wavenet-settings__field column">
-        <h4 className="wavenet-settings__title">{uiSettingsLabels.pronunciation}</h4>
-        <p className="wavenet-settings__hint" id={`${id}-dictionary-help`}>Use ordinary spoken words. For example, word or phrase “SQL” and say as “sequel”. Only WaveNet uses these replacements. Voice, pitch, and dictionary are shared by Harness and GPT; each keeps its own speed.</p>
-        <p className="wavenet-settings__hint">Matches are case-sensitive whole phrases. Longer phrases win; replacements are read once. Up to 50 rows, 120 characters per field, and 4096 characters total.</p>
-        {rows.map((row, index) => (
-          <div className="wavenet-settings__row row" key={row.id}>
-            <label className="wavenet-settings__field column">
-              <span>Word or phrase</span>
-              <input type="text" value={row.phrase} maxLength={120} disabled={locked}
-                aria-label={`Word or phrase ${index + 1}`} aria-describedby={`${id}-dictionary-help`}
-                onChange={event => editRow(row.id, 'phrase', event.target.value)} />
-            </label>
-            <label className="wavenet-settings__field column">
-              <span>Say as</span>
-              <input type="text" value={row.sayAs} maxLength={120} disabled={locked}
-                aria-label={`Say as ${index + 1}`} onChange={event => editRow(row.id, 'sayAs', event.target.value)} />
-            </label>
-            <Button type="button" size="sm" variant="secondary" disabled={locked}
-              aria-label={`Remove pronunciation ${index + 1}`} onClick={() => {
-                setRows(current => current.filter(entry => entry.id !== row.id))
+    <DevScope id={devId} state={{ loaded, saving, error: Boolean(error) }}>
+      <div className="wavenet-settings column" aria-busy={saving}>
+        <h3 className="wavenet-settings__title">{uiSettingsLabels.wavenet}</h3>
+        <DevScope id="idakfkb" state={{ pitch, locked }}>
+          <label className="wavenet-settings__field column">
+            <span>Pitch: {pitch > 0 ? '+' : ''}{pitch} semitones</span>
+            <FormRange min={-20} max={20} step={0.5} showValue={false} disabled={locked}
+              aria-label={uiSettingsLabels.pitch} aria-valuetext={`${pitch} semitones`}
+              field={{ name: `${id}-pitch`, value: pitch, onChange: event => {
+                setPitch(Number(event.target.value))
                 setStatus('')
-              }}>Remove</Button>
+              } }} />
+            <span className="wavenet-settings__hint">0 is the normal pitch. Negative values lower the voice; positive values raise it.</span>
+          </label>
+        </DevScope>
+        <DevScope id="smrcjkw" state={{ locked, count: rows.length }}>
+          <div className="wavenet-settings__field column">
+            <h4 className="wavenet-settings__title">{uiSettingsLabels.pronunciation}</h4>
+            <p className="wavenet-settings__hint" id={`${id}-dictionary-help`}>Use ordinary spoken words. For example, word or phrase “SQL” and say as “sequel”. Only WaveNet uses these replacements. Voice, pitch, and dictionary are shared by Harness and GPT; each keeps its own speed.</p>
+            <p className="wavenet-settings__hint">Matches are case-sensitive whole phrases. Longer phrases win; replacements are read once. Up to 50 rows, 120 characters per field, and 4096 characters total.</p>
+            {rows.map((row, index) => (
+              <DevScope id="ou36k0y" key={row.id} state={{ id: row.id }}>
+                <div className="wavenet-settings__row row">
+                  <DevScope id="apoobt0" state={{ id: row.id, locked }}>
+                    <label className="wavenet-settings__field column">
+                      <span>Word or phrase</span>
+                      <input type="text" value={row.phrase} maxLength={120} disabled={locked}
+                        aria-label={`Word or phrase ${index + 1}`} aria-describedby={`${id}-dictionary-help`}
+                        onChange={event => editRow(row.id, 'phrase', event.target.value)} />
+                    </label>
+                  </DevScope>
+                  <DevScope id="sv6zn9x" state={{ id: row.id, locked }}>
+                    <label className="wavenet-settings__field column">
+                      <span>Say as</span>
+                      <input type="text" value={row.sayAs} maxLength={120} disabled={locked}
+                        aria-label={`Say as ${index + 1}`} onChange={event => editRow(row.id, 'sayAs', event.target.value)} />
+                    </label>
+                  </DevScope>
+                  <Button devId="l28r1xo" type="button" size="sm" variant="secondary" disabled={locked}
+                    aria-label={`Remove pronunciation ${index + 1}`} onClick={() => {
+                      setRows(current => current.filter(entry => entry.id !== row.id))
+                      setStatus('')
+                    }}>Remove</Button>
+                </div>
+              </DevScope>
+            ))}
+            <Button devId="sxmnb3s" type="button" size="sm" variant="secondary" disabled={locked || rows.length >= 50}
+              onClick={() => {
+                const row = { id: nextRow.current++, phrase: '', sayAs: '' }
+                setRows(current => [...current, row])
+                setStatus('')
+              }}>Add pronunciation</Button>
           </div>
-        ))}
-        <Button type="button" size="sm" variant="secondary" disabled={locked || rows.length >= 50}
-          onClick={() => {
-            const row = { id: nextRow.current++, phrase: '', sayAs: '' }
-            setRows(current => [...current, row])
-            setStatus('')
-          }}>Add pronunciation</Button>
+        </DevScope>
+        <Button devId="zajuup1" type="button" size="sm" disabled={locked} onClick={save}>{saving ? 'Saving…' : 'Save WaveNet settings'}</Button>
+        {!loaded && !error && <p className="wavenet-settings__hint" role="status">Loading WaveNet settings…</p>}
+        {status && <p className="wavenet-settings__hint" role="status">{status}</p>}
+        {error && <p className="wavenet-settings__error" role="alert">{error}</p>}
+        {error && !loaded && <Button devId="mx0h3gh" type="button" size="sm" variant="secondary" onClick={() => setAttempt(value => value + 1)}>Retry settings</Button>}
       </div>
-      <Button type="button" size="sm" disabled={locked} onClick={save}>{saving ? 'Saving…' : 'Save WaveNet settings'}</Button>
-      {!loaded && !error && <p className="wavenet-settings__hint" role="status">Loading WaveNet settings…</p>}
-      {status && <p className="wavenet-settings__hint" role="status">{status}</p>}
-      {error && <p className="wavenet-settings__error" role="alert">{error}</p>}
-      {error && !loaded && <Button type="button" size="sm" variant="secondary" onClick={() => setAttempt(value => value + 1)}>Retry settings</Button>}
-    </div>
+    </DevScope>
   )
 }
 
