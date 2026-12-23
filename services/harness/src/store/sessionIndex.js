@@ -263,11 +263,12 @@ const attachedTree = `
   WITH RECURSIVE tree(id) AS (
     SELECT session_id FROM main.session WHERE workspace_id = :workspaceId
     UNION
-    SELECT session_id FROM main.session WHERE epic_execution_workspace_id = :workspaceId
+    SELECT session_id FROM main.session
+    WHERE epic_execution_workspace_id IS NOT NULL AND epic_execution_workspace_id = :workspaceId
     UNION
     SELECT s.session_id FROM main.session s
     JOIN tree ON s.parent_session_id = tree.id
-    WHERE COALESCE(s.child_kind, '') != 'fork'
+    WHERE s.parent_session_id IS NOT NULL AND COALESCE(s.child_kind, '') != 'fork'
   )
 `
 
@@ -382,6 +383,16 @@ const kanbanSessions = historical => {
   })
 }
 
+const workflowChildIds = (parentSessionId) => {
+  if (!parentSessionId) return []
+  open()
+  data.statements.workflowChildIds ??= data.db.prepare(`
+    SELECT session_id FROM main.session
+    WHERE parent_session_id IS NOT NULL AND parent_session_id = ? AND child_kind = 'workflow'
+  `)
+  return data.statements.workflowChildIds.all(parentSessionId).map((row) => row.session_id)
+}
+
 // UNION (not UNION ALL) stops on parent cycles.
 const descendants = (sessionId) => {
   open()
@@ -391,7 +402,7 @@ const descendants = (sessionId) => {
       UNION
       SELECT s.session_id FROM main.session s
       JOIN tree ON s.parent_session_id = tree.id
-      WHERE COALESCE(s.child_kind, '') != 'fork'
+      WHERE s.parent_session_id IS NOT NULL AND COALESCE(s.child_kind, '') != 'fork'
     )
     SELECT session_id AS id, archived FROM main.session
     WHERE session_id IN (SELECT id FROM tree) AND session_id != ?
@@ -553,6 +564,7 @@ module.exports = {
   workspaceSessionIds,
   membershipCandidates,
   kanbanSessions,
+  workflowChildIds,
   descendants,
   reconcile,
   whenReady,

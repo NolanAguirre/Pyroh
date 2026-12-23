@@ -289,7 +289,15 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
     if (putWorkspace(workspace)) go(workspace.id, null)
   }
 
+  const createdSessions = useRef(new Map())
+
   const onCreated = (session, { stay = false } = {}) => {
+    if (session?.id && !session.sidebarOnly) {
+      createdSessions.current.set(session.id, session)
+      if (createdSessions.current.size > 32) {
+        createdSessions.current.delete(createdSessions.current.keys().next().value)
+      }
+    }
     addSession(session)
     if (stay) return
     if (go(session.workspaceId || activeWorkspaceId, session.id, { view: null })) showChat()
@@ -317,7 +325,11 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
     || sessions.some(session => session.workspaceId === activeWorkspaceId))
     ? sessions.filter(session => session.workspaceId === activeWorkspaceId)
     : [], [sessions, sessionsReadyFor, activeWorkspaceId])
-  const activeSession = workspaceSessions.find((s) => s.id === activeId) || null
+  const listedActiveSession = workspaceSessions.find((s) => s.id === activeId) || null
+  const createdActiveSession = activeId ? createdSessions.current.get(activeId) || null : null
+  const activeSession = listedActiveSession?.sidebarOnly && createdActiveSession
+    ? { ...createdActiveSession, ...listedActiveSession, sidebarOnly: false }
+    : (listedActiveSession || createdActiveSession)
   const runningCount = runningJobs.filter(isActiveJob).length
   const panelAllowed = (id) => registry.panels.some((panel) => panel.id === id && (!panel.needsWorkspace || workspace))
   const closePanel = (id) => go(activeWorkspaceId, activeId, { view: null, ...(PANEL_CLOSE_PARAMS[id] || {}) })

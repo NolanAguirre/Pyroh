@@ -273,27 +273,29 @@ const getUiSettings = async (scope, { signal } = {}) => {
 
 const sessionDefaults = new Map()
 const DEFAULTS_REFRESH_DELAY = 60000
+const defaultsScope = (machine) => machine || null
 
 const cacheSessionDefaults = (machine, config) => {
-  sessionDefaults.set(machine, { config, updatedAt: Date.now() })
+  sessionDefaults.set(defaultsScope(machine), { config, updatedAt: Date.now() })
   return config
 }
 
 const loadSessionDefaults = (machine, useCache = false) => {
-  const entry = sessionDefaults.get(machine) || {}
+  const key = defaultsScope(machine)
+  const entry = sessionDefaults.get(key) || {}
   if (entry.request) return entry.request
   if (useCache && Date.now() - entry.updatedAt < DEFAULTS_REFRESH_DELAY) return Promise.resolve(entry.config)
 
-  entry.request = fetch(at(machine, '/api/session-defaults'), { cache: 'no-store' })
+  entry.request = fetch(at(key, '/api/session-defaults'), { cache: 'no-store' })
     .then(json)
     .then(config => {
       // A save may have replaced this entry while the read was in flight.
-      if (sessionDefaults.get(machine) !== entry) return sessionDefaults.get(machine).config
+      if (sessionDefaults.get(key) !== entry) return sessionDefaults.get(key).config
       if (!config?.harness) throw new Error('Invalid session defaults')
-      return cacheSessionDefaults(machine, config)
+      return cacheSessionDefaults(key, config)
     })
     .finally(() => { entry.request = null })
-  sessionDefaults.set(machine, entry)
+  sessionDefaults.set(key, entry)
   return entry.request
 }
 
@@ -421,7 +423,7 @@ const createApi = scope => ({
   adoptSession: (sessionId, session) => tagSession(session, splitId(sessionId).machine),
   adoptSubmission: (sessionId, submission) => tagSubmission(submission, splitId(sessionId).machine),
   getProviders: (workspaceId) => fetch(at(workspaceId ? splitId(workspaceId).machine : scope, '/api/providers'), { cache: 'no-store' }).then(json),
-  cachedSessionDefaults: () => sessionDefaults.get(scope)?.config,
+  cachedSessionDefaults: () => sessionDefaults.get(defaultsScope(scope))?.config,
   preloadSessionDefaults: () => loadSessionDefaults(scope, true),
   getSessionDefaults: workspaceId => loadSessionDefaults(workspaceId ? splitId(workspaceId).machine : scope),
   saveSessionDefaults: (config, workspaceId) => {

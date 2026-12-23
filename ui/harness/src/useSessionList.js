@@ -266,6 +266,7 @@ const refresh = (key, workspaceId, includeArchived, { prefetch = false } = {}) =
 // Attached sessions can occur in several lists. Patch those copies together.
 // An outstanding read may have captured the old value, even on a cold load.
 export const updateSessionLists = (workspaceId, update) => {
+  if (workspaceId) ensureEntry(`${workspaceId}:false`, workspaceId, false)
   const { machine } = splitId(workspaceId)
   for (const [key, entry] of lists.entries()) {
     if (splitId(entry.workspaceId).machine !== machine) continue

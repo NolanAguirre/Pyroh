@@ -12,15 +12,40 @@ const groupVersions = new Map()
 
 // Poll active chats more often. A send or event may also arrive without a
 // session write, so even quiet chats periodically revisit their checkpoints.
-const queued = new Set()
+const MAX_INTERACTION_WORKERS = 2
+const RECENT_INTERACTION_MS = 120000
+const STALE_INTERACTION_REFRESH_MS = 300000
+const urgentQueued = new Set()
+const idleQueued = new Set()
 let workers = 0
+const dequeueInteraction = () => {
+  if (urgentQueued.size) {
+    const item = urgentQueued.values().next().value
+    urgentQueued.delete(item)
+    idleQueued.delete(item)
+    return item
+  }
+  if (idleQueued.size) {
+    const item = idleQueued.values().next().value
+    idleQueued.delete(item)
+    return item
+  }
+  return null
+}
+
+const unqueueInteraction = (item) => {
+  urgentQueued.delete(item)
+  idleQueued.delete(item)
+}
+
 const refreshInteractions = async () => {
-  while (queued.size) {
-    const item = queued.values().next().value
-    queued.delete(item)
+  while (urgentQueued.size || idleQueued.size) {
+    const item = dequeueInteraction()
+    if (!item) break
     item.reading = true
     try {
       item.at = await chatInteractionStore.latest(item.id, config.writeDir)
+      item.loaded = true
     } catch {
       // Keep the last known time when a log is temporarily unavailable.
       item.refreshAt = Date.now() + 2500
@@ -32,16 +57,30 @@ const refreshInteractions = async () => {
 }
 
 const interaction = (item, session, now) => {
-  if (item.updatedAt !== session.updatedAt || item.status !== session.status) {
+  if (item.updatedAt !== session.updatedAt || item.status !== session.status || item.composerStarted !== session.composerStarted) {
     item.updatedAt = session.updatedAt
     item.status = session.status
+    item.composerStarted = session.composerStarted
     item.refreshAt = 0
   }
+  if (!item.loaded && !session.composerStarted && session.status === 'idle' && !session.updatedAt
+      && (session.totals?.tokens?.total || 0) === 0) {
+    item.loaded = true
+    item.refreshAt = now + 15000
+    return item.at
+  }
   if (!item.reading && now >= item.refreshAt) {
-    const active = ['running', 'awaiting_input', 'queued'].includes(session.status)
-    item.refreshAt = now + (active ? 2500 : 15000)
-    queued.add(item)
-    if (workers < 8) {
+    const active = ['running', 'awaiting_input', 'queued', 'subagent'].includes(session.status)
+    const lastTouched = session.updatedAt || session.createdAt || 0
+    const recent = active || now - lastTouched < RECENT_INTERACTION_MS
+    item.refreshAt = now + (active ? 2500 : (recent || !item.loaded ? 15000 : STALE_INTERACTION_REFRESH_MS))
+    if (recent) {
+      idleQueued.delete(item)
+      urgentQueued.add(item)
+    } else if (!urgentQueued.has(item)) {
+      idleQueued.add(item)
+    }
+    if (workers < MAX_INTERACTION_WORKERS) {
       workers++
       setImmediate(refreshInteractions)
     }
@@ -60,37 +99,38 @@ const groupVersion = (workspaceId, now) => {
   return value
 }
 
-const lineageSignature = sessions => sessions.map(session => [
-  session.id,
+const sessionSignature = session => [
   session.workspaceId || '',
   session.parentSessionId || '',
   session.childKind || '',
   session.sourceSessionId || '',
   session.mode || '',
   session.epicJob?.executionId || '',
-].join('\t')).join('\n')
+].join('\t')
 
 const load = (options, version, previous) => {
   const sessions = sessionIndex.query(options)
   const times = new Map()
-  for (const { id } of sessions) {
-    times.set(id, previous?.times.get(id) || { id, at: null, refreshAt: 0 })
+  const signatures = new Map()
+  for (const session of sessions) {
+    const { id } = session
+    times.set(id, previous?.times.get(id) || { id, at: null, refreshAt: 0, loaded: false })
+    signatures.set(id, sessionSignature(session))
   }
   if (previous) {
     for (const [id, item] of previous.times) {
-      if (!times.has(id)) queued.delete(item)
+      if (!times.has(id)) unqueueInteraction(item)
     }
   }
   const workspaces = [...new Set(sessions.map(session => session.workspaceId))]
-  const signature = lineageSignature(sessions)
-  const keepPaths = previous && previous.paths && previous.signature === signature
   return {
     version,
     sessions,
     times,
+    signatures,
     workspaces,
-    signature,
-    ...(keepPaths && {
+    ...(previous?.paths && {
+      previousSignatures: previous.previousSignatures,
       paths: previous.paths,
       versions: previous.versions,
       refreshAt: previous.refreshAt,
@@ -107,7 +147,7 @@ const list = options => {
   pages.set(key, page)
   if (pages.size > MAX_PAGES) {
     const oldest = pages.keys().next().value
-    for (const item of pages.get(oldest).times.values()) queued.delete(item)
+    for (const item of pages.get(oldest).times.values()) unqueueInteraction(item)
     pages.delete(oldest)
   }
 
@@ -119,8 +159,25 @@ const list = options => {
   if (!page.paths || now >= page.refreshAt || !page.versions || versions.length !== page.versions.length
       || versions.some((value, i) => value !== page.versions[i])) {
     page.paths = sidebarPath.forSessions(page.sessions, { snapshotOnly: true })
+    page.previousSignatures = page.signatures
     page.versions = versions
     page.refreshAt = now + GROUP_REFRESH_MS
+  } else if (page.previousSignatures !== page.signatures) {
+    const dirty = page.sessions.filter(session => {
+      const cached = page.paths.get(session.id)
+      return !cached || cached.sidebarPartial ||
+        page.previousSignatures?.get(session.id) !== page.signatures.get(session.id)
+    })
+    if (dirty.length || page.paths.size !== page.sessions.length) {
+      const resolved = dirty.length ? sidebarPath.forSessions(dirty, { snapshotOnly: true }) : null
+      const nextPaths = new Map()
+      for (const { id } of page.sessions) {
+        const entry = resolved?.get(id) || page.paths.get(id)
+        if (entry) nextPaths.set(id, entry)
+      }
+      page.paths = nextPaths
+    }
+    page.previousSignatures = page.signatures
   }
   return page.sessions.map(session => ({
     ...session,

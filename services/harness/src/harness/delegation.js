@@ -657,14 +657,38 @@ const childHasWork = (child, options) => Boolean(child.sessionId && !store.loadS
   store.listRuns(child.sessionId, config.writeDir).some(run => !run.endedAt) || hasPendingChildren(child.sessionId, options)))
 
 const workflowChildren = (sessionId) => {
-  const parent = store.loadSession(sessionId, config.writeDir)
+  const sessionIndex = require('../store/sessionIndex')
   // Durable controller references cover an index write missed under contention.
-  const ids = new Set(store.listRuns(sessionId, config.writeDir).flatMap(run => run.workflowChildren || []))
-  for (const session of require('../store/sessionIndex').query({ workspaceId: parent?.workspaceId, includeArchived: true })) {
-    if (session.parentSessionId === sessionId && session.childKind === 'workflow') ids.add(session.id)
-  }
+  const indexedIds = typeof sessionIndex.workflowChildIds === 'function'
+    ? sessionIndex.workflowChildIds(sessionId)
+    : sessionIndex.query({ workspaceId: store.loadSession(sessionId, config.writeDir)?.workspaceId, includeArchived: true })
+      .filter(session => session.parentSessionId === sessionId && session.childKind === 'workflow')
+      .map(session => session.id)
+  const ids = new Set([
+    ...store.listRuns(sessionId, config.writeDir).flatMap(run => run.workflowChildren || []),
+    ...indexedIds,
+  ])
   return [...ids].map(id => store.loadSession(id, config.writeDir))
     .filter(session => session?.parentSessionId === sessionId && session.childKind === 'workflow')
+}
+
+const workflowChildrenAsync = async (sessionId) => {
+  const sessionIndex = require('../store/sessionIndex')
+  const [runs, indexedIds] = await Promise.all([
+    store.listRunsAsync(sessionId, config.writeDir),
+    typeof sessionIndex.workflowChildIds === 'function'
+      ? sessionIndex.workflowChildIds(sessionId)
+      : store.loadSessionAsync(sessionId, config.writeDir).then(parent =>
+        sessionIndex.query({ workspaceId: parent?.workspaceId, includeArchived: true })
+          .filter(session => session.parentSessionId === sessionId && session.childKind === 'workflow')
+          .map(session => session.id)),
+  ])
+  const ids = new Set([
+    ...runs.flatMap(run => run.workflowChildren || []),
+    ...indexedIds,
+  ])
+  const loaded = await Promise.all([...ids].map(id => store.loadSessionAsync(id, config.writeDir)))
+  return loaded.filter(session => session?.parentSessionId === sessionId && session.childKind === 'workflow')
 }
 
 const stopChildren = (sessionId, runId) => {
@@ -949,7 +973,8 @@ const childrenForAsync = async (sessionId, { readQuestions = loadQuestionsAsync 
     return Promise.all(Object.values(state?.children || {}).map(async child => ({ ...await describeAsync(child, readQuestions), parentRunId: runId })))
   }))
   await require('../store/sessionIndex').whenReady()
-  const workflows = await Promise.all(workflowChildren(sessionId).map(async session => {
+  const workflowSessions = await workflowChildrenAsync(sessionId)
+  const workflows = await Promise.all(workflowSessions.map(async session => {
     const [runs, pendingQuestions] = await Promise.all([
       store.listRunsAsync(session.id, config.writeDir), readQuestions(session.id),
     ])

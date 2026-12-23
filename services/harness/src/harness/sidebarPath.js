@@ -177,7 +177,8 @@ const forSessions = (sessions, options) => {
     } catch { /* Index or workspace unavailable. */ }
     for (const session of page) {
       if (rows.has(session.id)) continue
-      const sidebarPath = fallback(session, id => ids.has(id))
+      const hasSession = id => ids.has(id) || Boolean(workspaceId && sessionIndex.contains(workspaceId, id))
+      const sidebarPath = fallback(session, hasSession)
       rows.set(session.id, { sidebarPath, sidebarPaths: sidebarPath.length ? [sidebarPath] : [], sidebarPartial: true })
     }
   }

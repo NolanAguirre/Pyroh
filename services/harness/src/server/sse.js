@@ -268,6 +268,16 @@ const streamSession = async (req, res, sessionId) => {
   let sending = false
   let pending = false
   let readySent = false
+  try {
+    const initialSessionFrame = `event: session\ndata: ${JSON.stringify(session)}\n\n`
+    await write(initialSessionFrame)
+    sent.set('session', initialSessionFrame)
+  } catch {
+    cleanup()
+    res.end()
+    return
+  }
+  if (closed) return
   const flush = async () => {
     if (closed) return
     if (sending) { pending = true; return }
