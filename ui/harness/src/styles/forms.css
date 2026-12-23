@@ -130,7 +130,7 @@
   flex-shrink: 0;
 }
 
-.general-settings__workspace {
+.general-settings .general-settings__workspace {
   align-items: stretch;
   gap: 1.25rem;
   flex: 1;
