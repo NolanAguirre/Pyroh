@@ -7,6 +7,6 @@ export const STATUS_VARIANT = {
   stopped: 'neutral',
   finished: 'success',
   error: 'danger',
-  queued: 'info',
+  queued: 'success',
   subagent: 'primary',
 }
