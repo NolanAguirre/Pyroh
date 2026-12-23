@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Button } from 'component-library'
+import { Button, DevScope } from 'component-library'
 import './StoryPanel.css'
 
 const emptyStory = {
@@ -18,7 +18,7 @@ const sameSettings = (left, right) => left.enabled === right.enabled
   && left.skeleton.length === right.skeleton.length
   && left.skeleton.every(({ id, text }, index) => id === right.skeleton[index].id && text === right.skeleton[index].text)
 
-const StoryPanel = ({ visible, api, accountId, conversationId, scope, drafts, model, effort, modelReady, disabled, runAction }) => {
+const StoryPanel = ({ devId, visible, api, accountId, conversationId, scope, drafts, model, effort, modelReady, disabled, runAction }) => {
   const key = `${scope}:${conversationId || 'new'}`
   const [draft, setDraft] = useState(() => drafts.get(key) || { direction: '' })
   const [story, setStory] = useState(conversationId ? null : emptyStory)
@@ -59,10 +59,18 @@ const StoryPanel = ({ visible, api, accountId, conversationId, scope, drafts, mo
   if (!visible) return null
   if (!story) {
     return (
-      <div className="story-panel row" role="status">
-        {readError || 'Loading story…'}
-        {readError && <Button type="button" variant="secondary" onClick={() => setRefresh(value => value + 1)}>Retry</Button>}
-      </div>
+      <DevScope id={devId} state={{ conversationId, loading: !readError }}>
+        <DevScope id="lt7c5le" state={{ failed: Boolean(readError) }}>
+          <div className="story-panel row" role="status">
+            {readError || 'Loading story…'}
+            {readError && (
+              <DevScope id="l6hkf8c">
+                <Button type="button" variant="secondary" onClick={() => setRefresh(value => value + 1)}>Retry</Button>
+              </DevScope>
+            )}
+          </div>
+        </DevScope>
+      </DevScope>
     )
   }
 

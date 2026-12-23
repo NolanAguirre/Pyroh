@@ -1258,7 +1258,9 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
                           <Button type="button" role="tab" aria-selected={view === 'chat'} variant={view === 'chat' ? 'secondary' : 'ghost'} size="sm" onClick={() => setView('chat')}>Chat</Button>
                         </DevScope>
                         {accountId && (
-                          <Button type="button" role="tab" aria-selected={view === 'story'} variant={view === 'story' ? 'secondary' : 'ghost'} size="sm" disabled={loading || acting || sending || dictation.recording || dictation.pending} onClick={() => setView('story')}>Story</Button>
+                          <DevScope id="rp4q8yp" state={{ tabId: 'story', active: view === 'story' }}>
+                            <Button type="button" role="tab" aria-selected={view === 'story'} variant={view === 'story' ? 'secondary' : 'ghost'} size="sm" disabled={loading || acting || sending || dictation.recording || dictation.pending} onClick={() => setView('story')}>Story</Button>
+                          </DevScope>
                         )}
                         <DevScope id="8kv3vza" state={{ tabId: 'metrics', active: view === 'metrics' }}>
                           <Button type="button" role="tab" aria-selected={view === 'metrics'} variant={view === 'metrics' ? 'secondary' : 'ghost'} size="sm" onClick={() => setView('metrics')}>Metrics</Button>
@@ -1357,6 +1359,7 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
               )}
               {accountId && (
                 <StoryPanel
+                  devId="ji1y21p"
                   key={`${selectionScope}:${conversation?.id || 'new'}`}
                   visible={view === 'story'}
                   api={api}
