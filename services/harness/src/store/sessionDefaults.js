@@ -1,13 +1,12 @@
-const path = require('path')
 const paths = require('./paths')
 const { readJson } = require('./jsonFile')
 const { readSection, updateSection } = require('./metadata')
 const { listProviders } = require('../agents/driver')
+const { readCatalog } = require('../agents/modelCatalog')
 const { normalizeCodexOptions } = require('../agents/providers/codexOptions')
 const { normalizeGrokOptions } = require('../agents/providers/grokOptions')
 const { normalizeClaudeOptions } = require('../agents/providers/claudeOptions')
 
-const MODELS_FILE = path.join(__dirname, '..', 'agents', 'models.json')
 const CONTEXTS = ['harness', 'external']
 const NORMALIZERS = { codex: normalizeCodexOptions, grok: normalizeGrokOptions, claude: normalizeClaudeOptions }
 const storageOptions = (writeDir) => ({ writeDir, legacy: () => readJson(paths.sessionDefaultsFile(writeDir), {}) })
@@ -104,11 +103,9 @@ const normalizeContext = (value, catalog, context, previous) => {
   return { ...providers[preset.provider], providers }
 }
 
-const getSessionDefaults = (writeDir) => {
-  const catalog = readJson(MODELS_FILE, {})
+const buildDefaults = (catalog, stored) => {
   const defaults = Object.fromEntries(Object.entries(initialDefaults(catalog))
     .map(([context, preset]) => [context, normalizeContext(preset, catalog, context)]))
-  const stored = readSection('sessionDefaults', storageOptions(writeDir))
   for (const context of CONTEXTS) {
     if (stored?.[context] === undefined) continue
     try {
@@ -120,15 +117,37 @@ const getSessionDefaults = (writeDir) => {
   return defaults
 }
 
+// Only the API owns the settings cache. Other processes read the API's saved changes.
+let cache
+
+const getSessionDefaults = (writeDir) => {
+  const catalog = readCatalog()
+  if (!cache || cache.writeDir !== writeDir) {
+    return buildDefaults(catalog, readSection('sessionDefaults', storageOptions(writeDir)))
+  }
+  if (cache.catalog !== catalog) {
+    cache.defaults = buildDefaults(catalog, cache.stored)
+    cache.catalog = catalog
+  }
+  return cache.defaults
+}
+
+const preloadSessionDefaults = (writeDir) => {
+  const stored = readSection('sessionDefaults', storageOptions(writeDir))
+  const catalog = readCatalog()
+  cache = { writeDir, stored, catalog, defaults: buildDefaults(catalog, stored) }
+}
+
 const saveSessionDefaults = (value, writeDir) => {
   requireObject(value, 'session defaults')
   for (const key of Object.keys(value)) {
     if (!CONTEXTS.includes(key)) throw invalid(`Unknown session defaults context: ${key}`)
   }
-  const catalog = readJson(MODELS_FILE, {})
+  const catalog = readCatalog()
   const previous = getSessionDefaults(writeDir)
   const saved = Object.fromEntries(CONTEXTS.map((context) => [context, normalizeContext(value[context], catalog, context, previous[context])]))
   updateSection('sessionDefaults', () => saved, storageOptions(writeDir))
+  if (cache && cache.writeDir === writeDir) cache = { writeDir, stored: saved, catalog, defaults: saved }
   return saved
 }
 
@@ -138,7 +157,7 @@ const resolveSessionDefaults = (request = {}, writeDir) => {
   const context = validateContext(request.defaultsContext === undefined ? 'external' : request.defaultsContext)
   const saved = getSessionDefaults(writeDir)[context]
   const provider = request.provider === undefined ? saved.provider : request.provider
-  const base = Object.hasOwn(saved.providers, provider) ? saved.providers[provider] : catalogPreset(provider, readJson(MODELS_FILE, {}), context)
+  const base = Object.hasOwn(saved.providers, provider) ? saved.providers[provider] : catalogPreset(provider, readCatalog(), context)
   const model = request.model === undefined ? base.model : request.model
   const resolved = { provider, model }
   if (Object.hasOwn(NORMALIZERS, provider)) {
@@ -149,4 +168,4 @@ const resolveSessionDefaults = (request = {}, writeDir) => {
   return normalizePreset(resolved)
 }
 
-module.exports = { getSessionDefaults, saveSessionDefaults, resolveSessionDefaults, validateContext }
+module.exports = { preloadSessionDefaults, getSessionDefaults, saveSessionDefaults, resolveSessionDefaults, validateContext }

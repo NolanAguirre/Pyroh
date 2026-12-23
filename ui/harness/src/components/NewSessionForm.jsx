@@ -15,12 +15,37 @@ import ProviderPicker from '../common/ProviderPicker'
 import ModelPicker from '../common/ModelPicker'
 import { DEFAULT_PROVIDER, DEFAULT_CODEX_SETTINGS, DEFAULT_GROK_SETTINGS, DEFAULT_CLAUDE_SETTINGS, defaultSessionModel, providerSessionDefaults } from '../newSessionDefaults'
 
-const NewSessionForm = ({
+const NewSessionForm = ({ workspace, workspaces, defaults = {}, providers, ...props }) => {
+  const initialWorkspaceId = defaults.workspaceId || workspace?.id || ''
+  const [workspaceId, setWorkspaceId] = useState(initialWorkspaceId)
+  const selectedWorkspace = workspaces?.find(item => item.id === workspaceId) || workspace
+  const api = apiFor(selectedWorkspace?.id)
+  const catalog = useProviders(selectedWorkspace?.id, api.machine === api.machineOf(initialWorkspaceId) ? providers : undefined)
+
+  return (
+    <SessionForm
+      key={api.machine || ''}
+      {...props}
+      api={api}
+      providers={catalog}
+      defaults={defaults}
+      workspaces={workspaces}
+      workspaceId={workspaceId}
+      setWorkspaceId={setWorkspaceId}
+      selectedWorkspace={selectedWorkspace}
+    />
+  )
+}
+
+const SessionForm = ({
   devId,
-  providers: initialProviders = [],
-  workspace,
+  api,
+  providers,
+  selectedWorkspace,
   workspaces,
-  defaults = {},
+  workspaceId,
+  setWorkspaceId,
+  defaults,
   title = 'New Session',
   submitLabel = 'Create Session',
   afterCreate,
@@ -29,16 +54,17 @@ const NewSessionForm = ({
   popup,
   onCreated,
 }) => {
-  const [workspaceId, setWorkspaceId] = useState(defaults.workspaceId || workspace?.id || '')
-  const [provider, setProvider] = useState(defaults.provider || DEFAULT_PROVIDER)
-  const [model, setModel] = useState(defaults.model || '')
-  const [codex, setCodex] = useState({ ...DEFAULT_CODEX_SETTINGS, ...defaults.codex })
-  const [grok, setGrok] = useState({ ...DEFAULT_GROK_SETTINGS, ...defaults.grok })
-  const [claude, setClaude] = useState({ ...DEFAULT_CLAUDE_SETTINGS, ...defaults.claude })
+  const [context, setContext] = useState(() => api.cachedSessionDefaults()?.harness)
+  const [overrides, setOverrides] = useState(defaults)
+  const provider = overrides.provider || context?.provider || DEFAULT_PROVIDER
+  const preset = providerSessionDefaults(context, provider, providers)
+  const model = 'model' in overrides ? overrides.model ?? null : preset.model
+  const codex = { ...DEFAULT_CODEX_SETTINGS, reasoningEffort: '', ...preset.codex, ...overrides.codex }
+  const grok = { ...DEFAULT_GROK_SETTINGS, ...preset.grok, ...overrides.grok }
+  const claude = { ...DEFAULT_CLAUDE_SETTINGS, ...preset.claude, ...overrides.claude }
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const [createdSession, setCreatedSession] = useState(null)
-  const [loadedDefaults, setLoadedDefaults] = useState(null)
   const [defaultsError, setDefaultsError] = useState('')
   const [defaultsAttempt, setDefaultsAttempt] = useState(0)
   const [savingDefaults, setSavingDefaults] = useState(false)
@@ -50,15 +76,10 @@ const NewSessionForm = ({
   const [favoriteBusy, setFavoriteBusy] = useState(false)
   const [favoriteError, setFavoriteError] = useState('')
   const favoriteLock = useRef(false)
-  const initialDefaults = useRef(defaults)
   const submissionLock = useRef(false)
 
-  const selectedWorkspace = workspaces?.find((item) => item.id === workspaceId) || workspace
-  const api = apiFor(selectedWorkspace?.id)
-  const providers = useProviders(selectedWorkspace?.id, initialProviders)
   const workspaceOptions = (workspaces || []).map((item) => ({ value: item.id, displayValue: item.name }))
-  const defaultsMachine = api.machineOf(selectedWorkspace?.id)
-  const defaultsReady = loadedDefaults?.machine === defaultsMachine && loadedDefaults?.attempt === defaultsAttempt
+  const defaultsReady = Boolean(context)
 
   useEffect(() => {
     let cancelled = false
@@ -80,28 +101,18 @@ const NewSessionForm = ({
   useEffect(() => {
     setSaveDefaultsError('')
     setDefaultsSaved(false)
-  }, [selectedWorkspace?.id, defaultsAttempt, provider, model, codex, grok, claude])
+  }, [selectedWorkspace?.id, defaultsAttempt, overrides])
 
   useEffect(() => {
     let cancelled = false
     setDefaultsError('')
-    setLoadedDefaults(null)
-    api.getSessionDefaults(selectedWorkspace?.id)
+    api.preloadSessionDefaults()
       .then(config => {
-        if (cancelled) return
-        const overrides = initialDefaults.current
-        const preset = providerSessionDefaults(config.harness, overrides.provider || config.harness.provider, providers)
-        const options = { ...preset, ...overrides }
-        setProvider(options.provider)
-        setModel(options.model ?? null)
-        setCodex({ ...DEFAULT_CODEX_SETTINGS, reasoningEffort: '', ...preset.codex, ...overrides.codex })
-        setGrok({ ...DEFAULT_GROK_SETTINGS, ...preset.grok, ...overrides.grok })
-        setClaude({ ...DEFAULT_CLAUDE_SETTINGS, ...preset.claude, ...overrides.claude })
-        setLoadedDefaults({ machine: defaultsMachine, attempt: defaultsAttempt, context: config.harness })
+        if (!cancelled && !submissionLock.current) setContext(config.harness)
       })
-      .catch(err => { if (!cancelled) setDefaultsError(err.message) })
+      .catch(err => { if (!cancelled && !context) setDefaultsError(err.message) })
     return () => { cancelled = true }
-  }, [defaultsMachine, defaultsAttempt])
+  }, [api, defaultsAttempt])
 
   const current = useMemo(
     () => providers.find((p) => p.id === provider),
@@ -133,10 +144,11 @@ const NewSessionForm = ({
   const implemented = Boolean(current?.implemented)
   const selectedModel = current?.models?.find(entry => entry.id === model) || defaultSessionModel(current)
 
-  const changeSetting = (setValue, value) => {
-    if (submissionLock.current || !defaultsReady || createdSession) return
+  const changeSetting = (currentSettings, value) => {
+    if (submissionLock.current || createdSession) return
     setError(null)
-    setValue(value)
+    const changes = Object.fromEntries(Object.entries(value).filter(([key, next]) => currentSettings[key] !== next))
+    setOverrides({ ...overrides, provider, [provider]: { ...overrides[provider], ...changes } })
   }
 
   const saveProviderDefaults = async () => {
@@ -164,9 +176,7 @@ const NewSessionForm = ({
           providers: { ...config.harness.providers, [provider]: preset },
         },
       }, selectedWorkspace.id)
-      setLoadedDefaults(previous => previous?.machine === defaultsMachine && previous?.attempt === defaultsAttempt
-        ? { ...previous, context: saved.harness }
-        : previous)
+      setContext(saved.harness)
       setDefaultsSaved(true)
     } catch (err) {
       setSaveDefaultsError(err.message)
@@ -243,23 +253,17 @@ const NewSessionForm = ({
           </DevScope>
         )}
 
-        <div className="new-session__settings" inert={!defaultsReady}>
         <DevScope id="hr9d2h5" state={{ provider }}>
           <div className="field">
             <span className="field__label">Provider</span>
             <ProviderPicker
               value={provider}
               providers={providers}
-              disabled={busy || savingDefaults || !defaultsReady || Boolean(createdSession)}
+              disabled={busy || savingDefaults || Boolean(createdSession)}
               onChange={(value) => {
-                if (submissionLock.current || !defaultsReady || createdSession) return
+                if (submissionLock.current || createdSession) return
                 setError(null)
-                const preset = providerSessionDefaults(loadedDefaults?.context, value, providers)
-                setProvider(value)
-                setModel(preset.model)
-                setCodex({ ...DEFAULT_CODEX_SETTINGS, reasoningEffort: '', ...preset.codex })
-                setGrok({ ...DEFAULT_GROK_SETTINGS, ...preset.grok })
-                setClaude({ ...DEFAULT_CLAUDE_SETTINGS, ...preset.claude })
+                setOverrides({ provider: value })
               }}
             />
           </div>
@@ -276,12 +280,14 @@ const NewSessionForm = ({
               favorites={providerFavorites}
               allowDefault
               onChange={(value) => {
-                if (submissionLock.current || !defaultsReady || createdSession) return
+                if (submissionLock.current || createdSession) return
                 setError(null)
-                setModel(value)
-                setCodex((prev) => ({ ...prev, reasoningEffort: '' }))
-                setGrok((prev) => ({ ...prev, reasoningEffort: '' }))
-                setClaude((prev) => ({ ...prev, reasoningEffort: '' }))
+                setOverrides({
+                  ...overrides,
+                  provider,
+                  model: value,
+                  [provider]: { ...overrides[provider], reasoningEffort: '' },
+                })
               }}
             />
             </div>
@@ -309,13 +315,13 @@ const NewSessionForm = ({
 
         <div className="new-session__provider-settings">
           <div className={provider === 'codex' ? undefined : 'is-inactive'} inert={provider !== 'codex'}>
-            <CodexSettings devId="t3q8j5n" value={codex} model={selectedModel} onChange={value => changeSetting(setCodex, value)} />
+            <CodexSettings devId="t3q8j5n" value={codex} model={selectedModel} onChange={value => changeSetting(codex, value)} />
           </div>
           <div className={provider === 'grok' ? undefined : 'is-inactive'} inert={provider !== 'grok'}>
-            <GrokSettings devId="m4x8r1q" value={grok} model={selectedModel} onChange={value => changeSetting(setGrok, value)} />
+            <GrokSettings devId="m4x8r1q" value={grok} model={selectedModel} onChange={value => changeSetting(grok, value)} />
           </div>
           <div className={provider === 'claude' ? undefined : 'is-inactive'} inert={provider !== 'claude'}>
-            <ClaudeSettings devId="c46cfdw" value={claude} model={selectedModel} onChange={value => changeSetting(setClaude, value)} />
+            <ClaudeSettings devId="c46cfdw" value={claude} model={selectedModel} onChange={value => changeSetting(claude, value)} />
           </div>
           <div className={provider === 'cursor' ? undefined : 'is-inactive'} inert={provider !== 'cursor'}>
             <div className="provider-settings provider-settings--single">
@@ -332,7 +338,6 @@ const NewSessionForm = ({
         {!implemented && (
           <p className="hint hint--warn">This provider is not implemented yet.</p>
         )}
-        </div>
         </div>
         <div className="row">
           <Button

@@ -3,24 +3,28 @@ const { createDriver, listProviders } = require('./driver')
 const { readJson, writeJson } = require('../store/jsonFile')
 
 const FILE = path.join(__dirname, 'models.json')
-const CODEX_TTL_MS = 5 * 60 * 1000
-const RETRY_MS = 60 * 1000
-const inFlight = new Map()
-const refreshAfter = new Map()
+const loading = new Set()
 const errors = new Map()
-let lastGood = {}
 
-const readCatalog = () => {
+const loadCatalog = () => {
   try {
-    const catalog = readJson(FILE, lastGood)
-    if (catalog && typeof catalog === 'object' && !Array.isArray(catalog)) lastGood = catalog
-  } catch { /* Keep serving the last readable catalog. */ }
-  return lastGood
+    const saved = readJson(FILE, {})
+    if (saved && typeof saved === 'object' && !Array.isArray(saved)) return saved
+  } catch (err) {
+    process.stderr.write(`Could not load model catalog: ${err.message}\n`)
+  }
+  return {}
 }
+
+// The API owns a startup snapshot. Independent daemons can outlive an API bounce.
+let catalog
+const preloadCatalog = () => {
+  catalog ??= loadCatalog()
+}
+const readCatalog = () => catalog ?? loadCatalog()
 
 const listModels = async (name) => {
   if (require(`./providers/${name}`).implemented === false) return []
-  // A fresh driver gives discovery its own app-server and model cache lifetime.
   const driver = createDriver({ provider: name })
   try {
     const models = await driver.listModels()
@@ -34,51 +38,35 @@ const listModels = async (name) => {
   }
 }
 
-const refreshProvider = (name, { ttlMs = 0 } = {}) => {
-  if (inFlight.has(name)) return inFlight.get(name)
-  if (ttlMs && Date.now() < (refreshAfter.get(name) || 0)) return Promise.resolve()
-  const refresh = (async () => {
-    try {
-      const models = await listModels(name)
-      // Merge at write time so concurrent provider refreshes retain each other.
-      const next = { ...readCatalog(), [name]: models }
-      const ordered = Object.fromEntries(listProviders().map(provider => [provider, next[provider] || []]))
-      writeJson(FILE, ordered)
-      lastGood = ordered
-      errors.delete(name)
-      refreshAfter.set(name, Date.now() + (name === 'codex' ? CODEX_TTL_MS : ttlMs))
-      process.stdout.write(`${name}: ${models.length} models\n`)
-    } catch (err) {
-      errors.set(name, err)
-      refreshAfter.set(name, Date.now() + RETRY_MS)
-      process.stderr.write(`${name}: ${err && err.message ? err.message : err} (kept ${readCatalog()[name]?.length || 0} cached)\n`)
-    } finally {
-      inFlight.delete(name)
-    }
-  })()
-  inFlight.set(name, refresh)
-  return refresh
-}
-
-const refreshModels = () => Promise.all(listProviders().map(name => refreshProvider(name)))
-const refreshCodexModels = () => refreshProvider('codex', { ttlMs: CODEX_TTL_MS })
-// Google discovery opens an ACP session. Only bootstrap an empty catalog here.
-// Explicit model refreshes still pick up changes to the signed-in account.
-const loadGoogleModels = async () => {
-  let timer
+const refreshProvider = async (name) => {
+  loading.add(name)
   try {
-    await Promise.race([
-      refreshProvider('google', { ttlMs: RETRY_MS }),
-      new Promise(resolve => { timer = setTimeout(resolve, 1500) }),
-    ])
+    const models = await listModels(name)
+    const next = { ...catalog, [name]: models }
+    const ordered = Object.fromEntries(listProviders().map(provider => [provider, next[provider] || []]))
+    writeJson(FILE, ordered)
+    catalog = ordered
+    errors.delete(name)
+    process.stdout.write(`${name}: ${models.length} models\n`)
+  } catch (err) {
+    errors.set(name, err)
+    process.stderr.write(`${name}: ${err && err.message ? err.message : err} (kept ${catalog[name]?.length || 0} cached)\n`)
   } finally {
-    clearTimeout(timer)
+    loading.delete(name)
   }
-  const error = errors.get('google')
-  if (!error) return 'Loading Google models…'
-  if (/Cannot start Google/.test(error.message)) return 'Install the Antigravity CLI or set HARNESS_GOOGLE_BIN.'
-  if (/auth|not signed in|agy login/i.test(error.message)) return 'Sign in with agy login. Google models refresh automatically.'
-  return 'Google models could not be loaded. Harness will retry automatically.'
 }
 
-module.exports = { readCatalog, refreshModels, refreshCodexModels, loadGoogleModels }
+const refreshModels = () => {
+  preloadCatalog()
+  return Promise.all(listProviders().map(refreshProvider))
+}
+
+const catalogError = (name) => {
+  if (loading.has(name)) return 'Loading models…'
+  const message = errors.get(name)?.message
+  if (name === 'google' && /Cannot start Google/.test(message)) return 'Install the Antigravity CLI or set HARNESS_GOOGLE_BIN, then restart Harness.'
+  if (name === 'google' && /auth|not signed in|agy login/i.test(message)) return 'Sign in with agy login and restart Harness.'
+  return 'No models listed. Restart Harness to refresh models.'
+}
+
+module.exports = { preloadCatalog, readCatalog, refreshModels, catalogError }

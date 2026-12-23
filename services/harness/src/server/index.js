@@ -6,10 +6,12 @@ const routes = require('./routes')
 const analyticsRoutes = require('./analyticsRoutes')
 const { startMaintenance } = require('./maintenance')
 const { UPLOAD_JSON_LIMIT } = require('../store/imageStore')
-const { refreshModels } = require('../agents/modelCatalog')
+const { preloadCatalog, refreshModels } = require('../agents/modelCatalog')
+const { preloadSessionDefaults } = require('../store/sessionDefaults')
 const { startDiscovery } = require('../discovery')
 
 const createApp = () => {
+  preloadCatalog()
   const app = express()
   app.use('/api/setup', require('../setup/routes'))
   app.post('/api/run', require('../routes/run'))
@@ -29,9 +31,14 @@ const createApp = () => {
 
 const start = async () => {
   workspaceStore.ensureLayout(config.writeDir)
+  const app = createApp()
+  try {
+    preloadSessionDefaults(config.writeDir)
+  } catch (err) {
+    process.stderr.write(`Could not preload session defaults: ${err.message}\n`)
+  }
   let reconciled
   sessionIndex.waitForInitialSeed(new Promise(resolve => { reconciled = resolve }))
-  const app = createApp()
   const stopLifecycle = require('./sse').startLifecycle()
   const stopPluginRuntimes = require('../harness/pluginRuntime').startLifecycle()
   let stopMaintenance = () => {}

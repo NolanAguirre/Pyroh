@@ -6,6 +6,7 @@ const paths = require('../store/paths')
 const store = require('../store/sessionStore')
 const workspaceStore = require('../store/workspaceStore')
 const { readJson, readJsonAsync, writeJson } = require('../store/jsonFile')
+const { readCatalog } = require('../agents/modelCatalog')
 const locks = require('../store/sessionLock')
 const fileLock = require('../store/fileLock')
 const questions = require('../store/questionStore')
@@ -307,7 +308,7 @@ const targetFor = (parent, state, args, workspace) => {
   if (args.model !== undefined && (typeof args.model !== 'string' || !args.model.trim())) fail('model must be a nonempty model ID or inherit')
   if (args.provider !== undefined && (typeof args.provider !== 'string' || !args.provider.trim())) fail('provider must be a nonempty provider ID')
   const parentModel = require('../prompt/context').sessionModel(parent)
-  const models = readJson(path.join(__dirname, '..', 'agents', 'models.json'), {})
+  const models = readCatalog()
   let provider = parent.provider
   let model = args.model === undefined || args.model === 'inherit' ? parentModel : args.model
   if (args.provider !== undefined) {

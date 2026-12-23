@@ -125,6 +125,12 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
   const [mobilePane, setMobilePane] = useState(() => (activeId || councilId || visionId ? MOBILE_CHAT : MOBILE_SESSIONS))
   const showChat = () => setMobilePane(MOBILE_CHAT)
   const providers = useProviders(workspaceScope)
+  useEffect(() => {
+    const preload = () => api.preloadSessionDefaults().catch(() => {})
+    preload()
+    window.addEventListener('focus', preload)
+    return () => window.removeEventListener('focus', preload)
+  }, [api])
   const [jobsCollapsed, setJobsCollapsed] = useState(false)
   const [sessionSearchQuery, setSessionSearchQuery] = useState('')
   const [kanbanOpen, setKanbanOpen] = useState(false)

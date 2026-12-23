@@ -3,6 +3,7 @@ const config = require('../config')
 const { readJson } = require('./jsonFile')
 const { readSection, updateSection } = require('./metadata')
 const { listProviders } = require('../agents/driver')
+const { readCatalog } = require('../agents/modelCatalog')
 const { providerMode } = require('../agents/providerModes')
 const { normalizeCodexOptions } = require('../agents/providers/codexOptions')
 const { normalizeGrokOptions } = require('../agents/providers/grokOptions')
@@ -12,7 +13,6 @@ const { sessionModel } = require('../prompt/context')
 const HARNESS_BRIEFING_MODEL = process.env.HARNESS_BRIEFING_MODEL
 const HARNESS_SUMMARIZER_MODEL = process.env.HARNESS_SUMMARIZER_MODEL
 const HARNESS_KANBAN_MODEL = process.env.HARNESS_KANBAN_MODEL
-const MODELS_FILE = path.join(__dirname, '..', 'agents', 'models.json')
 const NORMALIZERS = { codex: normalizeCodexOptions, grok: normalizeGrokOptions, claude: normalizeClaudeOptions }
 const TARGET_FIELDS = ['provider', 'model', ...Object.keys(NORMALIZERS)]
 const SETTING_ID = /^[a-z0-9][a-z0-9-]*:[a-z0-9][a-z0-9-]*$/
@@ -68,7 +68,7 @@ const normalizeValue = (value, definition, { checkCatalog = true, preserved = []
   if (value.model !== null && (typeof value.model !== 'string' || !value.model.trim() || value.model !== value.model.trim())) {
     throw invalid('model must be a nonempty model ID or null')
   }
-  const catalog = readJson(MODELS_FILE, {})
+  const catalog = readCatalog()
   const entry = (catalog[value.provider] || []).find(model => model.id === value.model)
   const existing = preserved.some(target => target?.provider === value.provider && target.model === value.model)
   if (checkCatalog && value.model !== null && !entry && !existing) throw invalid(`Unknown model for ${value.provider}: ${value.model}`)

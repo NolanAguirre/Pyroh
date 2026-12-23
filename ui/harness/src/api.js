@@ -266,6 +266,32 @@ const getUiSettings = async (scope, { signal } = {}) => {
   return fetch(at(scope, '/api/ui'), { signal, cache: 'no-store' }).then(json)
 }
 
+const sessionDefaults = new Map()
+const DEFAULTS_REFRESH_DELAY = 60000
+
+const cacheSessionDefaults = (machine, config) => {
+  sessionDefaults.set(machine, { config, updatedAt: Date.now() })
+  return config
+}
+
+const loadSessionDefaults = (machine, useCache = false) => {
+  const entry = sessionDefaults.get(machine) || {}
+  if (entry.request) return entry.request
+  if (useCache && Date.now() - entry.updatedAt < DEFAULTS_REFRESH_DELAY) return Promise.resolve(entry.config)
+
+  entry.request = fetch(at(machine, '/api/session-defaults'), { cache: 'no-store' })
+    .then(json)
+    .then(config => {
+      // A save may have replaced this entry while the read was in flight.
+      if (sessionDefaults.get(machine) !== entry) return sessionDefaults.get(machine).config
+      if (!config?.harness) throw new Error('Invalid session defaults')
+      return cacheSessionDefaults(machine, config)
+    })
+    .finally(() => { entry.request = null })
+  sessionDefaults.set(machine, entry)
+  return entry.request
+}
+
 const createApi = scope => ({
   machine: scope,
   cachedMachines: () => lastRoutes,
@@ -390,10 +416,14 @@ const createApi = scope => ({
   adoptSession: (sessionId, session) => tagSession(session, splitId(sessionId).machine),
   adoptSubmission: (sessionId, submission) => tagSubmission(submission, splitId(sessionId).machine),
   getProviders: (workspaceId) => fetch(at(workspaceId ? splitId(workspaceId).machine : scope, '/api/providers'), { cache: 'no-store' }).then(json),
-  getSessionDefaults: (workspaceId) =>
-    fetch(at(workspaceId ? splitId(workspaceId).machine : scope, '/api/session-defaults'), { cache: 'no-store' }).then(json),
-  saveSessionDefaults: (config, workspaceId) =>
-    send('PUT', at(workspaceId ? splitId(workspaceId).machine : scope, '/api/session-defaults'), config).then(json),
+  cachedSessionDefaults: () => sessionDefaults.get(scope)?.config,
+  preloadSessionDefaults: () => loadSessionDefaults(scope, true),
+  getSessionDefaults: workspaceId => loadSessionDefaults(workspaceId ? splitId(workspaceId).machine : scope),
+  saveSessionDefaults: (config, workspaceId) => {
+    const machine = workspaceId ? splitId(workspaceId).machine : scope
+    return send('PUT', at(machine, '/api/session-defaults'), config).then(json)
+      .then(saved => cacheSessionDefaults(machine, saved))
+  },
   getModeReport: async (workspaceId, mode, groupId, { signal } = {}) => {
     const workspace = splitId(workspaceId)
     const group = splitId(groupId)

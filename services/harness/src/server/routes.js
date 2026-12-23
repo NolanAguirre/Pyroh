@@ -9,7 +9,7 @@ const { readForkHistory } = require('../harness/fork')
 const uiSettings = require('../store/uiSettings')
 const { resolveWorkDir, listWorkDirs, renameWorkDir } = require('../store/workDir')
 const { streamSession } = require('./sse')
-const { readJsonAsync } = require('../store/jsonFile')
+const { readCatalog } = require('../agents/modelCatalog')
 const registry = require('../registry')
 const prompts = require('../prompts')
 const { TRIGGERS, NEGATIVE_TRIGGERS } = require('../prompt/triggers')
@@ -118,8 +118,6 @@ const sendSessionList = async (req, res, workspaceId, fields = 'list') => {
     fields,
   }) })
 }
-
-const MODELS_FILE = path.join(__dirname, '..', 'agents', 'models.json')
 
 router.get('/providers', require('../routes/getProviders'))
 
@@ -313,7 +311,7 @@ router.get('/prompts', async (req, res) => {
     res.json({
       prompts: entries,
       triggerOptions: prompts.triggerOptions(),
-      models: prompts.modelScopes(await readJsonAsync(MODELS_FILE, {})),
+      models: prompts.modelScopes(readCatalog()),
       modes: [...modes.values()],
     })
   } catch (err) {
