@@ -1,22 +1,58 @@
-.story-panel {
-  flex: 1 1 auto;
-  min-height: 0;
-  width: 100%;
-  overflow-y: auto;
-  overflow-wrap: anywhere;
-  padding: 1.25rem max(1rem, calc((100% - 48rem) / 2)) 2.5rem;
-  gap: 1.25rem;
-  font-size: 0.9375rem;
+.story-panel__loading {
+  justify-content: center;
+  padding: 1.5rem;
+  color: var(--text-muted);
 }
 
-.story-panel > * {
+.chatgpt__conversation-body:has(.story-panel) {
+  container-type: inline-size;
+}
+
+.story-panel {
+  flex: 1;
+  display: grid;
+  min-height: 0;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 20rem);
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "transcript settings"
+    "composer settings";
+  overflow-wrap: anywhere;
+}
+
+@container (min-width: 72rem) {
+  .story-panel {
+    /* Use the right gutter as it grows, keeping the same center as Chat. */
+    grid-template-columns: minmax(0, 1fr) clamp(52rem, 100% - 40rem, 75rem) minmax(20rem, 1fr);
+    grid-template-areas:
+      ". transcript settings"
+      ". composer settings";
+  }
+}
+
+.story-panel__sidebar {
+  grid-area: settings;
+  min-height: 0;
+  width: 100%;
+  max-width: 24rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 1.25rem 1rem;
+  background: var(--bg-sidebar);
+  border-left: 0.0625rem solid var(--border);
+  font-size: 0.875rem;
+}
+
+.story-panel__sidebar > * {
   flex-shrink: 0;
   min-width: 0;
 }
 
-.story-panel__bar {
+.story-panel__bar,
+.story-panel__sidebar .chatgpt__alert {
   flex-wrap: wrap;
-  gap: 0.625rem;
+  gap: 0.5rem;
 }
 
 .story-panel__bar > label {
@@ -25,68 +61,105 @@
   font-weight: 600;
 }
 
-.story-panel__settings,
-.story-panel__fields.card-section {
-  padding: 1rem;
-  background: var(--bg-elev);
-  border: 0.0625rem solid var(--border);
-  border-radius: var(--radius-lg);
+.story-panel__bar input {
+  margin: 0;
+  accent-color: var(--accent-bright);
+}
+
+.story-panel__settings {
+  border-top: 0.0625rem solid var(--border);
+  padding-top: 0.875rem;
 }
 
 .story-panel__settings summary {
   cursor: pointer;
   font-weight: 600;
-}
-
-.story-panel__settings .story-panel__fields {
-  margin-top: 1rem;
+  color: var(--accent-bright);
 }
 
 .story-panel__fields {
+  margin-top: 1rem;
   gap: 1rem;
 }
 
 .story-panel__fields label,
 .story-panel__beat {
   gap: 0.5rem;
-  font-size: 0.875rem;
 }
 
-.story-panel textarea {
+.story-panel__sidebar textarea {
   width: 100%;
   resize: vertical;
   min-height: 4rem;
   padding: 0.75rem;
-  background: var(--bg-sidebar);
+  background: var(--bg-elev);
   color: var(--text);
-  border: 0.0625rem solid var(--border);
-  border-radius: 0.5rem;
+  border: 0.0625rem solid var(--border-strong);
+  border-radius: var(--radius-sm);
   line-height: 1.5;
 }
 
-.story-panel textarea:focus-visible {
+.story-panel__sidebar textarea:read-only {
+  color: var(--text-muted);
+  background: var(--bg);
+  border-color: var(--border);
+}
+
+.story-panel__sidebar textarea:focus-visible {
   outline: 0.125rem solid var(--accent-bright);
 }
 
-.story-panel__manuscript {
-  gap: 1.25rem;
-  padding-block: 0.75rem;
+.story-panel__transcript {
+  grid-area: transcript;
+  min-width: 0;
 }
 
-.story-panel__scene {
-  white-space: pre-wrap;
-  font-size: var(--chatgpt-font-size, 1rem);
-  line-height: 1.8;
+.story-panel__composer {
+  grid-area: composer;
+  min-width: 0;
+  max-height: 45dvh;
+  overflow-y: auto;
 }
 
-.story-panel__scene + .story-panel__scene {
-  padding-top: 1.25rem;
-  border-top: 0.0625rem solid var(--border);
+@container (max-width: 54rem) {
+  .story-panel {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "settings"
+      "transcript"
+      "composer";
+  }
+
+  .story-panel__sidebar {
+    max-width: none;
+    max-height: 30dvh;
+    padding: 0.75rem 1rem;
+    border-left: 0;
+    border-bottom: 0.0625rem solid var(--border);
+  }
 }
 
 @media (max-width: 44rem) {
   .story-panel {
+    display: flex;
+    flex-direction: column;
     flex: 1 0 auto;
+  }
+
+  .story-panel__sidebar {
+    max-height: none;
     overflow: visible;
+  }
+
+  .story-panel__sidebar textarea {
+    font-size: 1rem;
+  }
+
+  .story-panel__composer {
+    position: sticky;
+    bottom: 0;
+    background: var(--bg);
+    max-height: 45dvh;
   }
 }
