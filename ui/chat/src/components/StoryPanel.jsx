@@ -12,13 +12,36 @@ const emptyStory = {
 }
 
 const storyPath = id => `/conversations/${encodeURIComponent(id)}/story`
+const standingDraftKey = key => `chatgpt-story-standing-draft:${key}`
+
+const readStandingDraft = key => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(standingDraftKey(key)))
+    if (typeof saved?.standing_directions === 'string') {
+      return { direction: '', edits: { standing_directions: saved.standing_directions }, base: saved.base }
+    }
+  } catch {
+    // Storage may be unavailable or contain an invalid draft.
+  }
+  return { direction: '' }
+}
+
+const writeStandingDraft = (key, standing, base) => {
+  try {
+    if (standing === undefined) localStorage.removeItem(standingDraftKey(key))
+    else localStorage.setItem(standingDraftKey(key), JSON.stringify({ standing_directions: standing, base }))
+  } catch {
+    // Keep the in-memory draft when storage is unavailable.
+  }
+}
+
 const sameSettings = (left, right) => left.standing_directions === right.standing_directions
   && left.skeleton.length === right.skeleton.length
   && left.skeleton.every(({ id, text }, index) => id === right.skeleton[index].id && text === right.skeleton[index].text)
 
 const StoryPanel = ({ devId, visible, api, accountId, conversationId, scope, drafts, model, effort, modelReady, disabled, runAction }) => {
   const key = `${scope}:${conversationId || 'new'}`
-  const [draft, setDraft] = useState(() => drafts.get(key) || { direction: '' })
+  const [draft, setDraft] = useState(() => drafts.get(key) || readStandingDraft(key))
   const [story, setStory] = useState(conversationId ? null : emptyStory)
   const [pending, setPending] = useState('')
   const [refresh, setRefresh] = useState(0)
@@ -73,13 +96,18 @@ const StoryPanel = ({ devId, visible, api, accountId, conversationId, scope, dra
   }
 
   const remember = (next, target = key) => {
-    if (target !== key) drafts.delete(key)
+    const directions = next.edits?.standing_directions
+    writeStandingDraft(target, directions === story.standing_directions ? undefined : directions, next.base)
+    if (target !== key) {
+      drafts.delete(key)
+      writeStandingDraft(key)
+    }
     if (next.edits || next.direction || next.error) drafts.set(target, next)
     else drafts.delete(target)
     setDraft(next)
   }
   const started = story.scenes.length > 0
-  const { skeleton, standing_directions: standing } = started || !draft.edits ? story : draft.edits
+  const { skeleton, standing_directions: standing } = started ? story : { ...story, ...draft.edits }
   const settings = { skeleton, standing_directions: standing }
   const dirty = !sameSettings(settings, story)
   const conflict = dirty && draft.base !== story.revision
