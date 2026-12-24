@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { logUnexpectedError, publicError } from './errors.js'
 import { interruptionMessage } from './tool-activity.js'
 
-const TASK_BYTES = 4096
+const TASK_BYTES = 16384
 const REPORT_BYTES = 8192
 const TRANSCRIPT_LIMIT = 65536
 const MAX_CHILDREN = 4
