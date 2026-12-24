@@ -1,5 +1,5 @@
 const { listRunsAsync } = require('../store/runStore')
-const { isUserMessage, lastUserTime } = require('../store/chatInteractionStore')
+const { isUserMessage } = require('../store/chatInteractionStore')
 const eventLog = require('../store/eventLog')
 
 const userText = (source, fallback) => {
@@ -10,39 +10,70 @@ const userText = (source, fallback) => {
   return fallback ?? ''
 }
 
-// Delivered steers belong to the same run. Match their provider captures to
-// recover the user's original text without sending the assembled instructions.
-const latestSteer = async (sessionId, since) => {
-  // Most conversations end with a regular send. Older chats lack this checkpoint.
-  const sent = await lastUserTime(sessionId)
-  if (sent && sent <= since) return
+// A steer can change the task without starting another run. Use provider
+// captures for the user's words, never the injected instructions or tool log.
+const deliveredSteers = async (sessionId, end) => {
+  const byRun = new Map()
+  const byItem = new Map()
   let offset = 0
-  let latest
-  while (true) {
-    const chunk = await eventLog.readFromAsync(sessionId, offset, undefined, { maxBytes: 128 * 1024 })
-    if (chunk.offset <= offset) return latest
+  while (offset < end) {
+    const chunk = await eventLog.readFromAsync(sessionId, offset, undefined, { maxBytes: 128 * 1024, end })
+    if (chunk.offset <= offset) break
     offset = chunk.offset
     for (const event of chunk.events) {
-      if (event.type === 'user' && event.steer && event.messageType !== 'agent' && !event.secret &&
-          (event.interactionAt || event.ts) >= since) {
-        latest = { id: event.itemId, text: event.text }
+      if (event.type === 'user' && event.steer && !event.secret && !event.undelivered && event.messageType !== 'agent') {
+        const steer = { text: event.text }
+        if (!byRun.has(event.runId)) byRun.set(event.runId, [])
+        byRun.get(event.runId).push(steer)
+        if (event.itemId) byItem.set(event.itemId, steer)
       }
-      if (event.type === 'provider_prompt' && latest?.id && event.userItemId === latest.id) {
-        latest.text = userText(event, latest.text)
+      if (event.type === 'provider_prompt' && byItem.has(event.userItemId)) {
+        const steer = byItem.get(event.userItemId)
+        steer.text = userText(event, steer.text)
       }
     }
   }
+  return byRun
 }
 
-const archivePrompts = async sessionId => {
-  const runs = (await listRunsAsync(sessionId)).filter(isUserMessage)
-  if (!runs.length) return null
-  const start = runs[0]
-  const end = runs.at(-1)
-  const steer = await latestSteer(sessionId, end.startedAt)
-  const first = userText(start.promptProvenance, start.prompt)
-  const last = steer ? steer.text : userText(end.promptProvenance, end.prompt)
-  return first.trim() && last?.trim() ? { first, last } : null
+const clip = (text, limit) => text.length <= limit ? text :
+  [text.slice(0, limit / 2), text.slice(-limit / 2)].join('\n[…omitted…]\n')
+
+// Keep the original task, the most recent request and the final outcome
+// even when a long chain of automatic continuations fills the recent window.
+const boundedConversation = turns => {
+  const latestRequest = turns.findLastIndex(turn => turn.user)
+  const selected = turns.filter((turn, index) => index === 0 || index === latestRequest || index >= turns.length - 20)
+  const limit = Math.min(10000, Math.floor(48000 / (2 * selected.length)))
+  return selected.map(({ user, result, status }, index) => ({
+    ...(user && { user: clip(user, index === 0 || index === selected.length - 1 ? 10000 : limit) }),
+    ...(result && { result: clip(result, index === selected.length - 1 ? 12000 : limit) }),
+    status,
+  }))
+}
+
+const archivePrompts = async (sessionId, end) => {
+  const runs = (await listRunsAsync(sessionId)).filter(run => !run.localCommand && !run.secret)
+  const latest = runs.at(-1)
+  if (latest?.status !== 'completed' || typeof latest.result !== 'string' || !latest.result.trim()) return null
+  const steers = await deliveredSteers(sessionId, end)
+  const turns = []
+  for (const run of runs) {
+    const messages = []
+    if (isUserMessage(run)) {
+      const request = userText(run.promptProvenance, run.prompt).trim()
+      if (!request) return null
+      messages.push(request)
+    }
+    for (const steer of steers.get(run.id) || []) {
+      if (!steer.text?.trim()) return null
+      messages.push(steer.text.trim())
+    }
+    if (!messages.length && !turns.length) continue
+    const result = typeof run.result === 'string' ? run.result.trim() : ''
+    turns.push({ user: messages.join('\n\n'), result, status: run.status })
+  }
+  return turns.length ? boundedConversation(turns) : null
 }
 
 module.exports = { archivePrompts }

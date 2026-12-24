@@ -9,11 +9,13 @@ const harness = require('./Harness')
 
 const TIMEOUT_MS = 60000
 
-const evaluateArchive = async ({ first, last }) => {
-  const prompt = archiveDecisionPrompt(first, last)
+const archiveTarget = () => {
   const workspace = workspaces.ensureSystemWorkspace(config.writeDir)
-  const target = resolveInternalModelTarget('harness:ai-archive', workspace)
-  const session = sessions.createSession({ workspaceId: workspace.id, ...target, aiArchive: true }, config.writeDir)
+  return { workspaceId: workspace.id, ...resolveInternalModelTarget('harness:ai-archive', workspace) }
+}
+
+const requestDecision = async (prompt, target) => {
+  const session = sessions.createSession({ ...target, aiArchive: true }, config.writeDir)
   try {
     const run = harness.spawnRun(session.id, 'run', {
       mode: 'ask', prompt, promptProvenance: agentPrompt(prompt, 'AI archive decision'),
@@ -36,4 +38,14 @@ const evaluateArchive = async ({ first, last }) => {
   }
 }
 
-module.exports = { evaluateArchive }
+const evaluateArchive = async (conversation, target) => {
+  const prompt = archiveDecisionPrompt(conversation)
+  try {
+    return await requestDecision(prompt, target)
+  } catch (error) {
+    if (!/disconnected|network request failed|ECONNRESET|socket hang up/i.test(error.message)) throw error
+    return requestDecision(prompt, target)
+  }
+}
+
+module.exports = { archiveTarget, evaluateArchive }
