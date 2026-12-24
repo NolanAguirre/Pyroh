@@ -12,7 +12,7 @@ const userText = (source, fallback) => {
 
 // A steer can change the task without starting another run. Use provider
 // captures for the user's words, never the injected instructions or tool log.
-const deliveredSteers = async (sessionId, end) => {
+const deliveredSteers = async (sessionId, end = Infinity) => {
   const byRun = new Map()
   const byItem = new Map()
   let offset = 0
@@ -45,10 +45,10 @@ const boundedConversation = turns => {
   const latestRequest = turns.findLastIndex(turn => turn.user)
   const selected = turns.filter((turn, index) => index === 0 || index === latestRequest || index >= turns.length - 20)
   const limit = Math.min(10000, Math.floor(48000 / (2 * selected.length)))
-  return selected.map(({ user, result, status }, index) => ({
-    ...(user && { user: clip(user, index === 0 || index === selected.length - 1 ? 10000 : limit) }),
-    ...(result && { result: clip(result, index === selected.length - 1 ? 12000 : limit) }),
-    status,
+  return selected.map(turn => ({
+    ...(turn.user && { user: clip(turn.user, turn === turns[0] || turn === turns[latestRequest] ? 10000 : limit) }),
+    ...(turn.result && { result: clip(turn.result, turn === turns.at(-1) ? 12000 : limit) }),
+    status: turn.status,
   }))
 }
 

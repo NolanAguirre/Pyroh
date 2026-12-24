@@ -271,7 +271,7 @@ const SessionsSidebar = ({
   onAiArchiveSessions,
   aiArchiveBusy,
   archiveBusy,
-  archiveError,
+  archiveNotice,
   onPin,
   pinBusy,
   pinError,
@@ -577,7 +577,7 @@ const SessionsSidebar = ({
                     devId="j8t2m5a"
                     variant="secondary"
                     size="sm"
-                    title="Archive minor work with no apparent follow-up. AI checks the first and last prompts of each unpinned, unarchived top-level chat in this workspace once, including recent chats."
+                    title="Archive completed requests, including recent ones. AI compares requests with answers and ignores optional suggestions. Pinned and active chats stay open. Only top-level chats in this workspace are reviewed."
                     aria-label="Archive sessions with AI"
                     loading={aiArchiveBusy}
                     disabled={archiveBusy || pinBusy}
@@ -601,9 +601,14 @@ const SessionsSidebar = ({
           </DevScope>
         </div>
 
-        {archiveError && (
+        {archiveNotice && (
           <DevScope id="c3p6w5m">
-            <p className="hint hint--error sidebar__error" role="alert">{archiveError}</p>
+            <p
+              className={archiveNotice.success ? 'hint sidebar__notice' : 'hint hint--error sidebar__notice'}
+              role={archiveNotice.success ? 'status' : 'alert'}
+            >
+              {archiveNotice.message}
+            </p>
           </DevScope>
         )}
 

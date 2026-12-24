@@ -2,13 +2,13 @@ module.exports = {
   // Set enabled: false to explicitly opt out of the built-in Linear adapter.
   // Credentials may come from the adapter's environment fallback.
   linear: { enabled: true },
-  // Supply TRELLO_API_KEY, TRELLO_TOKEN and TRELLO_BOARDS in Setup or set
-  // apiKey, token and boards here. Example boards for two-way moves:
+  // Supply TRELLO_API_KEY and TRELLO_TOKEN in Setup or set apiKey and token here.
+  // TRELLO_BOARDS or boards can override automatic matches on open boards.
   // boards: {
   //   '<kanban board UUID>': { boardId: '<Trello board ID>', listMap: { 'To do': 'Backlog', Done: 'Done' } },
   //   '<another kanban board UUID>': '<another Trello board ID>',
   // }
-  // Omit listMap to match columns and lists by name. Explicit maps select only those lists.
+  // Use IDs in listMap to disambiguate duplicate names.
   trello: { enabled: true },
   plugins: [
     // { id: 'audit', handle: async (event, { log }) => { log.info(event.event_id, event.operation) } },

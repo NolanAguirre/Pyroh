@@ -26,6 +26,20 @@ const editSession = async (workspaceId, id, field, request) => {
   }
 }
 
+const archiveSummary = ({ archived, kept, failed, skipped, cached = 0, missing = 0, changed = 0 }) => {
+  const total = archived + kept + failed + skipped
+  if (!total) return 'AI archive found no eligible chats.'
+  return [
+    `AI archive · ${archived} of ${total} archived`,
+    kept && `${kept} kept for follow-up`,
+    cached && `${cached} already reviewed`,
+    missing && `${missing} missing a request or answer`,
+    changed && `${changed} busy or changed`,
+    skipped > cached + missing + changed && `${skipped - cached - missing - changed} skipped`,
+    failed && `${failed} failed`,
+  ].filter(Boolean).join(' · ')
+}
+
 // Sessions for the active workspace plus rename, archive, and pin actions.
 // `leaveSession` runs when the active session gets hidden by archiving.
 const useWorkspaceSessions = (activeWorkspaceId, activeId, leaveSession, searchingSessionId = false) => {
@@ -33,7 +47,7 @@ const useWorkspaceSessions = (activeWorkspaceId, activeId, leaveSession, searchi
   const includeArchived = showArchived || searchingSessionId
   const { sessions, sessionsReadyFor, sessionsFailed, loadSessions, archiveChange } =
     useSessionList(activeWorkspaceId, includeArchived)
-  const [archiveError, setArchiveError] = useState(null)
+  const [archiveNotice, setArchiveNotice] = useState(null)
   const [pinBusy, setPinBusy] = useState(false)
   const [pinError, setPinError] = useState(null)
   const selection = useRef(null)
@@ -66,7 +80,7 @@ const useWorkspaceSessions = (activeWorkspaceId, activeId, leaveSession, searchi
       ids: archived ? descendantIds(sessions, ids, true) : new Set(ids),
       archived,
     })
-    setArchiveError(null)
+    setArchiveNotice(null)
     try {
       if (!archived) {
         const { session } = await api.setSessionArchived(ids[0], false)
@@ -107,12 +121,12 @@ const useWorkspaceSessions = (activeWorkspaceId, activeId, leaveSession, searchi
       if (selected?.activeWorkspaceId === activeWorkspaceId && !selected.showArchived && archivedIds.has(selected.activeId)) {
         selected.leaveSession()
       }
-      if (failure) setArchiveError({
+      if (failure) setArchiveNotice({
         workspaceId: activeWorkspaceId,
         message: failure.reason?.message || 'Failed to archive sessions',
       })
     } catch (error) {
-      setArchiveError({ workspaceId: activeWorkspaceId, message: error.message })
+      setArchiveNotice({ workspaceId: activeWorkspaceId, message: error.message })
     } finally {
       setPendingArchive(activeWorkspaceId, null)
     }
@@ -121,15 +135,16 @@ const useWorkspaceSessions = (activeWorkspaceId, activeId, leaveSession, searchi
   const aiArchiveSessions = async () => {
     if (!activeWorkspaceId || archiveChange || pinBusy) return
     setPendingArchive(activeWorkspaceId, { ai: true })
-    setArchiveError(null)
+    setArchiveNotice(null)
     try {
-      const { archived, kept, failed, skipped } = await api.aiArchiveSessions(activeWorkspaceId)
-      if (failed) setArchiveError({
+      const counts = await api.aiArchiveSessions(activeWorkspaceId)
+      setArchiveNotice({
         workspaceId: activeWorkspaceId,
-        message: `AI archive finished with ${failed} failed, ${archived} archived, ${kept} kept and ${skipped} skipped.`,
+        success: !counts.failed,
+        message: archiveSummary(counts),
       })
     } catch (error) {
-      setArchiveError({ workspaceId: activeWorkspaceId, message: error.message || 'AI archive failed.' })
+      setArchiveNotice({ workspaceId: activeWorkspaceId, message: error.message || 'AI archive failed.' })
     } finally {
       // Clearing the pending change triggers useSessionList to refresh the current view.
       setPendingArchive(activeWorkspaceId, null)
@@ -161,7 +176,7 @@ const useWorkspaceSessions = (activeWorkspaceId, activeId, leaveSession, searchi
     setShowArchived,
     archiveBusy: Boolean(archiveChange),
     aiArchiveBusy: Boolean(archiveChange?.ai),
-    archiveError: archiveError?.workspaceId === activeWorkspaceId ? archiveError?.message : null,
+    archiveNotice: archiveNotice?.workspaceId === activeWorkspaceId ? archiveNotice : null,
     pinBusy,
     pinError: pinError?.workspaceId === activeWorkspaceId ? pinError?.message : null,
     loadSessions,

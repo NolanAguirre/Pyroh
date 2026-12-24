@@ -207,7 +207,7 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
     setShowArchived,
     archiveBusy,
     aiArchiveBusy,
-    archiveError,
+    archiveNotice,
     pinBusy,
     pinError,
     loadSessions,
@@ -480,7 +480,7 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
       onAiArchiveSessions={aiArchiveSessions}
       aiArchiveBusy={aiArchiveBusy}
       archiveBusy={archiveBusy}
-      archiveError={archiveError}
+      archiveNotice={archiveNotice}
       onPin={pinSession}
       pinBusy={pinBusy}
       pinError={pinError}

@@ -1,7 +1,8 @@
 const ENDPOINT = 'https://api.trello.com/1'
 const TIMEOUT_MS = 30000
 const PAGE_SIZE = 1000
-const CARD_FIELDS = 'id,name,desc,idBoard,idList,pos,badges,dateLastActivity'
+const CARD_FIELDS = 'id,name,desc,idBoard,idList,pos,badges,dateLastActivity,closed'
+const BOARD_FIELDS = 'id,name,shortLink,closed'
 const EPIC_MARKER = /^(?:Epic:[ \t]+)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i
 
 const identifier = value => {
@@ -23,7 +24,7 @@ const createTrelloClient = ({ apiKey, token, signal }) => {
   const authorization = `OAuth oauth_consumer_key="${apiKey}", oauth_token="${token}"`
   let retryAt = 0
 
-  const request = async (path, query, { move, allowMissing = false } = {}) => {
+  const request = async (path, query, { method = 'GET', body, allowMissing = false } = {}) => {
     if (signal?.aborted) throw new DOMException('Trello request aborted', 'AbortError')
     const remaining = retryAt - Date.now()
     if (remaining > 0) {
@@ -35,14 +36,14 @@ const createTrelloClient = ({ apiKey, token, signal }) => {
     const timeout = AbortSignal.timeout(TIMEOUT_MS)
     const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout
     const headers = { Authorization: authorization, Accept: 'application/json' }
-    if (move) headers['Content-Type'] = 'application/json'
+    if (body) headers['Content-Type'] = 'application/json'
     let response
     let data
     try {
       response = await fetch(url, {
-        method: move ? 'PUT' : 'GET',
+        method,
         headers,
-        body: move && JSON.stringify(move),
+        body: body && JSON.stringify(body),
         redirect: 'error',
         signal: requestSignal
       })
@@ -91,10 +92,13 @@ const createTrelloClient = ({ apiKey, token, signal }) => {
     }
   }
 
+  const listBoards = async () => {
+    const boards = await collection('/members/me/boards', { filter: 'open', fields: BOARD_FIELDS })
+    return boards.filter(board => !board.closed)
+  }
+
   const getBoard = async id => {
-    const board = await request(`/boards/${identifier(id)}`, { fields: 'id,name' })
-    if (typeof board.name !== 'string') throw new Error('Invalid Trello board')
-    return { id: board.id, name: board.name }
+    return request(`/boards/${identifier(id)}`, { fields: BOARD_FIELDS }, { allowMissing: true })
   }
 
   const listLists = async boardId => {
@@ -111,7 +115,7 @@ const createTrelloClient = ({ apiKey, token, signal }) => {
   }
 
   const getCard = async id => {
-    const card = await request(`/cards/${identifier(id)}`, { fields: CARD_FIELDS + ',closed' }, { allowMissing: true })
+    const card = await request(`/cards/${identifier(id)}`, { fields: CARD_FIELDS }, { allowMissing: true })
     if (Array.isArray(card)) throw new Error('Invalid Trello card')
     return card
   }
@@ -126,12 +130,15 @@ const createTrelloClient = ({ apiKey, token, signal }) => {
     })
   }
 
-  const moveCard = (cardId, { idBoard, idList }) => {
-    const move = { idBoard: identifier(idBoard), idList: identifier(idList) }
-    return request(`/cards/${identifier(cardId)}`, {}, { move })
+  const createCard = ({ idList, name, desc }) => {
+    return request('/cards', {}, { method: 'POST', body: { idList: identifier(idList), name, desc, pos: 'bottom' } })
   }
 
-  return { getBoard, listLists, listCards, getCard, getEpicId, moveCard }
+  const updateCard = (cardId, changes) => {
+    return request(`/cards/${identifier(cardId)}`, {}, { method: 'PUT', body: changes })
+  }
+
+  return { listBoards, getBoard, listLists, listCards, getCard, getEpicId, createCard, updateCard }
 }
 
 exports.createTrelloClient = createTrelloClient

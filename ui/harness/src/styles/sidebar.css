@@ -527,8 +527,9 @@
   user-select: none;
 }
 
+.sidebar__notice,
 .sidebar__error {
-  margin: 6px 12px 0;
+  margin: 0.375rem 0.75rem 0;
 }
 
 .sidebar__list {

@@ -1,55 +1,60 @@
+const { createHash } = require('node:crypto')
 const sessionIndex = require('../store/sessionIndex')
 const sessionRecord = require('../store/sessionRecord')
-const sessionLock = require('../store/sessionLock')
-const queuedMessages = require('../store/queuedMessageStore')
-const steers = require('../store/steerStore')
 const sidebarPath = require('./sidebarPath')
+const { withIdleSource } = require('./idleSummarySource')
 const { archivePrompts } = require('./archivePrompts')
-const { evaluateArchive } = require('./aiArchiveAgent')
+const { archiveTarget, evaluateArchive } = require('./aiArchiveAgent')
 
 const batches = new Map()
 const concurrency = 3
-const busy = new Set(['running', 'awaiting_input', 'queued', 'preparing', 'subagent', 'paused'])
+const policyVersion = 2
 
 const eligible = (session, workspaceId) => session?.workspaceId === workspaceId &&
-  !session.pinned && !session.archived && typeof session.aiArchiveDecision !== 'boolean' &&
-  !busy.has(session.status) && !session.internalRole && !session.epicJob &&
+  !session.pinned && !session.archived && ['idle', 'finished'].includes(session.status) &&
+  !session.internalRole && !session.epicJob &&
   (!session.parentSessionId || session.childKind === 'fork') &&
   !(session.mode === 'token-waste' && session.sourceSessionId)
 
-const unchanged = source => {
-  const current = sessionRecord.loadSession(source.id)
-  return eligible(current, source.workspaceId) && current.updatedAt === source.updatedAt &&
-    !queuedMessages.hasWork(source.id) && !steers.hasPending(source.id)
-}
+// The completion guard also covers forks, pending questions, queued inputs
+// and child deliveries. Apply archive-specific scope inside its session lock.
+const withCandidate = (source, callback) => withIdleSource(source.id, snapshot => {
+  const current = snapshot.source
+  if (!eligible(current, source.workspaceId) || current.updatedAt !== source.updatedAt) return null
+  return callback(snapshot)
+}, { completion: true })
 
-const evaluateSession = async source => {
+const evaluateSession = async (source, target) => {
   const { id } = source
-  if (!unchanged(source)) return 'skipped'
-  const prompts = await archivePrompts(id)
-  if (!prompts || !unchanged(source)) return 'skipped'
-  const decision = await evaluateArchive(prompts)
+  const snapshot = withCandidate(source, current => current)
+  if (!snapshot) return 'changed'
+  // Saving a decision changes updatedAt. Cache only against the conversation
+  // boundary and the classifier, so new turns and model changes get a new vote.
+  const key = createHash('sha256').update(JSON.stringify([
+    policyVersion, target, snapshot.runs, snapshot.boundary,
+  ])).digest('hex')
+  if (snapshot.source.aiArchiveKey === key) return 'cached'
+
+  const conversation = await archivePrompts(id, snapshot.boundary.offset)
+  if (!conversation) return 'missing'
+  const current = sessionRecord.loadSession(id)
+  if (!eligible(current, source.workspaceId) || current.updatedAt !== source.updatedAt) return 'changed'
+  const decision = await evaluateArchive(conversation, target)
   if (typeof decision !== 'boolean') throw new Error('Missing AI archive decision')
 
-  // Never hold the user's session lock during model inference.
-  let lock
-  try {
-    lock = sessionLock.acquire(id, undefined, { exclusive: true })
-  } catch (error) {
-    if (error.status === 409) return 'skipped'
-    throw error
-  }
-  try {
-    if (!unchanged(source)) return 'skipped'
-    // Write only this root. The manual archive path also changes descendants.
+  // Inference runs outside the locks. Recheck the exact snapshot before
+  // writing only this root, leaving descendant sessions untouched.
+  return withCandidate(source, latest => {
+    if (latest.fingerprint !== snapshot.fingerprint || sidebarPath.forSessions([latest.source]).get(id).sidebarPath.length) {
+      return 'changed'
+    }
     sessionRecord.updateSession(id, {
       aiArchiveDecision: decision,
+      aiArchiveKey: key,
       ...(decision && { archived: true, archivedAsEmpty: false }),
     })
     return decision ? 'archived' : 'kept'
-  } finally {
-    lock.release()
-  }
+  }) || 'changed'
 }
 
 const runBatch = async workspaceId => {
@@ -57,12 +62,13 @@ const runBatch = async workspaceId => {
   const candidates = sessionIndex.query({ workspaceId }).filter(session => eligible(session, workspaceId))
   const paths = sidebarPath.forSessions(candidates)
   const roots = candidates.filter(session => !paths.get(session.id).sidebarPath.length)
-  const counts = { archived: 0, kept: 0, failed: 0, skipped: 0 }
+  const counts = { candidates: roots.length, archived: 0, kept: 0, failed: 0, cached: 0, missing: 0, changed: 0 }
+  const target = roots.length ? archiveTarget() : null
   const pending = roots.values()
   const worker = async () => {
     for (const source of pending) {
       try {
-        const outcome = await evaluateSession(source)
+        const outcome = await evaluateSession(source, target)
         counts[outcome] += 1
       } catch (error) {
         counts.failed += 1
@@ -71,7 +77,7 @@ const runBatch = async workspaceId => {
     }
   }
   await Promise.all(Array.from({ length: Math.min(concurrency, roots.length) }, worker))
-  return counts
+  return { ...counts, skipped: counts.cached + counts.missing + counts.changed }
 }
 
 const archiveWorkspace = workspaceId => {
