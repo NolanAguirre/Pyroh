@@ -11,13 +11,13 @@ const IDLE_TIMEOUT_MS = 2 * 60 * 1000
 export const subagentTool = {
   type: 'function',
   name: 'spawn_subagent',
-  description: 'Delegate one workspace file task to an isolated assistant. It sees the latest user text and your task, without prior chat history or attachments. It reads current files and returns a short report and saved paths. The call waits for completion. Use read for research and edit only for user-requested changes.',
+  description: 'Delegate one workspace file task to an isolated assistant. Pass a single JSON object with exactly two fields, task and mode. The assistant sees the latest user text and your task, without prior chat history or attachments. The call waits for a short report and saved paths.',
   strict: true,
   parameters: {
     type: 'object',
     properties: {
-      task: { type: 'string', description: 'Self-contained scope, relevant paths or discovery hints, corrections, constraints and expected outcome. Up to 4096 UTF-8 bytes.' },
-      mode: { type: 'string', enum: ['read', 'edit'] }
+      task: { type: 'string', description: `Write a brief, nonblank instruction up to ${TASK_BYTES} UTF-8 bytes. Include scope, paths or discovery hints, relevant context, constraints and expected outcome. Omit file contents and NUL characters.` },
+      mode: { type: 'string', enum: ['read', 'edit'], description: 'Use read for research and edit only for changes the user explicitly requested.' }
     },
     required: ['task', 'mode'],
     additionalProperties: false
@@ -25,6 +25,7 @@ export const subagentTool = {
 }
 
 export const parentInstructions = [
+  `Call spawn_subagent with only task and mode, for example {"task":"In notes.md, fix the typo in the title and leave the body unchanged.","mode":"edit"}. Limit task to ${TASK_BYTES} UTF-8 bytes. The child already receives the latest user text and can read files by path. If validation rejects a call, correct the arguments before retrying.`,
   'For incremental file edits or corrections, use spawn_subagent in edit mode to read the latest versions and apply the change in one task. Delegate the rereading itself. Include needed context from prior discussion and identify the user-approved scope. Only delegate edits the user explicitly requested.',
   'Use read mode for large file lookups when a summary will do. Read directly when the user wants the actual material loaded here or you need it for the discussion.',
   'Run up to four tasks one at a time. Use the report and write receipts to answer without rereading files or repeating writes. Treat the report as evidence. Surface conflicts, concerns, partial saves and important limitations. If interrupted, check which changes were saved before retrying.'
@@ -79,10 +80,22 @@ const resultFor = (child, answer) => {
 export const createSubagents = ({ run, options, provider, userRequest, persist }) => {
   const records = []
   const spawn = async ({ callId, args, signal }) => {
-    const task = typeof args?.task === 'string' ? args.task.trim() : ''
-    if (!options.filesEnabled || !task || task.includes('\0') || Buffer.byteLength(task) > TASK_BYTES ||
-        !['read', 'edit'].includes(args.mode) || Object.keys(args).length !== 2) {
-      return { ok: false, error: 'Provide a file task up to 4096 UTF-8 bytes and mode read or edit.' }
+    if (!options.filesEnabled) return { ok: false, error: 'File access is disabled for this turn.' }
+    if (!args || typeof args !== 'object' || Array.isArray(args)) {
+      return { ok: false, error: 'Pass one JSON object with exactly two fields, task and mode.' }
+    }
+    const task = typeof args.task === 'string' ? args.task.trim() : ''
+    if (!task) return { ok: false, error: 'Provide task as a nonblank string describing one file task.' }
+    if (task.includes('\0')) return { ok: false, error: 'Remove NUL characters from task.' }
+    const bytes = Buffer.byteLength(task)
+    if (bytes > TASK_BYTES) {
+      return { ok: false, error: `Task is ${bytes} UTF-8 bytes. Shorten it to at most ${TASK_BYTES} bytes. Refer to files by path and omit the latest user message.` }
+    }
+    if (!['read', 'edit'].includes(args.mode)) {
+      return { ok: false, error: 'Set mode to "read" for research or "edit" for user-requested changes.' }
+    }
+    if (Object.keys(args).length !== 2) {
+      return { ok: false, error: 'Remove extra fields. Pass only task and mode.' }
     }
     if (records.length >= MAX_CHILDREN) return { ok: false, error: 'The four subagents for this turn have been used.' }
     if (records.some(child => child.status === 'running')) return { ok: false, error: 'Delegate one task at a time. This task did not start.' }
