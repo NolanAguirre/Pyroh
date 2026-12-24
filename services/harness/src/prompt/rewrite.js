@@ -128,14 +128,19 @@ const trimPrompt = prompt => {
 
 // Use the same full-string matches and replacements as rewritePrompt. Section
 // boundaries describe sources; they must never change regex matching behavior.
-const evaluatePrompt = async (prompt, context = {}) => {
+const evaluatePrompt = async (prompt, context = {}, { prepareOnly = false, rewriteInput } = {}) => {
   context = { diagramInput: require('./diagramTranscript').messageText({ ...prompt, triggerText: context.triggerText ?? prompt.triggerText }),
     messageType: prompt.messageType, triggerText: prompt.triggerText ?? prompt.originalText ?? prompt.text, ...context }
   const stripped = prompt.promptAutomationsParsed ? { prompt, matches: [] } : require('./automations').stripPrompt(prompt, context)
   let out = stripped.prompt
   if (!out.text.trim()) return { prompt: trimPrompt(out), triggered: [], highlights: [] }
+  // Queue preparation only covers the text. Resolve instructions against
+  // the original input and the live tools when the turn actually starts.
+  let triggered = evaluateConditions(rewriteInput ?? out.text, context)
+  if (rewriteInput != null) {
+    return { prompt: prependFirstMessage(out, context, triggered), triggered, highlights: highlightsFor(triggered) }
+  }
   const overlay = overlays.resolve(context)
-  let triggered = evaluateConditions(out.text, context)
   for (const { trigger: { id, patterns }, rewrite } of applicableRules(triggered)) {
     const selectedPatterns = overlay.triggers.get(id)?.patterns ?? patterns
     const candidates = selectedPatterns.flatMap(pattern => [...out.text.matchAll(new RegExp(pattern.source,
@@ -194,9 +199,10 @@ const evaluatePrompt = async (prompt, context = {}) => {
     out.rewrittenText = userText(out.sections)
   }
   // Keep draft highlight offsets relative to the input and trim before adding instructions.
-  return { prompt: prependFirstMessage(trimPrompt(out), context, triggered), triggered, highlights: highlightsFor(triggered) }
+  const trimmed = trimPrompt(out)
+  return { prompt: prepareOnly ? trimmed : prependFirstMessage(trimmed, context, triggered), triggered, highlights: highlightsFor(triggered) }
 }
 
-const rewritePromptWithProvenance = async (prompt, context = {}) => (await evaluatePrompt(prompt, context)).prompt
+const rewritePromptWithProvenance = async (prompt, context = {}, options) => (await evaluatePrompt(prompt, context, options)).prompt
 
 module.exports = { rewritePrompt, rewritePromptWithProvenance, evaluatePrompt, rules }

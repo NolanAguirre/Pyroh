@@ -58,7 +58,7 @@ const validateSpawnBatchDelivery = (sessionId, delivery, writeDir) => {
   }
 }
 
-const createRun = (sessionId, { mode, prompt, images, promptProvenance, handoff, plugin, delegationEligible, delegationDelivery, queuedMessage, localCommand, userSentAt }, writeDir) => {
+const createRun = (sessionId, { mode, prompt, images, promptProvenance, rewriteInput, handoff, plugin, delegationEligible, delegationDelivery, queuedMessage, localCommand, userSentAt }, writeDir) => {
   const prepared = require('./promptAutomations').prepare(sessionId, require('../prompt/provenance').supplied(prompt, promptProvenance), writeDir)
   prompt = prepared.prompt.text
   promptProvenance = prepared.prompt
@@ -105,6 +105,7 @@ const createRun = (sessionId, { mode, prompt, images, promptProvenance, handoff,
     prompt,
     ...(images?.length ? { images } : {}),
     ...(promptProvenance ? { promptProvenance: require('../prompt/provenance').supplied(prompt, promptProvenance) } : {}),
+    ...(rewriteInput != null ? { rewriteInput } : {}),
     ...(localCommand ? { localCommand } : {}),
     ...(handoff ? { handoff } : {}),
     ...(plugin ? { plugin } : {}),

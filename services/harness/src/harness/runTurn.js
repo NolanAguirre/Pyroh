@@ -234,7 +234,8 @@ const runOneTurn = async ({
   )), { ...sourcePrompt, triggerText })
   prompt = promptProvenance.text
   const initialPromptIds = [...new Set([...includedPromptIds, ...promptIds(promptProvenance)])]
-  const fired = isolatedPrompt ? [] : actionsForPrompt(prompt, { ...diagramContext, first, textOnly, provider: session.provider, appliedPromptIds: initialPromptIds,
+  const incomingText = run?.rewriteInput ?? prompt
+  const fired = isolatedPrompt ? [] : actionsForPrompt(incomingText, { ...diagramContext, first, textOnly, provider: session.provider, appliedPromptIds: initialPromptIds,
     cwd: settings.cwd, workspaceId: session.workspaceId, internalRole: session.internalRole, baseMode: mode, model: settings.model, mode: logicalMode, messageType, triggerText })
   const previousTools = session.providerConfiguration?.tools
   const allowedTools = inheritedConfiguration?.tools.list && Array.isArray(harnessTools)
@@ -258,7 +259,7 @@ const runOneTurn = async ({
     mcpSelection.retain(session, selection.ids, writeDir)
     return selection
   }
-  let selectedMcp = selectMcp(prompt, { ...diagramContext, first, terse, triggerText, appliedPromptIds: initialPromptIds })
+  let selectedMcp = selectMcp(incomingText, { ...diagramContext, first, terse, triggerText, appliedPromptIds: initialPromptIds })
   // Saved names track removals. Legacy recovery maps them to canonical IDs once,
   // but saved URLs are never used to activate a service.
   const managedMcpNames = new Set([...(previousTools?.mcpServers || []), ...(inheritedConfiguration?.tools.mcpServers || [])]
@@ -528,7 +529,8 @@ const runOneTurn = async ({
 
       let assembled = isolatedPrompt ? sourcePrompt : await rewritePromptWithProvenance(provenance.supplied(prompt, { ...promptProvenance, messageType }),
         { cwd: settings.cwd, first, terse, triggerText, firstMessageInstructions: first ? firstMessageInstructions() : undefined, provider: session.provider,
-          workspaceId: session.workspaceId, textOnly, ...promptContext(), appliedPromptIds: initialPromptIds, rewriteSpeech: true, signal })
+          workspaceId: session.workspaceId, textOnly, ...promptContext(), appliedPromptIds: initialPromptIds, rewriteSpeech: true, signal },
+        { rewriteInput: run?.rewriteInput })
       if (runId) assembled.userItemId = `user:${runId}`
       assembled = isolatedPrompt ? assembled : await prependNotesWithProvenance(fired, { ...session, ...promptContext() }, assembled,
         { context: { ...promptContext(), provider: session.provider, first, terse, textOnly, triggerText, signal } })

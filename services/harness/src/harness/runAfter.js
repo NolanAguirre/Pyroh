@@ -1,4 +1,6 @@
 const fs = require('fs')
+const { randomUUID } = require('crypto')
+const { setTimeout: delay } = require('node:timers/promises')
 const config = require('../config')
 const paths = require('../store/paths')
 const { readJson, writeJson } = require('../store/jsonFile')
@@ -8,6 +10,12 @@ const sessionLock = require('../store/sessionLock')
 const workspaceStore = require('../store/workspaceStore')
 const eventLog = require('../store/eventLog')
 const registry = require('../registry')
+const { prepareChatName, requestChatName } = require('../categorizer')
+const { correctText } = require('../spellcheck')
+const automations = require('../store/promptAutomations')
+const { userPrompt, supplied } = require('../prompt/provenance')
+const { sessionContext } = require('../prompt/context')
+const { parseInputCommand } = require('../prompt/triggers')
 
 // A bound run is still in progress while it is running or waiting on the user.
 // Failure, stop, pause, and a recovered interruption all end the wait.
@@ -114,6 +122,18 @@ const daemonAlive = (sessionId) => {
   return sessionLock.ownerAlive(owner)
 }
 
+const retirePrompt = (sessionId, document) => {
+  try {
+    automations.retireUnbound(document?.promptAutomationId, sessionId, config.writeDir)
+  } catch (error) {
+    console.error('Could not retire queued prompt automation', error.message)
+  }
+}
+
+const clearGeneratedName = session => session.autoNameKey
+  ? { name: null, autoNameKey: null, autoNamePending: null }
+  : {}
+
 const cancelQueued = (session) => {
   clearClaim(session.id)
   clearCancel(session.id)
@@ -123,7 +143,10 @@ const cancelQueued = (session) => {
       sessionStore.updateRun(session.id, run.id, { status: 'cancelled', endedAt: Date.now() }, config.writeDir)
     }
   }
-  const updated = sessionStore.updateSession(session.id, { status: 'stopped', runAfter: null }, config.writeDir)
+  const updated = sessionStore.updateSession(session.id, {
+    status: 'stopped', runAfter: null, ...clearGeneratedName(session),
+  }, config.writeDir)
+  retirePrompt(session.id, session.runAfter?.promptProvenance)
   eventLog.append(session.id, { type: 'status', status: 'stopped' }, config.writeDir)
   return updated
 }
@@ -173,7 +196,7 @@ const launchLocked = (session) => {
       prompt,
       promptProvenance,
       images,
-      autoName: Boolean(entry.autoName),
+      rewriteInput: session.runAfter.rewriteInput,
       allowQueued: true,
       userSentAt: session.runAfter.createdAt ?? null,
     })
@@ -220,8 +243,154 @@ const dispatchOne = (sessionId, retryAt = () => {}) => {
       failLaunch(session, 'Queued run failed to start')
       return null
     }
+    // Resume interrupted preparation and upgrade entries queued before revisions.
+    if (runAfter.preparing || !runAfter.revision) {
+      if (!sessionLock.ownerAlive(runAfter.preparing)) {
+        try {
+          beginPreparation(session, runAfter, runAfter.preparing?.spellcheck)
+        } catch (error) {
+          failLaunch(session, error.message)
+          return null
+        }
+      }
+      retryAt(Date.now() + 5000)
+      return null
+    }
     if (!dependencyEnded(session)) return null
     return launchLocked(session)
+  } finally {
+    lock.release()
+  }
+}
+
+// Never hold the dispatch lease across a spellcheck, plugin or speech request.
+// Only the revision that is still queued can publish its result.
+const finishPreparation = async (sessionId, revision, result) => {
+  let lock
+  while (!lock) {
+    const current = sessionStore.loadSession(sessionId, config.writeDir)
+    if (current?.runAfter?.revision !== revision || !current.runAfter.preparing) return
+    try {
+      lock = sessionLock.acquire(sessionId, config.writeDir, { exclusive: true })
+    } catch (err) {
+      if (err.status !== 409) throw err
+      await delay(50)
+    }
+  }
+  try {
+    const current = sessionStore.loadSession(sessionId, config.writeDir)
+    if (current?.status !== 'queued' || current.runAfter?.revision !== revision || !current.runAfter.preparing) return
+    if (cancelled(sessionId)) return cancelQueued(current)
+    const { preparing, ...runAfter } = current.runAfter
+    sessionStore.updateSession(sessionId, { runAfter: { ...runAfter, ...result } }, config.writeDir)
+  } finally {
+    lock.release()
+  }
+  require('./agentEvents').notifyWork('run-after', config.writeDir)
+  dispatchOne(sessionId)
+}
+
+const prepareQueuedPrompt = async (session, entry, naming) => {
+  const { prompt, promptProvenance, preparing, revision, mode } = session.runAfter
+  let source = supplied(prompt, promptProvenance)
+  let result = {}
+  try {
+    if (preparing.spellcheck) {
+      const text = await correctText(prompt)
+      source = { ...source, ...userPrompt(text, prompt) }
+    }
+    const current = sessionStore.loadSession(session.id, config.writeDir)
+    if (current?.runAfter?.revision !== revision) return
+    if (cancelled(session.id)) return finishPreparation(session.id, revision, {})
+    if (naming && current.autoNamePending && current.autoNameKey === revision) {
+      const corrected = preparing.spellcheck ? prepareChatName(source.text) : naming
+      if (corrected) requestChatName(session.id, corrected.input, revision)
+    }
+    result = { prompt: source.text, promptProvenance: source }
+    const prepared = await require('../prompt/rewrite').rewritePromptWithProvenance(source, {
+      ...sessionContext(session, mode),
+      provider: session.provider,
+      baseMode: entry.base || mode,
+      first: !session.fork && !session.providerAgentId,
+      terse: Boolean(entry.terse),
+      rewriteSpeech: true,
+      skipMcp: true,
+    }, { prepareOnly: true })
+    result = {
+      prompt: prepared.text,
+      promptProvenance: {
+        ...prepared,
+        triggerText: source.triggerText,
+        promptAutomationId: source.promptAutomationId,
+        promptAutomationsParsed: true,
+      },
+      rewriteInput: source.text,
+    }
+  } catch (err) {
+    // Keep the corrected input and let normal turn assembly retry the rewrite.
+    console.error(`Queued prompt preparation for ${session.id} failed: ${err.message}`)
+  }
+  await finishPreparation(session.id, revision, result)
+}
+
+const beginPreparation = (session, input, spellcheck = false, entry = replyEntry(session, input.mode)) => {
+  const revision = input.revision ?? randomUUID()
+  const runAfter = {
+    ...input,
+    revision,
+    rawPrompt: input.rawPrompt ?? input.promptProvenance?.triggerText ?? input.promptProvenance?.originalText ?? input.prompt,
+    preparing: { pid: process.pid, identity: sessionLock.identity(), spellcheck },
+  }
+  const naming = entry.autoName && (session.autoNameKey || (session.name == null && session.autoNamePending !== false))
+    && prepareChatName(input.prompt)
+  const updated = sessionStore.updateSession(session.id, {
+    status: 'queued',
+    runAfter,
+    ...(!session.mode ? { mode: input.mode } : {}),
+    ...(naming ? { name: naming.name, autoNamePending: true, autoNameKey: revision } : clearGeneratedName(session)),
+  }, config.writeDir)
+  setImmediate(() => {
+    if (spellcheck) require('./agentEvents').notifyWork('run-after', config.writeDir)
+    prepareQueuedPrompt(updated, entry, naming).catch(err => {
+      console.error(`Could not save queued prompt for ${session.id}: ${err.message}`)
+      const current = sessionStore.loadSession(session.id, config.writeDir)
+      if (current?.runAfter?.revision === revision && current.runAfter.preparing) {
+        failLaunch(current, err.message)
+      }
+    })
+  })
+  return updated
+}
+
+const edit = (sessionId, { prompt, revision }) => {
+  if (typeof prompt !== 'string') fail('prompt must be a string', 400)
+  if (!sessionStore.loadSession(sessionId, config.writeDir)) fail('session not found', 404)
+  const lock = sessionLock.acquire(sessionId, config.writeDir, { exclusive: true })
+  try {
+    const session = sessionStore.loadSession(sessionId, config.writeDir)
+    const previous = session?.runAfter
+    if (!previous || session.status !== 'queued' || cancelled(sessionId) || readClaim(sessionId) || daemonAlive(sessionId)) {
+      fail('This session is no longer waiting for a prompt edit.', 409)
+    }
+    if ((previous.revision ?? null) !== revision) fail('The queued prompt has changed. Review the latest version.', 409)
+    const document = automations.prepare(sessionId, userPrompt(prompt), config.writeDir).prompt
+    try {
+      if (!document.text.trim() && !previous.images?.length) fail('A queued prompt needs text or an image.', 400)
+      if (parseInputCommand(document.text)) fail('Local commands cannot replace a queued prompt.', 400)
+      const updated = beginPreparation(session, {
+        ...previous,
+        rawPrompt: prompt,
+        revision: randomUUID(),
+        prompt: document.text,
+        promptProvenance: { ...document, speechToText: previous.promptProvenance?.speechToText === true },
+        rewriteInput: undefined,
+      }, true)
+      retirePrompt(sessionId, previous.promptProvenance)
+      return updated
+    } catch (err) {
+      retirePrompt(sessionId, document)
+      throw err
+    }
   } finally {
     lock.release()
   }
@@ -247,7 +416,7 @@ const enqueue = (session, { prompt, mode, runAfterSessionId, promptProvenance, i
   if (!workspaceId || workspaceId !== depWorkspaceId) {
     fail('runAfterSessionId must be a session in the same workspace', 400)
   }
-  replyEntry(session, mode)
+  const entry = replyEntry(session, mode)
   let target
   if (dep.status === 'queued') {
     if (!Number.isFinite(dep.runAfter?.createdAt)) fail('queued session has no pending prompt', 409)
@@ -270,9 +439,7 @@ const enqueue = (session, { prompt, mode, runAfterSessionId, promptProvenance, i
     ...(promptProvenance ? { promptProvenance } : {}),
     mode,
   }
-  const patch = { status: 'queued', runAfter }
-  if (!session.mode) patch.mode = mode
-  const updated = sessionStore.updateSession(session.id, patch, config.writeDir)
+  const updated = beginPreparation(session, runAfter, false, entry)
   const chatInteractionStore = require('../store/chatInteractionStore')
   if (chatInteractionStore.isUserMessage({ prompt, promptProvenance, images })) chatInteractionStore.recordUser(session.id, runAfter.createdAt, config.writeDir)
   eventLog.append(session.id, {
@@ -281,16 +448,7 @@ const enqueue = (session, { prompt, mode, runAfterSessionId, promptProvenance, i
     runAfterSessionId: dep.id,
     runAfterRunId: runAfter.runId,
   }, config.writeDir)
-  const started = dispatchOne(session.id)
-  if (started) return started
-  const now = sessionStore.loadSession(session.id, config.writeDir) || updated
-  if (now.status === 'error') fail(now.lastError?.message || 'Queued run failed to start', 400)
-  if (now.status === 'stopped') fail('session is stopped', 409)
-  if (now.status === 'queued') return { queued: true, session: now }
-  const run = sessionStore.listRuns(session.id, config.writeDir).at(-1)
-  if (!run) return { queued: true, session: now }
-  const owner = readJson(paths.daemonPid(session.id, config.writeDir), null)
-  return { ...run, daemonPid: sessionLock.ownerAlive(owner) ? owner.pid : null }
+  return { queued: true, session: updated }
 }
 
 let pumping = false
@@ -313,6 +471,7 @@ const pump = async (retryAt = () => {}) => {
 
 module.exports = {
   enqueue,
+  edit,
   dispatchOne,
   pump,
   cancelled,

@@ -57,6 +57,14 @@ const prepare = (sessionId, document, writeDir = config.writeDir) => {
   })
 }
 
+const retireUnbound = (token, sessionId, writeDir = config.writeDir) => {
+  if (!validToken(token)) return
+  change(writeDir, state => {
+    const item = state.submissions.find(item => item.id === token && item.originSessionId === sessionId)
+    if (item && !item.runId) item.retired = true
+  })
+}
+
 const bind = (token, sessionId, runId, writeDir = config.writeDir) => {
   if (!validToken(token)) return
   change(writeDir, state => {
@@ -272,4 +280,4 @@ const listExecutions = ({ sessionId, limit = 100 } = {}, writeDir = config.write
     .map(({ rule, arguments: captures, fingerprint, owner, process: processOwner, ...item }) => item)
 }
 
-module.exports = { prepare, bind, replayStart, cancelRule, receive, enqueueEvent, pump, listExecutions }
+module.exports = { prepare, retireUnbound, bind, replayStart, cancelRule, receive, enqueueEvent, pump, listExecutions }

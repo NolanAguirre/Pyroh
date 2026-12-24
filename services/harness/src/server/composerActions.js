@@ -44,7 +44,7 @@ const startRun = async (sessionId, requested, { prompt, images, provider, model,
     kanbanTask = { boardId: kanbanTask.boardId, itemId: kanbanTask.itemId }
   }
   try {
-    const corrected = promptProvenance?.speechToText ? prompt : await correctText(prompt)
+    const corrected = promptProvenance?.speechToText && !runAfterSessionId ? prompt : await correctText(prompt)
     const run = await Harness.run(sessionId, {
       prompt: corrected, images, promptProvenance: typeof prompt === 'string' ? { ...userPrompt(corrected, prompt), speechToText: promptProvenance?.speechToText === true, triggerText: promptProvenance?.triggerText ?? prompt, promptAutomationId: promptProvenance?.promptAutomationId, promptAutomationsParsed: true } : undefined, mode, provider, model, codex, grok, claude, targetMode, runAfterSessionId, forkRetryKey,
     }, kanbanTask)

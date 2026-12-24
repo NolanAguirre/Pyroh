@@ -23,11 +23,11 @@ const prepareChatName = (prompt) => {
 
 // Fire-and-forget: naming is cosmetic, so failures are logged and never
 // propagate into the run that triggered them.
-const requestChatName = async (sessionId, input) => {
+const requestChatName = async (sessionId, input, key = sessionId) => {
   try {
     const body = {
       task: 'chat-name',
-      key: sessionId,
+      key,
       input,
       callback: {
         url: `${config.publicUrl}/api/sessions/${encodeURIComponent(sessionId)}/auto-name`,

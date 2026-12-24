@@ -58,7 +58,7 @@ const UserMessage = ({ event, sessionId }) => {
     <DevScope id="hr9k4u2" state={{ runId: event.runId, queued: Boolean(dependency), captured: Boolean(captured), whole, answer: Boolean(event.answer), steer: Boolean(event.steer) }}>
       <div className="tx tx--user">
         <div className="tx__user-header">
-          <span className="tx__user-tag">{dependency ? 'Prepared prompt' : captured ? 'Agent prompt' : 'You'}</span>
+          <span className="tx__user-tag">{dependency?.preparing ? 'Preparing prompt…' : dependency ? 'Prepared prompt' : captured ? 'Agent prompt' : 'You'}</span>
           {captured && <span className="tx__steer-tag">Exact input</span>}
           {event.answer && <span className="tx__steer-tag">Answer</span>}
           {event.steer && <span className="tx__steer-tag">Steer</span>}
@@ -81,7 +81,7 @@ const UserMessage = ({ event, sessionId }) => {
               <button
                 type="button"
                 className="tx__user-copy"
-                aria-label={copied ? 'Copied' : dependency ? 'Copy prepared prompt' : captured ? 'Copy exact agent prompt' : 'Copy message'}
+                aria-label={copied ? 'Copied' : dependency && !dependency.preparing ? 'Copy prepared prompt' : captured ? 'Copy exact agent prompt' : 'Copy message'}
                 title={copied ? 'Copied' : captured ? 'Copy exact agent prompt' : 'Copy'}
                 onClick={copy}
               >

@@ -1,4 +1,4 @@
-export const rawPrompt = runAfter => runAfter?.rawPrompt ?? runAfter?.promptProvenance?.originalText ?? runAfter?.prompt ?? ''
+export const rawPrompt = runAfter => runAfter?.rawPrompt ?? runAfter?.promptProvenance?.triggerText ?? runAfter?.promptProvenance?.originalText ?? runAfter?.prompt ?? ''
 
 export const runAfterTitle = session => {
   const name = session?.name?.trim()
