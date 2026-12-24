@@ -169,7 +169,6 @@ const Briefing = ({ briefing, onOpenSession }) => {
         {speech.status && <p>{speech.status}</p>}
         {saves.some(save => save.pending) && <p>Saving briefing progress…</p>}
       </div>
-      {speech.warning && <p className="hint" role="status">{speech.warning}</p>}
       {speech.error && <p className="briefing__error hint hint--error" role="alert">Read aloud error: {speech.error}</p>}
       {error && <p className="briefing__error hint hint--error" role="alert">{error}</p>}
       {pruneError && <p className="briefing__error hint hint--error" role="alert">Prune and summarize request failed: {pruneError} Use Prune and summarize to retry.</p>}

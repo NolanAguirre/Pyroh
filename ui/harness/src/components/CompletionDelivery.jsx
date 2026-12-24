@@ -27,8 +27,6 @@ const CompletionDelivery = () => {
           setNotice({ text: `${event.name}: ${event.text}`, url: url.href, status: 'Preparing spoken update…' })
           const player = createPlayback(next => {
             if (!stopped) setNotice(current => current ? { ...current, status: next.status } : current)
-          }, warning => {
-            if (!stopped) setNotice(current => ({ ...current, error: warning.message || 'Could not adjust music.' }))
           }, client.audio)
           playback.current = player
           let status = 'failed'

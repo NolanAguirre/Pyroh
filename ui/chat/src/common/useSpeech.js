@@ -30,7 +30,6 @@ const useSpeech = ({ conversationId, accountId, workspaceId, messages = emptyMes
     synthesizeSpeech: api.synthesizeSpeech,
     resetKey: scope,
     preferWebAudio: true,
-    showMusicWarnings: false,
   })
   const lastMessage = messages.at(-1)
   const lastSource = lastMessage ? sources.get(messageSpeechId(conversationId, lastMessage.id)) : null

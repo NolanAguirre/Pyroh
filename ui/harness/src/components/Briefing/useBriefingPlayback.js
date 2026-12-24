@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { createSpeechMusicSession, createSpeechQueue } from 'component-library'
+import { createSpeechQueue } from 'component-library'
 import createSpeechHighlight from '../../../../../component-library/src/lib/speechHighlight'
 import { apiFor } from '../../api'
 
@@ -46,13 +46,8 @@ const followPage = (audio, source, { segments, highlightExclusions }) => {
   return stop
 }
 
-export const createPlayback = (onChange, onWarning, audio = new Audio()) => {
+export const createPlayback = (onChange, audio = new Audio()) => {
   const controller = new AbortController()
-  const warn = warning => {
-    if (!controller.signal.aborted) onWarning(warning)
-  }
-  const musicSession = createSpeechMusicSession({ onWarning: warn })
-  let acquisition = null
   const state = { paused: false, status: '', url: null, finish: null, resume: null, attempt: 0 }
   const waiting = new Set()
   const notify = () => onChange({ paused: state.paused, status: state.paused ? 'Paused' : state.status })
@@ -81,7 +76,6 @@ export const createPlayback = (onChange, onWarning, audio = new Audio()) => {
   const stop = () => {
     if (controller.signal.aborted) return
     controller.abort()
-    musicSession.release()
     wake()
     if (state.finish) state.finish(false)
     else release()
@@ -118,7 +112,7 @@ export const createPlayback = (onChange, onWarning, audio = new Audio()) => {
       audio.onerror = () => finish(false, new Error('Could not play the brief audio'))
       state.url = URL.createObjectURL(result.blob)
       audio.src = state.url
-      state.resume = async () => {
+      state.resume = () => {
         if (state.paused || controller.signal.aborted || state.finish !== finish) return
         if (audio.ended) {
           finish(true)
@@ -130,12 +124,6 @@ export const createPlayback = (onChange, onWarning, audio = new Audio()) => {
           if (attempt === state.attempt && state.finish === finish && !state.paused && !controller.signal.aborted) finish(false, error)
         }
         try {
-          if (!acquisition) {
-            acquisition = Promise.resolve().then(() => {
-              if (!controller.signal.aborted) return musicSession.acquire()
-            }).catch(warn)
-          }
-          if (attempt !== state.attempt || state.finish !== finish || state.paused || controller.signal.aborted) return
           audio.play().catch(failed)
         } catch (error) {
           failed(error)
@@ -216,8 +204,6 @@ const useBriefingPlayback = ({ briefs, blockedIds, complete, isOpen, getSource }
     const run = { activeId: null, saving: false, playback: null }
     run.playback = createPlayback(next => {
       if (current.current === run) setState({ activeId: run.activeId, ...next })
-    }, warning => {
-      if (current.current === run) setError(warning?.message || String(warning || 'Could not adjust music for speech'))
     })
     current.current = run
     setError('')

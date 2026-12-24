@@ -969,7 +969,6 @@ const SessionContent = ({ devId, sessionId, initialSession, session, feed, provi
             {commandNotice ? <p className="hint" role="status">{commandNotice}</p> : null}
             {commandEntry ? <p className="hint">Command: {commandEntry.usage}</p> : null}
             {readAloud.status ? <p className="hint" role="status">{readAloud.status}</p> : null}
-            {readAloud.warning ? <p className="hint" role="status">{readAloud.warning}</p> : null}
             {readAloud.error ? <p className="composer__error hint hint--error" role="alert">Read aloud error: {readAloud.error}</p> : null}
             {(dictation.status || dictation.error) && (
               <DevScope id="7e8z6vm" state={{ error: Boolean(dictation.error) }}>
