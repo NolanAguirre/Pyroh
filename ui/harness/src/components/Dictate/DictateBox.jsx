@@ -25,7 +25,7 @@ const DictateBox = ({ machine }) => {
   const summary = notes.summary
   const summarySection = useRef(null)
   // A replaced or removed summary stops any reading of the old text.
-  const speech = useAudioSpeech({ synthesizeSpeech: api.synthesizeSpeech, resetKey: summary?.createdAt || '' })
+  const speech = useAudioSpeech({ synthesizeSpeech: api.synthesizeSpeech, resetKey: summary?.createdAt || '', preferWebAudio: true })
 
   useEffect(() => {
     const section = summarySection.current

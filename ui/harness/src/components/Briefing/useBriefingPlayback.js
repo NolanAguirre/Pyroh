@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createSpeechQueue } from 'component-library'
 import createSpeechHighlight from '../../../../../component-library/src/lib/speechHighlight'
+import unlockSpeechAudio from '../../../../../component-library/src/lib/unlockSpeechAudio'
 import { apiFor } from '../../api'
 
 const followPage = (audio, source, { segments, highlightExclusions }) => {
@@ -108,16 +109,14 @@ export const createPlayback = (onChange, audio = new Audio()) => {
         else resolve(completed)
       }
       state.finish = finish
-      audio.onended = () => finish(true)
+      audio.onended = () => {
+        if (audio.currentSrc === state.url && audio.ended) finish(true)
+      }
       audio.onerror = () => finish(false, new Error('Could not play the brief audio'))
       state.url = URL.createObjectURL(result.blob)
       audio.src = state.url
       state.resume = () => {
         if (state.paused || controller.signal.aborted || state.finish !== finish) return
-        if (audio.ended) {
-          finish(true)
-          return
-        }
         state.attempt += 1
         const attempt = state.attempt
         const failed = error => {
@@ -202,9 +201,11 @@ const useBriefingPlayback = ({ briefs, blockedIds, complete, isOpen, getSource }
     // Keep this snapshot fixed: new arrivals wait for the next explicit play.
     const ids = latest.current.briefs.filter(brief => !latest.current.blockedIds.has(brief.id)).map(brief => brief.id)
     const run = { activeId: null, saving: false, playback: null }
+    const audio = new Audio()
+    unlockSpeechAudio(audio).catch(() => {})
     run.playback = createPlayback(next => {
       if (current.current === run) setState({ activeId: run.activeId, ...next })
-    })
+    }, audio)
     current.current = run
     setError('')
     try {
