@@ -6,7 +6,6 @@ const TASK_BYTES = 16384
 const REPORT_BYTES = 8192
 const TRANSCRIPT_LIMIT = 65536
 const MAX_CHILDREN = 4
-const IDLE_TIMEOUT_MS = 2 * 60 * 1000
 
 export const subagentTool = {
   type: 'function',
@@ -106,17 +105,10 @@ export const createSubagents = ({ run, options, provider, userRequest, persist }
     }
     records.push(child)
     await persist(true)
-    // The parent turn bounds total runtime. Only time out a child that stops making progress.
-    const idle = new AbortController()
-    const childSignal = AbortSignal.any([options.signal, signal, idle.signal])
-    const timer = setTimeout(() => idle.abort(), IDLE_TIMEOUT_MS)
-    timer.unref()
-    const onProgress = () => {
-      if (!childSignal.aborted) timer.refresh()
-    }
+    // A model can work silently between file calls. Keep the turn deadline and tool cancellation.
+    const childSignal = AbortSignal.any([options.signal, signal])
     let reportStart = 0
     const append = async (text, replace = 0) => {
-      if (text) onProgress()
       const previous = child.content.slice(0, Math.max(0, child.content.length - replace))
       const content = previous + text
       const excess = Math.max(0, content.length - TRANSCRIPT_LIMIT)
@@ -133,14 +125,12 @@ export const createSubagents = ({ run, options, provider, userRequest, persist }
         input: [{ role: 'user', content: [{ type: 'input_text', text: JSON.stringify({ user_request: userRequest, delegated_task: task }) }] }],
         onDelta: append,
         onText: append,
-        onProgress,
         onState: async state => {
           child.usage = state.usage
           child.tool_activity = (state.raw.tool_activity || []).map(activityFor)
           await persist(true)
         },
         onTool: async item => {
-          onProgress()
           if (item.status === 'running') reportStart = child.content.length
         }
       })
@@ -149,10 +139,7 @@ export const createSubagents = ({ run, options, provider, userRequest, persist }
     } catch (error) {
       if (!childSignal.aborted) logUnexpectedError(error, { boundary: 'subagent', action: 'run file task' })
       child.status = childSignal.aborted ? 'interrupted' : 'failed'
-      const timedOut = idle.signal.aborted && childSignal.reason === idle.signal.reason
-      child.error = timedOut ? 'The file task timed out after two minutes without progress.' : childSignal.aborted ? interruptionMessage({ name: subagentTool.name, mode: child.mode }) : publicError(error)
-    } finally {
-      clearTimeout(timer)
+      child.error = childSignal.aborted ? interruptionMessage({ name: subagentTool.name, mode: child.mode }) : publicError(error)
     }
     child.completed_at = new Date().toISOString()
     await persist(true)

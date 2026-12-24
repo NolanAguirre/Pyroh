@@ -51,7 +51,7 @@ export const createClaude = ({ config, files }) => {
   const modelMetadata = catalog.modelMetadata
   const loginInstructions = async accountId => (await accounts.prepare(accountId)).login
 
-  const run = async ({ model, input, signal, accountId, workspaceId = null, chatReader, filesEnabled = false, spawn, childMode, instructions = null, reasoningEffort = null, onDelta, onText, onState, onTool, onProgress, textOnly = false }) => {
+  const run = async ({ model, input, signal, accountId, workspaceId = null, chatReader, filesEnabled = false, spawn, childMode, instructions = null, reasoningEffort = null, onDelta, onText, onState, onTool, textOnly = false }) => {
     if (disconnecting.has(accountId)) throw claudeError('Claude is disconnecting.', 'claude_disconnecting', 409)
     if (typeof model !== 'string' || !model.startsWith('claude:')) throw claudeError('Choose an available Claude model', 'claude_invalid_model', 400)
     if (reasoningEffort && !['low', 'medium', 'high', 'xhigh'].includes(reasoningEffort)) throw claudeError('Choose a supported Claude reasoning effort', 'claude_invalid_effort', 400)
@@ -213,7 +213,6 @@ export const createClaude = ({ config, files }) => {
       if (event.type === 'stream_event') {
         const partial = event.event
         if (partial?.type === 'message_start') {
-          onProgress?.()
           currentMessageId = partial.message?.id || `claude_message_${randomUUID()}`
           textByMessage.set(currentMessageId, '')
         }
@@ -222,7 +221,7 @@ export const createClaude = ({ config, files }) => {
           if (delta?.type === 'text_delta') {
             if (!currentMessageId || typeof delta.text !== 'string') throw claudeError('Claude returned an invalid text delta', 'claude_protocol_error')
             await appendText(currentMessageId, delta.text)
-          } else if (delta?.partial_json || delta?.thinking) onProgress?.()
+          }
         }
         if (contextChanged) await update()
         return

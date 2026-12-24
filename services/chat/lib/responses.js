@@ -23,7 +23,7 @@ const addUsage = (total, value) => {
 }
 
 export const createResponses = (provider, files) => {
-  const run = async ({ token, model, input, signal, accountId, workspaceId, chatReader, filesEnabled, toolsEnabled = true, spawn, childMode, instructions = null, reasoningEffort = null, onDelta, onText, onState, onTool, onProgress }) => {
+  const run = async ({ token, model, input, signal, accountId, workspaceId, chatReader, filesEnabled, toolsEnabled = true, spawn, childMode, instructions = null, reasoningEffort = null, onDelta, onText, onState, onTool }) => {
     const integration = integrationFor(model)
     const providerName = integration?.label ?? 'OpenAI'
     const turn = await createTurnTools({ files, accountId, workspaceId, chatReader, filesEnabled, toolsEnabled, instructions, spawn, childMode, signal })
@@ -79,8 +79,6 @@ export const createResponses = (provider, files) => {
           if (type === 'response.output_text.delta' && typeof event.delta === 'string') {
             roundText += event.delta
             await onDelta(event.delta)
-          } else if (type === 'response.output_item.added' || (typeof type === 'string' && type.endsWith('.delta') && event.delta)) {
-            onProgress?.()
           }
           if (event.response) raw = event.response
           if (type === 'error') raw = event
