@@ -142,6 +142,7 @@ const DictateBox = ({ machine }) => {
           </header>
           {notes.summarizing && <p className="dictate__status" role="status">Writing the summary…</p>}
           {speech.status && <p className="dictate__status" role="status">{speech.status}</p>}
+          {speech.warning && <p className="dictate__hint" role="status">{speech.warning}</p>}
           {speech.error && <p className="dictate__error" role="alert">{speech.error}</p>}
           {summary && <MarkdownPreview className="dictate__summary" text={summary.text} />}
           {summary && <p className="dictate__hint">
