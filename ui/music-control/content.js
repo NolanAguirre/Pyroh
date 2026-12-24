@@ -30,7 +30,6 @@
     const state = {
       disposed: false,
       suspended: false,
-      authorized: false,
       tabId: null,
       epoch: null,
       revision: -1,
@@ -398,9 +397,13 @@
       } }).catch(() => {})
     }
 
-    const ready = chrome.storage.local.get(ORIGINS_KEY).then(data => {
-      state.authorized = Array.isArray(data[ORIGINS_KEY]) && data[ORIGINS_KEY].includes(ORIGIN)
-    }).catch(() => {})
+    const isAuthorized = origins => Array.isArray(origins) && origins.includes(ORIGIN)
+
+    // A suspended tab can miss toolbar changes while it is in the back-forward cache.
+    const readAuthorization = async () => {
+      const data = await chrome.storage.local.get(ORIGINS_KEY)
+      return isAuthorized(data[ORIGINS_KEY])
+    }
 
     const onWindowMessage = event => {
       if (event.source !== window || event.origin !== location.origin || event.origin !== ORIGIN ||
@@ -452,9 +455,9 @@
         }
         finish(false, 'Extension response timed out; any remaining pause lease expires within 30 seconds')
       }, 4100)
-      ready.then(async () => {
+      readAuthorization().then(async authorized => {
         if (operation.done) return
-        if (!state.authorized) {
+        if (!authorized) {
           finish(false, 'This origin is not authorized; enable it with the toolbar action')
           return
         }
@@ -501,10 +504,8 @@
     }
 
     const onStorage = (changes, area) => {
-      if (area === 'local' && changes[ORIGINS_KEY]) {
-        const origins = changes[ORIGINS_KEY].newValue
-        state.authorized = Array.isArray(origins) && origins.includes(ORIGIN)
-        if (!state.authorized) state.callers.forEach(caller => { caller.phase = 'ended' })
+      if (area === 'local' && changes[ORIGINS_KEY] && !isAuthorized(changes[ORIGINS_KEY].newValue)) {
+        state.callers.forEach(caller => { caller.phase = 'ended' })
       }
       if (area === 'session' && changes[SNAPSHOT_KEY]?.newValue) {
         apply(changes[SNAPSHOT_KEY].newValue).catch(() => report('A media update failed'))

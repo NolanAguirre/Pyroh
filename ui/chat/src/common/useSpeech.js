@@ -26,7 +26,11 @@ const useSpeech = ({ conversationId, accountId, workspaceId, messages = emptyMes
     }
     return result
   }, [messages, conversationId])
-  const speech = useAudioSpeech({ synthesizeSpeech: api.synthesizeSpeech, resetKey: scope })
+  const speech = useAudioSpeech({
+    synthesizeSpeech: api.synthesizeSpeech,
+    resetKey: scope,
+    showMusicWarnings: false,
+  })
   const lastMessage = messages.at(-1)
   const lastSource = lastMessage ? sources.get(messageSpeechId(conversationId, lastMessage.id)) : null
   const newestSourceId = lastSource?.sourceId
