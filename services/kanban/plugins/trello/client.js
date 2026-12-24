@@ -1,0 +1,137 @@
+const ENDPOINT = 'https://api.trello.com/1'
+const TIMEOUT_MS = 30000
+const PAGE_SIZE = 1000
+const CARD_FIELDS = 'id,name,desc,idBoard,idList,pos,badges,dateLastActivity'
+const EPIC_MARKER = /^(?:Epic:[ \t]+)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i
+
+const identifier = value => {
+  if (typeof value !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(value)) {
+    throw new Error('Invalid Trello identifier')
+  }
+  return value
+}
+
+const retryDelay = header => {
+  const delay = /^\d+(\.\d+)?$/.test(header) ? Number(header) * 1000 : Date.parse(header) - Date.now()
+  return Number.isFinite(delay) ? Math.max(1000, delay) : 60000
+}
+
+const createTrelloClient = ({ apiKey, token, signal }) => {
+  if (![apiKey, token].every(value => typeof value === 'string' && value && !/["\\\s]/.test(value))) {
+    throw new Error('Invalid Trello credentials')
+  }
+  const authorization = `OAuth oauth_consumer_key="${apiKey}", oauth_token="${token}"`
+  let retryAt = 0
+
+  const request = async (path, query, { move, allowMissing = false } = {}) => {
+    if (signal?.aborted) throw new DOMException('Trello request aborted', 'AbortError')
+    const remaining = retryAt - Date.now()
+    if (remaining > 0) {
+      throw Object.assign(new Error('Trello rate limit reached'), { status: 429, retryAfterMs: remaining })
+    }
+
+    const url = new URL(ENDPOINT + path)
+    url.search = new URLSearchParams(query)
+    const timeout = AbortSignal.timeout(TIMEOUT_MS)
+    const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout
+    const headers = { Authorization: authorization, Accept: 'application/json' }
+    if (move) headers['Content-Type'] = 'application/json'
+    let response
+    let data
+    try {
+      response = await fetch(url, {
+        method: move ? 'PUT' : 'GET',
+        headers,
+        body: move && JSON.stringify(move),
+        redirect: 'error',
+        signal: requestSignal
+      })
+      if (response.ok) data = await response.json()
+      else await response.body?.cancel().catch(() => {})
+      requestSignal.throwIfAborted()
+    } catch {
+      // Transport errors, abort reasons and response bodies can contain secrets.
+      if (signal?.aborted) throw new DOMException('Trello request aborted', 'AbortError')
+      if (timeout.aborted) throw new DOMException('Trello request timed out', 'TimeoutError')
+      throw new Error('Trello request failed or returned invalid JSON')
+    }
+
+    const { status } = response
+    if (allowMissing && status === 404) return null
+    if (status === 429) {
+      const retryAfterMs = retryDelay(response.headers.get('retry-after'))
+      retryAt = Math.max(retryAt, Date.now() + retryAfterMs)
+      throw Object.assign(new Error('Trello rate limit reached'), { status, retryAfterMs })
+    }
+    if (!response.ok) throw Object.assign(new Error(`Trello request failed (${status})`), { status })
+    if (!Array.isArray(data)) identifier(data?.id)
+    return data
+  }
+
+  const collection = async (path, query) => {
+    const items = await request(path, query)
+    if (!Array.isArray(items)) throw new Error('Expected a Trello collection')
+    return items
+  }
+
+  const scan = async (path, query, visit) => {
+    const seen = new Set()
+    const params = { ...query, limit: PAGE_SIZE }
+    while (true) {
+      const page = await collection(path, params)
+      for (const item of page) {
+        const id = identifier(item?.id)
+        if (seen.has(id)) throw new Error('Trello pagination repeated an item')
+        seen.add(id)
+        const result = visit(item)
+        if (result) return result
+      }
+      if (page.length < PAGE_SIZE) return null
+      params.before = page.at(-1).id
+    }
+  }
+
+  const getBoard = async id => {
+    const board = await request(`/boards/${identifier(id)}`, { fields: 'id,name' })
+    if (typeof board.name !== 'string') throw new Error('Invalid Trello board')
+    return { id: board.id, name: board.name }
+  }
+
+  const listLists = async boardId => {
+    const lists = await collection(`/boards/${identifier(boardId)}/lists`, { filter: 'open', fields: 'id,name,pos' })
+    return lists.filter(list => !list.closed)
+  }
+
+  const listCards = async boardId => {
+    const cards = []
+    await scan(`/boards/${identifier(boardId)}/cards`, { filter: 'open', fields: CARD_FIELDS }, card => {
+      if (!card.closed) cards.push(card)
+    })
+    return cards
+  }
+
+  const getCard = async id => {
+    const card = await request(`/cards/${identifier(id)}`, { fields: CARD_FIELDS + ',closed' }, { allowMissing: true })
+    if (Array.isArray(card)) throw new Error('Invalid Trello card')
+    return card
+  }
+
+  const getEpicId = cardId => {
+    return scan(`/cards/${identifier(cardId)}/actions`, { filter: 'commentCard', fields: 'id,type,data' }, action => {
+      if (action.type && action.type !== 'commentCard') return
+      const text = action.data?.text
+      if (typeof text !== 'string') return
+      const lastLine = text.trimEnd().split(/[\r\n]/).at(-1).trim()
+      return EPIC_MARKER.exec(lastLine)?.[1].toLowerCase()
+    })
+  }
+
+  const moveCard = (cardId, { idBoard, idList }) => {
+    const move = { idBoard: identifier(idBoard), idList: identifier(idList) }
+    return request(`/cards/${identifier(cardId)}`, {}, { move })
+  }
+
+  return { getBoard, listLists, listCards, getCard, getEpicId, moveCard }
+}
+
+exports.createTrelloClient = createTrelloClient
