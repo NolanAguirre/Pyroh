@@ -546,8 +546,11 @@ const createApi = scope => ({
     settingsSaves.set(scope, uiSettingsSave)
     return uiSettingsSave
   },
-  listWorkDir: (path, machine = null) =>
-    fetch(at(machine, `/api/workdir${path ? `?path=${encodeURIComponent(path)}` : ''}`)).then(json),
+  listWorkDir: (path, machine = null, signal) =>
+    fetch(at(machine, `/api/workdir${path ? `?path=${encodeURIComponent(path)}` : ''}`), {
+      cache: 'no-store',
+      signal,
+    }).then(json),
   listWorkspaces: async (snapshot) => {
     const routes = snapshot || await loadMachines()
     const lists = await eachMachine(async (machine) => {

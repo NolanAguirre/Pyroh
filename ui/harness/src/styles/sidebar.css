@@ -514,6 +514,14 @@
   padding: 0.25rem;
 }
 
+.sidebar__collapse-all svg {
+  transition: transform 0.15s ease;
+}
+
+.sidebar__collapse-all--collapsed svg {
+  transform: rotate(180deg);
+}
+
 .sidebar__toggle-label {
   display: inline-flex;
   align-items: center;

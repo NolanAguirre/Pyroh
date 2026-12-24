@@ -462,11 +462,16 @@ const SessionsSidebar = ({
   }
 
   const openTopCount = topAgentIds.filter((id) => expandedSessions.has(id)).length
+  const allTopCollapsed = topAgentIds.length > 0 && openTopCount === 0
 
-  const collapseTopAgents = () => {
+  const toggleTopAgents = () => {
     setExpandedSessions((prev) => {
       const next = new Set(prev)
-      for (const id of topAgentIds) next.delete(id)
+      const anyOpen = topAgentIds.some((id) => prev.has(id))
+      for (const id of topAgentIds) {
+        if (anyOpen) next.delete(id)
+        else next.add(id)
+      }
       return next
     })
   }
@@ -548,14 +553,16 @@ const SessionsSidebar = ({
                 <span className="sidebar__toggle-text">Show archived</span>
               </label>
               <div className="sidebar__filter-actions">
-                <DevScope id="p3c8k1m" state={{ open: openTopCount }}>
+                <DevScope id="p3c8k1m" state={{ open: openTopCount, expand: allTopCollapsed }}>
                   <Button
                     variant="secondary"
                     size="sm"
-                    title="Collapse all top agents"
-                    aria-label="Collapse all top agents"
-                    disabled={!openTopCount}
-                    onClick={collapseTopAgents}
+                    addClassName={`sidebar__collapse-all${allTopCollapsed ? ' sidebar__collapse-all--collapsed' : ''}`}
+                    title={allTopCollapsed ? 'Expand all top agents' : 'Collapse all top agents'}
+                    aria-label={allTopCollapsed ? 'Expand all top agents' : 'Collapse all top agents'}
+                    aria-expanded={openTopCount > 0}
+                    disabled={!topAgentIds.length}
+                    onClick={toggleTopAgents}
                   >
                     <Icon d={ICONS.collapse} />
                   </Button>

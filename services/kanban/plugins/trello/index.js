@@ -11,43 +11,56 @@ const createTrelloPlugin = (options = {}, pool) => {
     return { ...descriptor, enabled: false, disabledReason: error.message }
   }
 
-  // The worker owns the advisory lock from start through stop. Keep HTTP calls
-  // and checkpoints in one queue for that lease, including scheduled imports.
-  let pending = Promise.resolve()
-  let timer
+  // One timer and at most one scan per advisory-lock lease. Coalesce bursts
+  // of journal events, including those received during a long board scan.
   let sync
-  const enqueue = operation => {
-    const result = pending.then(operation)
-    pending = result.catch(() => {})
-    return result
-  }
+  let timer
+  let running
+  let dirty = false
+  let earliest = 0
+  let due = Infinity
 
   const start = context => {
     sync = createSync(pool, config, context)
-    const schedule = async () => {
+    const schedule = delay => {
       if (context.signal.aborted) return
-      let delay = config.pollMs
+      const at = Math.max(Date.now() + delay, earliest)
+      if (at >= due) return
+      clearTimeout(timer)
+      due = at
+      timer = setTimeout(run, Math.max(0, at - Date.now()))
+    }
+    const run = async () => {
+      due = Infinity
+      if (context.signal.aborted) return
+      dirty = false
+      running = sync.poll()
       try {
-        await enqueue(sync.poll)
+        await running
+        earliest = Date.now() + 5000
       } catch (error) {
         if (context.signal.aborted) return
-        context.log.warn('Trello import failed', error.status || '')
-        delay = Math.max(delay, error.retryAfterMs || 0)
+        context.log.warn('Trello sync failed', error.status || error.code || '')
+        earliest = Date.now() + Math.max(config.pollMs, error.retryAfterMs || 0)
+      } finally {
+        running = null
+        schedule(dirty ? 0 : config.pollMs)
       }
-      if (!context.signal.aborted) timer = setTimeout(schedule, delay)
     }
-    schedule()
+    sync.wake = () => {
+      if (running) dirty = true
+      else schedule(500)
+    }
+    schedule(0)
   }
 
   const handle = async event => {
-    if (event.entity_type !== 'card' || event.operation !== 'update' ||
-      event.before?.column_id === event.after?.column_id || !event.after || event.after.archived_at) return
-    await enqueue(() => sync.move(event))
+    if (await sync.needsSync(event)) sync.wake()
   }
 
   const stop = async () => {
     clearTimeout(timer)
-    await pending
+    await running?.catch(() => {})
     sync = null
   }
 

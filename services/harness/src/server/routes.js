@@ -126,6 +126,7 @@ router.get('/providers', require('../routes/getProviders'))
 // List directories under the configured base path so the UI can pick a work
 // dir. `path` (default = base) must resolve inside the base.
 router.get('/workdir', (req, res) => {
+  res.set('Cache-Control', 'no-store')
   try {
     res.json(listWorkDirs(req.query.path))
   } catch (err) {

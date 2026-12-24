@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { Button, DevScope, FolderIcon, FormSearch } from 'component-library'
 import api from '../api'
 
@@ -6,22 +6,38 @@ const WorkDirPicker = ({ devId, machine = null, onChange }) => {
   const [listing, setListing] = useState(null)
   const [error, setError] = useState(null)
   const [query, setQuery] = useState('')
+  const pending = useRef(null)
 
-  const load = (path) => {
-    api
-      .listWorkDir(path, machine)
-      .then((data) => {
-        setError(null)
-        setListing(data)
-        if (onChange) onChange(data.path)
-      })
-      .catch((err) => setError(err.message))
+  const load = async (path) => {
+    pending.current?.abort()
+    const controller = new AbortController()
+    pending.current = controller
+    try {
+      const data = await api.listWorkDir(path, machine, controller.signal)
+      if (controller.signal.aborted) return
+      setError(null)
+      setListing(data)
+      if (onChange) onChange(data.path)
+    } catch (err) {
+      if (!controller.signal.aborted) setError(err.message)
+    } finally {
+      if (pending.current === controller) pending.current = null
+    }
   }
+
+  const refresh = useEffectEvent(() => {
+    if (!pending.current) load(listing?.path)
+  })
 
   useEffect(() => {
     setListing(null)
     setQuery('')
     load()
+    window.addEventListener('focus', refresh)
+    return () => {
+      window.removeEventListener('focus', refresh)
+      pending.current?.abort()
+    }
   }, [machine])
 
   useEffect(() => {

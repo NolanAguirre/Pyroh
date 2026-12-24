@@ -8,6 +8,8 @@ const hashes = ({ title, description }) => ({
 
 const suffix = token => `\n\n[Harness sync ${token}]`
 const creationToken = card => /\[Harness sync ([a-f0-9-]{36})\]/.exec(card.desc)?.[1]
+const sameSnapshot = (left, right) => right && !right.closed &&
+  ['id', 'idList', 'idBoard', 'name', 'desc', 'dateLastActivity'].every(key => left[key] === right[key])
 const cleanDescription = (card, token) => {
   const desc = card.desc || ''
   return token ? desc.replace(suffix(token), '').replace(suffix(token).trim(), '') : desc
@@ -57,7 +59,7 @@ const createCards = (trello, store, signal) => {
     if (card.badges?.comments === 0) return null
     if (card.dateLastActivity && previous?.activity === card.dateLastActivity &&
       previous.comments === card.badges?.comments) return previous.marker
-    return trello.getEpicId(card.id)
+    return trello.getEpicId(card.id, store.isEpic)
   }
 
   const reconcile = async (task, previous, snapshot, byList, byColumn) => {
@@ -73,6 +75,7 @@ const createCards = (trello, store, signal) => {
     // A board scan may have been taken before a move or an edit on either side.
     const remote = task ? await trello.getCard(snapshot.id) : snapshot
     if (!remote || remote.closed || remote.id !== snapshot.id) return
+    if (task && !previous && !sameSnapshot(snapshot, remote)) return
     const source = byList.get(remote.idList)
     if (!source || source.idBoard !== remote.idBoard) return
     const activity = Date.parse(remote.dateLastActivity)
@@ -85,6 +88,7 @@ const createCards = (trello, store, signal) => {
       activity: remote.dateLastActivity, comments: remote.badges?.comments, marker
     }
     const patch = {}
+    let fetchedActions = remote.badges?.comments !== 0 && previous?.activity !== remote.dateLastActivity
     let sent
     if (previous) {
       const local = hashes(task)
@@ -111,6 +115,7 @@ const createCards = (trello, store, signal) => {
           Object.assign(next, placement(destination))
         })
       if (conflicts.length) {
+        fetchedActions = true
         const times = await trello.changeTimes(remote.id, conflicts.map(item => item.field), previous.activity)
         for (const { field, clock, apply } of conflicts) {
           const time = times[field] || activity
@@ -123,6 +128,7 @@ const createCards = (trello, store, signal) => {
       }
     }
 
+    if (fetchedActions && !sameSnapshot(remote, await trello.getCard(remote.id))) return
     if (Object.keys(patch).length) {
       if (!await store.unchanged(task)) return
       const result = await trello.updateCard(remote.id, patch)

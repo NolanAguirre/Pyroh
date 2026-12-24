@@ -1,3 +1,5 @@
+const { setTimeout: delay } = require('node:timers/promises')
+
 const ENDPOINT = 'https://api.trello.com/1'
 const TIMEOUT_MS = 30000
 const PAGE_SIZE = 1000
@@ -23,6 +25,7 @@ const createTrelloClient = ({ apiKey, token, signal }) => {
   }
   const authorization = `OAuth oauth_consumer_key="${apiKey}", oauth_token="${token}"`
   let retryAt = 0
+  let nextRequest = 0
 
   const request = async (path, query, { method = 'GET', body, allowMissing = false } = {}) => {
     if (signal?.aborted) throw new DOMException('Trello request aborted', 'AbortError')
@@ -30,6 +33,10 @@ const createTrelloClient = ({ apiKey, token, signal }) => {
     if (remaining > 0) {
       throw Object.assign(new Error('Trello rate limit reached'), { status: 429, retryAfterMs: remaining })
     }
+    // Leave headroom for other clients sharing the token on long imports.
+    const pause = nextRequest - Date.now()
+    if (pause > 0) await delay(pause, undefined, { signal })
+    nextRequest = Date.now() + 125
 
     const url = new URL(ENDPOINT + path)
     url.search = new URLSearchParams(query)
@@ -84,7 +91,7 @@ const createTrelloClient = ({ apiKey, token, signal }) => {
         const id = identifier(item?.id)
         if (seen.has(id)) throw new Error('Trello pagination repeated an item')
         seen.add(id)
-        const result = visit(item)
+        const result = await visit(item)
         if (result) return result
       }
       if (page.length < PAGE_SIZE) return null
@@ -120,13 +127,14 @@ const createTrelloClient = ({ apiKey, token, signal }) => {
     return card
   }
 
-  const getEpicId = cardId => {
-    return scan(`/cards/${identifier(cardId)}/actions`, { filter: 'commentCard', fields: 'id,type,data' }, action => {
+  const getEpicId = (cardId, isEpic) => {
+    return scan(`/cards/${identifier(cardId)}/actions`, { filter: 'commentCard', fields: 'id,type,data' }, async action => {
       if (action.type && action.type !== 'commentCard') return
       const text = action.data?.text
       if (typeof text !== 'string') return
       const lastLine = text.trimEnd().split(/[\r\n]/).at(-1).trim()
-      return EPIC_MARKER.exec(lastLine)?.[1].toLowerCase()
+      const id = EPIC_MARKER.exec(lastLine)?.[1].toLowerCase()
+      if (id && await isEpic(id)) return id
     })
   }
 

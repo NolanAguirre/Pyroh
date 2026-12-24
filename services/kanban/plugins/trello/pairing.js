@@ -25,15 +25,25 @@ const pairByName = async ({ local, remote, saved, overrides, create, warn }) => 
     if (localIds.has(pair.localId) && remoteIds.has(pair.remoteId)) pairs.push(pair)
   }
 
+  const explicit = []
   for (const pair of overrides) {
-    if (reservedLocal.has(pair.localId) || reservedRemote.has(pair.remoteId)) {
-      throw new Error('Conflicting Trello overrides. Each ID must have a single match')
+    if (overrides.some(other => pair !== other && (pair.localId === other.localId || pair.remoteId === other.remoteId))) {
+      warn('Conflicting Trello overrides for', pair.remoteId)
+      reservedLocal.add(pair.localId)
+      reservedRemote.add(pair.remoteId)
+    } else {
+      explicit.push(pair)
+      reserve(pair)
     }
-    reserve(pair)
   }
 
-  const retained = saved.filter(pair => !reservedLocal.has(pair.localId) && !reservedRemote.has(pair.remoteId))
-  for (const pair of retained) reserve(pair)
+  const retained = saved.filter(pair => !explicit.some(other => pair.localId === other.localId || pair.remoteId === other.remoteId))
+  for (const pair of retained) {
+    if (reservedLocal.has(pair.localId) || reservedRemote.has(pair.remoteId)) {
+      reservedLocal.add(pair.localId)
+      reservedRemote.add(pair.remoteId)
+    } else reserve(pair)
+  }
   const additions = []
   for (const item of remote) {
     if (reservedRemote.has(item.id)) continue
@@ -49,7 +59,7 @@ const pairByName = async ({ local, remote, saved, overrides, create, warn }) => 
     reserve(pair)
     additions.push(pair)
   }
-  return { pairs, saved: [...overrides, ...retained, ...additions] }
+  return { pairs, saved: [...explicit, ...retained, ...additions] }
 }
 
 const listOverrides = (columns, lists, listMap, saved) => {
@@ -87,7 +97,7 @@ const discoverBoards = async (trello, mappings, log) => {
     }
     if (board && !board.closed) byId.set(board.id, board)
     else log.warn('Trello board override unavailable for', localId)
-    overrides.push({ localId, remoteId: board?.id ?? boardId })
+    overrides.push({ localId, remoteId: board?.id ?? boardId, boardId })
     listMaps.set(localId, listMap)
   }
   return { boards: [...byId.values()], overrides, listMaps }

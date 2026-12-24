@@ -64,7 +64,12 @@ const createStore = (pool, { signal, log }) => {
   const boards = ({ boards: remote, overrides }) => pair('boards', async (client, previous) => {
     const local = (await client.query('SELECT id, title FROM kanban.board')).rows
     const saved = previous ?? await legacy(client)
-    return { local, remote, saved, overrides }
+    const resolved = overrides.map(override => {
+      if (remote.some(board => board.id === override.remoteId)) return override
+      const prior = saved.find(pair => pair.boardId === override.boardId)
+      return prior ? { ...override, remoteId: prior.remoteId } : override
+    })
+    return { local, remote, saved, overrides: resolved }
   }, (client, title) => client.query('INSERT INTO kanban.board (title) VALUES ($1) RETURNING id', [title]))
 
   const columns = ({ localId, remoteId }, remote, listMap) => pair(`lists:${remoteId}:${localId}`, async (client, previous) => {
@@ -136,6 +141,13 @@ const createStore = (pool, { signal, log }) => {
 
   const record = (id, value) => transaction(client => checkpoint(client, id, value))
 
+  const isEpic = async (id, client = pool) => {
+    const result = await client.query(`
+      SELECT id FROM kanban.card WHERE id = $1 AND epic AND parent_id IS NULL AND archived_at IS NULL
+    `, [id])
+    return result.rowCount === 1
+  }
+
   const save = (task, fields, next, previous, sent) => transaction(async client => {
     if (task && !await unchanged(task, client)) {
       // A local edit raced the HTTP request. Acknowledge only confirmed exports.
@@ -145,10 +157,7 @@ const createStore = (pool, { signal, log }) => {
 
     let parentId = task?.parent_id ?? null
     if (next.marker && next.marker !== previous?.marker) {
-      const epic = await client.query(`
-        SELECT id FROM kanban.card WHERE id = $1 AND epic AND parent_id IS NULL AND archived_at IS NULL
-      `, [next.marker])
-      if (epic.rowCount) parentId = next.marker
+      if (await isEpic(next.marker, client)) parentId = next.marker
     } else if (!next.marker && previous?.marker === parentId) {
       parentId = null
     }
@@ -169,7 +178,7 @@ const createStore = (pool, { signal, log }) => {
     await checkpoint(client, id, next)
   })
 
-  return { boards, columns, tasks, links, unchanged, record, save }
+  return { boards, columns, tasks, links, unchanged, record, isEpic, save }
 }
 
 module.exports = { createStore }
