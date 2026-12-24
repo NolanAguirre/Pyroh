@@ -7,7 +7,7 @@ const createIntegrations = (pool, { connectionString }) => {
 
   const start = async () => {
     if (started) return
-    const plugins = await loadPlugins()
+    const plugins = await loadPlugins(pool)
     await pool.query('SELECT position FROM kanban_integration.event LIMIT 0')
     workers = plugins.filter((plugin) => {
       if (plugin.enabled !== false) return true

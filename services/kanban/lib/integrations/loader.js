@@ -2,7 +2,7 @@ const path = require('node:path')
 
 const KANBAN_CONFIG_PATH = process.env.KANBAN_CONFIG_PATH
 
-const loadPlugins = async () => {
+const loadPlugins = async pool => {
   if (KANBAN_CONFIG_PATH && !path.isAbsolute(KANBAN_CONFIG_PATH)) throw new Error('KANBAN_CONFIG_PATH must be an absolute path')
   const config = require(KANBAN_CONFIG_PATH || '../../harness')
   if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('Kanban config must export an object')
@@ -11,6 +11,10 @@ const loadPlugins = async () => {
   if (config.linear?.enabled !== false) {
     const { createLinearPlugin } = require('../../plugins/linear')
     entries.unshift(() => createLinearPlugin(config.linear || {}))
+  }
+  if (config.trello?.enabled !== false) {
+    const { createTrelloPlugin } = require('../../plugins/trello')
+    entries.push(() => createTrelloPlugin(config.trello || {}, pool))
   }
   const plugins = []
   const ids = new Set()

@@ -11,6 +11,7 @@ const readConfig = options => {
   const apiKey = options.apiKey ?? TRELLO_API_KEY
   const token = options.token ?? TRELLO_TOKEN
   if (!nonempty(apiKey) || !nonempty(token)) throw new Error('Trello requires TRELLO_API_KEY and TRELLO_TOKEN or apiKey and token')
+  if ([apiKey, token].some(value => /["\\\s]/.test(value.trim()))) throw new Error('Invalid Trello API key or token')
   const pollSeconds = options.pollSeconds ?? 60
   if (!Number.isInteger(pollSeconds) || pollSeconds < 5 || pollSeconds > 86400) throw new Error('Trello pollSeconds must be between 5 and 86400')
   let boards = options.boards
