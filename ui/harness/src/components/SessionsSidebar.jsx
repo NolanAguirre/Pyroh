@@ -146,7 +146,7 @@ const GroupActions = ({ group, workspaceId, reference, title, archiveBusy, onArc
   }
   const count = archiveIds.length
   const label = count
-    ? `Archive all sessions in ${groupLabels[kind]} ${title} (${count})`
+    ? `Archive all sessions in ${groupLabels[kind]} ${title} (${count}), including linked sessions in other workspaces`
     : `All sessions in ${groupLabels[kind]} ${title} are archived`
 
   return (
@@ -481,7 +481,7 @@ const SessionsSidebar = ({
   const showAiArchive = toolSettings.showAiArchiveButton && workspaceId && splitId(workspaceId).id !== 'w_system'
     && workspace.name !== '_system' && workspace.name !== `_system@${machine}`
   const archiveOlderTitle = sessionsToArchive.length
-    ? `Archive ${sessionsToArchive.length} session${sessionsToArchive.length === 1 ? '' : 's'} from older runs. Keep the ${LATEST_KEPT} latest unpinned top-level sessions and their children. Pinned sessions stay and do not count toward the limit.`
+    ? `Archive ${sessionsToArchive.length} session${sessionsToArchive.length === 1 ? '' : 's'} from older runs, including linked sessions in other workspaces. Keep the ${LATEST_KEPT} latest unpinned top-level sessions and their children. Pinned sessions stay and do not count toward the limit.`
     : `No older runs to archive. Keep the ${LATEST_KEPT} latest unpinned top-level sessions and their children. Pinned sessions stay and do not count toward the limit.`
 
   return (

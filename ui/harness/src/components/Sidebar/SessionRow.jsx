@@ -61,48 +61,50 @@ const subscribeClock = (listener) => {
 const subscribeStatic = () => () => {}
 const getClockNow = () => clockNow
 
-const interactionVariant = (provider, model, elapsedMs) => {
+const cacheWindow = (provider, model) => {
   const providerName = (provider || '').toLowerCase()
   const modelName = (model || '').toLowerCase()
   if (providerName === 'claude' || providerName === 'codex'
     || (providerName === 'cursor' && /^gpt(?:[-\s]|$)/.test(modelName))) {
-    if (elapsedMs >= 30 * 60 * 1000) return 'danger'
-    if (elapsedMs >= 28 * 60 * 1000) return 'warning'
-    return 'success'
+    return { minutes: 30, warningMinutes: 2 }
   }
   if (providerName === 'google'
     || (providerName === 'cursor' && /^(?:claude|opus|sonnet|haiku)(?:[-\s]|$)/.test(modelName))) {
-    if (elapsedMs >= 5 * 60 * 1000) return 'danger'
-    if (elapsedMs >= 4 * 60 * 1000) return 'warning'
-    return 'success'
+    return { minutes: 5, warningMinutes: 1 }
   }
   if (providerName === 'cursor' && /^grok(?:[-\s]|$)/.test(modelName)) {
-    return elapsedMs > 3 * 60 * 1000 ? 'danger' : 'success'
+    return { minutes: 3, warningMinutes: 0 }
   }
-  return 'neutral'
+  return null
 }
 
+const clockLabel = seconds => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+
 const LastInteraction = memo(({ timestamp, provider, model }) => {
-  const baseMs = timestamp ? Date.parse(timestamp) : NaN
-  const valid = Number.isFinite(baseMs)
+  const baseMs = typeof timestamp === 'number' ? timestamp : Date.parse(timestamp)
+  const valid = Number.isFinite(baseMs) && baseMs > 0 && baseMs <= 8640000000000000
   const needsTick = valid && (Date.now() - baseMs < HOUR_MS)
   const now = useSyncExternalStore(needsTick ? subscribeClock : subscribeStatic, getClockNow)
 
   if (!valid) return null
 
   const elapsedMs = Math.max(0, (needsTick ? now : Date.now()) - baseMs)
-  const elapsedSeconds = Math.floor(elapsedMs / 1000)
+  const elapsed = clockLabel(Math.floor(elapsedMs / 1000))
   const { dateLabel, fullLabel } = formatInteractionDates(timestamp, baseMs)
-  const label = elapsedMs >= HOUR_MS
-    ? dateLabel
-    : `${Math.floor(elapsedSeconds / 60)}:${String(elapsedSeconds % 60).padStart(2, '0')}`
-  const variant = interactionVariant(provider, model, elapsedMs)
-  const description = `Last chat interaction: ${fullLabel}`
+  const estimate = cacheWindow(provider, model)
+  const remaining = estimate ? Math.max(0, estimate.minutes * 60 - Math.floor(elapsedMs / 1000)) : 0
+  const variant = !estimate ? 'neutral' : !remaining ? 'danger'
+    : remaining <= estimate.warningMinutes * 60 ? 'warning' : 'success'
+  const label = elapsedMs >= HOUR_MS ? dateLabel : estimate ? `Cache ${clockLabel(remaining)}` : elapsed
+  const interaction = elapsedMs >= HOUR_MS ? fullLabel : `${fullLabel} (${elapsed} ago)`
+  const description = estimate
+    ? `Estimated ${estimate.minutes}-minute cache window, ${remaining ? `${clockLabel(remaining)} remaining` : 'elapsed'}. Last chat interaction at ${interaction}`
+    : `Last chat interaction at ${interaction}`
 
   return (
     <time
       className={`session-row__interaction session-row__interaction--${variant}`}
-      dateTime={timestamp}
+      dateTime={typeof timestamp === 'number' ? new Date(baseMs).toISOString() : timestamp}
       title={description}
       aria-label={description}
     >
@@ -300,7 +302,7 @@ const SessionRow = memo(({
                   ✎
                 </button>
               </DevScope>
-              {!isSubagent && (
+              {(!isSubagent || crossWorkspace) && (
                 <DevScope id="p5t1m7k">
                   <button
                     type="button"

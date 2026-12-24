@@ -49,7 +49,7 @@ const useSidebarSessions = ({ sessions, hierarchy, searchQuery, showArchived, wo
 
   const sessionsToArchive = useMemo(() => {
     const unpinned = sessions
-      .filter(session => !session.pinned && !session.archived && hierarchy.canBulkArchive(session))
+      .filter(session => !session.pinned && !session.archived)
       .sort(byLatest)
     const keptRoots = new Set(unpinned
       .filter(session => hierarchy.isRoot(session))

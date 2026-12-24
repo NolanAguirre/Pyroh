@@ -82,8 +82,11 @@ const sameSessionRow = (a, b) => a.updatedAt === b.updatedAt
 const reconcile = (previous, list) => {
   const byId = new Map(previous.map(item => [item.id, item]))
   const next = list.map(row => {
-    const item = withScopedPaths(row)
-    const old = byId.get(item.id)
+    const old = byId.get(row.id)
+    // A cold sidebar response can arrive before the interaction log is ready.
+    const item = withScopedPaths(!row.lastInteractionAt && old?.lastInteractionAt
+      ? { ...row, lastInteractionAt: old.lastInteractionAt }
+      : row)
     return old && sameSessionRow(old, item) ? old : item
   })
   return previous.length === next.length && next.every((item, index) => item === previous[index])

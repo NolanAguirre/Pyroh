@@ -87,12 +87,6 @@ export const sidebarHierarchy = (sessions, workspaceId) => {
   const isRoot = session => rootId(session) === session.id
   const ancestorIds = id => (paths.get(id)?.ancestors || [])
     .filter(entry => entry.kind === 'session').map(entry => entry.id)
-  const canBulkArchive = session => {
-    const root = byId.get(rootId(session))
-    if (workspaceId && (session.workspaceId !== workspaceId || root.workspaceId !== workspaceId)) return false
-    if (root.epicJob?.executionWorkspaceId) return false
-    return !root.parentWorkspaceId || root.parentWorkspaceId === root.workspaceId || root.childKind === 'fork'
-  }
 
   const tree = shown => {
     const rows = new Map(shown.map(session => [session.id, { session, children: [], subagentCount: 0 }]))
@@ -134,7 +128,7 @@ export const sidebarHierarchy = (sessions, workspaceId) => {
         }
         group.title ||= entry.title
         if (sessionRow) group.count += 1
-        if (!session.archived && canBulkArchive(session)) group.archiveIds.push(session.id)
+        if (!session.archived) group.archiveIds.push(session.id)
         children = group.children
         scope = `${group.collapseId}/`
       }
@@ -166,5 +160,5 @@ export const sidebarHierarchy = (sessions, workspaceId) => {
     return roots
   }
 
-  return { rootId, isRoot, ancestorIds, canBulkArchive, tree }
+  return { rootId, isRoot, ancestorIds, tree }
 }

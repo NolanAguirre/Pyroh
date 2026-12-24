@@ -15,6 +15,8 @@ const groupVersions = new Map()
 const MAX_INTERACTION_WORKERS = 2
 const RECENT_INTERACTION_MS = 120000
 const STALE_INTERACTION_REFRESH_MS = 300000
+const SIDEBAR_TIMER_MS = 60 * 60 * 1000
+const FIRST_INTERACTION_BUDGET_MS = 50
 const urgentQueued = new Set()
 const idleQueued = new Set()
 let workers = 0
@@ -36,6 +38,8 @@ const dequeueInteraction = () => {
 const unqueueInteraction = (item) => {
   urgentQueued.delete(item)
   idleQueued.delete(item)
+  item.firstRead?.resolve()
+  item.firstRead = null
 }
 
 const refreshInteractions = async () => {
@@ -51,12 +55,14 @@ const refreshInteractions = async () => {
       item.refreshAt = Date.now() + 2500
     } finally {
       item.reading = false
+      item.firstRead?.resolve()
+      item.firstRead = null
     }
   }
   workers--
 }
 
-const interaction = (item, session, now) => {
+const scheduleInteraction = (item, session, now, firstReads) => {
   if (item.updatedAt !== session.updatedAt || item.status !== session.status || item.composerStarted !== session.composerStarted) {
     item.updatedAt = session.updatedAt
     item.status = session.status
@@ -67,13 +73,14 @@ const interaction = (item, session, now) => {
       && (session.totals?.tokens?.total || 0) === 0) {
     item.loaded = true
     item.refreshAt = now + 15000
-    return item.at
+    return
   }
+  const active = ['running', 'awaiting_input', 'queued', 'subagent'].includes(session.status)
+  const lastTouched = session.updatedAt || session.createdAt || 0
+  const needsTimer = !item.at && (active || now - lastTouched < SIDEBAR_TIMER_MS)
   if (!item.reading && now >= item.refreshAt) {
-    const active = ['running', 'awaiting_input', 'queued', 'subagent'].includes(session.status)
-    const lastTouched = session.updatedAt || session.createdAt || 0
     const recent = active || now - lastTouched < RECENT_INTERACTION_MS
-    item.refreshAt = now + (active ? 2500 : (recent || !item.loaded ? 15000 : STALE_INTERACTION_REFRESH_MS))
+    item.refreshAt = now + (active ? 2500 : (recent || needsTimer || !item.loaded ? 15000 : STALE_INTERACTION_REFRESH_MS))
     if (recent) {
       idleQueued.delete(item)
       urgentQueued.add(item)
@@ -85,7 +92,13 @@ const interaction = (item, session, now) => {
       setImmediate(refreshInteractions)
     }
   }
-  return item.at
+  // Promote recent rows even when a background warm already queued them.
+  if (firstReads && needsTimer) {
+    if (idleQueued.delete(item)) urgentQueued.add(item)
+    if (!item.reading && !urgentQueued.has(item)) return
+    item.firstRead ??= Promise.withResolvers()
+    firstReads.push(item.firstRead.promise)
+  }
 }
 
 const groupVersion = (workspaceId, now) => {
@@ -169,7 +182,7 @@ sessionIndex.onArchive(({ before, after, id, updatedAt }) => {
   }
 })
 
-const list = options => {
+const list = async (options, warm = false) => {
   const key = JSON.stringify(options)
   const version = sessionIndex.version()
   let page = pages.get(key)
@@ -211,10 +224,23 @@ const list = options => {
     }
     page.previousSignatures = page.signatures
   }
+  const firstReads = warm ? null : []
+  for (const session of page.sessions.values()) {
+    scheduleInteraction(page.times.get(session.id), session, now, firstReads)
+  }
+  if (warm) return
+  // Give recent timers a chance to appear on first paint without waiting
+  // for a long event log or the rest of the workspace to load.
+  if (firstReads.length) {
+    await Promise.race([
+      Promise.all(firstReads),
+      new Promise(resolve => setTimeout(resolve, FIRST_INTERACTION_BUDGET_MS)),
+    ])
+  }
   return Array.from(page.sessions.values(), session => ({
     ...session,
     ...page.paths.get(session.id),
-    lastInteractionAt: interaction(page.times.get(session.id), session, now),
+    lastInteractionAt: page.times.get(session.id).at,
   }))
 }
 
@@ -241,7 +267,7 @@ const drainWarmQueue = async () => {
   }
   const key = JSON.stringify(options)
   if (!pages.has(key)) {
-    try { list(options) }
+    try { await list(options, true) }
     catch { /* Ignore background warm errors for deleted or transient workspaces. */ }
   }
   if (warmQueue.size) {
