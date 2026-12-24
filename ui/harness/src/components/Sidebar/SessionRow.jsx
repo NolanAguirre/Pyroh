@@ -7,7 +7,7 @@ import { STATUS_VARIANT } from '../../common/sessionStatus'
 import { modelLabel } from '../../common/modelLabel'
 import { sidebarName } from './visionLabels'
 
-const HOUR_MS = 60 * 60 * 1000
+const MINUTE_MS = 60 * 1000
 const MAX_FORMAT_CACHE = 1024
 const dateFormatter = new Intl.DateTimeFormat()
 const dateTimeFormatter = new Intl.DateTimeFormat(undefined, {
@@ -61,19 +61,19 @@ const subscribeClock = (listener) => {
 const subscribeStatic = () => () => {}
 const getClockNow = () => clockNow
 
-const cacheWindow = (provider, model) => {
+const cacheWindowMinutes = (provider, model) => {
   const providerName = (provider || '').toLowerCase()
   const modelName = (model || '').toLowerCase()
   if (providerName === 'claude' || providerName === 'codex'
     || (providerName === 'cursor' && /^gpt(?:[-\s]|$)/.test(modelName))) {
-    return { minutes: 30, warningMinutes: 2 }
+    return 30
   }
   if (providerName === 'google'
     || (providerName === 'cursor' && /^(?:claude|opus|sonnet|haiku)(?:[-\s]|$)/.test(modelName))) {
-    return { minutes: 5, warningMinutes: 1 }
+    return 5
   }
   if (providerName === 'cursor' && /^grok(?:[-\s]|$)/.test(modelName)) {
-    return { minutes: 3, warningMinutes: 0 }
+    return 3
   }
   return null
 }
@@ -83,22 +83,21 @@ const clockLabel = seconds => `${Math.floor(seconds / 60)}:${String(seconds % 60
 const LastInteraction = memo(({ timestamp, provider, model }) => {
   const baseMs = typeof timestamp === 'number' ? timestamp : Date.parse(timestamp)
   const valid = Number.isFinite(baseMs) && baseMs > 0 && baseMs <= 8640000000000000
-  const needsTick = valid && (Date.now() - baseMs < HOUR_MS)
+  const minutes = cacheWindowMinutes(provider, model)
+  const timerDuration = Math.max(60, minutes ?? 0) * MINUTE_MS
+  const needsTick = valid && Date.now() - baseMs < timerDuration
   const now = useSyncExternalStore(needsTick ? subscribeClock : subscribeStatic, getClockNow)
 
   if (!valid) return null
 
-  const elapsedMs = Math.max(0, (needsTick ? now : Date.now()) - baseMs)
-  const elapsed = clockLabel(Math.floor(elapsedMs / 1000))
   const { dateLabel, fullLabel } = formatInteractionDates(timestamp, baseMs)
-  const estimate = cacheWindow(provider, model)
-  const remaining = estimate ? Math.max(0, estimate.minutes * 60 - Math.floor(elapsedMs / 1000)) : 0
-  const variant = !estimate ? 'neutral' : !remaining ? 'danger'
-    : remaining <= estimate.warningMinutes * 60 ? 'warning' : 'success'
-  const label = elapsedMs >= HOUR_MS ? dateLabel : estimate ? `Cache ${clockLabel(remaining)}` : elapsed
-  const interaction = elapsedMs >= HOUR_MS ? fullLabel : `${fullLabel} (${elapsed} ago)`
-  const description = estimate
-    ? `Estimated ${estimate.minutes}-minute cache window, ${remaining ? `${clockLabel(remaining)} remaining` : 'elapsed'}. Last chat interaction at ${interaction}`
+  const elapsedMs = Math.max(0, now - baseMs)
+  const label = needsTick ? clockLabel(Math.floor(elapsedMs / 1000)) : dateLabel
+  const variant = !needsTick || !minutes ? 'neutral'
+    : elapsedMs < minutes * MINUTE_MS ? 'success' : 'danger'
+  const interaction = needsTick ? `${fullLabel} (${label} ago)` : fullLabel
+  const description = minutes && needsTick
+    ? `Last chat interaction at ${interaction}. Estimated cache window: ${minutes} minutes.`
     : `Last chat interaction at ${interaction}`
 
   return (
