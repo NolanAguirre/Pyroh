@@ -1,7 +1,8 @@
-import componentLibrary from './component-library.js'
 import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import componentLibrary from '../../component-library/vite.js'
 
 // s6-envdir (make start) or explicit environment values override these defaults.
 const HARNESS_PUBLIC_URL = process.env.HARNESS_PUBLIC_URL || 'http://127.0.0.1:6060'
@@ -21,7 +22,16 @@ export default defineConfig({
     allowedHosts: ['app.home'],
     port: Number(PORT),
     strictPort: true,
-    watch: { usePolling: true, interval: 500 },
+    fs: {
+      allow: [
+        fileURLToPath(new URL('.', import.meta.url)),
+        fileURLToPath(new URL('../harness/src/common', import.meta.url)),
+        fileURLToPath(new URL('../harness/src/components/Dictate', import.meta.url)),
+        fileURLToPath(new URL('../harness/src/components/Sidebar/icons.jsx', import.meta.url)),
+        fileURLToPath(new URL('../harness/src/components/WavenetSettings.jsx', import.meta.url)),
+        fileURLToPath(new URL('../harness/src/components/WavenetSettings.css', import.meta.url)),
+      ],
+    },
     proxy: {
       '^/harness/(?:m/|machines\\.json$)': { target: HARNESS_PUBLIC_URL, changeOrigin: true, ws: true },
       '^/(?:harness/)?api/voice(?:/|$)': {

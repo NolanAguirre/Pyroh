@@ -672,7 +672,7 @@ const createApi = scope => ({
     const { machine, url } = sessionUrl(id)
     return fetch(url, { signal }).then(json).then((data) => ({ ...data, session: tagSession(data.session, machine) }))
   },
-  plan: (id, prompt) => sessionPost(id, '/plan', { prompt }),
+  plan: (id, prompt, { speechToText } = {}) => sessionPost(id, '/plan', { prompt, speechToText }),
   inputCommand: (id, prompt) => sessionPost(id, '/commands', { prompt }),
   uploadSessionImage: (id, image) => sessionPost(id, '/images', image),
   sessionImageUrl: (sessionId, image) => {
@@ -692,9 +692,10 @@ const createApi = scope => ({
     }
     return post(url, body, signal).then(({ submission }) => ({ submission: tagSubmission(submission, machine) }))
   },
-  run: (id, { prompt, images, mode, provider, model, codex, grok, claude, runAfterSessionId, kanbanTask }) => sessionPost(id, '/run', {
+  run: (id, { prompt, images, mode, provider, model, codex, grok, claude, runAfterSessionId, kanbanTask, speechToText }) => sessionPost(id, '/run', {
     ...(kanbanTask ? { kanbanTask } : {}),
     prompt,
+    speechToText,
     images,
     mode,
     provider,
@@ -704,7 +705,7 @@ const createApi = scope => ({
     ...(claude ? { claude } : {}),
     ...(runAfterSessionId ? { runAfterSessionId: splitId(runAfterSessionId).id } : {}),
   }),
-  decompose: (id, prompt) => sessionPost(id, '/decompose', { prompt }),
+  decompose: (id, prompt, { speechToText } = {}) => sessionPost(id, '/decompose', { prompt, speechToText }),
   resume: (id, { prompt, mode, images } = {}) => sessionPost(id, '/resume', { prompt, mode, images }),
   pause: (id) => sessionPost(id, '/pause'),
   stop: (id) => sessionPost(id, '/stop'),
