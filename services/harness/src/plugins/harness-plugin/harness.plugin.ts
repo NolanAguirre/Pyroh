@@ -1,17 +1,38 @@
+import path from 'node:path'
 import { definePlugin, type PluginDefinition } from 'harness/sdk'
 
-const template = `A Harness plugin is a module that exports a plugin definition through definePlugin from 'harness/sdk'. It can add modes with getModes, provide prompt templates and phrase triggers through prompts or getPrompts, and declare model settings or policy hooks. Harness loads bundled plugins, then machine-wide plugins, then the workspace plugin, with later prompt overlays overriding earlier entries with the same ID.
+const sourceDir = path.resolve(__dirname, '../..')
+const template = String.raw`Use this guidance for Harness workspace plugins. Skip it when the user means another plugin system.
 
-When creating or changing a Harness plugin:
-- Read services/harness/src/sdk/types.ts, services/harness/src/sdk/validation.ts, and the closest existing plugin in services/harness/src/plugins/ for the current API and conventions.
-- For a plugin shipped with Harness, create services/harness/src/plugins/<name>/harness.plugin.ts and add <name> to BUNDLED_PLUGINS in services/harness/src/registry/sources.ts.
-- For a machine-wide plugin, create <HARNESS_WRITE_DIR>/plugins/<name>/harness.plugin.ts or harness.plugin.js. The default HARNESS_WRITE_DIR is ~/.harness. These directories are discovered automatically.
-- To keep a plugin outside the repository and apply it to one workspace, use the same global directory and set either workspaceId or workspaceName on the top-level definePlugin object. Use the local w_ ID from the workspace URL or the exact, case-sensitive workspace name. Duplicate active names require an ID. Omit both fields to apply the global plugin everywhere.
-- For a workspace-only plugin, use harness.plugin.ts or harness.plugin.js directly in the workspace root. Extend an existing workspace plugin when present. Keep exactly one of these entry files in each plugin directory.
-- Default-export definePlugin({ manifest: { id: '<name>', version: '1.0.0', sdkVersion: 1 }, ... }). Use a unique lowercase, hyphenated ID and follow the SDK types. TypeScript plugins can use satisfies PluginDefinition.
-- For phrase-based instructions, add prompts.templates.<id> with name, messageTypes: ['user'], and template. Add prompts.triggers.<id> with the same ID, scope: 'message', and case-insensitive global regular expressions in patterns. This injects the template on matching user messages, including follow-ups and steers. Use scope: 'first' only for first-message matching.
-- For selectable behavior, add getModes using an existing mode plugin as the example. A prompt-only plugin needs no mode or built-in prompt action registration.
-Apply this guidance to the user's requested work and follow their scope and execution limits.`
+A Harness plugin extends agent behavior with prompt instructions, modes, model settings or policy hooks. For a workspace-specific request, look for harness.plugin.ts or harness.plugin.js directly in the current workspace root. Extend the existing file or create harness.plugin.ts if neither exists. Keep exactly one entry file. Harness discovers it automatically and provides harness/sdk.
+
+For a phrase-triggered prompt, adapt this example:
+
+import { definePlugin } from 'harness/sdk'
+
+export default definePlugin({
+  manifest: { id: 'release-notes', version: '1.0.0', sdkVersion: 1 },
+  prompts: {
+    templates: {
+      releaseNotes: {
+        name: 'Release notes',
+        messageTypes: ['user'],
+        template: 'Group release notes by feature and flag breaking changes.'
+      }
+    },
+    triggers: {
+      releaseNotes: { scope: 'message', patterns: [/\brelease\s+notes\b/gi] }
+    }
+  }
+})
+
+Use a unique lowercase hyphenated manifest ID. Match each template key to its trigger key. Use global case-insensitive regular expressions. Scope 'message' prepends instructions on matching user messages including follow-ups and steers. Scope 'first' checks only the first message. Prompt-only plugins need no mode or built-in action registration.
+
+For more detail, the Harness source directory is ${sourceDir}. Relative to that directory, see sdk/types.ts and sdk/validation.ts for the API, plugins/harness-plugin/harness.plugin.ts for prompts and plugins/fork/harness.plugin.ts for getModes. Use getPrompts for dynamic prompts.
+
+Harness loads bundled, machine-wide, then workspace plugins. Later prompt entries override earlier ones with the same ID.
+- Bundled plugins live under ${sourceDir}/plugins/<name>/harness.plugin.ts and require registration in BUNDLED_PLUGINS in registry/sources.ts.
+- Machine-wide plugins go in <HARNESS_WRITE_DIR>/plugins/<name>/harness.plugin.ts or harness.plugin.js (default base ~/.harness). To limit one to a workspace outside its repository, set either workspaceId (w_ ID from the workspace URL) or workspaceName (exact case-sensitive name) on the top-level plugin. Use the ID for duplicate names.`
 
 export default definePlugin({
   manifest: { id: 'harness-plugin', version: '1.0.0', sdkVersion: 1 },
@@ -26,7 +47,7 @@ export default definePlugin({
     triggers: {
       harnessPlugin: {
         scope: 'message',
-        patterns: [/\bharness\s+plugins?\b/gi],
+        patterns: [/\bplugins?\b/gi],
       },
     },
   },
