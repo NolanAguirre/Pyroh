@@ -624,6 +624,7 @@ const BoardWorkspace = ({ devId, user, onSwitchUser, allBoards, openBlockers, sc
               onMoveColumn={(columnId, beforeColumnId) => change(() => moveColumn(columnId, beforeColumnId, activeId))} onArchive={toggleArchive}
               onMoveCard={(cardId, columnId, beforeCardId) => change(() => moveCard(cardId, columnId, beforeCardId, activeId))}
               onMoveTask={(cardId, columnId, parentId, beforeCardId) => change(() => moveTask(cardId, columnId, parentId, beforeCardId, activeId))}
+              onDemoteEpic={id => change(() => mutate('updateCardById', 'UpdateCardByIdInput', { id, cardPatch: { epic: false } }, undefined, activeId))}
               onMoveEpic={(epicId, beforeEpicId) => change(() => moveEpicRow(activeId, epicId, beforeEpicId))} />}
           </main>
           </BoardLayout>
