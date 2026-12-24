@@ -130,6 +130,24 @@ const createTrelloClient = ({ apiKey, token, signal }) => {
     })
   }
 
+  // dateLastActivity can include comments or unrelated fields. For a real
+  // conflict look for the latest Trello action on each contested field.
+  const changeTimes = async (cardId, fields, since) => {
+    const times = {}
+    const query = { filter: 'updateCard,moveCardToBoard,createCard,copyCard', fields: 'id,date,type,data' }
+    if (since) query.since = since
+    await scan(`/cards/${identifier(cardId)}/actions`, query, action => {
+      const old = action.data?.old || {}
+      const created = action.type === 'createCard' || action.type === 'copyCard'
+      for (const field of fields) {
+        const moved = field === 'idList' && (action.type === 'moveCardToBoard' || 'idBoard' in old)
+        if (created || moved || field in old) times[field] ??= Date.parse(action.date)
+      }
+      return fields.every(field => times[field])
+    })
+    return times
+  }
+
   const createCard = ({ idList, name, desc }) => {
     return request('/cards', {}, { method: 'POST', body: { idList: identifier(idList), name, desc, pos: 'bottom' } })
   }
@@ -138,7 +156,7 @@ const createTrelloClient = ({ apiKey, token, signal }) => {
     return request(`/cards/${identifier(cardId)}`, {}, { method: 'PUT', body: changes })
   }
 
-  return { listBoards, getBoard, listLists, listCards, getCard, getEpicId, createCard, updateCard }
+  return { listBoards, getBoard, listLists, listCards, getCard, getEpicId, changeTimes, createCard, updateCard }
 }
 
 exports.createTrelloClient = createTrelloClient
