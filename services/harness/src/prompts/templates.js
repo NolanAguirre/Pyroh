@@ -109,13 +109,13 @@ Continue useful coordination while children run. Never poll, sleep, or wait for 
   },
   {
     id: 'bootstrapServices',
-    activation: { kind: 'Text trigger', condition: 'Each prompt indicating service creation, such as “new service”, “add a service”, or “bootstrap service add”. Includes linked MCP services without adding prompt text.' },
+    activation: { kind: 'Text trigger', condition: 'Each prompt indicating service creation, such as “new service”, “add a service”, or “bootstrap service add”.' },
     name: 'Bootstrap services',
     group: 'flags',
-    description: 'Includes MCP services linked through bootstrapServices on each matching service-creation request.',
-    usedBy: ['prompt/conditions.js', 'registry/mcp.js'],
+    description: 'Includes linked MCP services and Makefile instructions on each matching service-creation request.',
+    usedBy: ['prompt/actions.js', 'prompt/conditions.js', 'registry/mcp.js'],
     vars: [],
-    template: '',
+    template: 'Create a Makefile for the new service and update the top-level Makefile to delegate to it.',
   },
   {
     id: 'toolkitTerminology',

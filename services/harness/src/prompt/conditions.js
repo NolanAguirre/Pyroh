@@ -57,7 +57,7 @@ const condition = ({ id, label, description, target, defaultOn, eligible, patter
     if (!overlay.enabled(id)) return {
       id, label, target, defaultOn, effect: 'excluded', disabledByPlugin: true, description: 'Excluded by a prompt overlay', matches,
     }
-    // Bootstrap only selects linked MCP services, so it needs no prompt text.
+    // Keep linked MCP services available even when the bootstrap template is empty.
     if (id === 'bootstrapServices'
       ? !prompts.appliesTo(id, context.provider, context)
       : !prompts.text(id, context.provider, context)) return null
