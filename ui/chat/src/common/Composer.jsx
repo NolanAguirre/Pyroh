@@ -25,6 +25,7 @@ const Composer = ({
   dictation,
   speech,
   disabled,
+  turnPending,
   dictationDisabled = disabled,
   speechCommand,
   sending,
@@ -47,7 +48,10 @@ const Composer = ({
   const [pickerError, setPickerError] = useState('')
   const audioDisabled = dictationDisabled || sending || dictation.recording || dictation.recoverable
     || (dictation.pending && !dictation.starting)
-  const uploadDisabled = disabled || sending || attachmentKinds?.length === 0 || dictation.importing
+  const sendDisabled = disabled || sending || turnPending || dictation.importing
+    || (attachmentsBlocked && !speechCommand?.active) || (speechCommand?.locked && !speechCommand.canRetry)
+    || (!draft.trim() && !attachments.length && !dictation.recording && !dictation.pending)
+  const uploadDisabled = disabled || sending || turnPending || attachmentKinds?.length === 0 || dictation.importing
   const dropDisabled = uploadDisabled && audioDisabled
   const placeholder = modelConnected
     ? filesEnabled ? 'Ask anything or reference workspace files…' : 'Ask anything…'
@@ -61,8 +65,7 @@ const Composer = ({
     : ATTACHMENT_ACCEPT
   const send = event => {
     event?.preventDefault()
-    if (dictation.importing) return
-    if (speechCommand?.active || !attachmentsBlocked) onSend(event)
+    if (!sendDisabled) onSend(event)
   }
   const selectFiles = (selection, audioOnly = false) => {
     const files = Array.from(selection || [])
@@ -108,7 +111,7 @@ const Composer = ({
   const speechLabel = speech.active ? speech.paused ? 'Resume reading' : 'Pause reading' : speech.canResume ? 'Resume reading' : 'Read last message'
 
   return (
-    <DevScope id={devId} state={{ disabled, sending, modelConnected }}>
+    <DevScope id={devId} state={{ disabled, sending, turnPending, modelConnected }}>
       <form
         className={`composer column card-section${dragging ? ' composer--dragging' : ''}${speechCommand?.active ? ' composer--speech-command' : ''}`}
         onSubmit={send}
@@ -125,10 +128,10 @@ const Composer = ({
       >
         <div className="row composer__top">
           <label htmlFor="chat-message" className="composer__label">Message</label>
-          <span className="composer__shortcut">Enter to send · Shift+Enter for newline</span>
+          <span className="composer__shortcut">{turnPending ? 'Draft your next message while you wait' : 'Enter to send · Shift+Enter for newline'}</span>
         </div>
         <DevScope id="cr6tudl">
-          <TextArea id="chat-message" className="composer__input" value={draft} highlights={speechCommand?.highlights} onChange={event => onDraft(event.target.value)} onSubmit={send} placeholder={placeholder} rows={3} maxLength={100000} disabled={disabled || sending || speechCommand?.locked} />
+          <TextArea id="chat-message" className="composer__input" value={draft} highlights={speechCommand?.highlights} onChange={event => onDraft(event.target.value)} onSubmit={turnPending ? undefined : send} placeholder={placeholder} rows={3} maxLength={100000} disabled={disabled || speechCommand?.locked} readOnly={sending} />
         </DevScope>
         {speechCommand?.active && <div className="composer__command column">
           <p className="composer__command-status" role="status">{speechCommand.busy ? 'Starting Harness session…' : speechCommand.feedback || speechCommand.summary}</p>
@@ -212,7 +215,7 @@ const Composer = ({
               </Button>
             </span>
             {(dictation.recording || dictation.pending) && <Button type="button" variant="ghost" size="sm" onClick={dictation.discard}>Cancel dictation</Button>}
-            <Button devId="6rexqjb" type="submit" variant="primary" size="sm" disabled={disabled || sending || dictation.importing || (attachmentsBlocked && !speechCommand?.active) || (speechCommand?.locked && !speechCommand.canRetry) || (!draft.trim() && !attachments.length && !dictation.recording && !dictation.pending)} loading={sending || speechCommand?.busy}>{speechCommand?.active ? speechCommand.canRetry ? 'Retry first prompt' : 'Start session' : 'Send message'}</Button>
+            <Button devId="6rexqjb" type="submit" variant="primary" size="sm" disabled={sendDisabled} loading={sending || speechCommand?.busy}>{speechCommand?.active ? speechCommand.canRetry ? 'Retry first prompt' : 'Start session' : 'Send message'}</Button>
           </div>
         </div>
         <p id="chat-dictation-status" className="composer__dictation-status" role="status">{dictation.status}</p>

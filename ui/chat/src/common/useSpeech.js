@@ -29,6 +29,7 @@ const useSpeech = ({ conversationId, accountId, workspaceId, messages = emptyMes
   const speech = useAudioSpeech({
     synthesizeSpeech: api.synthesizeSpeech,
     resetKey: scope,
+    preferWebAudio: true,
     showMusicWarnings: false,
   })
   const lastMessage = messages.at(-1)
