@@ -15,3 +15,4 @@ v1.010.0 [v1.009.0] 2026-11-29T00:00:00Z nolan <nolan@nolan> # add device accoun
 v1.011.0 [v1.010.0] 2026-12-22T19:29:06Z nolan <nolan@nolan> # store private workspace MCP links
 v1.012.0 [v1.011.0] 2026-12-22T22:00:00Z nolan <nolan@nolan> # conversation story settings and manuscript scenes
 v1.013.0 [v1.012.0] 2026-12-22T23:00:00Z nolan <nolan@nolan> # retain the direction for each story scene
+v1.014.0 [v1.013.0] 2026-12-25T03:25:27Z nolan <nolan@nolan> # add none and max reasoning efforts for DeepSeek V4.1
