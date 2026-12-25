@@ -3,7 +3,8 @@ import { failure } from './errors.js'
 export const integrations = [
   { provider: 'openrouter', label: 'OpenRouter', resource: config => config.openrouterResource },
   { provider: 'venice', label: 'Venice', resource: config => config.veniceResource },
-  { provider: 'hexapi', label: 'HEX', resource: config => config.hexapiResource, apiKeyName: 'HEX_API_KEY', textOnly: true }
+  { provider: 'hexapi', label: 'HEX', resource: config => config.hexapiResource, apiKeyName: 'HEX_API_KEY', textOnly: true },
+  { provider: 'relayllm', label: 'RelayLLM', resource: config => config.relayllmResource, textOnly: true }
 ]
 
 export const integrationFor = id => typeof id === 'string' && integrations.find(item => id.startsWith(`${item.provider}:`))
