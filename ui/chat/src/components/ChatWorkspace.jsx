@@ -95,7 +95,7 @@ const AccountOptions = ({
         </div>
         <Badge variant={connectionTone} size="small">{connectionLabel}</Badge>
       </div>
-      {auth?.authenticated && !planEnabled && <p className="chatgpt__hint">Available OpenRouter, Venice and Claude models work without a ChatGPT plan. See Settings for setup or sign in again for ChatGPT models.</p>}
+      {auth?.authenticated && !planEnabled && <p className="chatgpt__hint">Available OpenRouter, Venice, HEX and Claude models work without a ChatGPT plan. See Settings for setup or sign in again for ChatGPT models.</p>}
       <p className="chatgpt__hint">Accounts and saved chats are shared across devices using this server. No pairing is needed.</p>
       {!auth?.authenticated && <p className="chatgpt__hint">{auth?.account ? 'Reconnect this saved account to use your ChatGPT plan.' : 'Connect a ChatGPT account once to use it on all your devices.'}</p>}
       {auth?.accounts?.length > 0 && (
@@ -308,7 +308,7 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
     ? 'Choose an available model or check model connections in Chat and reload.'
     : activeModel && !modelConnected
     ? `Model "${activeModel}" is unavailable. ${connectionHint}`
-    : accountId && !models.length && !loading ? 'No models are available. Check OpenRouter, Venice or Claude Code in Settings, or reconnect your ChatGPT plan from account Options.'
+    : accountId && !models.length && !loading ? 'No models are available. Check OpenRouter, Venice, HEX or Claude Code in Settings, or reconnect your ChatGPT plan from account Options.'
     : unsupportedAttachments ? 'This model does not support one or more attached files. Remove them or choose another model.'
     : !effortAvailable ? 'This thinking effort is unavailable. Select an effort before sending.' : ''
   const saveTurnSelection = (key, value) => {

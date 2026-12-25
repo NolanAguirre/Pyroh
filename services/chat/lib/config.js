@@ -13,6 +13,7 @@ const CHATGPT_ALLOWED_ORIGINS = process.env.CHATGPT_ALLOWED_ORIGINS
 const CHATGPT_COOKIE_SECURE = process.env.CHATGPT_COOKIE_SECURE === 'true'
 const OPENROUTER_SERVICE_URL = (process.env.OPENROUTER_SERVICE_URL || '').trim().replace(/\/+$/, '') || 'http://localhost:6024'
 const VENICE_SERVICE_URL = (process.env.VENICE_SERVICE_URL || '').trim().replace(/\/+$/, '') || 'http://localhost:6025'
+const HEXAPI_SERVICE_URL = (process.env.HEXAPI_SERVICE_URL || '').trim().replace(/\/+$/, '') || 'http://localhost:6026'
 const HARNESS_SPELLCHECK_URL = (process.env.HARNESS_SPELLCHECK_URL || '').trim().replace(/\/+$/, '') || null
 const HARNESS_SPELLCHECK_TIMEOUT_MS = Number(process.env.HARNESS_SPELLCHECK_TIMEOUT_MS || 20000)
 
@@ -49,6 +50,7 @@ export const config = {
   resource: 'https://api.openai.com/v1',
   openrouterResource: `${OPENROUTER_SERVICE_URL}/v1`,
   veniceResource: `${VENICE_SERVICE_URL}/v1`,
+  hexapiResource: `${HEXAPI_SERVICE_URL}/v1`,
   issuer: 'https://auth.openai.com',
   tokenEndpoint: 'https://auth.openai.com/api/accounts/oauth/token',
   scopes: 'openid profile email offline_access resource.invoke chatgpt.tokens.use.direct'

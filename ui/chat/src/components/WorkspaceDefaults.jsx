@@ -107,7 +107,7 @@ const WorkspaceDefaults = ({ accountId, workspaceId, workspaceName, models, glob
                 ...modelOptions(models, defaultModel),
               ]} disabled={disabled} />
             </label>
-            {ready && globalReady && !modelAvailable && <p className="chatgpt-settings__error" role="alert">{effectiveModel ? `Model "${effectiveModel}" is unavailable.` : 'No models are available.'} Choose another model or check {embedded ? 'model connections in Chat' : <><a href="#openrouter">OpenRouter</a>, <a href="#venice">Venice</a>, <a href="#claude-connection">Claude Code</a> or your ChatGPT plan</>}.</p>}
+            {ready && globalReady && !modelAvailable && <p className="chatgpt-settings__error" role="alert">{effectiveModel ? `Model "${effectiveModel}" is unavailable.` : 'No models are available.'} Choose another model or check {embedded ? 'model connections in Chat' : <><a href="#openrouter">OpenRouter</a>, <a href="#venice">Venice</a>, <a href="#hexapi">HEX</a>, <a href="#claude-connection">Claude Code</a> or your ChatGPT plan</>}.</p>}
             {reasoningEfforts.length > 0 && <label className="chatgpt-settings__field column">
               <span>Default reasoning effort</span>
               <SelectDisplay selected={defaultReasoningEffort} select={value => {

@@ -16,6 +16,7 @@ const isVeniceEffort = effort => effort === 'none' || effort === 'max'
 export const API_KEY_PROVIDERS = {
   openrouter: { name: 'OpenRouter', key: 'OPENROUTER_API_KEY', service: 'Chat' },
   venice: { name: 'Venice', key: 'VENICE_API_KEY', service: 'Venice' },
+  hexapi: { name: 'HEX', key: 'HEX_API_KEY', service: 'HEX' },
 }
 
 // Saved models may be absent from the current catalog.

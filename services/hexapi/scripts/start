@@ -1,0 +1,2 @@
+#!/bin/sh
+exec s6-envdir ./env-dir/default s6-envdir -I "./env-dir/${ENV_USER:-$USER}" ../../scripts/start-service node index.js

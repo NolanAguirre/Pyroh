@@ -276,7 +276,7 @@ const SettingsPage = ({ accountId, workspaceId: selectedWorkspaceId, onDefaultsS
                         }} options={[{ value: '', displayValue: models.length ? 'First available model' : 'No models available' }, ...modelOptions(models, defaultModel)]} disabled={!ready || loading || saving} />
                       </label>
                     </DevScope>
-                    {ready && !modelAvailable && <p className="chatgpt-settings__error" role="alert">{effectiveModel ? `Model "${effectiveModel}" is unavailable.` : 'No models are available.'} Choose another model or check <a href="#openrouter">OpenRouter</a>, <a href="#venice">Venice</a>, <a href="#claude-connection">Claude Code</a> or your ChatGPT plan.</p>}
+                    {ready && !modelAvailable && <p className="chatgpt-settings__error" role="alert">{effectiveModel ? `Model "${effectiveModel}" is unavailable.` : 'No models are available.'} Choose another model or check <a href="#openrouter">OpenRouter</a>, <a href="#venice">Venice</a>, <a href="#hexapi">HEX</a>, <a href="#claude-connection">Claude Code</a> or your ChatGPT plan.</p>}
                     {reasoningEfforts.length > 0 && <DevScope id="n7p3w1q" state={{ defaultReasoningEffort }}>
                       <label className="chatgpt-settings__field column">
                         <span>Default reasoning effort</span>

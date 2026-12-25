@@ -16,6 +16,7 @@ help:
 	@echo "DATABASE_URL is required. HOST/PORT default to localhost:6014."
 	@echo "OPENROUTER_SERVICE_URL defaults to http://localhost:6024. Configure OPENROUTER_API_KEY on the OpenRouter service."
 	@echo "VENICE_SERVICE_URL defaults to http://localhost:6025. Configure VENICE_API_KEY on the Venice service."
+	@echo "HEXAPI_SERVICE_URL defaults to http://localhost:6026. Configure HEX_API_KEY on the HEX service."
 	@echo "Chat checks spelling locally. HARNESS_SPELLCHECK_URL defaults to http://127.0.0.1:6060/spellcheck for generation requests."
 	@echo "HARNESS_SPELLCHECK_TIMEOUT_MS defaults to 20000; correction runs after receipt and falls back to the original text on failure."
 	@echo "CHATGPT_CALLBACK_PORT defaults to 6018, bound only to 127.0.0.1."

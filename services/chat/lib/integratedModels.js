@@ -2,12 +2,13 @@ import { failure } from './errors.js'
 
 export const integrations = [
   { provider: 'openrouter', label: 'OpenRouter', resource: config => config.openrouterResource },
-  { provider: 'venice', label: 'Venice', resource: config => config.veniceResource }
+  { provider: 'venice', label: 'Venice', resource: config => config.veniceResource },
+  { provider: 'hexapi', label: 'HEX', resource: config => config.hexapiResource, apiKeyName: 'HEX_API_KEY', textOnly: true }
 ]
 
 export const integrationFor = id => typeof id === 'string' && integrations.find(item => id.startsWith(`${item.provider}:`))
 
-const normalize = (row, { provider, label }) => {
+const normalize = (row, { provider, label, textOnly }) => {
   const prefix = `${provider}:`
   if (typeof row?.id !== 'string' || !row.id.trim() || row.id.length + prefix.length > 200) return null
   const inputs = row.architecture?.input_modalities
@@ -26,12 +27,12 @@ const normalize = (row, { provider, label }) => {
     supports_tools: parameters.includes('tools'),
     supports_reasoning_effort: reasoning,
     reasoning_efforts: reasoning ? efforts : [],
-    attachment_kinds: Array.isArray(inputs) && inputs.includes('image') ? ['text', 'image'] : ['text']
+    attachment_kinds: !textOnly && Array.isArray(inputs) && inputs.includes('image') ? ['text', 'image'] : ['text']
   }
 }
 
 export const createIntegratedCatalog = (config, integration) => {
-  const { label, provider, resource } = integration
+  const { label, provider, resource, apiKeyName = `${provider.toUpperCase()}_API_KEY` } = integration
   // Share discovery across simultaneous UI loads and queued turns.
   let catalog = new Map()
   let expires = 0
@@ -43,7 +44,7 @@ export const createIntegratedCatalog = (config, integration) => {
     })
     if (!response.ok) {
       await response.body?.cancel()
-      throw failure(503, `Check the ${label} service and its ${provider.toUpperCase()}_API_KEY, then refresh models.`)
+      throw failure(503, `Check the ${label} service and its ${apiKeyName}, then refresh models.`)
     }
     const body = await response.json()
     if (!Array.isArray(body?.data)) throw failure(502, `${label} returned an invalid model catalog.`)

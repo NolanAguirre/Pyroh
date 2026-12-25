@@ -19,7 +19,7 @@ endif
 	ui.harness.setup ui.harness.install ui.harness.dev ui.harness.build ui.harness.lint ui.harness.preview \
 	services.nginx.start services.nginx.reload services.nginx.status services.nginx.test services.nginx.render
 
-stack_services := agent-spawn analytics categorizer chat editor git harness harness-mcp kanban kokoro \
+stack_services := agent-spawn analytics categorizer chat editor git harness harness-mcp hexapi kanban kokoro \
 	mcp-memory mcpdevid memory nats nginx notepad openrouter spellcheck terminal voice wavenet
 service_controls := $(addprefix services.,$(addsuffix .up,$(stack_services)) \
 	$(addsuffix .down,$(stack_services)) $(addsuffix .stop,$(stack_services))) \
@@ -46,6 +46,7 @@ service_controls := $(addprefix services.,$(addsuffix .up,$(stack_services)) \
 .PHONY: services.spellcheck.bounce packages.spellcheck.install
 .PHONY: services.terminal.bounce
 .PHONY: services.venice.help services.venice.install services.venice.start services.venice.bounce
+.PHONY: services.hexapi.help services.hexapi.install services.hexapi.start services.hexapi.bounce
 .PHONY: services.voice.bounce
 .PHONY: ec2.deploy ec2.tunnel
 
@@ -69,6 +70,7 @@ help: ## Show this help
 	@printf '%s\n' '  services.fal.{help,install,start,bounce}  Generic FAL proxy on localhost:6022'
 	@printf '%s\n' '  services.openrouter.{help,install,build,start,bounce}  OpenRouter API (requires OPENROUTER_API_KEY)'
 	@printf '%s\n' '  services.venice.{help,install,start,bounce}  Venice API on localhost:6025 (requires VENICE_API_KEY)'
+	@printf '%s\n' '  services.hexapi.{help,install,start,bounce}  HEX API on localhost:6026 (requires HEX_API_KEY)'
 	@printf '%s\n' '  release / services.openrouter.release  Package OpenRouter locally under .release/'
 	@printf '%s\n' '  services.scheduler.{help,install,start,consumer,bounce}  Scheduled programs and jobs API on port 6023'
 	@printf '%s\n' '  services.qwen4.{help,install,install.python,install.quant,install.model,start,consumer,package,deploy}  Background text API on port 6021; local auto-start disabled'
@@ -276,6 +278,9 @@ services.openrouter.help services.openrouter.install services.openrouter.build s
 
 services.venice.help services.venice.install services.venice.start services.venice.bounce:
 	$(MAKE) -C services/venice $(patsubst services.venice.%,%,$@)
+
+services.hexapi.help services.hexapi.install services.hexapi.start services.hexapi.bounce:
+	$(MAKE) -C services/hexapi $(patsubst services.hexapi.%,%,$@)
 
 services.scheduler.help services.scheduler.install services.scheduler.start services.scheduler.consumer services.scheduler.bounce:
 	$(MAKE) -C services/scheduler $(patsubst services.scheduler.%,%,$@)
@@ -623,6 +628,7 @@ install: services.harness.install services.chat.install ## Install all services 
 	$(MAKE) services.fal.install
 	$(MAKE) services.openrouter.install
 	$(MAKE) services.venice.install
+	$(MAKE) services.hexapi.install
 	$(MAKE) services.scheduler.install
 	$(MAKE) services.mcpdevid.install
 	$(MAKE) services.harness-mcp.install
@@ -648,6 +654,7 @@ install.js: services.harness.install services.chat.install ## Install only JS pa
 	$(MAKE) services.fal.install
 	$(MAKE) services.openrouter.install
 	$(MAKE) services.venice.install
+	$(MAKE) services.hexapi.install
 	$(MAKE) services.scheduler.install
 	$(MAKE) services.mcpdevid.install
 	$(MAKE) services.harness-mcp.install
