@@ -21,8 +21,9 @@ endif
 
 stack_services := agent-spawn analytics categorizer chat editor git harness harness-mcp hexapi kanban kokoro \
 	mcp-memory mcpdevid memory nats nginx notepad openrouter relayllm spellcheck terminal voice wavenet
-service_controls := $(addprefix services.,$(addsuffix .up,$(stack_services)) \
-	$(addsuffix .down,$(stack_services)) $(addsuffix .stop,$(stack_services))) \
+shared_control_services := $(filter-out relayllm,$(stack_services))
+service_controls := $(addprefix services.,$(addsuffix .up,$(shared_control_services)) \
+	$(addsuffix .down,$(shared_control_services)) $(addsuffix .stop,$(shared_control_services))) \
 	services.nats.bounce services.nginx.bounce services.nginx.stop-local
 .PHONY: $(service_controls)
 
@@ -47,7 +48,8 @@ service_controls := $(addprefix services.,$(addsuffix .up,$(stack_services)) \
 .PHONY: services.terminal.bounce
 .PHONY: services.venice.help services.venice.install services.venice.start services.venice.bounce
 .PHONY: services.hexapi.help services.hexapi.install services.hexapi.start services.hexapi.bounce
-.PHONY: services.relayllm.help services.relayllm.install services.relayllm.start services.relayllm.bounce
+.PHONY: services.relayllm.help services.relayllm.install services.relayllm.start
+.PHONY: services.relayllm.up services.relayllm.down services.relayllm.stop services.relayllm.bounce
 .PHONY: services.voice.bounce
 .PHONY: ec2.deploy ec2.tunnel
 
@@ -72,7 +74,13 @@ help: ## Show this help
 	@printf '%s\n' '  services.openrouter.{help,install,build,start,bounce}  OpenRouter API (requires OPENROUTER_API_KEY)'
 	@printf '%s\n' '  services.venice.{help,install,start,bounce}  Venice API on localhost:6025 (requires VENICE_API_KEY)'
 	@printf '%s\n' '  services.hexapi.{help,install,start,bounce}  HEX API on localhost:6026 (requires HEX_API_KEY)'
-	@printf '%s\n' '  services.relayllm.{help,install,start,bounce}  RelayLLM API on localhost:6027 (requires RELAYLLM_API_KEY)'
+	@printf '%s\n' '  services.relayllm.help          Show RelayLLM commands and API key configuration'
+	@printf '%s\n' '  services.relayllm.install       Install RelayLLM dependencies'
+	@printf '%s\n' '  services.relayllm.start         Run RelayLLM on localhost:6027 (requires RELAYLLM_API_KEY)'
+	@printf '%s\n' '  services.relayllm.up            Start RelayLLM under the running supervisor'
+	@printf '%s\n' '  services.relayllm.down          Stop RelayLLM and keep the supervisor running'
+	@printf '%s\n' '  services.relayllm.stop          Alias for services.relayllm.down'
+	@printf '%s\n' '  services.relayllm.bounce        Restart supervised RelayLLM with its configured environment'
 	@printf '%s\n' '  release / services.openrouter.release  Package OpenRouter locally under .release/'
 	@printf '%s\n' '  services.scheduler.{help,install,start,consumer,bounce}  Scheduled programs and jobs API on port 6023'
 	@printf '%s\n' '  services.qwen4.{help,install,install.python,install.quant,install.model,start,consumer,package,deploy}  Background text API on port 6021; local auto-start disabled'
@@ -284,8 +292,26 @@ services.venice.help services.venice.install services.venice.start services.veni
 services.hexapi.help services.hexapi.install services.hexapi.start services.hexapi.bounce:
 	$(MAKE) -C services/hexapi $(patsubst services.hexapi.%,%,$@)
 
-services.relayllm.help services.relayllm.install services.relayllm.start services.relayllm.bounce:
-	$(MAKE) -C services/relayllm $(patsubst services.relayllm.%,%,$@)
+services.relayllm.help:
+	$(MAKE) -C services/relayllm help
+
+services.relayllm.install:
+	$(MAKE) -C services/relayllm install
+
+services.relayllm.start:
+	$(MAKE) -C services/relayllm start
+
+services.relayllm.up:
+	$(MAKE) -C services/relayllm up
+
+services.relayllm.down:
+	$(MAKE) -C services/relayllm down
+
+services.relayllm.stop:
+	$(MAKE) -C services/relayllm stop
+
+services.relayllm.bounce:
+	$(MAKE) -C services/relayllm bounce
 
 services.scheduler.help services.scheduler.install services.scheduler.start services.scheduler.consumer services.scheduler.bounce:
 	$(MAKE) -C services/scheduler $(patsubst services.scheduler.%,%,$@)
