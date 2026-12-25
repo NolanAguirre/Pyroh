@@ -956,6 +956,13 @@ select:focus,
   flex: 1 1 16rem;
 }
 
+.chatgpt__defaults {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  overflow-wrap: anywhere;
+}
+
 .workspace-picker.workspace-picker--inline {
   flex: 0 1 auto;
   flex-direction: row;

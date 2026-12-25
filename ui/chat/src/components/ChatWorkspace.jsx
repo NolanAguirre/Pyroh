@@ -275,7 +275,11 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
   const attachments = useAttachments({ accountId, workspaceId, conversationId: conversation?.id, messages })
   const planEnabled = Boolean(auth?.authenticated && auth.account?.plan_enabled)
   const claudeConnected = Boolean(auth?.authenticated && auth.connections?.claude?.connected)
-  const defaultsReady = defaultsState?.version === defaultsVersion && defaultsState?.models === models && defaultsState?.accountId === accountId && defaultsState?.workspaceId === workspaceId
+  const defaultsReady = defaultsState?.version === defaultsVersion && defaultsState?.reload === defaultsReload && defaultsState?.models === models && defaultsState?.accountId === accountId && defaultsState?.workspaceId === workspaceId
+  const overrides = defaultsReady && defaultsState.overrides
+  const hasOverrides = Boolean(overrides?.default_model || overrides?.default_reasoning_effort)
+  const defaultModelName = defaultsReady && (models.find(item => item.id === defaultsState.model)?.name || defaultsState.model)
+  const defaultEffortName = defaultsReady && (REASONING_EFFORTS.find(item => item.id === defaultsState.reasoningEffort)?.name || defaultsState.reasoningEffort)
   const selectionScope = JSON.stringify([accountId, workspaceId || null])
   const turnSelectionKey = conversation ? `${selectionScope}:${conversation.id}` : newDraft.current
   const turnSelection = turnSelections.get(turnSelectionKey)
@@ -318,6 +322,7 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
   const turnBusy = Boolean(turnStatus)
   const turnUnconfirmed = unconfirmedTurns.includes(conversation?.id)
   const settingsDisabled = sending || turnBusy || turnUnconfirmed || loading || acting || !accountId || !models.length || (!conversation && !defaultsReady)
+  const isWorkspaceDefault = overrides?.default_model === activeModel && overrides?.default_reasoning_effort === activeReasoningEffort
   const turnLabel = sending ? 'Submitting' : turnStatus === 'pending' ? 'Queued' : turnStatus === 'streaming' ? 'Running' : ''
   const applySavedConversation = useCallback(result => {
     setConversation(current => JSON.stringify(current) === JSON.stringify(result.conversation) ? current : result.conversation)
@@ -608,6 +613,17 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
   }, [accountId, planEnabled, claudeConnected, modelCatalog])
 
   useEffect(() => {
+    // A saved default supersedes a temporary selection on the pending draft only.
+    const key = newDraft.current
+    setTurnSelections(current => {
+      if (!current.has(key)) return current
+      const next = new Map(current)
+      next.delete(key)
+      return next
+    })
+  }, [defaultsVersion, defaultsReload])
+
+  useEffect(() => {
     const controller = new AbortController()
     setDefaultsError('')
     if (!accountId) return () => controller.abort()
@@ -620,6 +636,8 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
         const preferredEffort = result.effective_settings.default_reasoning_effort
         setDefaultsState({
           version: defaultsVersion,
+          reload: defaultsReload,
+          overrides: result.workspace_settings,
           models,
           accountId,
           workspaceId,
@@ -633,6 +651,31 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
     load()
     return () => controller.abort()
   }, [accountId, workspaceId, models, defaultsVersion, defaultsReload])
+
+  const saveWorkspaceDefaults = async inherit => {
+    if (!workspaceId || !defaultsReady || activity.current || settingsDisabled) return
+    if (!inherit && (!modelConnected || !effortAvailable)) return
+    const signal = requests.current.signal
+    setActing(true)
+    setError('')
+    setNotice('')
+    try {
+      const result = await api.post('/settings/workspace', {
+        account_id: accountId,
+        workspace_id: workspaceId,
+        default_model: inherit ? null : activeModel,
+        default_reasoning_effort: inherit ? null : activeReasoningEffort,
+      }, { signal })
+      if (signal.aborted) return
+      if (result.account_id !== accountId || result.workspace_id !== workspaceId) throw new Error('The selected account or workspace changed. Reload the page.')
+      setDefaultsReload(current => current + 1)
+      setNotice(inherit ? 'New chats in this workspace will use global defaults.' : 'Saved the model and effort for new chats in this workspace.')
+    } catch (failure) {
+      if (!signal.aborted) setError(failure.message)
+    } finally {
+      if (!signal.aborted) setActing(false)
+    }
+  }
 
   const startSignIn = async savedId => {
     if (submissionsRef.current.length || acting) return
@@ -818,6 +861,7 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
         const result = await api.post('/conversations', { account_id: accountId, model: activeModel, reasoning_effort: activeReasoningEffort, workspace_id: workspaceId || null }, { signal })
         if (signal.aborted || version !== selection.current) throw new Error('Chat selection changed. Remove the files and attach them again.')
         target = result.conversation
+        newDraft.current.submitted = true
         const value = draftRef.current
         writeComposerDraft(workspaceId, target.id, value)
         writeComposerDraft(workspaceId, null, '')
@@ -1248,6 +1292,19 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
                       {turnLabel && <Badge variant="info" size="small">{turnLabel}</Badge>}
                     </div>
                   </DevScope>
+                  {workspaceId && defaultsReady && (
+                    <div className="row chatgpt__defaults">
+                      <span className="chatgpt__control-label">
+                        New chats · {defaultModelName || 'Model unavailable'} ({overrides?.default_model ? 'workspace' : 'global'}) · {defaultEffortName} effort ({overrides?.default_reasoning_effort ? 'workspace' : 'global'})
+                      </span>
+                      {!isWorkspaceDefault && (
+                        <Button type="button" variant="secondary" size="sm" disabled={settingsDisabled || !modelConnected || !effortAvailable} onClick={() => saveWorkspaceDefaults(false)} title="Save the selected model and effort for new chats in this workspace">Set as workspace default</Button>
+                      )}
+                      {hasOverrides && (
+                        <Button type="button" variant="ghost" size="sm" disabled={settingsDisabled} onClick={() => saveWorkspaceDefaults(true)} title="Clear the workspace model and effort overrides">Use global defaults</Button>
+                      )}
+                    </div>
+                  )}
                   <p className="chatgpt__hint">Saved locally in your database.{provider === 'openai' && ' Existing ChatGPT web history is not imported.'}</p>
                 </div>
                 <DevScope id="p5q26vw" state={{ model: activeModel, filesEnabled }}>
