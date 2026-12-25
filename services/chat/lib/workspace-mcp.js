@@ -1,5 +1,5 @@
 import { getWorkspaceMcpLink } from './workspace-mcp-links.js'
-import { withWorkspaceMcpClient } from './workspace-mcp-transport.js'
+import { resolveWorkspaceMcpEndpoint, withWorkspaceMcpClient } from './workspace-mcp-transport.js'
 
 const CHAT_VPR_MCP_URL = process.env.CHAT_VPR_MCP_URL
 
@@ -73,15 +73,22 @@ const listTools = async (client, prefix, signal) => {
   return [...tools.values()]
 }
 
+const deadlineSignal = (signal, timeout) => {
+  const deadline = AbortSignal.timeout(timeout)
+  return signal ? AbortSignal.any([signal, deadline]) : deadline
+}
+
 const discoverProvider = async (scope, config, signal) => {
   try {
     const link = await getWorkspaceMcpLink(scope)
     if (!link) return []
+    const request = { ...scope, ...link, signal: deadlineSignal(signal, 3500) }
+    const endpoint = await resolveWorkspaceMcpEndpoint({ ...request, url: config.url })
     const tools = await withWorkspaceMcpClient(
-      { ...scope, ...link, url: config.url, signal, timeout: 3500 },
+      { ...request, endpoint },
       (client, deadline) => listTools(client, config.prefix, deadline)
     )
-    return tools.map(tool => ({ tool, scope, linkId: link.linkId }))
+    return tools.map(tool => ({ tool, scope, link, endpoint }))
   } catch {
     return []
   }
@@ -99,16 +106,16 @@ export const discoverWorkspaceMcp = async ({ accountId, workspaceId, signal }) =
   const call = async (name, args = {}) => {
     const entry = entries.get(name)
     if (!entry || signal?.aborted || !args || typeof args !== 'object' || Array.isArray(args)) return unavailable()
-    const { scope, linkId } = entry
+    const { scope, link, endpoint } = entry
     try {
-      const link = await getWorkspaceMcpLink(scope)
-      if (!link || link.linkId !== linkId) return unavailable()
+      const current = await getWorkspaceMcpLink(scope)
+      if (current?.linkId !== link.linkId || current.token !== link.token) return unavailable()
       const result = await withWorkspaceMcpClient(
-        { ...scope, ...link, url: providers.get(scope.provider).url, signal, timeout: 20000 },
+        { ...scope, ...link, endpoint, signal: deadlineSignal(signal, 20000) },
         (client, deadline) => client.callTool({ name, arguments: args }, undefined, { signal: deadline })
       )
       const active = await getWorkspaceMcpLink(scope)
-      if (active?.linkId !== linkId || active.token !== link.token) return unavailable()
+      if (active?.linkId !== link.linkId || active.token !== link.token) return unavailable()
       return readResult(result)
     } catch {
       return unavailable()
