@@ -6,7 +6,7 @@ import { createSubagents } from './subagents.js'
 import { createChatReader } from './chats.js'
 import { expandKanbanIds } from './kanban.js'
 import { createTurnQueue } from './turnQueue.js'
-import { defaultEffort, modelProvider } from './modelCatalog.js'
+import { conversationEffort, modelProvider } from './modelCatalog.js'
 import spellcheck from '../../../packages/spellcheck/index.js'
 import { config } from './config.js'
 
@@ -275,8 +275,7 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
       if ([...jobs.values()].some(value => value.conversationId === id)) throw failure(409, 'This conversation already has a queued or running response')
       const conversation = await conversations.get(account.id, id, connection)
       const selectedModel = model ?? conversation.model
-      const switchingToVenice = selectedModel !== conversation.model && modelProvider(selectedModel) === 'venice'
-      const selectedEffort = reasoningEffort ?? (switchingToVenice ? defaultEffort(selectedModel) : conversation.reasoning_effort) ?? defaultEffort(selectedModel)
+      const selectedEffort = reasoningEffort ?? conversationEffort(selectedModel, conversation)
       const selectedCapabilities = await provider.requireModel(account, selectedModel, selectedEffort)
       const history = await conversations.messages(id, connection)
       if (history.some(message => ['pending', 'streaming'].includes(message.status))) throw failure(409, 'This conversation already has a queued or running response')

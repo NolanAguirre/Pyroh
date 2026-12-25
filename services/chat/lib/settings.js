@@ -1,8 +1,16 @@
 import { failure } from './errors.js'
 import { REASONING_EFFORTS } from './conversations.js'
-import { defaultEffort } from './modelCatalog.js'
+import { defaultEffort, isVeniceEffort } from './modelCatalog.js'
 
 export const createSettings = (pool, workspaces, provider) => {
+  const requireDefaultModel = async (account, model, effort) => {
+    if (model) return provider.requireModel(account, model, effort)
+    if (!isVeniceEffort(effort)) return
+    const [first] = await provider.models(account)
+    if (!first) throw failure(400, 'Choose a model from the model catalog')
+    return provider.requireModel(account, first.id, effort)
+  }
+
   const read = async accountId => {
     const result = await pool.query(`
       SELECT workspace.id AS default_workspace_id,
@@ -34,7 +42,7 @@ export const createSettings = (pool, workspaces, provider) => {
     let defaultReasoningEffort = payload?.default_reasoning_effort
     if (defaultReasoningEffort === undefined || defaultReasoningEffort === null || defaultReasoningEffort === '') defaultReasoningEffort = defaultEffort(defaultModel)
     if (typeof defaultReasoningEffort !== 'string' || !REASONING_EFFORTS.includes(defaultReasoningEffort)) throw failure(400, 'Choose a reasoning effort')
-    if (defaultModel !== null) await provider.requireModel(account, defaultModel, defaultReasoningEffort)
+    await requireDefaultModel(account, defaultModel, defaultReasoningEffort)
 
     await pool.query(`
       INSERT INTO chatgpt.account_settings (account_id, default_workspace_id, default_model, default_reasoning_effort)
@@ -86,7 +94,7 @@ export const createSettings = (pool, workspaces, provider) => {
     const current = await readWorkspace(account.id, resolved)
     const effectiveModel = payload.default_model === undefined ? current.effective_settings.default_model : defaultModel ?? current.settings.default_model
     const effectiveEffort = payload.default_reasoning_effort === undefined ? current.effective_settings.default_reasoning_effort : defaultReasoningEffort ?? current.settings.default_reasoning_effort
-    if (effectiveModel) await provider.requireModel(account, effectiveModel, effectiveEffort)
+    await requireDefaultModel(account, effectiveModel, effectiveEffort)
     await pool.query(`
       INSERT INTO chatgpt.workspace_settings AS settings (account_id, workspace_id, default_model, default_reasoning_effort)
       VALUES ($1, $2, $3, $4)

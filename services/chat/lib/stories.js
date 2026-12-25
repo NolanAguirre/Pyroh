@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { failure, logUnexpectedError, publicError, requireUuid } from './errors.js'
 import { REASONING_EFFORTS } from './conversations.js'
-import { defaultEffort, modelProvider } from './modelCatalog.js'
+import { conversationEffort, modelProvider } from './modelCatalog.js'
 import { generateStory } from './storyGeneration.js'
 
 const conflict = () => failure(409, 'The story changed or is already running. Reload the conversation and try again.')
@@ -143,8 +143,7 @@ export const createStories = ({ pool, sessions, store, provider, oauth, claude }
     const conversation = await store.get(account.id, id)
     const model = body.model ?? conversation.model
     if (typeof model !== 'string' || !model || model.length > 200) throw failure(400, 'Choose a model from the model catalog.')
-    const switching = model !== conversation.model && modelProvider(model) === 'venice'
-    const effort = body.reasoning_effort ?? (switching ? defaultEffort(model) : conversation.reasoning_effort) ?? defaultEffort(model)
+    const effort = body.reasoning_effort ?? conversationEffort(model, conversation)
     if (!REASONING_EFFORTS.includes(effort)) throw failure(400, 'Choose a reasoning effort.')
     if (stopping) throw failure(503, 'The service is stopping')
     const activeId = randomUUID()

@@ -63,7 +63,7 @@ const SettingsPage = ({ accountId, workspaceId: selectedWorkspaceId, onDefaultsS
         const preferredModel = preferences.settings.default_model
         setDefaultModel(preferredModel || '')
         const preferredEffort = preferences.settings.default_reasoning_effort
-        setDefaultReasoningEffort(preferredEffort ?? 'medium')
+        setDefaultReasoningEffort(effortForModelChange(catalog.models, preferredModel || catalog.models[0]?.id, preferredEffort ?? 'medium'))
         setReady(true)
       } catch (failure) {
         if (!controller.signal.aborted) setError(failure.message)

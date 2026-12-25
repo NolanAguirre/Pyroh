@@ -32,7 +32,12 @@ const WorkspaceDefaults = ({ accountId, workspaceId, workspaceName, models, glob
         if (controller.signal.aborted) return
         if (result.account_id !== accountId || result.workspace_id !== workspaceId) throw new Error('The selected account or workspace changed. Reload settings.')
         setDefaultModel(result.workspace_settings.default_model || '')
-        setDefaultReasoningEffort(result.workspace_settings.default_reasoning_effort || '')
+        setDefaultReasoningEffort(effortForModelChange(
+          models,
+          result.effective_settings.default_model || models[0]?.id,
+          result.workspace_settings.default_reasoning_effort || '',
+          result.settings.default_reasoning_effort
+        ))
         setReady(true)
       } catch (failure) {
         if (!controller.signal.aborted) setError(failure.message)

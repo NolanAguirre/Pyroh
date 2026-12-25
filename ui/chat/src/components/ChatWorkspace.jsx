@@ -616,15 +616,15 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
         const result = await api.get(settingsPath(accountId, workspaceId), { signal: controller.signal })
         if (controller.signal.aborted) return
         if (result.account_id !== accountId || result.workspace_id !== (workspaceId || null)) throw new Error('The selected account or workspace changed. Reload the page.')
-        const preferredModel = result.effective_settings.default_model
+        const preferredModel = result.effective_settings.default_model || models[0]?.id || ''
         const preferredEffort = result.effective_settings.default_reasoning_effort
         setDefaultsState({
           version: defaultsVersion,
           models,
           accountId,
           workspaceId,
-          model: preferredModel || models[0]?.id || '',
-          reasoningEffort: preferredEffort ?? 'medium',
+          model: preferredModel,
+          reasoningEffort: effortForModelChange(models, preferredModel, preferredEffort ?? 'medium'),
         })
       } catch (failure) {
         if (!controller.signal.aborted) setDefaultsError(failure.message)

@@ -8,6 +8,12 @@ export const modelProvider = model => {
 }
 
 export const defaultEffort = model => modelProvider(model) === 'venice' ? 'high' : 'medium'
+export const isVeniceEffort = effort => effort === 'none' || effort === 'max'
+
+export const conversationEffort = (model, conversation) => {
+  if (model !== conversation.model && (modelProvider(model) === 'venice' || isVeniceEffort(conversation.reasoning_effort))) return defaultEffort(model)
+  return conversation.reasoning_effort ?? defaultEffort(model)
+}
 
 export const createModelCatalog = (openai, claude, config) => {
   const integrated = new Map(integrations.map(item => [item.provider, createIntegratedCatalog(config, item)]))
@@ -43,7 +49,9 @@ export const createModelCatalog = (openai, claude, config) => {
     const available = await catalogs[modelProvider(id)](account)
     const model = available.find(model => model.id === id)
     if (!model) throw failure(400, 'This model is unavailable. Check its connection in Settings and refresh the models.')
-    if (effort && model.supports_reasoning_effort !== false && !model.reasoning_efforts.includes(effort)) throw failure(400, 'Choose a reasoning effort supported by this model.')
+    const unsupportedVeniceEffort = isVeniceEffort(effort) && (model.provider !== 'venice' || model.supports_reasoning_effort === false)
+    const unsupportedEffort = effort && model.supports_reasoning_effort !== false && !model.reasoning_efforts.includes(effort)
+    if (unsupportedVeniceEffort || unsupportedEffort) throw failure(400, 'Choose a reasoning effort supported by this model.')
     return model
   }
   const modelMetadata = (accountId, model) => {

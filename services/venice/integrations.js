@@ -8,6 +8,6 @@ module.exports = [
             output_modalities: ["text"]
         },
         supported_parameters: ["tools", "reasoning"],
-        reasoning_efforts: ["low", "high"]
+        reasoning_efforts: ["none", "low", "high", "max"]
     }
 ]

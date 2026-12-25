@@ -20,7 +20,7 @@ export const conversationState = (row, history = []) => {
   return state
 }
 
-export const REASONING_EFFORTS = ['low', 'medium', 'high', 'xhigh']
+export const REASONING_EFFORTS = ['none', 'low', 'medium', 'high', 'xhigh', 'max']
 
 export const publicConversation = row => {
   const state = conversationState(row)

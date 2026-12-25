@@ -1,9 +1,17 @@
-export const REASONING_EFFORTS = [
+const standardEfforts = [
   { id: 'low', name: 'Low' },
   { id: 'medium', name: 'Medium' },
   { id: 'high', name: 'High' },
   { id: 'xhigh', name: 'XHigh' },
 ]
+
+export const REASONING_EFFORTS = [
+  { id: 'none', name: 'None' },
+  ...standardEfforts,
+  { id: 'max', name: 'Max' },
+]
+
+const isVeniceEffort = effort => effort === 'none' || effort === 'max'
 
 export const API_KEY_PROVIDERS = {
   openrouter: { name: 'OpenRouter', key: 'OPENROUTER_API_KEY', service: 'Chat' },
@@ -23,24 +31,29 @@ export const getReasoningSelection = (model, modelId, effort) => {
   const provider = modelProvider(modelId, model)
   // Keep the stored preference for other models when this one ignores effort.
   if (API_KEY_PROVIDERS[provider] && model?.supports_reasoning_effort === false) {
-    return { reasoningEfforts: [], effortAvailable: true }
+    return { reasoningEfforts: [], effortAvailable: !isVeniceEffort(effort) }
   }
-  let reasoningEfforts = REASONING_EFFORTS.filter(item => {
-    if (Array.isArray(model?.reasoning_efforts)) return model.reasoning_efforts.includes(item.id)
-    return provider === 'openai' || item.id !== 'xhigh'
-  })
-  if (model?.provider === 'claude' && model.supports_reasoning_effort === false) {
-    reasoningEfforts = REASONING_EFFORTS.map(item => ({ ...item, name: `${item.name} (not used by this model)` }))
+  const choices = provider === 'venice' ? REASONING_EFFORTS : standardEfforts
+  let reasoningEfforts
+  if (provider === 'claude' && model?.supports_reasoning_effort === false) {
+    reasoningEfforts = standardEfforts.map(item => ({ ...item, name: `${item.name} (not used by this model)` }))
+  } else if (Array.isArray(model?.reasoning_efforts)) {
+    reasoningEfforts = choices.filter(item => model.reasoning_efforts.includes(item.id))
+  } else {
+    reasoningEfforts = standardEfforts.filter(item => provider === 'openai' || item.id !== 'xhigh')
   }
   return { reasoningEfforts, effortAvailable: reasoningEfforts.some(item => item.id === effort) }
 }
 
 export const effortForModelChange = (models, modelId, effort, inheritedEffort) => {
   const model = models.find(item => item.id === modelId)
-  if (modelProvider(modelId, model) !== 'venice') return effort
+  const venice = modelProvider(modelId, model) === 'venice'
+  if (!model && venice) return effort
+  if (!venice && !isVeniceEffort(effort || inheritedEffort)) return effort
   const { reasoningEfforts, effortAvailable } = getReasoningSelection(model, modelId, effort || inheritedEffort)
   if (effortAvailable) return effort
-  return reasoningEfforts.find(item => item.id === 'high')?.id || reasoningEfforts[0]?.id || effort
+  const fallback = venice ? 'high' : 'medium'
+  return reasoningEfforts.find(item => item.id === fallback)?.id || reasoningEfforts[0]?.id || fallback
 }
 
 export const modelOptions = (models, selectedId) => {
