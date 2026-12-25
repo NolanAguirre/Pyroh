@@ -28,7 +28,8 @@ const due = (session, model = sessionModel(session)) => {
   if (context.model && model && context.model !== model) return false
   if (context.status && context.status !== 'reported') return false
   return Number.isFinite(context.usedTokens) && Number.isFinite(context.maxTokens) &&
-    context.maxTokens > 0 && context.usedTokens / context.maxTokens >= 0.9
+    context.maxTokens > 0 && context.usedTokens / context.maxTokens >= 0.9 &&
+    !registry.bundledPluginDisabled(registry.sessionWorkspace(session), 'new-chat')
 }
 
 const transcriptEnd = (sessionId, writeDir) =>

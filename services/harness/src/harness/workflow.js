@@ -15,6 +15,7 @@ const runWorkflowTurn = async ({ parent, parentRunId, mode, modelSetting, target
   const Harness = require('./Harness')
   if (signal?.aborted) return { status: 'cancelled' }
   const workspace = registry.sessionWorkspace(parent)
+  registry.assertBundledPluginEnabled(workspace, parent.workflowPlugin?.id || parent.mode)
   const resolved = resolveModelSetting(modelSetting, { workspace, parent, explicit: target || parent.workflowTarget || {}, mode })
   registry.requireMode(workspace, mode, { provider: resolved.provider })
   const created = store.createSession({

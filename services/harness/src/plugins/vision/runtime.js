@@ -732,6 +732,8 @@ const createVisionRuntime = (host, definition) => {
   const recover = run => {
     if (closing || (run.mode || DEFAULT_MODE) !== host.mode) return false
     if (!abandoned(run)) return true
+    // Leave the run untouched for the watcher to revisit after re-enabling.
+    if (registry.bundledPluginDisabled(host.workspaces.inspect(run.workspaceId), 'vision')) return true
     store.withWorkspaceLock(run.workspaceId, () => adopt(run.id, run.workspaceId))
     return !active.has(run.id) && store.forWorkspace(run.workspaceId).read(run.id)?.status === 'running'
   }

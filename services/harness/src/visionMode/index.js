@@ -29,7 +29,13 @@ const list = (workspaceId) => {
   if (workspaceId) workspaceFor(workspaceId)
   const records = workspaceId ? store.forWorkspace(workspaceId).list() : store.listIds().map(store.read).filter(Boolean)
   const groups = new Map(records.map(run => [JSON.stringify([run.workspaceId, run.mode || 'vision']), run]))
-  return [...groups.values()].flatMap(run => forRun(run, 'list', {}))
+  return [...groups.values()].flatMap(run => {
+    try { return forRun(run, 'list', {}) }
+    catch (error) {
+      if (!workspaceId && error.code === 'PLUGIN_DISABLED') return []
+      throw error
+    }
+  })
     .sort(store.activeFirst).slice(0, 50)
 }
 const stop = (id) => {

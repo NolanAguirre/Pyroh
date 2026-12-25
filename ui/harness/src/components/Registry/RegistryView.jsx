@@ -89,7 +89,7 @@ const RegistryView = ({ devId, workspaces = [], providers = [], workspaceId = nu
                 </p>
               )}
               <div className="registry__grid">
-                <SourcesCard sources={data.sources} />
+                <SourcesCard key={scope} workspaceId={scope === GLOBAL ? null : scope} sources={data.sources} loading={loading} refresh={refresh} />
                 <RulesCard ruleSets={data.rules} policies={data.policies} />
               </div>
               <ModesCard modes={data.modes} flags={data.flags || []} onFlags={() => setSection(FLAGS_TAB)} />

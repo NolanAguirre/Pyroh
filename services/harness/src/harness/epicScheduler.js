@@ -7,6 +7,11 @@ const executions = require('./epicExecutionStore')
 const plans = require('./epicPlan')
 const worker = require('./epicWorker')
 const workspaces = require('./epicWorkspace')
+const { bundledPluginDisabled } = require('../registry/sources')
+const { loadWorkspace } = require('../store/workspaceStore')
+
+const epicDisabled = workspaceId => workspaces.validId(workspaceId) &&
+  bundledPluginDisabled(loadWorkspace(workspaceId, config.writeDir), 'epic')
 
 const fail = (message, status = 409) => { throw Object.assign(new Error(message), { status }) }
 const { active, competing, historyFor } = require('./epicContinuation')
@@ -47,6 +52,8 @@ const checkPlacement = (execution, ticket) => {
 const prepare = async (sessionId, runId, ready) => {
   plans.validateReady(sessionId, ready)
   return executions.withLock(async () => {
+    const source = sessions.loadSession(sessionId, config.writeDir)
+    if (epicDisabled(source?.workspaceId)) fail('Epic is disabled in this workspace', 403)
     const existing = executions.get(ready.preparationCommentId)
     if (existing) {
       if (existing.sourceSessionId !== sessionId || existing.sourceRunId !== runId || JSON.stringify(existing.ready) !== JSON.stringify(ready)) fail('Epic preparation receipt identity conflict')
@@ -55,7 +62,6 @@ const prepare = async (sessionId, runId, ready) => {
       if (run && !run.epicExecutionId) sessions.updateRun(sessionId, runId, { epicExecutionId: existing.id }, config.writeDir)
       return existing
     }
-    const source = sessions.loadSession(sessionId, config.writeDir)
     const run = sessions.loadRun(sessionId, runId, config.writeDir)
     if (!source || !run || run.mode !== 'epic' || source.epicJob || source.parentRunId || source.stopRequestedAt ||
         (run.endedAt && run.status !== 'completed')) fail('Epic preparation requires its original successful preparation run')
@@ -280,6 +286,8 @@ const pauseStale = (execution, error) => {
 }
 
 const tick = async (execution, all) => {
+  // Existing workers can settle while new launches are disabled.
+  if (epicDisabled(execution.workspaceId)) return
   if (execution.state === 'staged') {
     const run = sessions.loadRun(execution.sourceSessionId, execution.sourceRunId, config.writeDir)
     if (!run?.endedAt) return
@@ -324,6 +332,7 @@ const tick = async (execution, all) => {
   const waiting = new Set()
   for (const ticket of ready) {
     const job = execution.jobs[ticket.id]
+    if (job.workspaceId && job.workspaceId !== execution.workspaceId && epicDisabled(job.workspaceId)) continue
     const cwd = job.cwd ?? execution.cwd
     const occupied = reservations(all).filter(item => item.execution.id !== execution.id || item.ticket.id !== ticket.id)
     // Three ticket jobs globally is the conservative default. Other agent runs
@@ -396,6 +405,7 @@ const tick = async (execution, all) => {
 const recoverPreparations = async () => {
   for (const receipt of executions.preparations()) {
     if (receipt.state !== 'pending') continue
+    if (epicDisabled(sessions.loadSession(receipt.sessionId, config.writeDir)?.workspaceId)) continue
     const run = sessions.loadRun(receipt.sessionId, receipt.runId, config.writeDir)
     if (!run?.endedAt) continue
     if (run.status !== 'completed' || run.error) {

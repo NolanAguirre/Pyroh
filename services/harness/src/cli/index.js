@@ -184,7 +184,7 @@ const handleTurn = async (action, sessionId, flags) => {
     const saved = sessionStore.listRuns(sessionId, config.writeDir).findLast(item => item.mode === mode && item.plugin)?.plugin
     const plugin = prepared?.plugin || (entry?.kind === 'plugin' ? saved || registry.turnDescriptor(entry) : undefined)
     run = sessionStore.createRun(sessionId, { mode, prompt, plugin, promptProvenance: prepared?.promptProvenance })
-    if (!session.mode && registry.builtinMode(mode)?.kind === 'turn') sessionStore.updateSession(sessionId, { mode }, config.writeDir)
+    if (!session.mode && entry?.kind === 'turn') sessionStore.updateSession(sessionId, { mode }, config.writeDir)
   }
 
   if (flags.detach) {

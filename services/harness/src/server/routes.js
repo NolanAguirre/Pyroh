@@ -354,6 +354,8 @@ router.get('/workspaces/:id/registry/explain', async (req, res) => {
   res.json(registry.explain(workspace, { provider: providerQuery(req) }))
 })
 
+router.patch('/workspaces/:id/registry/bundled/:name', require('../routes/patchBundledPlugin'))
+
 router.get('/workspaces/:id/registry/rules', async (req, res) => {
   const workspace = await Harness.getWorkspace(req.params.id)
   if (!workspace) return res.status(404).json({ error: 'workspace not found' })

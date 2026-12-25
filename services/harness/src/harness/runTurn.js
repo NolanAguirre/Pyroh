@@ -124,7 +124,8 @@ const runOneTurn = async ({
     if (Array.isArray(tools) && tools.length === 0) throw new Error('Digest requires source read tools')
     harnessTools = []
   }
-  const entry = registry.turnMode(mode ?? session.mode, plugin)
+  const workspace = registry.sessionWorkspace(session)
+  const entry = registry.turnMode(mode ?? session.mode, plugin, workspace)
   const logicalMode = entry?.id ?? mode ?? session.mode ?? 'agent'
   if (aiArchive && (session.workspaceId !== workspaceStore.SYSTEM_WORKSPACE_ID || session.providerAgentId ||
       logicalMode !== 'ask' || !['cursor', 'claude'].includes(session.provider))) {
@@ -141,6 +142,7 @@ const runOneTurn = async ({
   const compaction = createCompaction({ session, runId, writeDir, signal, onEvent })
   const run = runId && sessionStore.loadRun(session.id, runId, writeDir)
   const manual = run?.handoff?.kind === 'compaction' ? run.handoff : null
+  if (manual) registry.assertBundledPluginEnabled(workspace, 'new-chat')
   const canCompact = !internalConversation && !aiArchive && !fresh && session.childKind !== 'compaction'
   const unseeded = session.compaction && session.compaction.delivery !== 'accepted'
   let rotate = false
@@ -368,7 +370,7 @@ const runOneTurn = async ({
       if (session.providerAgentId && !fresh) {
         await driver.resume(session.providerAgentId, settings)
       } else {
-        const sessionName = registry.builtinMode(session.mode)?.sessionName
+        const sessionName = registry.builtinMode(session.mode, workspace)?.sessionName
         const named = session.provider === 'cursor' && sessionName ? { ...settings, name: sessionName } : settings
         await driver.create(named)
       }

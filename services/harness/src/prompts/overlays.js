@@ -15,6 +15,7 @@ const resolve = (context = {}, provider = context.provider) => {
   const store = require('../store/workspaceStore')
   const workspace = context.workspace
     || (context.workspaceId ? store.loadWorkspace(context.workspaceId, config.writeDir) : null)
+    || (context.cwd && !context.workspaceId ? store.findWorkspaceByCwd(context.cwd, config.writeDir) : null)
     || (context.cwd ? { id: context.cwd, cwd: context.cwd, name: path.basename(context.cwd) } : null)
   const pluginContext = { ...context, provider, workspace }
   // A broken plugin loses only its own prompts. Load errors are already

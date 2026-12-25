@@ -139,14 +139,15 @@ const authenticate = (token) => {
 const workspaceSession = (sessionId, runId, baseMode) => {
   const session = store.loadSession(sessionId, config.writeDir)
   const run = store.loadRun(sessionId, runId, config.writeDir)
-  const runMode = registry.turnMode(run?.mode, run?.plugin)
+  const workspace = registry.sessionWorkspace(session)
+  const runMode = registry.turnMode(run?.mode, run?.plugin, workspace)
   if (internalReadOnly.isReadOnly(session)) fail('Digest sessions cannot use workspace mutation tools')
   if (!require('./workspaceAccess').availableFor({ ...session, mode: run?.mode,
     baseMode: runMode?.base || run?.mode }) || baseMode !== 'agent'
     || session?.codex?.sandbox === 'read-only' || session?.claude?.permissionMode === 'plan'
     || !require('../store/workspaceStore').loadWorkspace(session?.workspaceId, config.writeDir)
     || !parentActive(sessionId, runId)) fail('Workspace operations require an active writable workspace run')
-  const entry = require('../registry/mcp').resolve(registry.sessionWorkspace(session)).services
+  const entry = require('../registry/mcp').resolve(workspace).services
     .find(item => item.id === 'harness:operations')
   if (!entry?.effective.enabled) fail('Harness workspace operations are disabled')
   return session
@@ -195,13 +196,13 @@ const workspaceService = (scope, label) => {
   const sessionFor = (sessionId, runId, baseMode) => {
     const session = store.loadSession(sessionId, config.writeDir)
     const run = store.loadRun(sessionId, runId, config.writeDir)
-    const runMode = registry.turnMode(run?.mode, run?.plugin)
+    const workspace = registry.sessionWorkspace(session)
+    const runMode = registry.turnMode(run?.mode, run?.plugin, workspace)
     const context = { ...session, mode: run?.mode, baseMode: runMode?.base || run?.mode }
     const access = require('./visionAccess')
     if (!access.availableFor(context) || context.baseMode !== baseMode
       || internalReadOnly.isReadOnly(session)
       || !parentActive(sessionId, runId)) fail(`${label} requires an active workspace session`)
-    const workspace = registry.sessionWorkspace(session)
     if (!workspace || workspace.deleted || workspace.id !== session.workspaceId) fail('Workspace unavailable')
     const entry = require('../registry/mcp').resolve(workspace).services.find(item => item.id === `harness:${scope}`)
     if (!entry?.effective.enabled) fail(`${label} MCP is disabled`)

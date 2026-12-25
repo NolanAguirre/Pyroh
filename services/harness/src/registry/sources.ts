@@ -16,6 +16,7 @@ registerHooks({
 })
 
 const config: { writeDir: string } = require('../config')
+const { disabledBundledPlugins }: { disabledBundledPlugins(workspace?: Workspace | null): string[] } = require('./rules')
 const { formatError }: { formatError(error: unknown): string } = require('../store/formatError')
 // Keep loading independent from Harness so legacy builtin lookups cannot cycle.
 const log = (message: string): void => { process.stdout.write(`[${new Date().toISOString()}] [plugins] ${message}\n`) }
@@ -25,6 +26,7 @@ export const BUNDLED_PLUGINS = ['decompose', 'token-waste', 'memory-extract', 'f
 export interface PluginSource {
   scope: Scope
   name: string
+  disabled?: boolean
   file: string | null
   exports: PluginDefinition | null
   error: string | null
@@ -59,8 +61,17 @@ const fromDirectory = (scope: Scope, name: string, directory: string): PluginSou
     return file ? requirePlugin(scope, name, file) : null
   } catch (error) { return failure(scope, name, directory, error) }
 }
-export const bundledPlugins = (): PluginSource[] => BUNDLED_PLUGINS.map(name =>
-  requirePlugin('bundled', name, path.join(__dirname, '..', 'plugins', name, 'harness.plugin.ts')))
+export const bundledPluginDisabled = (workspace: Workspace | null, name: string): boolean =>
+  BUNDLED_PLUGINS.some(plugin => plugin === name) && disabledBundledPlugins(workspace).includes(name)
+
+export const bundledPlugins = (workspace?: Workspace | null, includeDisabled = false): PluginSource[] => {
+  const disabled = disabledBundledPlugins(workspace)
+  return BUNDLED_PLUGINS.flatMap<PluginSource>(name => {
+    const file = path.join(__dirname, '..', 'plugins', name, 'harness.plugin.ts')
+    if (!disabled.includes(name)) return [requirePlugin('bundled', name, file)]
+    return includeDisabled ? [{ scope: 'bundled', name, file, exports: null, error: null, disabled: true }] : []
+  })
+}
 const globalPlugins = (workspace?: Workspace | null): PluginSource[] => {
   let entries: fs.Dirent[]
   try { entries = fs.readdirSync(globalPluginsDir(), { withFileTypes: true }) }
@@ -89,8 +100,8 @@ const globalPlugins = (workspace?: Workspace | null): PluginSource[] => {
       } catch (error) { return [failure(entry.scope, entry.name, entry.file, error)] }
     })
 }
-export const loadPlugins = (workspace?: Workspace | null): PluginSource[] => {
-  const plugins = [...bundledPlugins(), ...globalPlugins(workspace)]
+export const loadPlugins = (workspace?: Workspace | null, { includeDisabled = false } = {}): PluginSource[] => {
+  const plugins = [...bundledPlugins(workspace, includeDisabled), ...globalPlugins(workspace)]
   if (workspace) {
     const plugin = fromDirectory('workspace', workspace.name || workspace.id, workspace.cwd)
     if (plugin) plugins.push(plugin)

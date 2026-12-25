@@ -4,7 +4,8 @@ import * as builtins from './builtins'
 import { modeDefaults, normalizeMode, normalizeModelSettings } from './schema'
 import type { ModelSettingDescriptor, ModeEntry, ModeInput, Rule, Scope } from './schema'
 export type { ModelSettingDescriptor } from './schema'
-import { BUNDLED_PLUGINS, bundledPlugins, loadPlugins } from './sources'
+import { BUNDLED_PLUGINS, bundledPluginDisabled, bundledPlugins, loadPlugins } from './sources'
+export { bundledPluginDisabled }
 
 const { formatError }: { formatError(error: unknown): string } = require('../store/formatError')
 const { describeProviderModes }: { describeProviderModes(base: string, provider?: string): unknown } = require('../agents/providerModes')
@@ -28,7 +29,7 @@ const log = apiModule.log
 
 const BUILTIN_MODES: ModeEntry[] = builtins.MODES.map(mode => ({ ...modeDefaults(mode), scope: 'builtin', source: 'builtin' }))
 export const RESERVED_MODES = new Set(BUILTIN_MODES.map(mode => mode.id))
-interface SourceDescription { scope: Scope; name: string; file: string | null; error: string | null; modes: string[] }
+interface SourceDescription { scope: Scope; name: string; file: string | null; error: string | null; modes: string[]; enabled?: boolean }
 interface Policy { scope: Scope; name: string; file: string | null; fn: NonNullable<PluginDefinition['policy']> }
 export interface ResolvedRegistry {
   workspace: Workspace | null
@@ -45,10 +46,10 @@ interface ResolveOptions { harness?: HarnessApi; provider?: string }
 
 // Historical callers use this lookup for saved specialized modes too. Bundled
 // definitions are lazy and API-free at declaration time, avoiding a load cycle.
-export const builtinMode = (id: string): ModeEntry | null => {
+export const builtinMode = (id: string, workspace?: Workspace | null): ModeEntry | null => {
   const primitive = BUILTIN_MODES.find(mode => mode.id === id)
   if (primitive) return primitive
-  for (const plugin of bundledPlugins()) {
+  for (const plugin of bundledPlugins(workspace)) {
     if (!plugin.exports) continue
     try {
       const modes = plugin.exports.getModes?.(undefined as unknown as HarnessApi) || []
@@ -63,13 +64,22 @@ export const builtinMode = (id: string): ModeEntry | null => {
   return null
 }
 
-export const turnMode = (mode: string | ModeInput | null, plugin?: SavedModeDescriptor | null): ModeEntry | null => {
+// Saved descriptors and queued launches may outlive their registration.
+export const assertBundledPluginEnabled = (workspace: Workspace | null, name: string): void => {
+  if (bundledPluginDisabled(workspace, name)) {
+    throw Object.assign(new Error(`Bundled plugin ${name} is disabled in this workspace`), { status: 403, code: 'PLUGIN_DISABLED' })
+  }
+}
+
+export const turnMode = (mode: string | ModeInput | null, plugin?: SavedModeDescriptor | null, workspace?: Workspace | null): ModeEntry | null => {
+  const id = plugin?.id || (typeof mode === 'string' ? mode : mode?.id)
+  if (workspace && id) assertBundledPluginEnabled(workspace, id)
   if (plugin) {
     const descriptor = validateSavedDescriptor(plugin)
-    const current = builtinMode(descriptor.id)
+    const current = builtinMode(descriptor.id, workspace)
     return modeDefaults({ ...descriptor, kind: descriptor.kind || current?.kind || 'plugin' })
   }
-  const entry = typeof mode === 'object' ? mode : builtinMode(mode)
+  const entry = typeof mode === 'object' ? mode : builtinMode(mode, workspace)
   return entry ? modeDefaults(entry) : null
 }
 export const turnDescriptor = (entry: ModeEntry, instructions?: string | null): SavedModeDescriptor => {
@@ -101,8 +111,9 @@ export const resolve = (workspace: Workspace | null, { harness }: ResolveOptions
   const pluginIds = new Set<string>()
   const modelSettings = new Map<string, ModelSettingDescriptor>()
   const policies: Policy[] = []
-  for (const plugin of loadPlugins(workspace)) {
+  for (const plugin of loadPlugins(workspace, { includeDisabled: true })) {
     const source: SourceDescription = { scope: plugin.scope, name: plugin.name, file: plugin.file, error: plugin.error, modes: [] }
+    if (plugin.scope === 'bundled') source.enabled = !plugin.disabled
     sources.push(source)
     if (!plugin.exports) continue
     try {
@@ -140,7 +151,8 @@ export const resolve = (workspace: Workspace | null, { harness }: ResolveOptions
     modes: [...BUILTIN_MODES, ...pluginModes.values()],
     modelSettings: [...modelSettings.values()],
     tools: builtins.TOOLS.map(tool => ({ ...tool, scope: 'builtin', source: 'builtin' })),
-    panels: builtins.PANELS.map(panel => ({ ...panel, scope: 'builtin', source: 'builtin' })),
+    panels: builtins.PANELS.filter(panel => !sources.some(source => source.enabled === false && source.name === panel.id))
+      .map(panel => ({ ...panel, scope: 'builtin', source: 'builtin' })),
   }
 }
 export const listModelSettings = (workspace: Workspace | null): ModelSettingDescriptor[] => resolve(workspace).modelSettings
@@ -182,6 +194,7 @@ export const findMode = (workspace: Workspace | null, id: string, { harness, pro
 }
 export const requireMode = (workspace: Workspace | null, id: string, opts: ResolveOptions = {}) => {
   const entry = findMode(workspace, id, opts)
+  if (!entry) assertBundledPluginEnabled(workspace, id)
   if (!entry) throw Object.assign(new Error(`unknown run mode: ${id}`), { status: 400 })
   if (entry.decision.effect === 'deny') throw Object.assign(new Error(`mode ${id} is not allowed here: ${entry.decision.reason}`), { status: 403 })
   return entry

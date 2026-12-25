@@ -98,10 +98,10 @@ const runDaemon = async ({ sessionId, runId, action, mode }) => {
   // modes come from the registry; unknown ones go to the driver as-is.
   const sourceRun = sessionStore.loadRun(sessionId, runId, writeDir)
   const plugin = sourceRun?.plugin || null
-  const entry = registry.turnMode(mode, plugin)
+  const workspace = registry.sessionWorkspace(session)
+  const entry = registry.turnMode(mode, plugin, workspace)
   const driverMode = entry?.base || mode
   const aiArchive = session.internalRole === 'ai-archive'
-  const workspace = registry.sessionWorkspace(session)
   if (plugin?.manifest) {
     registry.assertCompatiblePlugin(plugin, registry.requireMode(workspace, plugin.id, { provider: session.provider }))
   }

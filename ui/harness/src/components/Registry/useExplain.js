@@ -11,7 +11,9 @@ const useExplain = (workspaceId, provider) => {
     setState((prev) => ({ ...prev, loading: true, error: null }))
     api
       .explainRegistry(workspaceId || null, { provider: provider || undefined }, { signal: controller.signal })
-      .then((data) => setState({ data, error: null, loading: false }))
+      .then((data) => {
+        if (!controller.signal.aborted) setState({ workspaceId, data, error: null, loading: false })
+      })
       .catch((err) => {
         if (err.name === 'AbortError') return
         setState((prev) => ({ ...prev, error: err.message, loading: false }))
@@ -19,7 +21,7 @@ const useExplain = (workspaceId, provider) => {
     return () => controller.abort()
   }, [workspaceId, provider, refreshToken])
 
-  return { ...state, refresh: () => setRefreshToken((n) => n + 1) }
+  return { ...state, data: state.workspaceId === workspaceId ? state.data : null, refresh: () => setRefreshToken((n) => n + 1) }
 }
 
 export default useExplain

@@ -625,6 +625,11 @@ const createApi = scope => ({
     return send('PUT', at(scope, `/api/prompts/${encodeURIComponent(id)}${query}`), payload).then(json)
   },
 
+  setBundledPluginEnabled: (workspaceId, name, enabled) => {
+    const { id, machine } = splitId(workspaceId)
+    return send('PATCH', at(machine, `/api/workspaces/${encodeURIComponent(id)}/registry/bundled/${encodeURIComponent(name)}`), { enabled }).then(json)
+  },
+
   // Every registry entry with its decision; global scope when there is no workspace.
   explainRegistry: (workspaceId, { provider } = {}, { signal } = {}) => {
     const query = provider ? `?${new URLSearchParams({ provider })}` : ''

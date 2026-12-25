@@ -191,6 +191,7 @@ const createCouncilRuntime = host => {
   }
   const openSession = (run, member) => {
     check(run)
+    registry.assertBundledPluginEnabled(host.workspaces.inspect(run.workspaceId), 'council')
     try {
       const session = Harness.createSession({ ...member, workspaceId: run.workspaceId })
       member.sessionId = session.id
@@ -568,7 +569,9 @@ const createCouncilRuntime = host => {
       recover: run => {
         if (closing) return false
         if (!abandoned(run)) return true
-        if (host.workspaces.inspect(run.workspaceId).deleted) return false
+        const workspace = host.workspaces.inspect(run.workspaceId)
+        if (workspace.deleted) return false
+        if (registry.bundledPluginDisabled(workspace, 'council')) return true
         host.assertMode(run.workspaceId, savedMode(run))
         const current = get(run.id, run.workspaceId)
         return !active.has(run.id) && current?.status === 'running'

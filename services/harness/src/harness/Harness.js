@@ -109,6 +109,11 @@ const spawnRun = (sessionId, action, { mode, prompt, images, promptProvenance, r
     sessionStore.recoverSession(sessionId, config.writeDir)
     const session = sessionStore.loadSession(sessionId, config.writeDir)
     const mcpContinuation = Boolean(queuedMessage?.mcpSourceRunId && queuedMessage.mcpIncludes?.length)
+    if (plugin || !registry.RESERVED_MODES.has(mode)) {
+      const workspace = registry.sessionWorkspace(session)
+      registry.assertBundledPluginEnabled(workspace, mode)
+      if (plugin && plugin.id !== mode) registry.assertBundledPluginEnabled(workspace, plugin.id)
+    }
     if (require('./delegation').isEpicTicket(session) && (epicLaunchToken !== require('./epicWorker').launchToken ||
         session.stopRequestedAt || session.status === 'stopped' || plugin || (queuedMessage && !mcpContinuation) || handoff ||
         action !== (mode === 'plan' ? 'plan' : 'run'))) {
@@ -290,6 +295,7 @@ const forkSession = async (sourceSessionId, prompt = '', forkRetryKey, promptPro
     }
     const runs = sessionStore.listRuns(sourceSessionId, config.writeDir)
     if (!runs.length) throw Object.assign(new Error('Start a conversation before forking'), { status: 400 })
+    registry.assertBundledPluginEnabled(registry.sessionWorkspace(source), 'fork')
     const latest = runs.findLast(item => registry.turnMode(item.mode, item.plugin)?.kind === 'turn' || item.plugin)
     const previous = registry.turnMode(latest?.mode || replyMode(source), latest?.plugin)
     const mode = previous?.base || 'agent'
@@ -340,6 +346,7 @@ const transferSession = (sourceSessionId, prompt = '', promptProvenance, images,
     }
     const runs = sessionStore.listRuns(sourceSessionId, config.writeDir)
     if (!runs.length && !source.fork) throw Object.assign(new Error('Start a conversation before moving it'), { status: 400 })
+    registry.assertBundledPluginEnabled(registry.sessionWorkspace(source), 'transfer')
     const latest = runs.findLast(item => registry.turnMode(item.mode, item.plugin)?.kind === 'turn' || item.plugin)
     const previous = registry.turnMode(latest?.mode || replyMode(source), latest?.plugin)
     const mode = previous?.kind === 'turn' ? previous.id : previous?.base || 'agent'
