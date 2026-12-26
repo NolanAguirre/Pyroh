@@ -81,7 +81,7 @@ const microphone = async session => {
 
 const playClip = async (session, output, buffer, text) => {
   const { context } = session
-  const { signal } = output.controller
+  const { signal } = session.controller
   signal.throwIfAborted()
   const clip = buffer ? context.createBufferSource() : new window.SpeechSynthesisUtterance(text)
   const cancel = () => {
@@ -91,6 +91,7 @@ const playClip = async (session, output, buffer, text) => {
   output.cancel = cancel
   session.audible = true
   session.playedText = text
+  if (session.busy) session.possibleEcho += ' ' + text
   output.onPlayback?.()
   output.onPlayback = null
   try {
@@ -126,7 +127,7 @@ const playClip = async (session, output, buffer, text) => {
 }
 
 const playSpeech = async (session, output, text) => {
-  const { signal } = output.controller
+  const { signal } = session.controller
   signal.throwIfAborted()
   const synthesis = new AbortController()
   const browserSpeech = window.speechSynthesis && window.SpeechSynthesisUtterance
@@ -163,14 +164,6 @@ const playSpeech = async (session, output, text) => {
   }
 }
 
-const interrupt = session => {
-  const output = session.output
-  if (!output) return
-  session.output = null
-  output.controller.abort()
-  output.cancel?.()
-}
-
 const createCapture = (session, { onStart, onText, onState, fail }) => {
   const rate = session.context.sampleRate
   const { signal } = session.controller
@@ -183,7 +176,6 @@ const createCapture = (session, { onStart, onText, onState, fail }) => {
   let voiced = 0
   let segments = []
   let finalizing = false
-  let possibleEcho = ''
 
   const upload = async audio => {
     const request = new AbortController()
@@ -219,11 +211,12 @@ const createCapture = (session, { onStart, onText, onState, fail }) => {
     const text = error ? '' : results.map(result => result.text).filter(Boolean).join(' ')
     finalizing = false
     session.busy = false
-    onText(isEcho(text, possibleEcho) ? '' : text)
-    possibleEcho = ''
+    onText(isEcho(text, session.possibleEcho) ? '' : text)
+    session.possibleEcho = ''
     if (signal.aborted) return
     if ([401, 403, 503].includes(error?.status)) return fail(error.message)
-    if (!session.output) onState(error ? 'Could not transcribe. Listening…' : 'Listening…')
+    if (session.output) onState('Speaking…')
+    else onState(error ? 'Could not transcribe. Listening…' : 'Listening…')
   }
 
   return ({ inputBuffer }) => {
@@ -244,10 +237,9 @@ const createCapture = (session, { onStart, onText, onState, fail }) => {
       onset = loud ? onset + ms : 0
       if (onset < (echo ? 160 : 80)) return
       session.busy = true
-      possibleEcho = echo ? session.playedText : ''
+      session.possibleEcho = echo ? session.playedText : ''
       voiced = onset
       onset = 0
-      interrupt(session)
       onStart()
       if (!signal.aborted) onState('Recording…')
       return
@@ -272,7 +264,7 @@ export const createConversationAudio = ({ onStart, onText, onError, onState }) =
     window.removeEventListener('pagehide', stop)
     release(session.stream)
     session.controller.abort()
-    interrupt(session)
+    session.output?.cancel?.()
     if (session.processor) {
       session.processor.onaudioprocess = null
       session.processor.disconnect()
@@ -343,20 +335,20 @@ export const createConversationAudio = ({ onStart, onText, onError, onState }) =
 
   const speak = async (text, onPlayback) => {
     const session = active
-    if (!session?.ready || session.busy || session.output) return 'interrupted'
+    if (!session?.ready || session.output) return 'stopped'
     if (!text?.trim()) return 'ended'
-    const output = { controller: new AbortController(), onPlayback }
+    const output = { onPlayback }
     session.output = output
     let failed = false
     try {
-      onState('Speaking…')
+      if (!session.busy) onState('Speaking…')
       await playSpeech(session, output, text)
     } catch {
       failed = true
     }
-    if (session.output !== output) return 'interrupted'
+    if (active !== session) return 'stopped'
     session.output = null
-    onState(session.playbackOnly ? 'Playback only' : 'Listening…')
+    if (!session.busy) onState(session.playbackOnly ? 'Playback only' : 'Listening…')
     return failed ? 'failed' : 'ended'
   }
 

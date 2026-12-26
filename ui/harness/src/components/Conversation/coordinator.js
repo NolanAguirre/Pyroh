@@ -40,19 +40,15 @@ export const createConversation = ({ selected, update, close }) => {
     if (!message) return
     speaking = true
     const text = message.deferred ? `While you were talking, ${message.text}` : message.text
-    let heard = false
     const result = await audio.speak(text, () => {
-      heard = true
       topic = { ...message, expires: Date.now() + (message.confirm ? 30000 : TOPIC_MS) }
       show({ message: text })
     })
     speaking = false
-    if (signal.aborted) return
-    if (result === 'interrupted' && message.kind && (!heard || recording)) {
-      announcements.unshift({ ...message, deferred: true })
-    }
+    if (signal.aborted || result === 'stopped') return
     if (result === 'failed') return close('Speech playback failed. Check your audio settings.')
     if (recording || pending) return
+    if (responses.length) return void play()
     if (message.confirm) schedule(15000)
     else if (message.kind) schedule(message.kind === 'question' ? 6000 : 2400)
     else void play()
