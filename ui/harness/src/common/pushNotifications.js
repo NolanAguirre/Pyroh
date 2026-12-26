@@ -3,17 +3,18 @@ import api from '../api'
 const BASE_URL = import.meta.env.BASE_URL
 let workerRequest = null
 
-export const pushUnavailableReason = () => {
+const notificationUnavailableReason = () => {
   if (!window.isSecureContext) return 'Open Harness over HTTPS to enable notifications.'
   const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
   const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone
   if (ios && !standalone) return 'On iPhone or iPad, add Harness to your Home Screen, then open it there (iOS 16.4 or later).'
-  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
-    return 'This browser does not support push notifications.'
-  }
+  if (!('Notification' in window)) return 'This browser does not support notifications.'
   return ''
 }
+
+export const pushUnavailableReason = () => notificationUnavailableReason() ||
+  (!('serviceWorker' in navigator) || !('PushManager' in window) ? 'This browser does not support push notifications.' : '')
 
 export const registerPushWorker = () => {
   if (!workerRequest) {
@@ -78,26 +79,39 @@ export const refreshPushSubscription = async client => {
 }
 
 export const enableCompletionPush = async sessionId => {
-  const unavailable = pushUnavailableReason()
+  const unavailable = notificationUnavailableReason()
   if (unavailable) throw new Error(unavailable)
   // Ask inside the arm click, before doing any network work.
-  const permission = await Notification.requestPermission()
+  const permission = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission()
   if (permission !== 'granted') throw new Error('Allow notifications in browser settings, then try again.')
-  const [registration, config] = await Promise.all([registerPushWorker(), api.getPushConfig(sessionId)])
-  let subscription = await registration.pushManager.getSubscription()
+  // A browser can display local notifications even if its push service is offline.
+  if (pushUnavailableReason()) return null
+  const [registration, config] = await Promise.all([registerPushWorker().catch(() => null), api.getPushConfig(sessionId)])
+  if (!registration?.pushManager) return null
+  let subscription
+  try {
+    subscription = await registration.pushManager.getSubscription()
+  } catch {
+    return null
+  }
   if (subscription && !keyMatches(subscription, config.publicKey)) {
     // One service-worker scope has one push subscription. Do not silently
     // replace another server's key and break its already-armed requests.
     throw new Error('This browser is subscribed to another server key. Open this server directly to enable its notifications.')
   }
-  let created = false
-  try {
-    if (!subscription) {
+  const created = !subscription
+  if (!subscription) {
+    const key = applicationServerKey(config.publicKey)
+    try {
       subscription = await registration.pushManager.subscribe({
-        userVisibleOnly: true, applicationServerKey: applicationServerKey(config.publicKey),
+        userVisibleOnly: true, applicationServerKey: key,
       })
-      created = true
+    } catch (error) {
+      if (Notification.permission !== 'granted') throw error
+      return null
     }
+  }
+  try {
     await api.savePushSubscription(subscription.toJSON(), config.machine, { sessionId })
     return subscription.endpoint
   } catch (error) {
