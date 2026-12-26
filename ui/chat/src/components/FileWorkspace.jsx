@@ -1,8 +1,56 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Button, CodeEditor } from 'component-library'
+import { Button, CodeEditor, SplitPaneDisplay, useMediaQuery } from 'component-library'
 import createFilesApi from '../common/filesApi.js'
 import FileExplorer from './FileExplorer.jsx'
 import './FileWorkspace.css'
+
+const defaultRatios = { horizontal: 0.4, vertical: 0.35 }
+
+const FileSplit = ({ open, children }) => {
+  const container = useRef(null)
+  const vertical = useMediaQuery('(max-width: 60rem)')
+  const [bounds, setBounds] = useState({ width: 0, height: 0, rem: 16 })
+  const [ratios, setRatios] = useState(defaultRatios)
+  const [dragging, setDragging] = useState(false)
+  const direction = vertical ? 'vertical' : 'horizontal'
+
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
+      setBounds({ width, height, rem })
+    })
+    observer.observe(container.current)
+    return () => observer.disconnect()
+  }, [])
+
+  const extent = vertical ? bounds.height : bounds.width
+  const available = Math.max(0, extent - 0.5 * bounds.rem)
+  const minSize = Math.min((vertical ? 12 : 18) * bounds.rem, available / 2)
+  const maxSize = Math.max(minSize, available - (vertical ? 24 : 20) * bounds.rem)
+  const size = Math.min(maxSize, Math.max(minSize, available * ratios[direction]))
+  const setRatio = ratio => setRatios(current => ({ ...current, [direction]: ratio }))
+
+  return (
+    <div className={`file-workspace${open ? ' file-workspace--open' : ''}`}>
+      <div ref={container} className="file-workspace__split">
+        <SplitPaneDisplay
+          direction={direction}
+          fixedSize={open ? null : extent}
+          size={size}
+          minSize={minSize}
+          maxSize={maxSize}
+          resize={value => available && setRatio(value / available)}
+          reset={() => setRatio(defaultRatios[direction])}
+          dragging={dragging}
+          drag={setDragging}
+        >
+          {children}
+        </SplitPaneDisplay>
+      </div>
+    </div>
+  )
+}
 
 const FileWorkspace = ({ active, accountId, workspaceId, navigationGuard }) => {
   const api = useMemo(() => createFilesApi(accountId, workspaceId), [accountId, workspaceId])
@@ -123,10 +171,12 @@ const FileWorkspace = ({ active, accountId, workspaceId, navigationGuard }) => {
     return true
   }
 
+  const editorOpen = Boolean(document || reading || error)
+
   return (
-    <div className={`file-workspace${document || reading || error ? ' file-workspace--open' : ''}`}>
+    <FileSplit open={editorOpen}>
       <FileExplorer active={active} accountId={accountId} workspaceId={workspaceId} devId="6fhk8tz" onOpenFile={open} selectedPath={document?.path} refreshVersion={refreshVersion} />
-      {(document || reading || error) && (
+      {editorOpen && (
         <section className="column file-editor" aria-label="File editor" aria-busy={Boolean(reading || saving)}>
           <header className="row file-editor__toolbar">
             <div className="column file-editor__heading">
@@ -143,7 +193,7 @@ const FileWorkspace = ({ active, accountId, workspaceId, navigationGuard }) => {
           {document && <CodeEditor key={document.id} docId={document.id} filename={document.path} value={document.content} readOnly={Boolean(reading || saving)} onChange={change} keys={[{ key: 'Mod-s', preventDefault: true, run: saveKey }]} className="file-editor__code" />}
         </section>
       )}
-    </div>
+    </FileSplit>
   )
 }
 
