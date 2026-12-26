@@ -44,13 +44,13 @@ import Notepad from './components/Notepad/Notepad'
 import Briefing from './components/Briefing/Briefing'
 import CompletionDelivery from './components/CompletionDelivery'
 import ConversationBar from './components/Conversation/ConversationBar'
-import { ConversationContext } from './common/conversationContext'
 import SpeechCommandPage from '../../chat/src/pages/SpeechCommandPage.jsx'
 import useBriefing from './components/Briefing/useBriefing'
 import { getModelSettings, patchModelSettings } from './api/index.js'
 import { splitId, tagId } from './common/serviceRoutes'
 import { WorkspaceContext, useWorkspaceApi, useWorkspaceId } from './common/workspaceApi'
 import { refreshPushSubscription } from './common/pushNotifications'
+import { resumeLocalCompletions } from './common/localCompletion'
 import './App.css'
 
 const HARNESS_WORKSPACE = { name: 'harness', cwdPatterns: [/\/harness\/?$/], label: 'harness' }
@@ -63,6 +63,7 @@ const resetSessionState = (sessionId) => {
 }
 
 restoreStoredWorkspace()
+resumeLocalCompletions()
 
 const App = () => {
   useAppViewport()
@@ -85,15 +86,13 @@ const App = () => {
 
   if (!catalog.routesReady) return null
   return (
-    <ConversationContext.Provider value={conversation}>
-      <DevInspector enabled={import.meta.env.DEV} forms={inspector.forms} views={inspector.views}>
-        <ConversationBar devId="7uf18gq" activeId={activeId} enabled={conversation} setEnabled={setConversation} />
-        {!conversation && <CompletionDelivery />}
-        <WorkspaceContext.Provider key={machine || ''} value={scope}>
-          <WorkspaceApp catalog={catalog} url={url} navigate={navigate} activeWorkspaceId={activeWorkspaceId} activeId={activeId} term={activeTerm} onInspector={setInspector} />
-        </WorkspaceContext.Provider>
-      </DevInspector>
-    </ConversationContext.Provider>
+    <DevInspector enabled={import.meta.env.DEV} forms={inspector.forms} views={inspector.views}>
+      <ConversationBar devId="7uf18gq" activeId={activeId} enabled={conversation} setEnabled={setConversation} />
+      <CompletionDelivery conversation={conversation} />
+      <WorkspaceContext.Provider key={machine || ''} value={scope}>
+        <WorkspaceApp catalog={catalog} url={url} navigate={navigate} activeWorkspaceId={activeWorkspaceId} activeId={activeId} term={activeTerm} onInspector={setInspector} />
+      </WorkspaceContext.Provider>
+    </DevInspector>
   )
 }
 
@@ -172,17 +171,23 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
   }, [go, activeWorkspaceId, activeId])
 
   useEffect(() => {
-    if (!('serviceWorker' in navigator)) return
-    const openNotification = event => {
-      if (event.data?.type !== 'harness-open-session') return
+    const openNotification = url => {
       let target
-      try { target = new URL(event.data.url) } catch { return }
+      try { target = new URL(url) } catch { return }
       if (target.origin !== window.location.origin || target.pathname !== window.location.pathname) return
       const selection = selectionFromUrl(target)
       if (go(selection.workspaceId, selection.sessionId, { view: null, file: null, term: null })) showChat()
     }
-    navigator.serviceWorker.addEventListener('message', openNotification)
-    return () => navigator.serviceWorker.removeEventListener('message', openNotification)
+    const openPush = event => {
+      if (event.data?.type === 'harness-open-session') openNotification(event.data.url)
+    }
+    const openLocal = event => openNotification(event.detail)
+    navigator.serviceWorker?.addEventListener('message', openPush)
+    window.addEventListener('harness:open-completion', openLocal)
+    return () => {
+      navigator.serviceWorker?.removeEventListener('message', openPush)
+      window.removeEventListener('harness:open-completion', openLocal)
+    }
   }, [go])
 
   const onTermChange = useCallback((nextTerm) => {

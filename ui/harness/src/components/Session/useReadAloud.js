@@ -1,15 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
-import { useConversationActive } from '../../common/conversationContext'
+import { useMemo, useState } from 'react'
 import useSpeech from '../../common/useSpeech'
 import { hideRecordedPlanText, transcriptMessages } from '../Transcript/items'
 import { captureSpeechSource, promptSpeechSources, speechItemId } from '../Transcript/speechSources'
 
 const useReadAloud = ({ sessionId, events, runs, questions, speechRef }) => {
   const speech = useSpeech({ resetKey: sessionId })
-  const conversation = useConversationActive()
-  useEffect(() => {
-    if (conversation && speech.active) speech.stop()
-  }, [conversation, speech.active, speech.stop])
   const [mode, setMode] = useState('latest')
   const { latest, firstUser, text, prompt } = useMemo(() => {
     const items = hideRecordedPlanText(transcriptMessages(events, runs, questions))
@@ -58,14 +53,13 @@ const useReadAloud = ({ sessionId, events, runs, questions, speechRef }) => {
 
   return {
     ...speech,
-    disabled: conversation,
     toggle,
     toggleFull,
     mode,
     readQuestion,
     isReadingQuestion: id => speech.active && mode === `question:${id}`,
-    hasText: !conversation && Boolean(text.trim()),
-    hasFullText: !conversation && Boolean(prompt.trim() && text.trim()),
+    hasText: Boolean(text.trim()),
+    hasFullText: Boolean(prompt.trim() && text.trim()),
   }
 }
 

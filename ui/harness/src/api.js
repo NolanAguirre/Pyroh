@@ -329,6 +329,10 @@ const createApi = scope => ({
     const { id, machine } = splitId(sessionId)
     return send('PUT', at(machine, `/api/sessions/${encodeURIComponent(id)}/completion-notification`), body).then(json)
   },
+  claimLocalCompletion: (machine, clientId) =>
+    post(at(machine, '/api/completion-notifications/local/claim'), { clientId }),
+  finishLocalCompletion: (machine, id, clientId, status) =>
+    post(at(machine, `/api/completion-notifications/${encodeURIComponent(id)}/local`), { clientId, status }),
   claimCompletionSpeech: async clientId => (await eachMachine(async machine => {
     const result = await post(at(machine, '/api/completion-notifications/speech/claim'), { clientId })
     return result.events.map(event => ({ ...event, machine,

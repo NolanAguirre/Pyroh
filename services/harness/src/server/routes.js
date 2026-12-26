@@ -30,6 +30,8 @@ router.get('/sessions/:id/completion-notification', require('../routes/getComple
 router.put('/sessions/:id/completion-notification', require('../routes/saveCompletionNotification'))
 router.post('/completion-notifications/speech/claim', require('../routes/claimCompletionSpeech'))
 router.post('/completion-notifications/:id/speech', require('../routes/finishCompletionSpeech'))
+router.post('/completion-notifications/local/claim', require('../routes/claimCompletionLocal'))
+router.post('/completion-notifications/:id/local', require('../routes/finishCompletionLocal'))
 
 router.get('/push/config', require('../routes/getPushConfig'))
 router.post('/push/subscriptions/status', require('../routes/getPushSubscription'))

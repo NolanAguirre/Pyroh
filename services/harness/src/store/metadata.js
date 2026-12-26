@@ -2,6 +2,7 @@ const path = require('path')
 const paths = require('./paths')
 const { ensureDir, readJson, writeJson } = require('./jsonFile')
 const fileLock = require('./fileLock')
+const UNCHANGED = Symbol('unchanged')
 
 const requireObject = (value, label) => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -38,9 +39,10 @@ const sectionValue = (metadata, section, legacy) => requireObject(
   `Settings section ${section}`,
 )
 
-const readSection = (section, { writeDir, legacy } = {}) => {
+const readSection = (section, { writeDir, legacy, initialize = true } = {}) => {
   const metadata = readMetadata(paths.metadataFile(writeDir))
   if (Object.hasOwn(metadata, section)) return metadata[section]
+  if (!initialize) return {}
   // Re-read under the shared lock so migration cannot replace another writer's settings.
   return withMetadata(writeDir, (current, file) => {
     const value = sectionValue(current, section, legacy)
@@ -50,9 +52,12 @@ const readSection = (section, { writeDir, legacy } = {}) => {
 }
 
 const updateSection = (section, update, { writeDir, legacy } = {}) => withMetadata(writeDir, (metadata, file) => {
-  const value = requireObject(update(sectionValue(metadata, section, legacy)), `Settings section ${section}`)
+  const current = sectionValue(metadata, section, legacy)
+  const value = update(current)
+  if (value === UNCHANGED) return current
+  requireObject(value, `Settings section ${section}`)
   writeJson(file, { ...metadata, [section]: value })
   return value
 })
 
-module.exports = { readSection, updateSection }
+module.exports = { readSection, updateSection, UNCHANGED }

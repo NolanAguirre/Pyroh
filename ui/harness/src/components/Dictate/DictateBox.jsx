@@ -73,7 +73,6 @@ const DictateBox = ({ machine }) => {
   const list = [...notes.notes].reverse()
 
   const startDictation = () => {
-    speech.stop()
     setFeedback('')
     dictation.toggle()
   }
@@ -134,7 +133,7 @@ const DictateBox = ({ machine }) => {
               <Button type="button" size="sm" variant="secondary" devId="t2qi7yf" loading={notes.summarizing}
                 disabled={!list.length} onClick={() => void notes.summarize()}>{summary ? 'Update summary' : 'Summarize'}</Button>
               <Button type="button" size="sm" variant="secondary" devId="mw299rh" onClick={readAloud}
-                disabled={!speech.active && (!summary || recording || dictation.pending)}>
+                disabled={!speech.active && !summary}>
                 {speech.active ? speech.paused ? 'Resume' : 'Pause' : 'Read aloud'}
               </Button>
               {speech.active && <Button type="button" size="sm" variant="ghost" onClick={speech.stop}>Stop</Button>}

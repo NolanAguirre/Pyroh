@@ -6,9 +6,11 @@ import { createPlayback } from './Briefing/useBriefingPlayback'
 import { urlWithSelection } from '../appUrl'
 import './Session/CompletionNotification.css'
 
-const CompletionDelivery = () => {
+const CompletionDelivery = ({ conversation }) => {
   const [notice, setNotice] = useState(null)
   const playback = useRef(null)
+  const conversationActive = useRef(conversation)
+  conversationActive.current = conversation
 
   useEffect(() => {
     let stopped = false
@@ -20,6 +22,8 @@ const CompletionDelivery = () => {
       if (stopped || running || !client.enabled) return
       running = true
       try {
+        // Conversation announces new completions itself. Finish any already claimed.
+        if (conversationActive.current) return
         const events = await api.claimCompletionSpeech(client.clientId)
         for (const event of events) {
           if (stopped) break

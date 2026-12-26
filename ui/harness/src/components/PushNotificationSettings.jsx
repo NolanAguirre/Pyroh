@@ -46,10 +46,15 @@ const PushNotificationSettings = ({ devId }) => {
         subscription = null
       }
       if (!subscription) {
-        subscription = await device.registration.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: applicationServerKey(device.config.publicKey),
-        })
+        try {
+          subscription = await device.registration.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: applicationServerKey(device.config.publicKey),
+          })
+        } catch (err) {
+          if (Notification.permission !== 'granted') throw err
+          throw new Error('Could not connect to the browser push service. You can still turn on “Notify after completion” in a session and keep that tab open.')
+        }
         created = true
       }
       await api.savePushSubscription(subscription.toJSON(), device.config.machine)
@@ -98,7 +103,7 @@ const PushNotificationSettings = ({ devId }) => {
               </span>
             )}
           </div>
-          <span className="hint">Allows alerts for sessions where you choose “Notify me when this task finishes”. Alerts include the session name and a short outcome. Push may work while Harness is closed.</span>
+          <span className="hint">Allows alerts for sessions where you choose “Notify after completion”. Alerts include the session name and a short outcome. Push may work while Harness is closed.</span>
           {unavailable && <span className="hint">{unavailable}</span>}
           {!unavailable && denied && <span className="hint hint--warn">Notifications are blocked. Allow them in browser or system settings, then reload.</span>}
           {!unavailable && device?.enabled && !enabled && !denied && <span className="hint hint--warn">The server key changed. Disable notifications, then enable them again.</span>}

@@ -5,7 +5,6 @@ import { captureSpeechSource } from '../Transcript/speechSources'
 import useBriefingPlayback from './useBriefingPlayback'
 import SaveBriefNote from './SaveBriefNote'
 import { useWorkspaceApi } from '../../common/workspaceApi'
-import { useConversationActive } from '../../common/conversationContext'
 import { selectionFromUrl, urlWithSelection } from '../../appUrl'
 import './Briefing.css'
 
@@ -75,12 +74,11 @@ const Briefing = ({ briefing, onOpenSession }) => {
   const briefs = topics.flatMap(topic => topic.briefs)
   const savingIds = new Set(saves.flatMap(save => save.briefIds))
   const blockedIds = new Set([...savingIds, ...completedIds])
-  const conversation = useConversationActive()
   const speech = useBriefingPlayback({
     briefs,
     blockedIds,
     complete,
-    isOpen: isOpen && !conversation,
+    isOpen,
     getSource: (id, text) => captureSpeechSource(container.current, id, text),
   })
   const mark = (ids, kind) => {
@@ -137,7 +135,7 @@ const Briefing = ({ briefing, onOpenSession }) => {
             variant="secondary"
             size="sm"
             onClick={speech.active ? speech.paused ? speech.resume : speech.pause : speech.start}
-            disabled={conversation || (!speech.active && !briefs.some(brief => !blockedIds.has(brief.id)))}
+            disabled={!speech.active && !briefs.some(brief => !blockedIds.has(brief.id))}
             aria-label={speech.active ? speech.paused ? 'Resume reading the briefing' : 'Pause reading the briefing' : 'Read unread briefs aloud'}
             title={speech.active ? speech.paused ? 'Resume reading the briefing' : 'Pause reading the briefing' : 'Read unread briefs aloud'}
           >

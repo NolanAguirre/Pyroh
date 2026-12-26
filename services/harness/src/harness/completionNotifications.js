@@ -139,13 +139,10 @@ const publish = () => {
     }
   }
   notifications.update(state => {
+    const now = Date.now()
     for (const [id, event] of Object.entries(state.events)) {
-      if (event.delivery === 'speech' && ['queued', 'claimed'].includes(event.deliveryStatus) &&
-        event.at < Date.now() - notifications.SPEECH_AGE) {
-        event.deliveryStatus = 'missed'
-        event.deliveryError = 'Speech was not confirmed. Read this update in Brief.'
-      }
-      if (event.publishedAt && event.at < Date.now() - notifications.MAX_AGE * 2) delete state.events[id]
+      notifications.expire(event, now)
+      if (event.publishedAt && event.at < now - notifications.MAX_AGE * 2) delete state.events[id]
     }
   })
 }
@@ -163,9 +160,8 @@ const pump = async (retryAt = () => {}) => {
     if (due > Date.now()) retryAt(due)
   }
   for (const event of Object.values(state.events || {})) {
-    if (event.delivery === 'speech' && ['queued', 'claimed'].includes(event.deliveryStatus)) {
-      retryAt(event.at + notifications.SPEECH_AGE + 1)
-    }
+    const deadline = notifications.expiresAt(event)
+    if (deadline !== null) retryAt(deadline + 1)
   }
 }
 
