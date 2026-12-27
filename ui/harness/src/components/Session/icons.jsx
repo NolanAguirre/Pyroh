@@ -1,4 +1,5 @@
 export const ICONS = {
+  arrowDown: 'M8 2.5v11M3 8.5l5 5 5-5',
   pause: 'M5.5 3.5v9M10.5 3.5v9',
   resume: 'M5 3.5v9l7-4.5z',
   stop: 'M4.5 4.5h7v7h-7z',

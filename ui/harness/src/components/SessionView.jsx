@@ -398,6 +398,14 @@ const SessionContent = ({ devId, sessionId, initialSession, session, feed, provi
     }
   }, [sessionId, scrollReady, readingTranscript, compact])
 
+  const scrollToBottom = () => {
+    const node = scrollRef.current
+    if (!node) return
+    node.scrollTop = node.scrollHeight
+    scrollRestored.current = true
+    sessionScroll.set(sessionId, readSessionScroll(node))
+  }
+
   const refresh = () => {
     if (onChanged) onChanged()
   }
@@ -573,6 +581,7 @@ const SessionContent = ({ devId, sessionId, initialSession, session, feed, provi
           disconnected={disconnected}
           busy={busy}
           sideOpen={sideOpen}
+          onScrollToBottom={scrollToBottom}
           onPause={act(() => api.pause(sessionId))}
           onResume={act(() => api.resume(sessionId))}
           onStop={act(() => api.stop(sessionId))}

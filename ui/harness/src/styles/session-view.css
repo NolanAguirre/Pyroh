@@ -120,11 +120,15 @@
 }
 
 .session-view__controls {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
   align-items: center;
-  flex-wrap: wrap;
-  gap: 4px;
+  gap: 0.25rem;
   flex-shrink: 0;
+}
+
+.session-view__pause {
+  grid-column: 3;
 }
 
 .session-view__controls .button {
@@ -362,7 +366,6 @@ html[data-keyboard-open] .session-view__split--compact > .split-pane__pane--seco
   }
 
   .session-view__controls {
-    flex-wrap: nowrap;
     margin-left: auto;
   }
 

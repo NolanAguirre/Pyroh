@@ -17,7 +17,7 @@ const STATUS_VARIANT = {
   subagent: 'info',
 }
 
-const SessionHeader = ({ devId, session, status, isBusy, disconnected, busy, sideOpen, onPause, onResume, onStop, onToggleSide }) => {
+const SessionHeader = ({ devId, session, status, isBusy, disconnected, busy, sideOpen, onScrollToBottom, onPause, onResume, onStop, onToggleSide }) => {
   const queued = status === 'queued'
   const [detailsOpen, setDetailsOpen] = useState(false)
 
@@ -50,8 +50,20 @@ const SessionHeader = ({ devId, session, status, isBusy, disconnected, busy, sid
     </Button>
     <div className="session-view__controls">
       <Button
+        type="button"
         variant="secondary"
         size="sm"
+        onClick={onScrollToBottom}
+        devId="hr5d8k2"
+        title="Scroll to bottom"
+        aria-label="Scroll to bottom"
+      >
+        <ChatAction icon={<Icon d={ICONS.arrowDown} />} />
+      </Button>
+      <Button
+        variant="secondary"
+        size="sm"
+        addClassName="session-view__pause"
         onClick={onPause}
         disabled={busy || !isBusy || queued}
         devId="hr8c4n1"
