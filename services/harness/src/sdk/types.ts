@@ -149,7 +149,8 @@ export interface PluginWorkflow {
 export interface WorkflowTurnOptions {
   parentSessionId: string
   parentRunId: string
-  mode: CoreMode
+  workspaceId?: string
+  mode: string
   // Registry-qualified model setting, e.g. decompose:plan.
   modelSetting?: string
   target?: SessionOptions
@@ -348,8 +349,30 @@ export type GitResponse = void | JsonValue | { message: string } | { reject: str
 export type GitHandler<E extends GitEvent = GitEvent> =
   (ctx: GitContext<E>, api: HarnessApi | null) => MaybePromise<GitResponse>
 export type GitHandlers = { [E in GitEvent]?: GitHandler<E> }
+export interface PluginPublicMethod {
+  // The publishing plugin must own this mode and the caller must be allowed to run it.
+  mode: string
+  signature: string
+  handler: (ctx: RuntimeOperationContext, input: unknown) => unknown
+}
+export interface PluginInfo {
+  readonly id: string
+  readonly name: string
+  readonly scope: 'bundled' | 'global' | 'workspace'
+  readonly manifest?: Readonly<PluginManifest>
+  // Mode ownership is finalized after all synchronous getModes callbacks return.
+  readonly modes: readonly { readonly id: string, readonly base: CoreMode }[]
+  readonly methods: readonly { readonly name: string, readonly mode: string, readonly signature: string }[]
+}
+export interface PluginDirectory {
+  list(): readonly PluginInfo[]
+  get(idOrName: string): PluginInfo | null
+  // May return a promise. Calls are only available after registration.
+  call(idOrName: string, method: string, input?: unknown): unknown
+}
 export interface PluginDefinition {
   manifest?: PluginManifest
+  publicApi?: Record<string, PluginPublicMethod>
   // Global plugins can target one local workspace by ID or exact, unique name.
   workspaceId?: string
   workspaceName?: string
@@ -379,6 +402,7 @@ export interface RunStatus {
 }
 export interface HarnessApi {
   workspace: Workspace
+  plugins: PluginDirectory
   run(sessionId: string, options?: RunOptions): MaybePromise<RunHandle>
   epics: {
     continuation(epicId: string): object | null

@@ -229,6 +229,19 @@ export const validateGitHandlers = (value: unknown): GitHandlers => {
   }
   return value as GitHandlers
 }
+const validatePublicApi = (value: unknown): void => {
+  for (const [name, declaration] of Object.entries(record(value, 'plugin.publicApi'))) {
+    if (!/^[a-zA-Z][a-zA-Z0-9_-]*$/.test(name)) throw validationError(`invalid public method name: ${name}`)
+    const path = `plugin.publicApi.${name}`
+    const method = record(declaration, path)
+    for (const key of Object.keys(method)) {
+      if (!['mode', 'signature', 'handler'].includes(key)) throw validationError(`unknown ${path} field: ${key}`)
+    }
+    id(method.mode, `${path}.mode`)
+    if (!string(method.signature, `${path}.signature`).trim()) throw validationError(`${path}.signature must not be blank`)
+    if (typeof method.handler !== 'function') throw validationError(`${path}.handler must be a function`)
+  }
+}
 export const validatePlugin = (value: unknown): PluginDefinition => {
   const input = record(value, 'plugin')
   if (Object.hasOwn(input, 'workspaceId') && (typeof input.workspaceId !== 'string' || !/^w_[a-zA-Z0-9_]+$/.test(input.workspaceId))) {
@@ -241,6 +254,7 @@ export const validatePlugin = (value: unknown): PluginDefinition => {
     }
   }
   if (input.manifest !== undefined) validateManifest(input.manifest)
+  if (input.publicApi !== undefined) validatePublicApi(input.publicApi)
   if (input.git !== undefined) validateGitHandlers(input.git)
   if (input.modelSettings !== undefined) {
     validateModelSettings(input.modelSettings)

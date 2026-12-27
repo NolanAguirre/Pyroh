@@ -1,6 +1,7 @@
 const fs = require('fs')
 const path = require('path')
 const crypto = require('crypto')
+const { isDeepStrictEqual } = require('node:util')
 const config = require('../config')
 const paths = require('../store/paths')
 const store = require('../store/sessionStore')
@@ -15,7 +16,7 @@ const { getUiSettings } = require('../store/uiSettings')
 const { isDelegatedChild } = require('../store/delegationBoundary')
 const internalReadOnly = require('./internalReadOnly')
 const delegationImages = require('./delegationImages')
-const { workspaceIdPattern } = require('./operationValidation')
+const { workspaceIdPattern, modeIdPattern } = require('./operationValidation')
 const provenance = require('../prompt/provenance')
 
 const fileFor = (sessionId, runId) => path.join(paths.sessionDir(sessionId, config.writeDir), 'delegation', `${runId}.json`)
@@ -293,19 +294,22 @@ const workspaceList = (context, { limit = 50, offset = 0 } = {}) => {
   const parent = store.loadSession(context.sessionId, config.writeDir)
   if (state.toolScope || (!state.epicPreparation && !canSelectWorkspace(parent))) fail('Workspace discovery is unavailable for this turn')
   const providers = providerRestriction(parent) ? [parent.provider] : require('../agents/driver').listProviders()
-  const modes = Object.keys(modeRank).filter(mode => modeRank[mode] >= modeRank[state.baseMode])
+  const allowPlugins = !isEpicTicket(parent) && !parent.internalRole
   const workspaces = workspaceStore.listWorkspaces(config.writeDir).filter(eligibleWorkspace).filter(workspace => {
-    // Agent mode is locked on. Restricted callers need an allowed plan or ask mode.
+    // Restricted callers may have access to a plugin even when its core mode is hidden.
     if (state.baseMode === 'agent') return true
     const resolved = registry.resolve(workspace)
-    return providers.some(provider => !['grok', 'google'].includes(provider) && modes.some(id =>
+    const modes = resolved.modes.filter(entry => modeRank[entry.base] >= modeRank[state.baseMode] &&
+      (Object.hasOwn(modeRank, entry.id) || (allowPlugins && entry.kind === 'plugin' &&
+        !entry.launch && !entry.createRuntime && entry.id !== 'epic')))
+    return providers.some(provider => !['grok', 'google'].includes(provider) && modes.some(({ id }) =>
       registry.decide(resolved, { kind: 'mode', id, provider }).effect === 'allow'))
   })
   const items = workspaces.slice(offset, offset + limit).map(({ id, name, cwd }) => ({ id, name, cwd }))
   return { items, next: offset + limit < workspaces.length ? offset + limit : null }
 }
 
-const targetFor = (parent, state, args, workspace) => {
+const targetFor = (parent, state, args, workspace, expected) => {
   if (args.model !== undefined && (typeof args.model !== 'string' || !args.model.trim())) fail('model must be a nonempty model ID or inherit')
   if (args.provider !== undefined && (typeof args.provider !== 'string' || !args.provider.trim())) fail('provider must be a nonempty provider ID')
   const parentModel = require('../prompt/context').sessionModel(parent)
@@ -329,15 +333,16 @@ const targetFor = (parent, state, args, workspace) => {
     provider = internalReadOnly.isReadOnly(parent) && model === 'grok-4.7' && candidates.includes('cursor')
       ? 'cursor' : candidates.includes(parent.provider) ? parent.provider : candidates[0]
   }
-  const mode = args.mode || state.baseMode
-  if (!Object.hasOwn(modeRank, mode) || modeRank[mode] < modeRank[state.baseMode]) fail('Child mode must be at least as restrictive as the parent base mode')
+  const mode = args.mode ?? state.baseMode
   internalReadOnly.assertMode({ ...parent, provider }, mode)
   if (!require('../agents/driver').listProviders().includes(provider)) fail(`Unknown provider: ${provider}`)
-  registry.requireMode(workspace, mode, { provider })
-  if (['grok', 'google'].includes(provider) && mode !== 'agent') fail('Restricted child modes require Cursor, Codex, or Claude.')
   const restriction = providerRestriction(parent)
   if (restriction && provider !== parent.provider) fail(restriction)
-  return { provider, model, mode,
+  const entry = require('./Harness').childTurnMode(workspace, mode, provider, expected)
+  if (!Object.hasOwn(modeRank, entry.base) || !Object.hasOwn(modeRank, state.baseMode) ||
+    modeRank[entry.base] < modeRank[state.baseMode]) fail('Child mode must be at least as restrictive as the parent base mode')
+  if (['grok', 'google'].includes(provider) && entry.base !== 'agent') fail('Restricted child modes require Cursor, Codex, or Claude.')
+  return { provider, model, mode, entry,
     ...(provider === 'codex' && parent.provider === 'codex' ? { codex: { ...parent.codex, ...(model !== parentModel ? { reasoningEffort: null } : {}) } } : {}),
     ...(provider === 'claude' && parent.provider === 'claude' ? { claude: parent.claude } : {}),
     ...(provider === 'grok' && parent.provider === 'grok' ? { grok: parent.grok } : {}),
@@ -429,6 +434,60 @@ const imageList = (context, args) => {
   return delegationImages.list(context, statesFor(context.sessionId), args)
 }
 
+// A plugin may yield while building its prompt. Keep reservations visible to
+// cancellation and capacity checks, and distinguish them from crashed launches.
+const preparations = new Map()
+const preparing = batch => {
+  const owner = batch?.preparing
+  return owner && (owner.pid === process.pid ? preparations.has(owner.id) : locks.ownerAlive(owner))
+}
+
+const resolveChild = (parent, state, agent, root, expected) => {
+  let workspace
+  if (agent.workspaceId === undefined) {
+    workspace = registry.sessionWorkspace(parent)
+    if (!workspace || workspace.deleted) fail('Parent workspace not found')
+  } else {
+    if (state.toolScope || !canSelectWorkspace(parent)) fail('Workspace selection is unavailable for this turn')
+    workspace = workspaceStore.loadWorkspace(agent.workspaceId, config.writeDir)
+    if (workspace?.id !== agent.workspaceId || !eligibleWorkspace(workspace)) fail('Workspace not found or unavailable')
+  }
+  const target = targetFor(parent, state, agent, workspace, expected)
+  if (!Object.hasOwn(modeRank, target.mode) &&
+    (target.entry.kind !== 'plugin' || root || state.toolScope || parent.internalRole || internalReadOnly.isReadOnly(parent))) {
+    fail('Only core child modes are available for this request')
+  }
+  if (agent.diagrams) {
+    if (state.toolScope || internalReadOnly.isReadOnly(parent) ||
+      !require('./visionAccess').availableFor({ workspaceId: workspace.id, internalRole: parent.internalRole, baseMode: target.entry.base })) {
+      fail('Diagrams MCP is unavailable for this session')
+    }
+    const mcp = require('../registry/mcp')
+    const entry = mcp.lookup(mcp.resolve(workspace), diagramsId)
+    if (!entry.effective.enabled || !entry.available) fail('Diagrams MCP is disabled or its prerequisites are missing')
+  }
+  return { workspaceId: workspace.id, target }
+}
+
+const assertPreparedChild = (caller, current, request, child, batchId, turn) => {
+  const { session, target } = request
+  const live = store.loadSession(session.id, config.writeDir)
+  if (child.sessionId !== session.id || child.spawnBatchId !== batchId || !live ||
+    live.stopRequestedAt || live.status !== 'idle' || live.delegationDetached ||
+    live.parentSessionId !== session.parentSessionId || live.parentRunId !== session.parentRunId ||
+    live.delegationMode !== session.delegationMode || live.workspaceId !== session.workspaceId || live.cwd !== session.cwd ||
+    live.provider !== target.provider || live.model !== session.model || live.mode !== target.mode ||
+    !isDeepStrictEqual(live[live.provider], session[live.provider]) || !isDeepStrictEqual(live.mcpSelection, session.mcpSelection) ||
+    store.listRuns(session.id, config.writeDir).length) fail('Child changed during preparation')
+  const { workspaceId, target: next } = resolveChild(caller, current, request.args, epicRoot(caller), target.entry)
+  if (workspaceId !== live.workspaceId || next.provider !== live.provider || next.model !== target.model ||
+    !isDeepStrictEqual(next[next.provider], target[target.provider]) || next.mode !== target.mode) fail('Child target changed during preparation')
+  if (next.entry.kind === 'plugin') {
+    if (turn.plugin?.id !== next.mode || turn.plugin.base !== next.entry.base) fail('Invalid prepared plugin mode')
+    registry.assertCompatiblePlugin(turn.plugin, next.entry)
+  }
+}
+
 const spawn = (context, args) => withLock(context.sessionId, context.runId, (file) => {
   const state = stateFor(context)
   const parent = store.loadSession(context.sessionId, config.writeDir)
@@ -444,6 +503,7 @@ const spawn = (context, args) => withLock(context.sessionId, context.runId, (fil
     if (typeof agent.retryKey !== 'string' || !agent.retryKey.trim() || agent.retryKey.length > 256) fail('retryKey is required (1–256 characters)')
     if (agent.dontReturn !== undefined && typeof agent.dontReturn !== 'boolean') fail('dontReturn must be a boolean')
     if (agent.diagrams !== undefined && typeof agent.diagrams !== 'boolean') fail('diagrams must be a boolean')
+    if (agent.mode !== undefined && (typeof agent.mode !== 'string' || !modeIdPattern.test(agent.mode))) fail('Invalid mode ID')
     // Omission must keep the original four-field hash, including for saved launches.
     const identity = [agent.task, agent.provider || null, agent.model || null, agent.mode || null]
     if (agent.workspaceId !== undefined) {
@@ -467,7 +527,7 @@ const spawn = (context, args) => withLock(context.sessionId, context.runId, (fil
   const batches = topLevel ? (state.topLevelBatches ||= {}) : (state.spawnBatches ||= {})
   const previous = batches[batchId]
   if (previous && (previous.returnMode || 'results') !== returnMode) fail('Retry the complete original batch with the same returnMode')
-  const response = () => ({ batchId, returnMode, agents: keys.map(key => {
+  const response = records => ({ batchId, returnMode, agents: keys.map(key => {
     if (topLevel) {
       const { sessionId, runId, workspaceId, transcriptLink, error } = records[key]
       return { topLevel, sessionId, runId, workspaceId, transcriptLink, error: error || null }
@@ -487,6 +547,11 @@ const spawn = (context, args) => withLock(context.sessionId, context.runId, (fil
     if (!previous || prior.spawnBatchId !== batchId) fail('retryKey belongs to another batch. Retry the complete original batch or use new keys.')
   }
   if (previous) {
+    if (preparing(previous)) {
+      const pending = preparations.get(previous.preparing.id)
+      if (pending) return pending.then(() => spawn(context, args))
+      throw Object.assign(new Error('This batch is still preparing. Retry the complete batch shortly.'), { status: 409 })
+    }
     for (const key of keys) {
       const child = records[key]
       if (!child.runId && !child.error && !child.cancelRequestedAt) {
@@ -494,44 +559,27 @@ const spawn = (context, args) => withLock(context.sessionId, context.runId, (fil
       }
     }
     writeJson(file, state)
-    return response()
+    return response(records)
   }
   for (const child of Object.values(state.children)) {
+    if (preparing(state.spawnBatches?.[child.spawnBatchId])) continue
     if (!child.runId && !child.error && !child.cancelRequestedAt) child.error = 'Spawn was interrupted before launch; retry with a new key.'
   }
   writeJson(file, state)
   const history = statesFor(context.sessionId)
   const active = history.flatMap(({ state: item }) => Object.values(item.children || {}))
     .filter(child => !describe(child).done || childHasWork(child)).length
-  const independent = history.flatMap(({ state: item }) => Object.values(item.topLevelSpawns || {}))
-    .filter(receipt => receipt.runId && !receipt.error && store.loadRun(receipt.sessionId, receipt.runId, config.writeDir)?.status === 'running').length
+  const independent = history.flatMap(({ state: item }) => Object.values(item.topLevelSpawns || {})
+    .filter(receipt => !receipt.error && (receipt.runId
+      ? store.loadRun(receipt.sessionId, receipt.runId, config.writeDir)?.status === 'running'
+      : preparing(item.topLevelBatches?.[receipt.spawnBatchId])))).length
   if (active + independent + requests.length > 4) fail('Spawn limit reached. The entire batch must fit within four active agents per session.')
   assertSpawnDepth(parent)
   const scope = root && ticketScope(root, topLevel)
   // Validate every member before reserving any keys or starting any workers.
   const prepared = requests.map(request => {
     if (internalReadOnly.isReadOnly(parent) && (returnMode !== 'results' || request.dontReturn)) fail('Digest exploration must return child results before publication')
-    const { workspaceId } = request.args
-    let workspace
-    if (workspaceId === undefined) {
-      workspace = registry.sessionWorkspace(parent)
-      if (!workspace) fail('Parent workspace not found')
-    } else {
-      if (state.toolScope || !canSelectWorkspace(parent)) fail('Workspace selection is unavailable for this turn')
-      workspace = workspaceStore.loadWorkspace(workspaceId, config.writeDir)
-      if (workspace?.id !== workspaceId || !eligibleWorkspace(workspace)) fail('Workspace not found or unavailable')
-    }
-    const target = targetFor(parent, state, request.args, workspace)
-    if (request.args.diagrams) {
-      if (state.toolScope || internalReadOnly.isReadOnly(parent) || workspace.deleted ||
-        !require('./visionAccess').availableFor({ workspaceId: workspace.id, internalRole: parent.internalRole, baseMode: target.mode })) {
-        fail('Diagrams MCP is unavailable for this session')
-      }
-      const mcp = require('../registry/mcp')
-      const entry = mcp.lookup(mcp.resolve(workspace), diagramsId)
-      if (!entry.effective.enabled || !entry.available) fail('Diagrams MCP is disabled or its prerequisites are missing')
-    }
-    return { ...request, workspaceId: workspace.id, target }
+    return { ...request, ...resolveChild(parent, state, request.args, root) }
   })
   delegationImages.prepare(context, parent, history, prepared)
   const createdAt = Date.now()
@@ -546,45 +594,94 @@ const spawn = (context, args) => withLock(context.sessionId, context.runId, (fil
   }
   // Commit immutable membership and every reservation together before launch.
   writeJson(file, state)
-  for (const { key, args: agent, target, workspaceId, images } of prepared) {
+  for (const request of prepared) {
+    const { key, args: agent, target, workspaceId, images } = request
     const child = records[key]
     try {
-      const session = store.createSession({ workspaceId, ...target }, config.writeDir)
+      const { entry, ...settings } = target
+      const session = store.createSession({ workspaceId, ...settings }, config.writeDir)
       child.sessionId = session.id
       if (topLevel) child.transcriptLink = transcriptLink(session)
-      writeJson(file, state)
       const ownership = topLevel ? {} : { parentSessionId: parent.id, parentRunId: context.runId,
         ...(workspaceId !== parent.workspaceId ? { parentWorkspaceId: parent.workspaceId } : {}),
         ...(internalReadOnly.isReadOnly(parent) ? { internalReadOnly: true } : {}),
-        rootSessionId: parent.rootSessionId || parent.id, childKind: 'delegation', delegationMode: target.mode }
-      store.updateSession(session.id, { ...ownership, mode: target.mode,
+        rootSessionId: parent.rootSessionId || parent.id, childKind: 'delegation', delegationMode: entry.base }
+      request.session = store.updateSession(session.id, { ...ownership, mode: target.mode,
         ...(agent.diagrams ? { mcpSelection: { version: 1, ids: [diagramsId] } } : {}),
         ...(topLevel || parent.spawnDepth !== undefined ? { spawnDepth: spawnDepth(parent) + 1 } : {}),
+        ...(!topLevel && store.loadSession(parent.id, config.writeDir)?.archived ? { archived: true } : {}),
       }, config.writeDir)
-      if (!topLevel && store.loadSession(parent.id, config.writeDir)?.archived) {
-        store.updateSession(session.id, { archived: true }, config.writeDir)
-      }
-      assertSpawnDepth(store.loadSession(parent.id, config.writeDir))
       const task = provenance.agentPrompt(agent.task, topLevel ? 'Independent agent task' : 'Task from parent agent')
       const promptProvenance = scope ? provenance.assemble([
         ...task.sections,
         ...scope.map(part => ({ ...part, epicTicket: true, text: `\n\n${part.text}` })),
       ], { ...task, triggerText: agent.task, promptAutomationsParsed: true }) : task
-      require('./Harness').spawnRun(session.id, target.mode === 'plan' ? 'plan' : 'run', {
-        mode: target.mode, prompt: promptProvenance.text, autoName: true, promptProvenance, images,
-        ...(root && !topLevel ? { epicLaunchToken: require('./epicWorker').launchToken } : {}),
-        onPrepared: (run) => {
-          child.runId = run.id
-          writeJson(file, state)
-        },
-      })
+      request.input = { prompt: promptProvenance.text, promptProvenance, images }
     } catch (err) {
-      // Keep failed members in the batch and still launch its remaining members.
-      child.error = err.message
-      writeJson(file, state)
+      child.error = err.message || String(err)
     }
+    writeJson(file, state)
   }
-  return response()
+
+  const launch = (current, turns) => {
+    const members = topLevel ? current.topLevelSpawns : current.children
+    const caller = store.loadSession(parent.id, config.writeDir)
+    for (const [index, request] of prepared.entries()) {
+      const { key, target, session, input } = request
+      const child = members[key]
+      if (child.runId || child.error || child.cancelRequestedAt) continue
+      try {
+        assertSpawnDepth(caller)
+        if (turns) {
+          if (turns[index].status === 'rejected') throw turns[index].reason
+          assertPreparedChild(caller, current, request, child, batchId, turns[index].value)
+        }
+        require('./Harness').spawnRun(session.id, target.mode === 'plan' ? 'plan' : 'run', {
+          mode: target.mode, autoName: true, ...(turns ? turns[index].value : input),
+          ...(root && !topLevel ? { epicLaunchToken: require('./epicWorker').launchToken } : {}),
+          onPrepared: run => {
+            child.runId = run.id
+            writeJson(file, current)
+          },
+        })
+      } catch (err) {
+        // Preserve failed members and launch the rest in original request order.
+        child.error = err?.message || String(err) || 'Child launch failed'
+        writeJson(file, current)
+      }
+    }
+    return response(members)
+  }
+
+  if (!prepared.some(request => request.input && request.target.entry.kind === 'plugin')) return launch(state)
+  const owner = { id: crypto.randomUUID(), pid: process.pid, identity: locks.identity() }
+  batches[batchId].preparing = owner
+  writeJson(file, state)
+  // Start callbacks after the synchronous record lock releases. Reacquire it
+  // only for the commit, using fresh membership, permissions and cancellation.
+  const pending = Promise.resolve().then(() => Promise.allSettled(prepared.map(async ({ session, target, input }) =>
+    input && target.entry.kind === 'plugin' ? require('./Harness').prepareChildTurn(session, target.entry, input) : input
+  ))).then(turns => withLock(context.sessionId, context.runId, () => {
+    const current = readJson(file)
+    const batch = (topLevel ? current?.topLevelBatches : current?.spawnBatches)?.[batchId]
+    if (batch?.preparing?.id !== owner.id) fail('Spawn reservation changed during preparation')
+    delete batch.preparing
+    try {
+      stateFor(context)
+      if (current.cancelledAt) fail('Parent cancelled this batch')
+      return launch(current, turns)
+    } catch (err) {
+      for (const key of keys) {
+        const child = (topLevel ? current.topLevelSpawns : current.children)[key]
+        if (!child.runId && !child.error && !child.cancelRequestedAt) child.error = err.message
+      }
+      throw err
+    } finally {
+      writeJson(file, current)
+    }
+  })).finally(() => preparations.delete(owner.id))
+  preparations.set(owner.id, pending)
+  return pending
 })
 
 const statesFor = (sessionId) => listNames(path.join(paths.sessionDir(sessionId, config.writeDir), 'delegation'))
@@ -735,7 +832,15 @@ const retryableDelivery = (child) => {
 const childPending = (child, options) => !['delivered', 'suppressed'].includes(child.delivery?.status) ||
   retryableDelivery(child) || childHasWork(child, options) || !describe(child).done
 const settled = (state) => state?.closed && Object.values(state.children || {}).every(child => !childPending(child))
-const maintenanceLock = (sessionId, runId, fn) => withLock(sessionId, runId, fn, { nonblock: true })
+const maintenanceLock = (sessionId, runId, fn) => withLock(sessionId, runId, file => {
+  // Both recovery and delivery repair missing run IDs. Defer that repair while
+  // a live caller is still preparing any attached members of this record.
+  const state = runId === 'delivery' ? null : readJson(file)
+  if (!state?.closed && Object.values(state?.spawnBatches || {}).some(preparing) && parentActive(sessionId, runId)) {
+    throw Object.assign(new Error('Child prompts are being prepared'), { status: 409 })
+  }
+  return fn(file, state)
+}, { nonblock: true })
 let seeded = false
 let seedSessions = null
 let seedSessionAt = 0
@@ -745,8 +850,7 @@ const recordNamesFor = (sessionId) => listNames(path.join(paths.sessionDir(sessi
   .filter(name => name.endsWith('.json'))
 const seedRecord = (sessionId, runId) => {
   try {
-    maintenanceLock(sessionId, runId, file => {
-      const state = readJson(file)
+    maintenanceLock(sessionId, runId, (_file, state) => {
       if (state && !settled(state)) trackRun(sessionId, runId)
     })
   } catch (err) {
@@ -834,8 +938,7 @@ const recoverPendingParent = (sessionId) => {
     if (['running', 'awaiting_input'].includes(session.status)) recoverIdleOwner(session)
     for (const { runId, state } of pendingStatesFor(sessionId)) {
       if (!state) continue
-      maintenanceLock(sessionId, runId, file => {
-        const current = readJson(file)
+      maintenanceLock(sessionId, runId, (file, current) => {
         if (!current) return
         let changed = false
         if (!current.closed && store.loadRun(sessionId, runId, config.writeDir)?.endedAt) {
@@ -843,7 +946,7 @@ const recoverPendingParent = (sessionId) => {
           changed = true
         }
         // Suppressed spawns need the same interrupted-launch repair as returns.
-        // A live spawn holds this record lock until its run or error is saved.
+        // maintenanceLock excludes reservations held by live prompt builders.
         for (const child of Object.values(current.children || {})) {
           if (child.childKind !== 'workflow' && !child.runId && !child.error && !child.cancelRequestedAt) {
             child.error = 'Spawn was interrupted before launch; retry with a new key.'
@@ -859,8 +962,7 @@ const recoverPendingParent = (sessionId) => {
     })
     // Keep durable retry work when parent settlement loses the session lock.
     if (!settleSubagentParent(sessionId)) return
-    for (const { runId } of pendingStatesFor(sessionId)) maintenanceLock(sessionId, runId, file => {
-      const state = readJson(file)
+    for (const { runId } of pendingStatesFor(sessionId)) maintenanceLock(sessionId, runId, (_file, state) => {
       if (!state || settled(state)) fs.rmSync(pendingFile(sessionId, runId), { force: true })
     })
     try { fs.rmdirSync(path.join(pendingDir(), sessionId)) }
@@ -984,7 +1086,7 @@ const childrenForAsync = async (sessionId, { readQuestions = loadQuestionsAsync 
   return [...children.flat(), ...workflows]
 }
 
-const assertChildRun = (session, mode, { userFollowup = false } = {}) => {
+const assertChildRun = (session, mode, { userFollowup = false, baseMode = mode } = {}) => {
   internalReadOnly.assertMode(session, mode)
   if ((session?.epicJob && mode !== 'agent') || (userFollowup && isEpicTicket(session) && store.listRuns(session.id, config.writeDir).length)) {
     fail('Epic tickets only accept automatic child results and MCP continuations. Resolve or resume the epic execution instead.')
@@ -993,9 +1095,9 @@ const assertChildRun = (session, mode, { userFollowup = false } = {}) => {
   if (userFollowup && session.childKind !== 'workflow' && store.listRuns(session.id, config.writeDir).length) return
   if (session.stopRequestedAt || session.status === 'stopped') fail('This child was stopped; it cannot start another run')
   if (!parentAllowed(session.parentSessionId, session.parentRunId)) fail('The parent cancelled this child; it cannot start another run')
-  const rank = { agent: 0, plan: 1, ask: 2 }
-  const baseMode = session.childKind === 'workflow' ? session.mode : session.delegationMode
-  if (!Object.hasOwn(rank, mode) || rank[mode] < rank[baseMode]) fail('Child permissions cannot be broadened')
+  const floor = session.childKind === 'workflow' ? session.delegationMode || session.mode : session.delegationMode
+  if (!Object.hasOwn(modeRank, baseMode) || !Object.hasOwn(modeRank, floor) ||
+    modeRank[baseMode] < modeRank[floor]) fail('Child permissions cannot be broadened')
 }
 
 const guidance = (provider, child = false, { session, canDelegate: enabled, model, mode, messageType, delegationTools } = {}) => {
@@ -1012,4 +1114,4 @@ const guidance = (provider, child = false, { session, canDelegate: enabled, mode
 
 const withDeliveryLock = (sessionId, fn, options) => withLock(sessionId, 'delivery', fn, options)
 
-module.exports = { withDeliveryLock, childrenFor, childrenForAsync, hasPendingChildren, assertChildRun, isEpicTicket, canDelegate, canSpawn, canSelectWorkspace, open, authenticate, openWorkspace, authenticateWorkspace, revokeWorkspace, openVision, authenticateVision, revokeVision, diagrams, workspaceList, imageList, recordVisionImage, spawn, status, wait, stop, stopChildren, closeRun, cancelChild, recover, parentActive, parentAllowed, workflowAllowed, guidance, describe }
+module.exports = { withDeliveryLock, childrenFor, childrenForAsync, hasPendingChildren, assertChildRun, isEpicTicket, canDelegate, canSpawn, canSelectWorkspace, eligibleWorkspace, providerRestriction, open, authenticate, openWorkspace, authenticateWorkspace, revokeWorkspace, openVision, authenticateVision, revokeVision, diagrams, workspaceList, imageList, recordVisionImage, spawn, status, wait, stop, stopChildren, closeRun, cancelChild, recover, parentActive, parentAllowed, workflowAllowed, guidance, describe }

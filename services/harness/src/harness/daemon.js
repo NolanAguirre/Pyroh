@@ -102,7 +102,12 @@ const runDaemon = async ({ sessionId, runId, action, mode }) => {
   const entry = registry.turnMode(mode, plugin, workspace)
   const driverMode = entry?.base || mode
   const aiArchive = session.internalRole === 'ai-archive'
-  if (plugin?.manifest) {
+  const childPlugin = plugin && session.parentRunId && !session.delegationDetached
+  if (childPlugin) {
+    const current = require('./Harness').childTurnMode(workspace, mode, session.provider)
+    registry.assertCompatiblePlugin(plugin, current)
+    if (plugin.id !== mode || plugin.base !== current.base) throw new Error(`Child mode registration changed for ${mode}`)
+  } else if (plugin?.manifest) {
     registry.assertCompatiblePlugin(plugin, registry.requireMode(workspace, plugin.id, { provider: session.provider }))
   }
   const harnessTools = aiArchive ? [] : registry.toolsFor(workspace, { mode: plugin ? plugin.id : mode, provider: session.provider })
@@ -416,7 +421,7 @@ const runDaemon = async ({ sessionId, runId, action, mode }) => {
     const id = plugin?.id || entry.id
     try {
       const harness = workspace && registry.makeHarnessApi(workspace, session)
-      const def = workspace && registry.findMode(workspace, id, { harness })
+      const def = workspace && registry.requireMode(workspace, id, { harness, provider: session.provider })
       if (!def) throw new Error(`plugin mode ${id} is unavailable`)
       registry.assertCompatiblePlugin(plugin, def)
       if (def.onComplete) {

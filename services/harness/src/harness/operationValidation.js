@@ -18,6 +18,7 @@ const offset = { type: 'integer', minimum: 0, maximum: 2147483647 }
 const limit = { type: 'integer', minimum: 1, maximum: 100 }
 const pagination = { limit, offset }
 const workspaceIdPattern = /^w_[a-zA-Z0-9_]+$/
+const modeIdPattern = /^(?!(?:constructor|prototype)$)[a-z0-9][a-z0-9-]*$/
 const workspaceId = { ...string, pattern: workspaceIdPattern.source }
 const archived = { ...string, enum: ['active', 'archived', 'all'] }
 const file = { ...string, pattern: '^[a-zA-Z0-9][a-zA-Z0-9 _.-]{0,119}\\.txt$' }
@@ -38,7 +39,7 @@ const schemas = {
     task: { ...string, minLength: 1 }, retryKey: { ...string, minLength: 1, maxLength: 256 },
     dontReturn: boolean, diagrams: boolean, model: string, provider: { ...string, enum: listProviders() },
     imageIds: { type: 'array', minItems: 1, maxItems: MAX_IMAGES, uniqueItems: true, items: { ...string, pattern: imageIdPattern.source } },
-    mode: { ...string, enum: ['agent', 'plan', 'ask'] }, workspaceId,
+    mode: { ...string, pattern: modeIdPattern.source }, workspaceId,
   }, ['task', 'retryKey']), additionalProperties: false } } }, ['agents']),
   status: schema(child, childRequired),
   wait: schema({ ...child, seconds: { type: 'number', minimum: 0, maximum: 20 } }, childRequired),
@@ -134,4 +135,4 @@ const validateOperation = (operation, args) => {
   for (const [key, value] of Object.entries(args)) validateValue(properties[key], value, key)
 }
 
-module.exports = { validateOperation, workspaceIdPattern }
+module.exports = { validateOperation, workspaceIdPattern, modeIdPattern }

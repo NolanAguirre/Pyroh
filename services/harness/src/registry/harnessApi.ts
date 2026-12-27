@@ -24,7 +24,7 @@ export const sessionWorkspace = (session: Session | null | undefined): Workspace
 
 // The API plugins get, limited to one workspace. `source` is the session the
 // plugin runs from; new sessions copy its provider and model unless told otherwise.
-export const makeHarnessApi = (workspace: Workspace, source?: Session): HarnessApi => {
+export const makeHarnessApi = (workspace: Workspace, source?: Session, provider = source?.provider): HarnessApi => {
   const inWorkspace = (session: Session | null): Session => {
     if (!session) throw Object.assign(new Error('session not found'), { status: 404 })
     if (sessionWorkspace(session)?.id !== workspace.id) {
@@ -89,14 +89,14 @@ export const makeHarnessApi = (workspace: Workspace, source?: Session): HarnessA
   }
   const store = () => require('../store/sessionStore')
 
-  return {
+  const api: HarnessApi = {
     workspace,
+    plugins: require('../registry').makePluginDirectory(workspace, () => api, provider),
     workflows: {
       runTurn: ({ parentSessionId, parentRunId, ...options }) => {
         const parent = loadSession(parentSessionId)
         const run = inspectRun(parentSessionId, parentRunId)
         if (run.endedAt) throw Object.assign(new Error('workflow parent run has ended'), { status: 409 })
-        if (!['agent', 'ask', 'plan'].includes(options.mode)) throw new Error('workflow turns require a core mode')
         return require('../harness/workflow').runWorkflowTurn({ ...options, parent, parentRunId })
       },
       stopChildren: (sessionId, runId) => {
@@ -206,4 +206,5 @@ export const makeHarnessApi = (workspace: Workspace, source?: Session): HarnessA
     },
     log: (msg) => log(`${workspace.name || workspace.id}: ${msg}`),
   }
+  return api
 }

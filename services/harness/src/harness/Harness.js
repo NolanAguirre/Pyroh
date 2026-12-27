@@ -130,7 +130,9 @@ const spawnRun = (sessionId, action, { mode, prompt, images, promptProvenance, r
     }
     const runAfter = require('./runAfter')
     if (allowQueued && runAfter.cancelled(sessionId)) throw stopped()
-    require('./delegation').assertChildRun(session, mode, { userFollowup: !delegationDelivery && !mcpContinuation })
+    require('./delegation').assertChildRun(session, mode, {
+      baseMode: plugin?.base, userFollowup: !delegationDelivery && !mcpContinuation,
+    })
     const firstUnnamedRun = Boolean(session) && session.name == null &&
       sessionStore.listRuns(sessionId, config.writeDir).length === 0
     require('fs').rmSync(paths.controlFile(sessionId, config.writeDir), { force: true })
@@ -403,6 +405,10 @@ const preparePluginTurn = async (source, plugin, harness, options = {}) => {
     // records it. Replies then stay in the mode through replyMode.
     session = sessionStore.updateSession(source.id, { mode: plugin.id }, config.writeDir)
   }
+  return buildPluginTurn(source, session, plugin, harness, options)
+}
+
+const buildPluginTurn = async (source, session, plugin, harness, options) => {
   const ctx = pluginContext(source, session, harness, options)
   const built = await plugin.buildPrompt(ctx, harness)
   if (typeof built !== 'string') validatePromptDocument(built)
@@ -420,6 +426,38 @@ const preparePluginTurn = async (source, plugin, harness, options = {}) => {
       ...(options.promptProvenance?.promptAutomationsParsed ? { promptAutomationsParsed: true } : {}),
       ...(options.promptProvenance?.promptAutomationId ? { promptAutomationId: options.promptProvenance.promptAutomationId } : {}) },
     plugin: { ...registry.turnDescriptor(plugin, instructions), sourceSessionId: source.id, options },
+  }
+}
+
+const childTurnMode = (workspace, mode, provider, expected, harness) => {
+  if (!workspace || workspace.deleted) throw Object.assign(new Error('Child workspace unavailable'), { status: 404 })
+  const entry = registry.requireMode(workspace, mode, { provider, harness })
+  if (entry.kind === 'workflow' || entry.launch || entry.createRuntime || entry.id === 'epic') {
+    throw Object.assign(new Error(`${mode} cannot run as a child turn`), { status: 400 })
+  }
+  if (expected) {
+    if (expected.file !== entry.file || expected.base !== entry.base || expected.kind !== entry.kind ||
+        expected.manifest?.id !== entry.manifest?.id || expected.manifest?.version !== entry.manifest?.version) {
+      throw Object.assign(new Error(`Child mode registration changed for ${mode}`), { status: 409 })
+    }
+  }
+  return entry
+}
+
+// The caller already allocated the child and chose its provider. Even a
+// newSession mode must build its prompt on that child, in its own workspace.
+const prepareChildTurn = async (session, entry, { prompt, promptProvenance, images }) => {
+  const workspace = registry.sessionWorkspace(session)
+  if (!workspace || workspace.deleted) throw Object.assign(new Error('Child workspace unavailable'), { status: 404 })
+  const harness = registry.makeHarnessApi(workspace, session)
+  const current = childTurnMode(workspace, entry.id, session.provider, entry, harness)
+  const options = normalizeRunOptions({ ...targetOptions(session), mode: entry.id, prompt, promptProvenance, images })
+  options.images = imageStore.normalizeImages(session.id, options.images, config.writeDir)
+  const built = await buildPluginTurn(session, session, current, harness, options)
+  childTurnMode(registry.sessionWorkspace(session), entry.id, session.provider, current)
+  return {
+    prompt: built.prompt, images: built.images, plugin: built.plugin,
+    promptProvenance: { ...built.promptProvenance, messageType: 'agent' },
   }
 }
 
@@ -479,7 +517,7 @@ const run = async (sessionId, input = {}, kanbanTask) => {
     if (runAfterSessionId) throw Object.assign(new Error(`${mode} cannot be scheduled with run after`), { status: 400 })
     return runPlugin(source, entry, harness, { ...options, mode })
   }
-  require('./delegation').assertChildRun(source, mode, { userFollowup: true })
+  require('./delegation').assertChildRun(source, mode, { baseMode: entry.base, userFollowup: true })
   if (runAfterSessionId != null && runAfterSessionId !== '') {
     const outcome = require('./runAfter').enqueue(source, { prompt, images, mode, runAfterSessionId, promptProvenance })
     if (outcome) return { sessionId, mode, ...outcome }
@@ -652,6 +690,8 @@ module.exports = {
   getWorkspace,
   updateWorkspace,
   createSession,
+  childTurnMode,
+  prepareChildTurn,
   preparePluginTurn,
   spawnWorkflow,
   isWorkflowResume,

@@ -5,6 +5,7 @@ import { modeDefaults, normalizeMode, normalizeModelSettings } from './schema'
 import type { ModelSettingDescriptor, ModeEntry, ModeInput, Rule, Scope } from './schema'
 export type { ModelSettingDescriptor } from './schema'
 import { BUNDLED_PLUGINS, bundledPluginDisabled, bundledPlugins, loadPlugins } from './sources'
+import { createDirectory, publication, registering } from './pluginDirectory'
 export { bundledPluginDisabled }
 
 const { formatError }: { formatError(error: unknown): string } = require('../store/formatError')
@@ -19,7 +20,7 @@ const rules: {
 const apiModule: {
   log(message: string): void
   sessionWorkspace(session: Session): Workspace | null
-  makeHarnessApi(workspace: Workspace, source?: Session): HarnessApi
+  makeHarnessApi(workspace: Workspace, source?: Session, provider?: string): HarnessApi
 } = require('./harnessApi')
 export const sessionWorkspace = apiModule.sessionWorkspace
 export const makeHarnessApi = apiModule.makeHarnessApi
@@ -103,25 +104,42 @@ export const assertCompatiblePlugin = (saved: SavedModeDescriptor | null | undef
     throw Object.assign(new Error(`mode ${saved.id} requires plugin ${manifest?.id}@${manifest?.version}`), { status: 409 })
   }
 }
-export const resolve = (workspace: Workspace | null, { harness }: ResolveOptions = {}): ResolvedRegistry => {
-  const api = harness || (workspace ? makeHarnessApi(workspace) : undefined)
+const collect = (workspace: Workspace | null, { harness, provider }: ResolveOptions) => registering(workspace, plugins => {
+  if (harness?.workspace && harness.workspace.id !== workspace?.id) throw validationError('Harness API belongs to another workspace')
+  const api = harness || (workspace ? makeHarnessApi(workspace, undefined, provider) : undefined)
+  // A caller may supply an existing session API while targeting another provider.
+  const scoped: HarnessApi | undefined = workspace && harness && (provider || !harness.plugins)
+    ? { ...harness, plugins: makePluginDirectory(workspace, () => scoped!, provider) } : api
   const sources: SourceDescription[] = [{ scope: 'builtin', name: 'builtin', file: null, error: null, modes: BUILTIN_MODES.map(mode => mode.id) }]
   const pluginModes = new Map<string, ModeEntry>()
   const bundledIds = new Set<string>()
-  const pluginIds = new Set<string>()
   const modelSettings = new Map<string, ModelSettingDescriptor>()
   const policies: Policy[] = []
-  for (const plugin of loadPlugins(workspace, { includeDisabled: true })) {
+  const candidates = loadPlugins(workspace, { includeDisabled: true }).flatMap(plugin => {
     const source: SourceDescription = { scope: plugin.scope, name: plugin.name, file: plugin.file, error: plugin.error, modes: [] }
     if (plugin.scope === 'bundled') source.enabled = !plugin.disabled
     sources.push(source)
+    return plugin.exports ? [{ plugin, source, published: publication(plugin) }] : []
+  })
+  // The first successful definition owns a manifest ID. If a candidate fails,
+  // the next one is visible before its own getModes runs.
+  const eligible = () => {
+    const seen = new Set<string>()
+    return candidates.flatMap(({ source, published }) => {
+      const id = published.info.manifest?.id
+      if (source.error !== null || (id && seen.has(id))) return []
+      if (id) seen.add(id)
+      return [published]
+    })
+  }
+  plugins.push(...eligible())
+  for (const { plugin, source, published } of candidates) {
     if (!plugin.exports) continue
     try {
       const settings = normalizeModelSettings(plugin.exports)
-      const pluginId = plugin.exports.manifest?.id
-      if (pluginId && pluginIds.has(pluginId)) throw validationError(`duplicate plugin id: ${pluginId}`)
+      if (!plugins.includes(published)) throw validationError(`duplicate plugin id: ${published.info.id}`)
       for (const setting of settings) if (modelSettings.has(setting.id)) throw validationError(`duplicate model setting id: ${setting.id}`)
-      const list = typeof plugin.exports.getModes === 'function' ? plugin.exports.getModes(api as HarnessApi) : []
+      const list = plugin.exports.getModes ? plugin.exports.getModes(scoped as HarnessApi) : []
       if (!Array.isArray(list)) throw new Error('getModes() must return an array')
       const seen = new Set<string>()
       const reserved = new Set([...RESERVED_MODES, ...bundledIds, ...(plugin.scope === 'bundled' ? [] : BUNDLED_PLUGINS)])
@@ -130,7 +148,6 @@ export const resolve = (workspace: Workspace | null, { harness }: ResolveOptions
         ...(plugin.exports?.manifest ? { manifest: plugin.exports.manifest } : {}),
         scope: plugin.scope, source: plugin.name, file: plugin.file,
       }))
-      if (pluginId) pluginIds.add(pluginId)
       for (const setting of settings) modelSettings.set(setting.id, setting)
       for (const entry of entries) {
         const shadowed = pluginModes.get(entry.id)
@@ -140,21 +157,28 @@ export const resolve = (workspace: Workspace | null, { harness }: ResolveOptions
       source.modes = entries.map(entry => entry.id)
     } catch (error) {
       source.error = formatError(error)
+      published.finish([])
+      plugins.splice(0, plugins.length, ...eligible())
       log(`failed to load modes from ${plugin.file}: ${source.error}`)
       continue
     }
     if (typeof plugin.exports.policy === 'function') policies.push({ scope: plugin.scope, name: plugin.name, file: plugin.file, fn: plugin.exports.policy })
   }
+  const entries = [...pluginModes.values()]
+  for (const plugin of plugins) plugin.finish(entries)
   const ruleSets = [rules.readRules(null), ...(workspace ? [rules.readRules(workspace)] : [])]
-  return {
+  const resolved: ResolvedRegistry = {
     workspace: workspace || null, sources, ruleSets, rules: ruleSets.flatMap(set => set.rules), policies,
-    modes: [...BUILTIN_MODES, ...pluginModes.values()],
+    modes: [...BUILTIN_MODES, ...entries],
     modelSettings: [...modelSettings.values()],
     tools: builtins.TOOLS.map(tool => ({ ...tool, scope: 'builtin', source: 'builtin' })),
     panels: builtins.PANELS.filter(panel => !sources.some(source => source.enabled === false && source.name === panel.id))
       .map(panel => ({ ...panel, scope: 'builtin', source: 'builtin' })),
   }
-}
+  return { resolved, plugins }
+})
+export const resolve = (workspace: Workspace | null, options: ResolveOptions = {}): ResolvedRegistry =>
+  collect(workspace, options).resolved
 export const listModelSettings = (workspace: Workspace | null): ModelSettingDescriptor[] => resolve(workspace).modelSettings
 const defaultDecision = (resolved: ResolvedRegistry, kind: RegistryKind, id: string, mode?: string): Decision => {
   if (kind !== 'tool') return { effect: 'allow', by: 'default', reason: `${kind} is registered` }
@@ -187,18 +211,28 @@ const withDecision = (resolved: ResolvedRegistry, kind: RegistryKind, provider?:
   ...entry, ...(kind === 'mode' ? { providerModes: describeProviderModes(entry.base || 'agent', provider) } : {}),
   decision: decide(resolved, { kind, id: entry.id, provider }),
 })
-export const findMode = (workspace: Workspace | null, id: string, { harness, provider }: ResolveOptions = {}) => {
-  const resolved = resolve(workspace, { harness })
+const findRegisteredMode = (resolved: ResolvedRegistry, id: string, provider?: string) => {
   const entry = resolved.modes.find(mode => mode.id === id)
   return entry ? withDecision(resolved, 'mode', provider)(entry) : null
 }
-export const requireMode = (workspace: Workspace | null, id: string, opts: ResolveOptions = {}) => {
-  const entry = findMode(workspace, id, opts)
-  if (!entry) assertBundledPluginEnabled(workspace, id)
+export const findMode = (workspace: Workspace | null, id: string, opts: ResolveOptions = {}) =>
+  findRegisteredMode(resolve(workspace, opts), id, opts.provider)
+const requireRegisteredMode = (resolved: ResolvedRegistry, id: string, provider?: string) => {
+  const entry = findRegisteredMode(resolved, id, provider)
+  if (!entry) assertBundledPluginEnabled(resolved.workspace, id)
   if (!entry) throw Object.assign(new Error(`unknown run mode: ${id}`), { status: 400 })
   if (entry.decision.effect === 'deny') throw Object.assign(new Error(`mode ${id} is not allowed here: ${entry.decision.reason}`), { status: 403 })
   return entry
 }
+export const requireMode = (workspace: Workspace | null, id: string, opts: ResolveOptions = {}) =>
+  requireRegisteredMode(resolve(workspace, opts), id, opts.provider)
+
+// Resolve the declaration, owner and authorization together for every call.
+export const makePluginDirectory = (workspace: Workspace, api: () => HarnessApi, provider?: string) =>
+  createDirectory(workspace, api, provider, () => {
+    const { plugins, resolved } = collect(workspace, { harness: api() })
+    return { plugins, requireMode: (id, caller) => requireRegisteredMode(resolved, id, caller) }
+  })
 export const toolsFor = (workspace: Workspace | null, { mode, provider }: { mode?: string; provider?: string } = {}): string[] => {
   const resolved = resolve(workspace)
   return resolved.tools.filter(tool => decide(resolved, { kind: 'tool', id: tool.id, mode, provider }).effect === 'allow').map(tool => tool.id)
