@@ -27,6 +27,7 @@ awk '
         listeners++
     }
     $1 == "include" && /\.https\// { next }
+    $1 == "include" && /\/nginx\/homelab\.conf;/ { next }
     { print }
     END { if (listeners != 2) exit 1 }
 ' services/nginx/nginx.conf > services/nginx/nginx-next.local
