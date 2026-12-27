@@ -445,8 +445,17 @@
   .composer__attach.button {
     flex: none;
     min-width: 2.5rem;
-    height: 2.5rem;
     padding: 0;
+  }
+
+  .composer__options-toggle,
+  .composer__actions .button {
+    height: 2.25rem;
+  }
+
+  .composer__queue-item .button,
+  .composer__attach.button {
+    height: 2.5rem;
   }
 
   .composer__options-toggle {
