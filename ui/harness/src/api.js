@@ -581,6 +581,10 @@ const createApi = scope => ({
       .then(json)
       .then((data) => ({ ...data, workspace: tagWorkspace(data.workspace, machine) }))
   },
+  getWorkspaceDeployments: (workspaceId, { signal } = {}) => {
+    const { id, machine } = splitId(workspaceId)
+    return fetch(at(machine, `/api/workspaces/${encodeURIComponent(id)}/deployments`), { signal, cache: 'no-store' }).then(json)
+  },
   // Allowed modes and panels; global scope when there is no workspace.
   getRegistry: (workspaceId, { signal } = {}) => {
     if (!workspaceId) return fetch(at(scope, '/api/registry'), { signal }).then(json)

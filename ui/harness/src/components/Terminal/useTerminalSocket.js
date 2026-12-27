@@ -42,8 +42,8 @@ const useTerminalSocket = (id, termRef, onName, onCommandOutput) => {
         termRef.current?.reset()
         if (onCommandOutput) {
           outputRef.current?.dispose()
-          onCommandOutput(id, '')
-          outputRef.current = createCommandOutput(sizeRef.current, (text) => onCommandOutput(id, text))
+          onCommandOutput(id, null)
+          outputRef.current = createCommandOutput(sizeRef.current, (read) => onCommandOutput(id, read))
         }
         setStatus((prev) => ({ ...prev, connected: true }))
         if (sizeRef.current) sendMessage({ type: 'resize', ...sizeRef.current })

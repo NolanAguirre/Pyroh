@@ -90,6 +90,7 @@ export const PANELS: Panel[] = [
   { id: 'editor', label: 'Editor', title: 'Open the file editor for this workspace', icon: 'editor', placement: 'page', needsWorkspace: true },
   { id: 'terminal', label: 'Terminal', title: 'Open a terminal for this workspace', icon: 'terminal', placement: 'page', needsWorkspace: true },
   { id: 'git', label: 'Git', title: 'Open git for this workspace', icon: 'git', placement: 'page', needsWorkspace: true },
+  { id: 'deployments', label: 'Deployments', title: 'View recorded deployed commits for this workspace', icon: 'remotes', placement: 'main', needsWorkspace: true },
   { id: 'code-stats', label: 'Code stats', title: 'Show file length stats for this workspace', icon: 'codeStats', placement: 'main', needsWorkspace: true },
   { id: 'analytics', label: 'Analytics', title: 'Open tool-call analytics', icon: 'analytics', placement: 'page', needsWorkspace: false },
   { id: 'usage', label: 'Usage', title: 'Usage for this machine’s configured accounts', icon: 'usage', placement: 'page', needsWorkspace: false },

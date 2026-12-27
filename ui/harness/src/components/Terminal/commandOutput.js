@@ -12,7 +12,10 @@ export const createCommandOutput = (size, onOutput) => {
   let awaitLineFeed = false
   let shellMarkers = false
   let bracketedPaste = false
+  let pasteBeforePrompt = false
   let prompt = ''
+  let promptColumns = 0
+  let live = false
 
   const buffer = () => term.buffer.active
   const row = () => buffer().baseY + buffer().cursorY
@@ -24,6 +27,8 @@ export const createCommandOutput = (size, onOutput) => {
     column = buffer().cursorX
     saved = ''
     awaitLineFeed = false
+    live = false
+    onOutput(null)
   }
 
   const readRowsBefore = (end) => {
@@ -36,20 +41,23 @@ export const createCommandOutput = (size, onOutput) => {
     return text
   }
 
-  const finish = (endColumn = buffer().cursorX) => {
+  const readOutput = (endColumn = buffer().cursorX) => {
+    if (!normal() || !start || start.isDisposed || start.line > row()) return ''
+    const last = buffer().getLine(row())
+    const from = start.line === row() ? column : 0
+    const text = saved + readRowsBefore(row()) + last.translateToString(true, from, endColumn)
+    return text.replace(/\n$/, '')
+  }
+
+  const finish = (endColumn) => {
     awaitLineFeed = false
     if (!start) return
-    let text = ''
-    if (!start.isDisposed && start.line <= row()) {
-      const last = buffer().getLine(row())
-      const from = start.line === row() ? column : 0
-      text = saved + readRowsBefore(row()) + last.translateToString(true, from, endColumn)
-    }
+    const text = readOutput(endColumn)
     start.dispose()
     start = null
     saved = ''
     prompt = ''
-    onOutput(text.replace(/\n$/, ''))
+    onOutput(text ? () => text : null)
   }
 
   term.onScroll(() => {
@@ -84,8 +92,11 @@ export const createCommandOutput = (size, onOutput) => {
   // Existing readline and ZLE sessions toggle bracketed paste around command entry.
   const pasteMode = (enabled) => (params) => {
     if (shellMarkers || !normal() || !params.includes(2004)) return false
+    // Readline can enable paste before printing the prompt. In that case the
+    // current row still belongs to a command that printed no final newline.
+    if (enabled && !start) pasteBeforePrompt = buffer().cursorX === 0
     bracketedPaste = true
-    if (enabled) finish(0)
+    if (enabled) finish(pasteBeforePrompt ? buffer().cursorX : 0)
     else if (buffer().cursorX === 0) begin()
     else awaitLineFeed = true
     return false
@@ -97,8 +108,24 @@ export const createCommandOutput = (size, onOutput) => {
     if (awaitLineFeed && normal()) begin()
   })
   term.onWriteParsed(() => {
-    if (shellMarkers || bracketedPaste || !normal() || !start || !prompt) return
-    if (buffer().getLine(row()).translateToString(true).startsWith(prompt)) finish(0)
+    if (!start) return
+    if (!normal() || start.isDisposed) {
+      if (live) onOutput(null)
+      live = false
+      return
+    }
+    if (!shellMarkers && !bracketedPaste && prompt) {
+      const line = buffer().getLine(row()).translateToString(false, 0, buffer().cursorX)
+      if (line.endsWith(prompt)) {
+        finish(buffer().cursorX - promptColumns)
+        return
+      }
+    }
+    // Read live output only on click so streaming does not rebuild the text per chunk.
+    if (!live && readOutput()) {
+      live = true
+      onOutput(readOutput)
+    }
   })
 
   return {
@@ -107,7 +134,10 @@ export const createCommandOutput = (size, onOutput) => {
     input: (data) => {
       if (shellMarkers || bracketedPaste || !normal() || start) return
       // Plain shells expose their prompt as text. Remember it before the first keystroke.
-      if (!prompt) prompt = buffer().getLine(row()).translateToString(false, 0, buffer().cursorX)
+      if (!prompt) {
+        promptColumns = buffer().cursorX
+        prompt = buffer().getLine(row()).translateToString(false, 0, promptColumns)
+      }
       if (/[\r\n]/.test(data)) awaitLineFeed = true
     },
     dispose: () => term.dispose(),

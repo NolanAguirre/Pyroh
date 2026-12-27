@@ -12,6 +12,7 @@ import CouncilView from '../pages/CouncilView'
 import VisionModeView from '../pages/VisionModeView'
 import UsageView from '../pages/UsageView'
 import SchedulerView from '../pages/SchedulerView'
+import DeploymentsView from '../pages/DeploymentsView'
 
 const DiagramsView = lazy(() => import('../pages/DiagramsView'))
 
@@ -62,6 +63,9 @@ export const createPanelComponents = ({
   },
   scheduler: () => {
     return <SchedulerView onBack={() => closePanel('scheduler')} />
+  },
+  deployments: () => {
+    return <DeploymentsView key={workspaceId} workspace={workspace} onBack={() => closePanel('deployments')} />
   },
   kanban: () => {
     return <KanbanView devId="c2yy0pk" workspace={workspace} workspaces={workspaces} providers={providers} onCreated={onCreated} onOpenSession={onOpenSession} onBack={() => closePanel('kanban')} />

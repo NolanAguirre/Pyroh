@@ -22,8 +22,21 @@ const copyViaSelection = (text) => {
   }
 }
 
-const CopyButton = ({ text, label = 'Copy text', className, disabled = false }) => {
+const copyText = async (text) => {
+  try {
+    await navigator.clipboard.writeText(text)
+    return true
+  } catch {
+    return copyViaSelection(text)
+  }
+}
+
+const CopyButton = ({ text, getText, label = 'Copy text', className, disabled = false }) => {
   const [result, setResult] = useState(null)
+
+  useEffect(() => {
+    setResult(null)
+  }, [getText])
 
   useEffect(() => {
     if (!result) return
@@ -33,14 +46,11 @@ const CopyButton = ({ text, label = 'Copy text', className, disabled = false }) 
 
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(text)
-      setResult('Copied')
+      const value = getText ? getText() : text
+      const copied = value && await copyText(value)
+      setResult(copied ? 'Copied' : 'Copy failed')
     } catch {
-      try {
-        setResult(copyViaSelection(text) ? 'Copied' : 'Copy failed')
-      } catch {
-        setResult('Copy failed')
-      }
+      setResult('Copy failed')
     }
   }
 

@@ -21,7 +21,7 @@ const WorkspaceTerminalSession = ({ workspace }) => {
   const [attempt, setAttempt] = useState(0)
   const { id, cwd } = workspace
   const status = statuses[activeId]
-  const activeOutput = commandOutputs[activeId] ?? ''
+  const readActiveOutput = commandOutputs[activeId]
 
   useEffect(() => {
     let cancelled = false
@@ -52,9 +52,8 @@ const WorkspaceTerminalSession = ({ workspace }) => {
     setStatuses((prev) => ({ ...prev, [terminalId]: next }))
   }, [])
 
-  const onCommandOutput = useCallback((terminalId, text) => {
-    const output = text ?? ''
-    setCommandOutputs((prev) => prev[terminalId] === output ? prev : { ...prev, [terminalId]: output })
+  const onCommandOutput = useCallback((terminalId, read) => {
+    setCommandOutputs((prev) => prev[terminalId] === read ? prev : { ...prev, [terminalId]: read })
   }, [])
 
   const onName = useCallback((terminalId, name) => {
@@ -118,8 +117,8 @@ const WorkspaceTerminalSession = ({ workspace }) => {
             key={activeId}
             className="workspace-terminal__copy"
             label="Copy last command output"
-            text={activeOutput}
-            disabled={!activeOutput}
+            getText={readActiveOutput}
+            disabled={!readActiveOutput}
           />
           <Button
             variant="ghost"

@@ -24,6 +24,7 @@ const PANEL_DEV_IDS = {
   editor: 'f2a6rat',
   terminal: 'gh4tt4y',
   git: '7vr4nuz',
+  deployments: 'deployments-open',
   'code-stats': 'c7q2x9a',
   analytics: 'vqx75km',
   usage: 'f5dhw0q',
@@ -34,12 +35,13 @@ const PANEL_DEV_IDS = {
   vision: 'e2r8vbc',
 }
 
-const MENU_PANEL_IDS = ['council', 'vision', 'diagrams', 'code-stats', 'usage', 'scheduler', 'memories', 'registry']
+const MENU_PANEL_IDS = ['council', 'vision', 'diagrams', 'deployments', 'code-stats', 'usage', 'scheduler', 'memories', 'registry']
 const GENERAL_SETTINGS_LABELS = Object.values(uiSettingsLabels)
 
 const shouldFocusSearch = () => !window.matchMedia(COMPACT_QUERY).matches
 
 const MENU_PANEL_DESCRIPTIONS = {
+  deployments: 'Recorded service deployments, remotes, and deployed commits',
   council: 'Configure and run a council',
   vision: 'Run council-agreed implementation cycles toward the workspace vision',
   'code-stats': 'Inspect file sizes, line counts, and split candidates',
