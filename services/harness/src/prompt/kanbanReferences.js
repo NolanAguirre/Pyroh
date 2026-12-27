@@ -18,10 +18,11 @@ const snapshotSections = (session, context, promptId, ticket, identity) => {
 }
 
 const expandKanbanIds = async (session, context, prompt, { preview = false } = {}) => {
+  if (session.epicJob || session.epicBlockerCouncil) return []
   const incoming = context.triggerText ?? prompt.triggerText ?? prompt.originalText ?? prompt.text
   const launchId = [...incoming.matchAll(epicHeader)][0]?.[1].toLowerCase()
   const existing = new Set(prompt.sections.filter(part => part.promptId === 'kanbanIds').map(part => part.itemId))
-  const ids = (launchId && context.mode === 'epic' ? [launchId] : [...new Set([launchId, ...findKanbanIds(incoming)])])
+  const ids = (context.mode === 'epic' ? [launchId] : [...new Set([launchId, ...findKanbanIds(incoming)])])
     .filter(id => id && !existing.has(id))
   if (!ids.length) return []
   if (preview) return [provenance.section('context', 'Kanban ID preview',
@@ -47,6 +48,7 @@ const expandKanbanIds = async (session, context, prompt, { preview = false } = {
 }
 
 const expandKanbanReferences = async (session, context, prompt, { preview = false } = {}) => {
+  if (context.mode === 'epic' || session.epicJob || session.epicBlockerCouncil) return []
   const incoming = context.triggerText ?? prompt.triggerText ?? prompt.originalText ?? prompt.text
   const existing = new Set(prompt.sections.filter(part => part.promptId === 'kanbanReferences')
     .map(part => part.referenceNumber).filter(Number.isInteger))

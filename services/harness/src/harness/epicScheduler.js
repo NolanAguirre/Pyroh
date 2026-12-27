@@ -6,6 +6,7 @@ const { epicReviewLinks } = require('../store/groups/modeReferences')
 const executions = require('./epicExecutionStore')
 const plans = require('./epicPlan')
 const worker = require('./epicWorker')
+const { blockerFor, fingerprint } = require('./epicWorkerReview')
 const workspaces = require('./epicWorkspace')
 const { bundledPluginDisabled } = require('../registry/sources')
 const { loadWorkspace } = require('../store/workspaceStore')
@@ -103,7 +104,7 @@ const prepare = async (sessionId, runId, ready) => {
   })
 }
 
-const settle = (execution, ticket, job, run, cancelled) => {
+const settle = (execution, ticket, job, { run, cancelled, review }) => {
   const attempt = job.attempts.at(-1)
   if (attempt.settledAt) return
   attempt.finalRunId = run.id
@@ -111,6 +112,7 @@ const settle = (execution, ticket, job, run, cancelled) => {
   else attempt.launched = true
   attempt.settledAt = Date.now()
   attempt.runStatus = run.status
+  if (review) attempt.review = review
   let result
   try {
     if (execution.state === 'cancelled' || cancelled || run.status === 'cancelled') {
@@ -124,8 +126,13 @@ const settle = (execution, ticket, job, run, cancelled) => {
         job.state = 'completed'
         job.reason = null
       } else {
-        job.state = result.outcome === 'incomplete' && result.retryable && !result.question && !result.deviations.length && job.attempts.length < 2 ? 'pending' : 'blocked'
-        job.reason = result.question || result.unfinished.join('\n') || `Worker reported ${result.outcome}`
+        job.state = worker.retryable(result) && job.attempts.length < 2 ? 'pending' : 'blocked'
+        job.reason = blockerFor(result)
+        // A steer or a subsequent delivery can supersede the reviewed handoff.
+        if (review && review.decision !== 'resolve' && review.runId === run.id && review.fingerprint === fingerprint(run.result)) {
+          job.reason = [review.question || review.blocker, ...(review.options || []).map(option => `- ${option}`), review.reason].join('\n')
+          attempt.openReview = true
+        }
       }
     }
   } catch (error) {
@@ -180,7 +187,7 @@ const reconcile = execution => {
         save(execution)
       }
       const observation = worker.reconcileRun(job.attempts.at(-1))
-      if (observation.run) settle(execution, ticket, job, observation.run, observation.cancelled)
+      if (observation.run) settle(execution, ticket, job, observation)
       else {
         const reason = observation.uncertain ? 'Launch outcome is uncertain. Ownership remains reserved. Inspect the linked session and launch receipt.'
           : observation.waiting ? 'Waiting for a user answer in the ticket session.'

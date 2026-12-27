@@ -16,6 +16,10 @@ const availableTools = (scope, context) => {
   if (scope === 'workspace') return workspace.tools
   const allowed = new Set(context.operations)
   return agentTools.filter(tool => allowed.has(tool.name)).map(tool => {
+    if (tool.name === 'kanban_add_item_comment' && !allowed.has('kanban_add_blocker')) {
+      const { isBlocker, ...properties } = tool.inputSchema.properties
+      return { ...tool, inputSchema: { ...tool.inputSchema, properties } }
+    }
     if (tool.name === 'spawn') return { ...tool,
       description: `${tool.description} Your depth is ${context.depth}; the current maximum is ${context.maxSubagentDepth}.` }
     if (context.toolScope === 'kanban') return { ...tool,

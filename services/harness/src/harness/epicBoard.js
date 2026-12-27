@@ -73,27 +73,50 @@ const latestPreparation = comments => comments.filter(item => /^EPIC PREPARATION
 const commentSnapshot = comments => Object.fromEntries(comments.map(item => [item.id, digest(item.body)]))
 const openGeneratedBlocker = comment => comment.isBlocker && !comment.blockerResolved && comment.blockerExecutionId
 
+const readJsonBody = (body, prefix) => {
+  if (typeof body !== 'string' || !body.startsWith(prefix) || body.length > plans.COMMENT_LIMIT) fail('Invalid preparation comment')
+  try { return JSON.parse(body.slice(prefix.length)) } catch { fail('Invalid READY JSON') }
+}
+
 const readPlan = (comments, ready) => {
   const comment = comments.find(item => item.id === ready.preparationCommentId)
   if (!comment || latestPreparation(comments)?.id !== comment.id) fail('READY is missing or superseded by another preparation')
-  if (!comment.body.startsWith(plans.PREFIX)) fail('Preparation is not a machine-readable READY plan')
-  let plan
-  try { plan = JSON.parse(comment.body.slice(plans.PREFIX.length)) } catch { fail('Invalid READY JSON') }
-  if (plan.ticketCommentIds !== undefined) {
-    if (!Array.isArray(plan.ticketCommentIds) || plan.ticketCommentIds.length > 100 || new Set(plan.ticketCommentIds).size !== plan.ticketCommentIds.length ||
-        !Array.isArray(plan.tickets)) fail('Invalid ticket plan comment references')
-    for (const id of plan.ticketCommentIds) {
-      const chunk = comments.find(item => item.id === id)
-      const prefix = 'EPIC PREPARATION TICKETS\n'
-      if (!chunk || !chunk.body.startsWith(prefix) || chunk.createdAt > comment.createdAt) fail('Missing or stale ticket plan comment')
-      let value
-      try { value = JSON.parse(chunk.body.slice(prefix.length)) } catch { fail('Invalid ticket plan JSON') }
-      if (value.version !== 1 || value.boardId !== ready.boardId || value.epicId !== ready.epicId ||
-          value.preparationSessionId !== ready.preparationSessionId || !Array.isArray(value.tickets)) fail('Ticket plan identity mismatch')
+  let plan = readJsonBody(comment.body, plans.PREFIX)
+  const compact = plan?.version === 2
+  const version = compact ? 2 : 1
+  plans.validateIdentity(plan, ready, version)
+  const parts = (ids, prefix) => {
+    if (!Array.isArray(ids) || ids.length > plans.MAX_PARTS || new Set(ids).size !== ids.length) fail('Invalid ticket plan comment references')
+    const prior = new Map(comments.slice(0, comments.indexOf(comment)).map(item => [item.id, item]))
+    return ids.map(id => {
+      const chunk = prior.get(id)
+      if (!chunk || chunk.createdAt > comment.createdAt) fail('Missing or stale ticket plan comment')
+      const value = readJsonBody(chunk.body, prefix)
+      plans.validateIdentity(value, ready, version)
+      return value
+    })
+  }
+  if (compact && plan.partCommentIds !== undefined) {
+    const payload = parts(plan.partCommentIds, plans.PART_PREFIX).map((part, index) => {
+      if (part.index !== index || typeof part.data !== 'string' || !part.data.length) fail('Invalid READY part')
+      return part.data
+    }).join('')
+    if (digest(payload) !== plan.planDigest) fail('READY plan digest mismatch')
+    try { plan = JSON.parse(payload) } catch { fail('Invalid compact plan JSON') }
+    plans.validateIdentity(plan, ready, version)
+  }
+  if (!compact && plan.ticketCommentIds !== undefined) {
+    if (!Array.isArray(plan.tickets)) fail('Invalid ticket plan')
+    for (const value of parts(plan.ticketCommentIds, 'EPIC PREPARATION TICKETS\n')) {
+      if (!Array.isArray(value.tickets) || plan.tickets.length + value.tickets.length > plans.MAX_TICKETS) fail('Invalid ticket plan chunk')
       plan.tickets.push(...value.tickets)
     }
   }
-  return { plan: plans.parse(`${plans.PREFIX}${JSON.stringify(plan)}`, ready), comment }
+  if (compact) {
+    if (plan.ticketCommentIds !== undefined || plan.partCommentIds !== undefined) fail('Invalid compact plan references')
+    plans.validateScope(plan)
+  } else plans.validate(plan, ready)
+  return { plan, comment, compact }
 }
 
 const checkWorkers = (comments, itemId) => {
@@ -164,7 +187,8 @@ const readPreparation = async (source, ready, history) => {
   const epic = await kanban.getItem({ itemId: ready.epicId })
   if (!epic.epic || epic.parentId || epic.archivedAt || epic.boardId !== ready.boardId) fail('Prepared epic is not an active top-level epic on this board')
   const epicComments = await commentsFor(epic.id)
-  const { plan, comment } = readPlan(epicComments, ready)
+  const { plan, comment, compact } = readPlan(epicComments, ready)
+  if (compact && plan.epicDigest !== plans.cardDigest(epic)) fail('Prepared epic changed after READY')
   const children = await childrenFor(ready.boardId, ready.epicId)
   const declared = plan.tickets.filter(ticket => !ticket.external).map(ticket => ticket.id).sort()
   if (JSON.stringify(children.map(item => item.id).sort()) !== JSON.stringify(declared)) fail('Preparation must account for every active and archived child')
@@ -178,11 +202,30 @@ const readPreparation = async (source, ready, history) => {
   if (epicComments.some(openGeneratedBlocker)) blockerCards[epic.id] = 'pending'
   const jobs = {}
   checkWorkers(epicComments, epic.id)
+  const cards = new Map()
   for (const ticket of plan.tickets) {
     const item = await kanban.getItem({ itemId: ticket.id })
+    if (item.id !== ticket.id) fail(`Prepared card identity mismatch: ${ticket.id}`)
+    if (compact) {
+      if (ticket.contentDigest !== plans.cardDigest(item) || ticket.title !== undefined || ticket.description !== undefined) {
+        fail(`Prepared card digest mismatch: ${ticket.id}`)
+      }
+      ticket.title = item.title
+      ticket.description = item.description || ''
+      delete ticket.contentDigest
+    }
     if (item.title !== ticket.title || (item.description || '') !== ticket.description || Boolean(item.archivedAt) !== ticket.archived ||
         (!ticket.external && (item.boardId !== ready.boardId || item.parentId !== ready.epicId)) ||
         (ticket.external && children.some(child => child.id === ticket.id))) fail(`Prepared card changed: ${ticket.id}`)
+    cards.set(item.id, item)
+  }
+  if (compact) {
+    plan.version = 1
+    delete plan.epicDigest
+    plans.validate(plan, ready)
+  }
+  for (const ticket of plan.tickets) {
+    const item = cards.get(ticket.id)
     const comments = await commentsFor(ticket.id)
     if (comments.some(item => item.createdAt > comment.createdAt)) fail(`Ticket comments changed after READY: ${ticket.id}`)
     const column = await columnFor(item, columns)
@@ -230,13 +273,19 @@ const assertLaunch = async (execution, ticket) => {
   if (continuation.done(column.title)) stale(`Card ${item.id} is already done`)
 }
 
-const commentOnce = async (execution, itemId, key, heading, content, blockerReason) => {
+const commentOnce = async (execution, itemId, key, heading, content, blockerReason, blockerResolved = false) => {
   const receiptKey = `${itemId}:${key}`
   let receipt = execution.boardReceipts[receiptKey]
   if (!receipt) {
     const hex = digest(`${execution.id}:${receiptKey}`)
     const commentId = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`
-    const body = `${heading}\n${JSON.stringify({ executionId: execution.id, ...content })}`
+    const payload = { executionId: execution.id, ...content }
+    let body = `${heading}\n${JSON.stringify(payload)}`
+    if (body.length > 20000 && heading === 'EPIC BLOCKED' && payload.handoff) {
+      // The complete handoff remains on the linked attempt. Keep the decision visible.
+      delete payload.handoff
+      body = `${heading}\n${JSON.stringify(payload)}`
+    }
     if (body.length > 20000) fail('Epic progress comment exceeds the board limit')
     receipt = { commentId, body, done: false }
     execution.boardReceipts[receiptKey] = receipt
@@ -244,8 +293,8 @@ const commentOnce = async (execution, itemId, key, heading, content, blockerReas
   }
   if (receipt.done) return
   await kanban.addItemComment({ itemId, body: receipt.body, commentId: receipt.commentId,
-    ...(blockerReason ? { isBlocker: true, blockerExecutionId: execution.id, blockerReason } : {}) })
-  if (blockerReason) execution.blockerCards[itemId] = 'started'
+    ...(blockerReason ? { isBlocker: true, blockerExecutionId: execution.id, blockerReason, blockerResolved } : {}) })
+  if (blockerReason && !blockerResolved) execution.blockerCards[itemId] = 'started'
   receipt.done = true
   executions.save(execution)
 }
@@ -301,17 +350,33 @@ const markLaunched = async (execution, ticket) => {
   await moveOnce(execution, ticket.id, progress, `progress:${attempt.number}`, columns)
 }
 
-const project = async execution => {
+const project = async (execution, { resolvedTicketId } = {}) => {
   if (execution.state === 'staged' || execution.boardSettled) return
-  const { columns, progress, done } = await statusColumns(execution.ready.boardId)
   const statusUrl = `/api/epic-executions/${execution.id}`
+  const tickets = execution.plan.tickets.filter(item => item.disposition === 'included')
+  // A retry can already be reserved when the previous attempt is first projected.
+  for (const ticket of tickets) {
+    if (resolvedTicketId && ticket.id !== resolvedTicketId) continue
+    const job = execution.jobs[ticket.id]
+    for (const source of job.attempts) {
+      const review = source.review
+      if (source.executionId !== execution.id || review?.decision !== 'resolve') continue
+      await commentOnce(execution, ticket.id, `resolved:${source.number}`, 'EPIC WORKER RESOLVED', {
+        ticketId: ticket.id, workspaceId: source.workspaceId ?? job.workspaceId ?? execution.workspaceId,
+        attempt: source.number, sessionId: source.sessionId, runId: review.runId,
+        councilId: review.councilId, blocker: review.blocker, steps: review.recommendation, reason: review.reason, statusUrl,
+      }, `${review.blocker}\n\nResolution steps\n${review.recommendation}`, true)
+    }
+  }
+  if (resolvedTicketId) return
+  const { columns, progress, done } = await statusColumns(execution.ready.boardId)
   await commentOnce(execution, execution.ready.epicId, 'plan', 'EPIC PLAN', {
     preparationSessionId: execution.sourceSessionId, preparationRunId: execution.sourceRunId,
     preparationCommentId: execution.ready.preparationCommentId, maxConcurrency: execution.plan.maxConcurrency,
     statusUrl, planLocation: 'The referenced READY comment and its ticket comments contain the immutable execution plan.',
   })
   await retireBlockers(execution)
-  for (const ticket of execution.plan.tickets.filter(item => item.disposition === 'included')) {
+  for (const ticket of tickets) {
     const job = execution.jobs[ticket.id]
     const attempt = job.attempts.at(-1)
     const workspaceId = attempt?.workspaceId ?? job.workspaceId ?? execution.workspaceId
@@ -327,13 +392,17 @@ const project = async execution => {
       })
       if (attempt.runId && execution.state === 'running') await moveOnce(execution, ticket.id, progress, `progress:${attempt.number}`, columns)
     }
+    const reviewed = attempt?.executionId === execution.id && attempt.openReview
     if (attempt?.settledAt && attempt.executionId === execution.id) {
+      const review = attempt.review
       await commentOnce(execution, ticket.id, `result:${attempt.number}`, job.state === 'completed' ? 'EPIC DONE' : 'EPIC BLOCKED', {
-        ticketId: ticket.id, workspaceId, attempt: attempt.number, state: job.state, reason: job.reason,
+        ticketId: ticket.id, workspaceId, attempt: attempt.number, state: job.state, reason: reviewed ? review.reason : job.reason,
+        ...(reviewed ? { blocker: review.blocker, decision: review.decision, councilId: review.councilId,
+          question: review.question || attempt.handoff.question, options: review.options || [] } : {}),
         sessionId: attempt.sessionId, runId: attempt.finalRunId || attempt.runId, transcriptLink: link, statusUrl, handoff: attempt.handoff,
-      })
+      }, reviewed ? job.reason : null)
     }
-    if (['blocked', 'failed', 'paused'].includes(job.state)) await commentOnce(execution, ticket.id, `blocked:${digest(job.reason || '')}`, 'EPIC BLOCKED', {
+    if (!reviewed && ['blocked', 'failed', 'paused'].includes(job.state)) await commentOnce(execution, ticket.id, `blocked:${digest(job.reason || '')}`, 'EPIC BLOCKED', {
       ticketId: ticket.id, workspaceId: job.workspaceId ?? execution.workspaceId, state: job.state, reason: job.reason, transcriptLink: link, statusUrl,
     }, job.reason?.trim())
     if (job.state === 'completed') await moveOnce(execution, ticket.id, done, 'completed', columns)

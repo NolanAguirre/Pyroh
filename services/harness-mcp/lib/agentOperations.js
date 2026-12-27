@@ -9,6 +9,7 @@ const { invalid } = require('../../harness/src/registry/mcpValidation')
 const terminalPreparation = require('./terminalPreparation')
 const notes = require('./notes')
 const agentScope = require('./kanbanAgentScope')
+const blockers = require('./kanbanBlocker')
 const registryOperations = require('./registryOperations')
 
 const createAgentOperations = () => {
@@ -44,6 +45,7 @@ const createAgentOperations = () => {
     kanban_get_item: 'getItem',
     kanban_get_epic: 'getEpic',
     kanban_list_item_comments: 'listItemComments',
+    kanban_add_blocker: 'addBlocker',
     kanban_add_item_comment: 'addItemComment',
     kanban_set_comment_blocker: 'setCommentBlocker',
     kanban_list_blockers: 'listBlockers',
@@ -57,7 +59,11 @@ const createAgentOperations = () => {
     kanban_move_epic: 'moveEpic',
   }
   const currentBoardOperations = new Set(['listColumns', 'listItems', 'listEpics', 'createColumn', 'createItem', 'moveEpic'])
-  const callKanban = async (context, name, operation, args) => {
+  const callKanban = async (context, name, operation, args, authenticate) => {
+    if (operation === 'addBlocker' || (operation === 'addItemComment' && args.isBlocker) ||
+        (operation === 'setCommentBlocker' && ['mark', 'reopen'].includes(args.action))) {
+      return blockers.review(context, args, authenticate)
+    }
     if (context.toolScope === 'kanban') return agentScope.call(context, name, operation, args)
     if (operation === 'getWorkspaceKanban' || operation === 'searchItems') return kanban[operation](context, args)
     if (args.boardId || !currentBoardOperations.has(operation)) return kanban[operation](args)
@@ -69,7 +75,7 @@ const createAgentOperations = () => {
     throw new Error('Workspace has no Kanban board. Use kanban_get_workspace_kanban with create: true to create it.')
   }
   const kanbanHandlers = Object.fromEntries(Object.entries(kanbanOperations).map(([name, operation]) => [
-    name, (context, args) => callKanban(context, name, operation, args),
+    name, (context, args, authenticate) => callKanban(context, name, operation, args, authenticate),
   ]))
   const registryHandlers = {
     mcp_list: context => registryOperations.list(context),
@@ -80,8 +86,11 @@ const createAgentOperations = () => {
     || internalReadOnly.isReadOnly(sessionStore.loadSession(context.sessionId, config.writeDir))
 
   const availableOperations = context => {
-    const kanbanNames = Object.keys(kanbanHandlers)
     const session = sessionStore.loadSession(context.sessionId, config.writeDir)
+    if (session?.epicBlockerCouncil) return []
+    const worker = delegation.isEpicTicket(session)
+    const kanbanNames = Object.keys(kanbanHandlers).filter(name =>
+      !worker || !['kanban_add_blocker', 'kanban_set_comment_blocker'].includes(name))
     const delegationNames = context.epicPreparation ? ['workspace_list']
       : context.delegationAllowed === false ? [] : Object.keys(delegationHandlers)
       .filter(name => name === 'workspace_list' ? delegation.canSelectWorkspace(session)
@@ -100,7 +109,7 @@ const createAgentOperations = () => {
   }
 
   // Context is supplied only by credential authentication.
-  const callOperation = async (context, operation, args = {}) => {
+  const callOperation = async (context, operation, args = {}, reauthenticate) => {
     if (operation === 'authenticate') {
       validateOperation(operation, args)
       return authenticate(context)
@@ -111,7 +120,7 @@ const createAgentOperations = () => {
     if (isReadOnly(context) && operation === 'kanban_get_workspace_kanban' && args.create === true) {
       throw invalid('Digest tools cannot create a Kanban board', 403)
     }
-    return handlers[operation](context, args)
+    return handlers[operation](context, args, reauthenticate)
   }
 
   return { authenticate, availableOperations, callOperation }

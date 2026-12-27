@@ -1,8 +1,17 @@
+const { createHash } = require('node:crypto')
 const { isPath } = require('./epicWorker')
 const workspaces = require('./epicWorkspace')
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const PREFIX = 'EPIC PREPARATION READY\n'
+const PART_PREFIX = 'EPIC PREPARATION PART\n'
+const COMMENT_LIMIT = 20000
+const MAX_PARTS = 480
+const MAX_TICKETS = 500
+const digest = value => createHash('sha256').update(value).digest('hex')
+const cardDigest = item => digest(JSON.stringify([
+  item.id, item.boardId, item.parentId, item.columnId, item.epic, Boolean(item.archivedAt), item.title, item.description || '',
+]))
 const fail = message => { throw Object.assign(new Error(`Epic preparation: ${message}`), { status: 409 }) }
 const text = (value, name, required = true) => {
   if (typeof value !== 'string' || value.length > 48000 || (required && !value.trim())) fail(`invalid ${name}`)
@@ -20,12 +29,21 @@ const validateReady = (sessionId, ready) => {
       ready.status !== 'epic_prepared' || ready.preparationSessionId !== sessionId ||
       !['boardId', 'epicId', 'preparationCommentId'].every(key => typeof ready[key] === 'string' && UUID.test(ready[key]))) fail('invalid READY identity')
 }
-const parse = (body, ready) => {
-  if (typeof body !== 'string' || !body.startsWith(PREFIX) || Buffer.byteLength(body, 'utf8') > 262144) fail('READY comment must contain a bounded JSON execution plan')
-  let plan
-  try { plan = JSON.parse(body.slice(PREFIX.length)) } catch { fail('invalid plan JSON') }
-  if (!plan || plan.version !== 1 || plan.boardId !== ready.boardId || plan.epicId !== ready.epicId ||
+const validateIdentity = (plan, ready, version) => {
+  if (!plan || plan.version !== version || plan.boardId !== ready.boardId || plan.epicId !== ready.epicId ||
       plan.preparationSessionId !== ready.preparationSessionId) fail('plan identity mismatch')
+}
+const validateScope = plan => {
+  if (!Array.isArray(plan.tickets) || !plan.tickets.length || plan.tickets.length > MAX_TICKETS) fail('missing or oversized ticket scope')
+  const byId = new Map()
+  for (const ticket of plan.tickets) {
+    if (!ticket || typeof ticket.id !== 'string' || !UUID.test(ticket.id) || ticket.id === plan.epicId || byId.has(ticket.id)) fail('invalid or repeated ticket identity')
+    byId.set(ticket.id, ticket)
+  }
+  return byId
+}
+const validate = (plan, ready) => {
+  validateIdentity(plan, ready, 1)
   text(plan.scope, 'epic scope')
   strings(plan.exclusions, 'exclusions')
   strings(plan.constraints, 'constraints')
@@ -33,11 +51,8 @@ const parse = (body, ready) => {
   ids(plan.pauseAfter, 'pauseAfter')
   if (!Number.isInteger(plan.maxConcurrency) || plan.maxConcurrency < 1 || plan.maxConcurrency > 3) fail('concurrency must be between one and three')
   if (!Array.isArray(plan.unresolvedQuestions) || plan.unresolvedQuestions.length) fail('unresolved questions')
-  if (!Array.isArray(plan.tickets) || !plan.tickets.length || plan.tickets.length > 500) fail('missing or oversized ticket scope')
-  const byId = new Map()
+  const byId = validateScope(plan)
   for (const ticket of plan.tickets) {
-    if (!ticket || typeof ticket.id !== 'string' || !UUID.test(ticket.id) || ticket.id === plan.epicId || byId.has(ticket.id)) fail('invalid or repeated ticket identity')
-    byId.set(ticket.id, ticket)
     if (ticket.workspaceId !== undefined && !workspaces.validId(ticket.workspaceId)) fail(`invalid workspace ID: ${ticket.id}`)
     if (ticket.cwd !== undefined || ticket.workspacePath !== undefined) fail('use a registered workspaceId for ticket placement')
     text(ticket.title, 'ticket title')
@@ -96,4 +111,12 @@ const parse = (body, ready) => {
   return plan
 }
 
-module.exports = { UUID, PREFIX, validateReady, parse }
+const parse = (body, ready) => {
+  if (typeof body !== 'string' || !body.startsWith(PREFIX) || body.length > MAX_PARTS * COMMENT_LIMIT) fail('READY comment must contain a bounded JSON execution plan')
+  let plan
+  try { plan = JSON.parse(body.slice(PREFIX.length)) } catch { fail('invalid plan JSON') }
+  return validate(plan, ready)
+}
+
+module.exports = { UUID, PREFIX, PART_PREFIX, COMMENT_LIMIT, MAX_PARTS, MAX_TICKETS, digest, cardDigest,
+  validateReady, validateIdentity, validateScope, validate, parse }

@@ -11,6 +11,7 @@ const { failedSeats, recovery, retryMembers } = require('./recovery')
 const blocker = require('./epicBlocker')
 const { awaitTurn, delegatedTurn } = require('../../harness/sessionTurn')
 const { resolveModelSetting } = require('../../store/modelSettings')
+const { agentPrompt } = require('../../prompt/provenance')
 const deliberate = require('./deliberation')
 const history = require('./history')
 
@@ -138,9 +139,14 @@ const createCouncilRuntime = host => {
             throw interrupted(`${settings.memberName(member)}: session changed while the council was paused`)
           }
         }
+        const message = `${instructions(run, phase)}${memberPrompt}${guidance}${context}\n\n${prompt}`
         Harness.spawnRun(member.sessionId, 'run', {
-          mode: 'ask', prompt: `${instructions(run, phase)}${memberPrompt}${guidance}${context}\n\n${prompt}`,
-          ...(run.vision && { delegationEligible: false }),
+          mode: 'ask', prompt: message,
+          // Card text and ballots must never trigger user prompt automations.
+          ...(run.epicBlocker && { promptProvenance: {
+            ...agentPrompt(message, 'Blocker review'), triggerText: '', promptAutomationsParsed: true,
+          } }),
+          ...((run.vision || run.epicBlocker) && { delegationEligible: false }),
           onPrepared: (record) => {
             attempt.runId = record.id
             member.activeRunId = record.id
@@ -267,7 +273,7 @@ const createCouncilRuntime = host => {
       check(run)
       const proposer = run.members[(roundNumber - 1) % run.members.length]
       if (roundNumber > 1) {
-        const revision = 'Reconcile the independent recommendations and last votes against the evidence. Address objections and return one revised resolve or escalate proposal in the required JSON format. Disagreement alone does not justify escalation.'
+        const revision = 'Reconcile the independent recommendations and last votes against the evidence. Address objections and return one revised resolve or escalate proposal in the required JSON format. Escalation remains available in every round. If a voter needs user input, consider proposing the exact question and options.'
         proposalText = await turn(run, proposer, `${revision}\n\n${JSON.stringify({ request: run.prompt, answers, previous: run.rounds.at(-1) })}`, `proposal_${roundNumber}`)
       }
       const proposal = {
@@ -526,18 +532,13 @@ const createCouncilRuntime = host => {
       return store.publicRun(run)
     })
   }
-  // Only the preparation daemon can select blocker voting. Keep it on the
-  // original run's cancellation path and never infer escalation from status.
-  const deliberateBlocker = async ({ workspace, api }, { prompt, signal, sourceSessionId, sourceRunId }) => {
-    if (!(signal instanceof AbortSignal)) throw settings.fail('Blocker review requires a preparation signal', 403)
-    const source = api.sessions.inspect(sourceSessionId)
-    const preparation = api.runs.inspect(sourceSessionId, sourceRunId)
-    if (source.epicJob || source.parentRunId || preparation.mode !== 'epic' || preparation.plugin?.id !== 'epic') {
-      throw settings.fail('Blocker review requires an Epic preparation turn', 403)
-    }
+  // Both internal entry points run the same ballots. Only an agreed exact
+  // proposal can supply a recommendation or a user question.
+  const reviewBlocker = async (workspace, { prompt, signal, sourceSessionId }, guidance) => {
+    if (!(signal instanceof AbortSignal)) throw settings.fail('Blocker review requires a cancellation signal', 403)
     signal.throwIfAborted()
-    const run = startRun(workspace, { workspaceId: workspace.id, prompt, guidance: blocker.guidance }, true, { sessionId: sourceSessionId })
-    const cancel = () => finish(run, 'cannot_agree', 'Epic preparation interrupted')
+    const run = startRun(workspace, { workspaceId: workspace.id, prompt, guidance }, true, { sessionId: sourceSessionId })
+    const cancel = () => finish(run, 'cannot_agree', 'Blocker review interrupted')
     signal.addEventListener('abort', cancel, { once: true })
     try {
       await execute(run)
@@ -548,6 +549,30 @@ const createCouncilRuntime = host => {
     } finally {
       signal.removeEventListener('abort', cancel)
     }
+  }
+  const deliberateBlocker = async ({ workspace, api }, input) => {
+    const source = api.sessions.inspect(input.sourceSessionId)
+    const preparation = api.runs.inspect(input.sourceSessionId, input.sourceRunId)
+    if (source.epicJob || source.parentRunId || preparation.mode !== 'epic' || preparation.plugin?.id !== 'epic') {
+      throw settings.fail('Blocker review requires an Epic preparation turn', 403)
+    }
+    return reviewBlocker(workspace, input, blocker.guidance)
+  }
+  const deliberateKanbanBlocker = async ({ workspace, api }, input) => {
+    const { sourceSessionId, sourceRunId } = input
+    const assertActive = () => {
+      const source = api.sessions.inspect(sourceSessionId)
+      const turn = api.runs.inspect(sourceSessionId, sourceRunId)
+      if (source.id !== sourceSessionId || source.workspaceId !== workspace.id || source.epicBlockerCouncil ||
+          require('../../harness/internalReadOnly').isReadOnly(source) || turn.id !== sourceRunId ||
+          turn.sessionId !== sourceSessionId || !require('../../harness/delegation').parentActive(sourceSessionId, sourceRunId)) {
+        throw settings.fail('Kanban blocker review requires an active writable turn in this workspace', 403)
+      }
+    }
+    assertActive()
+    const result = await reviewBlocker(workspace, input, blocker.kanbanGuidance)
+    assertActive()
+    return result
   }
   const stop = (id, workspaceId, navigation) => {
     const runId = store.validId(id)
@@ -609,6 +634,7 @@ const createCouncilRuntime = host => {
       startVision: ({ workspace }, { visionId, cycleNumber, completeVision, sourceSessionId, ...body }) =>
         startRun(workspace, { ...body, workspaceId: workspace.id }, false, { visionId, cycleNumber, completeVision, sessionId: sourceSessionId || null }),
       deliberateBlocker,
+      deliberateKanbanBlocker,
       get: ({ workspace }, { id, navigation }) => get(id, workspace.id, navigation),
       resumeVision: ({ workspace }, { id, visionId, cycleNumber }) =>
         get(id, workspace.id, false, undefined, `${visionId}:${cycleNumber}`),

@@ -3,6 +3,10 @@ const boardId = { ...id, description: 'Omit to use the current board. Supply an 
 const nullableId = { ...id, type: ['string', 'null'] }
 const title = { type: 'string', minLength: 1, maxLength: 200 }
 const description = { type: 'string', maxLength: 20000 }
+const comment = {
+  itemId: id, body: { type: 'string', minLength: 1, maxLength: 20000, pattern: '\\S' },
+  authorName: { type: 'string', minLength: 1, maxLength: 100, pattern: '\\S' },
+}
 const offset = { type: 'integer', minimum: 0, maximum: 2147483647 }
 const pagination = { limit: { type: 'integer', minimum: 1, maximum: 100 }, offset }
 const searchFields = {
@@ -47,11 +51,11 @@ const tools = [
     { epicId: id, includeTasks: { type: 'boolean', default: true, description: 'Include all child tasks. Defaults to true.' } }, ['epicId']),
   tool('list_item_comments', 'Read top-level comments on one exact Kanban item (UI card), oldest first by creation time then ID. Returns id, cardId, body, createdAt, userByAuthorId, isBlocker, blockerResolved, blockerExecutionId and blockerReason. A blocker is open when isBlocker is true and blockerResolved is false. Does not include replies.' + paged,
     { itemId: id, ...pagination }, ['itemId']),
+  tool('add_blocker', 'Submit a blocker on one card for council review. Describe the obstacle, evidence, constraints and what you tried. Author defaults to Harness. Returns the saved comment with decision, reason and any councilId, recommendation, question or options. On resolve, the comment already contains the agreed steps and is resolved. Continue within scope using those steps. On escalate or hold, leave the blocker open for the user and pause affected work. After an uncertain write, list comments before retrying.',
+    comment, ['itemId', 'body']),
   tool('add_item_comment', 'Post a task report or follow-up to one exact Kanban item (UI card) using the existing card Comments UI store. Requires itemId and a nonblank body of up to 20,000 characters. Body and author name are trimmed. Author name defaults to Harness and uses the UI self-reported name operation, creating the author if needed. Returns the comment with its blocker fields. Does not change card fields or status, post to a board conversation, or link a session. Each successful call creates a new top-level comment. After an uncertain write, use list_item_comments before retrying to avoid duplicates.',
-    { itemId: id, body: { type: 'string', minLength: 1, maxLength: 20000, pattern: '\\S' },
-      authorName: { type: 'string', minLength: 1, maxLength: 100 },
-      isBlocker: { type: 'boolean', default: false, description: 'Set true to open a blocker using the comment body as the reason.' } }, ['itemId', 'body']),
-  tool('set_comment_blocker', 'Update a top-level comment on its own card. Mark opens a blocker and unmark removes the flag. Both reset resolved status. Resolve and reopen require a marked blocker. Returns the updated comment without changing its body or card status.',
+    { ...comment, isBlocker: { type: 'boolean', default: false, description: 'Legacy equivalent of kanban_add_blocker when true. Requires council review.' } }, ['itemId', 'body']),
+  tool('set_comment_blocker', 'Update a top-level comment on its own card. Mark and reopen submit the existing comment for the same council review as kanban_add_blocker. Continue on resolve only. Unmark removes the flag. Resolve and reopen require a marked blocker. Returns the updated comment without changing its body or card status.',
     { itemId: id, commentId: id, action: { type: 'string', enum: ['mark', 'unmark', 'resolve', 'reopen'] } },
     ['itemId', 'commentId', 'action']),
   tool('list_blockers', 'List open top-level blockers on a card. For a top-level epic, includes its own blockers first, then active direct children across boards in card ID order. Board-restricted sessions only see their selected board. Comments on each card are oldest first. Returns itemId, boardId, referenceNumber, reference, title, commentId, createdAt, reason and blockerExecutionId. Use each result’s itemId and commentId with kanban_set_comment_blocker.' + paged,

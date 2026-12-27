@@ -7,6 +7,11 @@ const FIRST_MESSAGE_TEMPLATES = [
     template: 'Use any supplied Kanban snapshot first. Call the relevant card or column tool directly for missing data, changes or writes. Omit boardId for the current board. Use kanban_list_boards and an explicit boardId when another board is requested. Use kanban_get_workspace_kanban with create: true only when the requested work needs a missing workspace board. Kanban items are UI cards, including epics and child tasks. Follow list pagination until next is null.',
   },
   {
+    id: 'kanbanBlockers',
+    name: 'Kanban blocker review',
+    template: 'When blocked on a Kanban card, call kanban_add_blocker with the itemId and a body describing the obstacle, evidence, attempted fixes and constraints. Let the council review it before asking the user. On resolve, follow the saved recommendation and continue within your existing permissions. On escalate or hold, leave the blocker open for the user and pause affected work. Do not bypass review with a regular comment or duplicate the blocker. Epic ticket workers report blockers through their worker handoff and never write blockers directly. Council reviewers never submit blockers.',
+  },
+  {
     id: 'visionTools',
     name: 'Workspace vision',
     includeOnce: true,

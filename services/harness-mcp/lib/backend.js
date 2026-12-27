@@ -7,8 +7,8 @@ const visionOperations = require('./visionOperations')
 const createBackend = () => {
   const request = async (token, scope, operation, args = {}) => {
     if (scope === 'agent') {
-      const context = delegation.authenticate(token)
-      return agentOperations.callOperation(context, operation, args)
+      const authenticate = () => delegation.authenticate(token)
+      return agentOperations.callOperation(authenticate(), operation, args, authenticate)
     }
     if (scope === 'workspace') return workspaceOperations.callOperation(token, operation, args)
     if (scope === 'diagrams') return diagramOperations.callOperation(token, operation, args)

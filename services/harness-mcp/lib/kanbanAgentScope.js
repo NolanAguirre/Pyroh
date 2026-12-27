@@ -18,7 +18,10 @@ const createKanbanAgentScope = () => {
       if (args[key]) await kanban.getColumn(args[key], target.boardId)
     }
     for (const key of ['itemId', 'parentId', 'beforeItemId', 'epicId', 'beforeEpicId']) {
-      if (args[key]) assertBoard((await kanban.getItem({ itemId: args[key] })).boardId)
+      if (!args[key]) continue
+      const item = await kanban.getItem({ itemId: args[key] })
+      assertBoard(item.boardId)
+      if (operation === 'getItem' && key === 'itemId') return item
     }
     if (operation === 'getWorkspaceKanban') {
       return { workspaceId: target.workspaceId, workspaceName: target.workspaceName, board }

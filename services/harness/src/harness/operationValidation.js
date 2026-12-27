@@ -10,6 +10,10 @@ const nullableId = { ...id, type: ['string', 'null'] }
 const title = { ...string, minLength: 1, maxLength: 200 }
 const description = { ...string, maxLength: 20000 }
 const authorName = { ...string, minLength: 1, maxLength: 100 }
+const comment = {
+  itemId: id, body: { ...string, minLength: 1, maxLength: 20000, pattern: '\\S' },
+  authorName: { ...authorName, pattern: '\\S' },
+}
 const offset = { type: 'integer', minimum: 0, maximum: 2147483647 }
 const limit = { type: 'integer', minimum: 1, maximum: 100 }
 const pagination = { limit, offset }
@@ -67,9 +71,8 @@ const schemas = {
   kanban_get_item: schema({ itemId: id }, ['itemId']),
   kanban_get_epic: schema({ epicId: id, includeTasks: boolean }, ['epicId']),
   kanban_list_item_comments: schema({ itemId: id, ...pagination }, ['itemId']),
-  kanban_add_item_comment: schema({
-    itemId: id, body: { ...string, minLength: 1, maxLength: 20000, pattern: '\\S' }, authorName, isBlocker: boolean,
-  }, ['itemId', 'body']),
+  kanban_add_blocker: schema(comment, ['itemId', 'body']),
+  kanban_add_item_comment: schema({ ...comment, isBlocker: boolean }, ['itemId', 'body']),
   kanban_set_comment_blocker: schema({
     itemId: id, commentId: id, action: { ...string, enum: ['mark', 'unmark', 'resolve', 'reopen'] },
   }, ['itemId', 'commentId', 'action']),
