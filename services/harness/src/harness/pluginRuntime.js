@@ -3,6 +3,7 @@ const config = require('../config')
 // All registry access is deferred: loading a plugin may itself import this host.
 const registry = () => require('../registry')
 const instances = new Map()
+const constructing = new Set()
 let lifecycleActive = false
 
 const inspectWorkspace = (workspaceId) => {
@@ -11,7 +12,9 @@ const inspectWorkspace = (workspaceId) => {
   return workspace
 }
 
-const runtimeKey = (entry) => JSON.stringify([entry.scope, entry.file || entry.source, entry.id])
+const runtimeKey = (entry, workspace) => JSON.stringify([
+  entry.scope, entry.file || entry.source, entry.id, entry.scope === 'bundled' ? null : workspace?.id || null,
+])
 
 const createHost = (entry) => {
   const descriptor = registry().turnDescriptor(entry)
@@ -60,16 +63,22 @@ const activate = (record) => {
   }
 }
 
-const instantiate = (entry) => {
-  const key = runtimeKey(entry)
-  const previous = instances.get(key)
+const instantiate = (entry, workspace) => {
+  // Process-wide factories discovered without a workspace have no scoped
+  // API to capture. A factory produced by getModes(api) can retain that API.
+  const key = runtimeKey(entry, workspace)
+  const previous = instances.get(key) || instances.get(runtimeKey(entry))
   if (previous) {
     registry().assertCompatiblePlugin(previous.descriptor, entry)
     activate(previous)
     return previous.runtime
   }
+  if (constructing.has(key)) throw new Error(`Circular runtime creation for ${entry.id}`)
   const host = createHost(entry)
-  const runtime = entry.createRuntime(host)
+  let runtime
+  constructing.add(key)
+  try { runtime = entry.createRuntime(host) }
+  finally { constructing.delete(key) }
   const { record: plainRecord } = require('../sdk')
   plainRecord(runtime, 'plugin runtime')
   for (const name of Object.keys(runtime)) {
@@ -100,14 +109,15 @@ const resolveRuntime = (workspace, mode, { saved, provider } = {}) => {
   registry().assertCompatiblePlugin(saved, entry)
   if (saved && saved.id !== entry.id) throw Object.assign(new Error('saved runtime mode does not match'), { status: 409 })
   if (!entry.createRuntime) throw Object.assign(new Error(`${mode} does not provide a runtime`), { status: 400 })
-  return instantiate(entry)
+  return instantiate(entry, workspace)
 }
 
 const invoke = (workspace, mode, operation, input, options = {}) => {
   const runtime = resolveRuntime(workspace, mode, options)
   const handler = Object.hasOwn(runtime.operations || {}, operation) ? runtime.operations[operation] : null
   if (!handler) throw Object.assign(new Error(`unknown ${mode} runtime operation: ${operation}`), { status: 400 })
-  return handler({ workspace, mode, api: registry().makeHarnessApi(workspace) }, input)
+  const api = registry().makeHarnessApi(workspace, undefined, options.provider)
+  return handler.call(runtime.operations, { workspace, mode, api }, input)
 }
 
 // Resolve the workspace independently of any operation payload.
@@ -129,7 +139,7 @@ const startLifecycle = () => {
     for (const entry of resolved.modes) {
       if (!entry.createRuntime) continue
       if (workspace && registry().decide(resolved, { kind: 'mode', id: entry.id }).effect === 'deny') continue
-      try { instantiate(entry) }
+      try { instantiate(entry, workspace) }
       catch (error) { process.stderr.write(`Plugin runtime ${entry.id}: ${error.message}\n`) }
     }
   }
@@ -146,6 +156,7 @@ const startLifecycle = () => {
         record.stop = null
       }
       const outcomes = await Promise.allSettled(pending)
+      instances.clear()
       const failures = outcomes.filter(outcome => outcome.status === 'rejected').map(outcome => outcome.reason)
       if (failures.length) throw new AggregateError(failures, 'Plugin runtime shutdown failed')
     })()

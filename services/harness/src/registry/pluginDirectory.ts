@@ -52,16 +52,17 @@ const lookup = (plugins: Publication[], key: string) => {
 }
 
 interface DirectoryResolution {
+  workspace: Workspace
   plugins: Publication[]
   requireMode: (mode: string, provider?: string) => ModeEntry
 }
 
-export const createDirectory = (workspace: Workspace, api: () => HarnessApi, provider: string | undefined,
+export const createDirectory = (workspaceId: string, api: () => HarnessApi, provider: string | undefined,
   resolve: () => DirectoryResolution): PluginDirectory => {
   const read = () => {
     const current = registration.getStore()
     if (!current?.plugins) return resolve().plugins
-    if (current.workspace?.id !== workspace.id) throw validationError('Plugin registration belongs to another workspace')
+    if (current.workspace?.id !== workspaceId) throw validationError('Plugin registration belongs to another workspace')
     return current.plugins
   }
   return {
@@ -75,12 +76,12 @@ export const createDirectory = (workspace: Workspace, api: () => HarnessApi, pro
       const method = plugin.bindings.get(name)
       if (!method) throw validationError(`Unknown public method: ${key}.${name}`)
       const stack = calls.getStore() || []
-      const callKey = JSON.stringify([workspace.id, plugin.info.scope, plugin.info.id, name])
+      const callKey = JSON.stringify([workspaceId, plugin.info.scope, plugin.info.id, name])
       if (stack.some(call => call.key === callKey)) throw validationError(`Circular plugin call: ${key}.${name}`)
       const caller = provider || stack.at(-1)?.provider
       return calls.run([...stack, { key: callKey, provider: caller }], () => {
         current.requireMode(method.mode, caller)
-        return Reflect.apply(method.handler, method.receiver, [{ workspace, mode: method.mode, api: api() }, input])
+        return Reflect.apply(method.handler, method.receiver, [{ workspace: current.workspace, mode: method.mode, api: api() }, input])
       })
     },
   }

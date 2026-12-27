@@ -80,6 +80,13 @@ const runWorkflowTurn = async ({ parent, parentRunId, workspaceId, mode, modelSe
       store.updateSession(session.id, { status: 'stopped' }, writeDir)
       return { status: 'cancelled', childSessionId: session.id }
     }
+    if (turn.plugin) {
+      const live = delegation.preparedSession(session)
+      const caller = store.loadSession(parent.id, writeDir)
+      const current = executionWorkspace(caller, workspaceId, delegation)
+      if (current.id !== live.workspaceId) throw new Error('Child workspace changed during preparation')
+      Harness.childTurnMode(current, mode, live.provider, entry)
+    }
     launched = Harness.spawnRun(session.id, mode === 'plan' ? 'plan' : 'run', {
       mode, ...turn,
       onPrepared: (run) => {

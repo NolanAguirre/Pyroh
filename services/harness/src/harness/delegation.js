@@ -469,16 +469,22 @@ const resolveChild = (parent, state, agent, root, expected) => {
   return { workspaceId: workspace.id, target }
 }
 
-const assertPreparedChild = (caller, current, request, child, batchId, turn) => {
-  const { session, target } = request
+const preparedSession = session => {
   const live = store.loadSession(session.id, config.writeDir)
-  if (child.sessionId !== session.id || child.spawnBatchId !== batchId || !live ||
+  if (!live ||
     live.stopRequestedAt || live.status !== 'idle' || live.delegationDetached ||
     live.parentSessionId !== session.parentSessionId || live.parentRunId !== session.parentRunId ||
     live.delegationMode !== session.delegationMode || live.workspaceId !== session.workspaceId || live.cwd !== session.cwd ||
-    live.provider !== target.provider || live.model !== session.model || live.mode !== target.mode ||
+    live.provider !== session.provider || live.model !== session.model || live.mode !== session.mode ||
     !isDeepStrictEqual(live[live.provider], session[live.provider]) || !isDeepStrictEqual(live.mcpSelection, session.mcpSelection) ||
     store.listRuns(session.id, config.writeDir).length) fail('Child changed during preparation')
+  return live
+}
+
+const assertPreparedChild = (caller, current, request, child, batchId, turn) => {
+  const { session, target } = request
+  if (child.sessionId !== session.id || child.spawnBatchId !== batchId) fail('Child reservation changed during preparation')
+  const live = preparedSession(session)
   const { workspaceId, target: next } = resolveChild(caller, current, request.args, epicRoot(caller), target.entry)
   if (workspaceId !== live.workspaceId || next.provider !== live.provider || next.model !== target.model ||
     !isDeepStrictEqual(next[next.provider], target[target.provider]) || next.mode !== target.mode) fail('Child target changed during preparation')
@@ -1114,4 +1120,4 @@ const guidance = (provider, child = false, { session, canDelegate: enabled, mode
 
 const withDeliveryLock = (sessionId, fn, options) => withLock(sessionId, 'delivery', fn, options)
 
-module.exports = { withDeliveryLock, childrenFor, childrenForAsync, hasPendingChildren, assertChildRun, isEpicTicket, canDelegate, canSpawn, canSelectWorkspace, eligibleWorkspace, providerRestriction, open, authenticate, openWorkspace, authenticateWorkspace, revokeWorkspace, openVision, authenticateVision, revokeVision, diagrams, workspaceList, imageList, recordVisionImage, spawn, status, wait, stop, stopChildren, closeRun, cancelChild, recover, parentActive, parentAllowed, workflowAllowed, guidance, describe }
+module.exports = { withDeliveryLock, childrenFor, childrenForAsync, hasPendingChildren, assertChildRun, isEpicTicket, canDelegate, canSpawn, canSelectWorkspace, eligibleWorkspace, providerRestriction, preparedSession, open, authenticate, openWorkspace, authenticateWorkspace, revokeWorkspace, openVision, authenticateVision, revokeVision, diagrams, workspaceList, imageList, recordVisionImage, spawn, status, wait, stop, stopChildren, closeRun, cancelChild, recover, parentActive, parentAllowed, workflowAllowed, guidance, describe }

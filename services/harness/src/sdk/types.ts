@@ -167,7 +167,7 @@ export interface RuntimeOperationContext {
   mode: string
   api: HarnessApi
 }
-// One instance per registered mode/source per process. No instance is created
+// Workspace-bound factories keep separate instances. No instance is created
 // while loading registry modules. Recovery must authorize each saved run via
 // host.assertMode(workspaceId, savedDescriptor, provider).
 export interface PluginRuntimeHost {

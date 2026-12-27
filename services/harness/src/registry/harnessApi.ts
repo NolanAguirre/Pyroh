@@ -25,6 +25,8 @@ export const sessionWorkspace = (session: Session | null | undefined): Workspace
 // The API plugins get, limited to one workspace. `source` is the session the
 // plugin runs from; new sessions copy its provider and model unless told otherwise.
 export const makeHarnessApi = (workspace: Workspace, source?: Session, provider = source?.provider): HarnessApi => {
+  workspace = Object.freeze({ ...workspace })
+  const promptContext = { workspace }
   const inWorkspace = (session: Session | null): Session => {
     if (!session) throw Object.assign(new Error('session not found'), { status: 404 })
     if (sessionWorkspace(session)?.id !== workspace.id) {
@@ -140,7 +142,9 @@ export const makeHarnessApi = (workspace: Workspace, source?: Session, provider 
     },
     capabilities: { memory: Boolean(config.memoryMcpUrl) },
     prompts: {
-      terse: tersePrompt(undefined, { workspace }), ask: askPrompt(undefined, { workspace }),
+      // Creating the registry API must not run getPrompts before discovery.
+      get terse() { return tersePrompt(undefined, promptContext) },
+      get ask() { return askPrompt(undefined, promptContext) },
       context: (session, mode) => sessionContext(session, mode),
       render: (id, vars, session, mode, metadata) =>
         prompts.renderWithProvenance(id, vars, session.provider, sessionContext(session, mode), metadata),

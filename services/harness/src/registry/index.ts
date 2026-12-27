@@ -109,7 +109,7 @@ const collect = (workspace: Workspace | null, { harness, provider }: ResolveOpti
   const api = harness || (workspace ? makeHarnessApi(workspace, undefined, provider) : undefined)
   // A caller may supply an existing session API while targeting another provider.
   const scoped: HarnessApi | undefined = workspace && harness && (provider || !harness.plugins)
-    ? { ...harness, plugins: makePluginDirectory(workspace, () => scoped!, provider) } : api
+    ? { ...harness, plugins: makePluginDirectory(harness.workspace || workspace, () => scoped!, provider) } : api
   const sources: SourceDescription[] = [{ scope: 'builtin', name: 'builtin', file: null, error: null, modes: BUILTIN_MODES.map(mode => mode.id) }]
   const pluginModes = new Map<string, ModeEntry>()
   const bundledIds = new Set<string>()
@@ -228,11 +228,22 @@ export const requireMode = (workspace: Workspace | null, id: string, opts: Resol
   requireRegisteredMode(resolve(workspace, opts), id, opts.provider)
 
 // Resolve the declaration, owner and authorization together for every call.
-export const makePluginDirectory = (workspace: Workspace, api: () => HarnessApi, provider?: string) =>
-  createDirectory(workspace, api, provider, () => {
-    const { plugins, resolved } = collect(workspace, { harness: api() })
-    return { plugins, requireMode: (id, caller) => requireRegisteredMode(resolved, id, caller) }
+export const makePluginDirectory = (workspace: Workspace, api: () => HarnessApi, provider?: string) => {
+  const { id, cwd, name } = workspace
+  const { writeDir } = require('../config')
+  const persisted = /^[a-zA-Z0-9_-]+$/.test(id) &&
+    require('node:fs').existsSync(require('../store/paths').workspaceFile(id, writeDir))
+  return createDirectory(id, api, provider, () => {
+    // A retained API must never follow a move or rename into a different set
+    // of targeted plugins. Transient workspaces have no backing store.
+    const live: Workspace | null = persisted ? require('../store/workspaceStore').loadWorkspace(id, writeDir) : workspace
+    if (!live || live.deleted || live.id !== id || live.cwd !== cwd || live.name !== name) {
+      throw validationError('Plugin workspace is unavailable or changed')
+    }
+    const { plugins, resolved } = collect(live, { harness: api() })
+    return { workspace: Object.freeze({ ...live }), plugins, requireMode: (mode, caller) => requireRegisteredMode(resolved, mode, caller) }
   })
+}
 export const toolsFor = (workspace: Workspace | null, { mode, provider }: { mode?: string; provider?: string } = {}): string[] => {
   const resolved = resolve(workspace)
   return resolved.tools.filter(tool => decide(resolved, { kind: 'tool', id: tool.id, mode, provider }).effect === 'allow').map(tool => tool.id)

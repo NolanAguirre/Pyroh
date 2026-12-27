@@ -13,7 +13,7 @@ const proc = require('./process')
 const { requestSpawn } = require('./spawnRequest')
 const { listProviders } = require('../agents/driver')
 const sessionLock = require('../store/sessionLock')
-const { normalizeRunOptions, validatePromptDocument, validateSavedDescriptor } = require('../sdk')
+const { CORE_MODES, normalizeRunOptions, validatePromptDocument, validateSavedDescriptor } = require('../sdk')
 const registry = require('../registry')
 const { prepareChatName, requestChatName } = require('../categorizer')
 const prompts = require('../prompts')
@@ -432,14 +432,12 @@ const buildPluginTurn = async (source, session, plugin, harness, options) => {
 const childTurnMode = (workspace, mode, provider, expected, harness) => {
   if (!workspace || workspace.deleted) throw Object.assign(new Error('Child workspace unavailable'), { status: 404 })
   const entry = registry.requireMode(workspace, mode, { provider, harness })
-  if (entry.kind === 'workflow' || entry.launch || entry.createRuntime || entry.id === 'epic') {
+  if (!CORE_MODES.includes(mode) && (entry.kind !== 'plugin' || entry.launch || entry.createRuntime || entry.id === 'epic')) {
     throw Object.assign(new Error(`${mode} cannot run as a child turn`), { status: 400 })
   }
-  if (expected) {
-    if (expected.file !== entry.file || expected.base !== entry.base || expected.kind !== entry.kind ||
-        expected.manifest?.id !== entry.manifest?.id || expected.manifest?.version !== entry.manifest?.version) {
-      throw Object.assign(new Error(`Child mode registration changed for ${mode}`), { status: 409 })
-    }
+  if (expected && (expected.file !== entry.file || expected.base !== entry.base || expected.kind !== entry.kind ||
+      expected.manifest?.id !== entry.manifest?.id || expected.manifest?.version !== entry.manifest?.version)) {
+    throw Object.assign(new Error(`Child mode registration changed for ${mode}`), { status: 409 })
   }
   return entry
 }
@@ -454,7 +452,6 @@ const prepareChildTurn = async (session, entry, { prompt, promptProvenance, imag
   const options = normalizeRunOptions({ ...targetOptions(session), mode: entry.id, prompt, promptProvenance, images })
   options.images = imageStore.normalizeImages(session.id, options.images, config.writeDir)
   const built = await buildPluginTurn(session, session, current, harness, options)
-  childTurnMode(registry.sessionWorkspace(session), entry.id, session.provider, current)
   return {
     prompt: built.prompt, images: built.images, plugin: built.plugin,
     promptProvenance: { ...built.promptProvenance, messageType: 'agent' },
