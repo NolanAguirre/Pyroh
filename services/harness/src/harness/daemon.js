@@ -265,14 +265,25 @@ const runDaemon = async ({ sessionId, runId, action, mode }) => {
         logLine(`warning: git snapshot failed; continuing run: ${formatError(err)}`)
       }
     }
-    const review = sourceRun?.mode === 'epic' && plugin?.id === 'epic'
-      ? await require('./epicBlockers').createReview({
-        session, run: sourceRun, writeDir, signal: abortController.signal,
+    const epicOptions = { session, run: sourceRun, writeDir, signal: abortController.signal }
+    const preparing = sourceRun?.mode === 'epic' && plugin?.id === 'epic'
+    const epicId = preparing && require('./epicExecutionStore').preparationEpicId(plugin.options?.prompt || prompt)
+    const preparation = epicId && !terminating
+      ? await require('./epicCoordinator').prepare({ ...epicOptions, epicId }) : null
+    const review = session.epicJob ? require('./epicWorkerReview').createWorkerReview(epicOptions)
+      : preparing ? await require('./epicBlockers').createReview({
+        ...epicOptions, epicId, reviewPlan: preparation?.reviewPlan,
         askUser: harnessTools.includes('ask_user') ? askUser : null,
       }) : null
     const providerQuestion = (question, options) => {
+      if (session.epicJob && question.kind !== 'approval') {
+        throw new Error('Return a blocked ticket handoff with the question for Council review.')
+      }
       if (review?.hasBlockers() && question.kind !== 'approval') {
         throw new Error('Use the epic_blocker response for prior blockers. Only Council can refer them to the user.')
+      }
+      if (preparation && question.kind !== 'approval') {
+        throw new Error('Use kanban_add_blocker on the affected card for Council review before escalation.')
       }
       return askUser(question, options)
     }
@@ -295,6 +306,7 @@ const runDaemon = async ({ sessionId, runId, action, mode }) => {
       askUser: aiArchive || session.epicBlockerCouncil ? undefined : providerQuestion,
       harnessTools: session.epicBlockerCouncil ? [] : harnessTools,
       epicReview: review,
+      epicIndex: preparation?.index,
       signal: abortController.signal,
       steering: aiArchive || ['session-summarizer', 'harness-briefing', 'harness-briefing-prune', 'kanban-assistant', 'speech-rewrite'].includes(session.internalRole) ? undefined : {
         watch: (onSteer) => steerStore.watch(sessionId, writeDir, onSteer),
@@ -341,6 +353,10 @@ const runDaemon = async ({ sessionId, runId, action, mode }) => {
       },
     })
     result = { ...turn.result, ...(capturedPlan ? { plan: capturedPlan } : {}) }
+    if (preparation && !terminating && !result.error && ['completed', 'finished'].includes(result.status)) {
+      result.result = await preparation.finish(result.result)
+      result.status = 'completed'
+    }
     sessionStore.updateRun(sessionId, runId, {
       transcriptStatus: result.transcriptStatus, transcriptError: result.transcriptError,
       ...(result.plan ? { plan: result.plan } : {}),

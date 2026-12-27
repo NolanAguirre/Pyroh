@@ -37,7 +37,7 @@ const preparedPlans = (history, workspaceId, writeDir) => {
     }
     let plan
     try {
-      plan = plans.parse(plans.PREFIX + JSON.stringify(execution.plan), execution.ready)
+      plan = plans.validate(execution.plan, execution.ready)
     } catch {
       // An invalid historical plan cannot establish that a ticket was prepared.
       continue
@@ -126,10 +126,9 @@ const preserve = ({ item, column, workers, work }, epic, previous) => {
     }
     return null
   }
-  if (ticket.disposition !== 'included') {
-    delete ticket.blockedReason
-    delete ticket.retryResolution
-  }
+  // A prior retry decision applied to that execution's attempt only.
+  delete ticket.retryResolution
+  if (ticket.disposition !== 'included') delete ticket.blockedReason
   return ticket
 }
 
@@ -194,6 +193,18 @@ const prepareBatches = async ({ session, run, signal, writeDir, epicId }) => {
     preserved.set(draft.id, draft)
   }
   const tickets = state.children.map(card => preserved.get(card.item.id))
+  // External dependencies need not be direct children. Keep the transitive
+  // references used by preserved tickets, including their completion evidence.
+  for (const ticket of tickets) {
+    for (const id of ticket.dependencies) {
+      if (preserved.has(id) || !saved.get(id)?.external) continue
+      signal?.throwIfAborted()
+      const item = await kanban.getItem({ itemId: id })
+      const external = { ...saved.get(id), title: item.title, description: item.description || '', archived: Boolean(item.archivedAt) }
+      preserved.set(id, external)
+      tickets.push(external)
+    }
+  }
   if (drafts.length) await applyChanges(state, changes, workspaceId, signal)
   signal?.throwIfAborted()
   return { epic, tickets, priorPlan }

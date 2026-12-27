@@ -66,7 +66,7 @@ const createWorkerReview = ({ session, run, writeDir, signal }) => {
     try {
       result = worker.parseResult(context.execution, context.ticket, context.job, { status: 'completed', result: raw })
     } catch { return }
-    if (result.outcome === 'completed' || worker.retryable(result)) return
+    if (result.outcome === 'completed' || (worker.retryable(result) && context.job.attempts.length < 2)) return
 
     const review = { runId: run.id, fingerprint: fingerprint(raw), blocker: blockerFor(result).slice(0, 2000),
       decision: 'hold', reason: 'Worker blocker review was interrupted.' }

@@ -231,6 +231,13 @@ const readPreparation = async (source, ready, history) => {
     const column = await columnFor(item, columns)
     const work = continuation.priorWork(history, ticket.id, source.workspaceId)
     jobs[ticket.id] = continuation.reconcileTicket(ticket, column, work, checkWorkers(comments, item.id))
+    const job = jobs[ticket.id]
+    const open = comments.find(comment => comment.isBlocker && !comment.blockerResolved && !comment.blockerExecutionId)
+    if (open && ['blocked', 'pending'].includes(job.state)) {
+      job.state = 'blocked'
+      job.reason = open.blockerReason || open.body
+      job.openCommentId = open.id
+    }
     snapshot.tickets[ticket.id] = snapshotItem(item, column)
     snapshot.comments[ticket.id] = commentSnapshot(comments)
     if (!ticket.external && !ticket.archived && comments.some(openGeneratedBlocker)) blockerCards[ticket.id] = 'pending'
@@ -402,7 +409,7 @@ const project = async (execution, { resolvedTicketId } = {}) => {
         sessionId: attempt.sessionId, runId: attempt.finalRunId || attempt.runId, transcriptLink: link, statusUrl, handoff: attempt.handoff,
       }, reviewed ? job.reason : null)
     }
-    if (!reviewed && ['blocked', 'failed', 'paused'].includes(job.state)) await commentOnce(execution, ticket.id, `blocked:${digest(job.reason || '')}`, 'EPIC BLOCKED', {
+    if (!reviewed && !job.openCommentId && ['blocked', 'failed', 'paused'].includes(job.state)) await commentOnce(execution, ticket.id, `blocked:${digest(job.reason || '')}`, 'EPIC BLOCKED', {
       ticketId: ticket.id, workspaceId: job.workspaceId ?? execution.workspaceId, state: job.state, reason: job.reason, transcriptLink: link, statusUrl,
     }, job.reason?.trim())
     if (job.state === 'completed') await moveOnce(execution, ticket.id, done, 'completed', columns)

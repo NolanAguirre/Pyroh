@@ -90,6 +90,7 @@ help: ## Show this help
 	@printf '%s\n' '  infrastructure.runpod.deepseek-4.1.cache   Populate the model volume on a paid CPU pod'
 	@printf '%s\n' '  infrastructure.runpod.deepseek-4.1.deploy  Drain the Harness queue on a paid GPU pod and terminate it'
 	@printf '%s\n' '  services.harness-mcp.{help,install,build,start,up,down,stop,bounce}  Harness built-in MCP tools on port 6020'
+	@printf '%s\n' '  services.epic.{help,install,up,down,stop,bounce}  Manage Harness and Harness MCP together for epic preparation and blocker review'
 	@printf '%s\n' '  infrastructure.harness-mcp.{help,install,start,up,down,stop,bounce}  Manage Harness MCP'
 	@printf '%s\n' '  services.agent-spawn.bounce      Restart supervised agent-spawn app processes; reread configured env'
 	@printf '%s\n' '  services.analytics.bounce        Restart supervised analytics app processes; reread configured env'
@@ -455,6 +456,11 @@ services.analytics.backfill: ## Recompute stale results for a metric (METRIC=<na
 
 services.mcp-memory.install: ## mcp-memory: Install dependencies
 	$(MAKE) -C services/mcp-memory install
+
+epic_targets := $(addprefix services.epic.,help install up down stop bounce)
+.PHONY: $(epic_targets)
+$(epic_targets):
+	$(MAKE) -C services/epic $(patsubst services.epic.%,%,$@)
 
 .PHONY: services.harness-mcp.help services.harness-mcp.install services.harness-mcp.build services.harness-mcp.start services.harness-mcp.bounce
 services.harness-mcp.help services.harness-mcp.install services.harness-mcp.build services.harness-mcp.start services.harness-mcp.bounce:

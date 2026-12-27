@@ -1,6 +1,7 @@
-const { UUID } = require('./epicPlan')
+const { UUID, validate } = require('./epicPlan')
 const { commentsFor } = require('./epicBoard')
 const kanban = require('./kanban')
+const { deliberate, reviewPrompt, reviewText, commentBody } = require('./kanbanBlocker')
 
 const fields = new Set(['id', 'workspaceId', 'disposition', 'reason', 'dependencies', 'ownedPaths', 'excludedPaths',
   'exclusive', 'acceptanceCriteria', 'requiresVerification', 'constraints', 'handoff', 'blockedReason', 'retryResolution', 'refreshCard'])
@@ -12,7 +13,7 @@ const preparationIndex = async ({ epic, tickets, priorPlan }) => {
   }
   // Do not send old READY or TICKETS payloads back through the model on a continuation.
   const comments = (await commentsFor(epic.id)).filter(item =>
-    !/^EPIC (PREPARATION (READY|TICKETS)|PLAN|WORKER|DONE)(\s|$)/.test(item.body))
+    !/^EPIC (PREPARATION (READY|TICKETS|PART)|PLAN|WORKER|DONE)(\s|$)/.test(item.body))
   const decisions = []
   let remaining = 12000
   for (const comment of comments.reverse()) {
@@ -49,7 +50,7 @@ const mergePlan = async ({ epic, tickets }, session, draft) => {
       if (original && original.external !== external) throw new Error('Prepared ticket changed scope: ' + id)
       Object.assign(ticket, { title: item.title, description: item.description || '', archived: Boolean(item.archivedAt), external })
     }
-    if (ticket.blockedReason === null || ticket.retryResolution || ticket.disposition !== 'included') delete ticket.blockedReason
+    if (ticket.blockedReason === null || ticket.disposition !== 'included') delete ticket.blockedReason
     if (ticket.disposition !== 'included') delete ticket.retryResolution
     byId.set(id, ticket)
   }
@@ -58,4 +59,68 @@ const mergePlan = async ({ epic, tickets }, session, draft) => {
     scope, exclusions, constraints, maxConcurrency, pauseBefore, pauseAfter, unresolvedQuestions: [], tickets: [...byId.values()] }
 }
 
-module.exports = { preparationIndex, mergePlan }
+// A draft from a read-only batch can contain a hold without an MCP write.
+// Review it before READY, while the coordinator can still change the plan.
+const reviewHolds = async (plan, options, reviewed, signal) => {
+  const { session, run } = options
+  const replies = []
+  for (const ticket of plan.tickets) {
+    if (!ticket.blockedReason || reviewed.has(ticket.id)) continue
+    signal.throwIfAborted()
+    const comments = await commentsFor(ticket.id)
+    if (comments.some(comment => comment.isBlocker && (!comment.blockerResolved || Date.parse(comment.createdAt) >= run.startedAt))) continue
+    const item = await kanban.getItem({ itemId: ticket.id })
+    if (item.parentId !== plan.epicId || item.boardId !== plan.boardId || item.archivedAt ||
+        item.description !== ticket.description || item.title !== ticket.title) throw new Error('Held ticket changed before review')
+    const result = await deliberate({
+      sessionId: session.id, runId: run.id, workspaceId: session.workspaceId, signal,
+      prompt: reviewPrompt(item, JSON.stringify({ blocker: ticket.blockedReason, scope: plan.scope,
+        exclusions: plan.exclusions, constraints: [...plan.constraints, ...ticket.constraints], ownedPaths: ticket.ownedPaths })),
+    })
+    signal.throwIfAborted()
+    const note = reviewText(result)
+    await kanban.addItemComment({ itemId: item.id, isBlocker: true, blockerResolved: result.decision === 'resolve',
+      body: commentBody(ticket.blockedReason, note), blockerReason: ticket.blockedReason + '\n\n' + note })
+    reviewed.add(item.id)
+    if (result.decision === 'resolve') replies.push({ id: item.id, steps: result.recommendation, reason: result.reason })
+  }
+  if (replies.length) return 'Council reviewed these holds. Reconcile the suggested steps within scope, then return the complete epic_plan again. Use blockedReason:null for each cleared hold. Leave any remaining uncertainty blocked. Do not repeat the review.\n' + JSON.stringify(replies)
+}
+
+const prepare = async options => {
+  const { session, run, signal } = options
+  const batches = await require('./epicBatches').prepareBatches(options)
+  const index = await preparationIndex(batches)
+  const reviewed = new Set()
+  let accepted
+  const reviewPlan = async (raw, interrupt, prior) => {
+    accepted = null
+    let draft
+    try { draft = JSON.parse(raw) } catch { return }
+    if (draft?.status !== 'epic_plan') return
+    for (const id of prior) reviewed.add(id)
+    const plan = await mergePlan(batches, session, draft)
+    validate(plan, { boardId: batches.epic.boardId, epicId: batches.epic.id, preparationSessionId: session.id })
+    try {
+      const reply = await reviewHolds(plan, options, reviewed, AbortSignal.any([signal, interrupt]))
+      if (!reply && !interrupt.aborted && !signal.aborted) accepted = { raw, plan }
+      return reply
+    } catch (error) {
+      if (!interrupt.aborted && !signal.aborted) throw error
+    }
+  }
+  const finish = async raw => {
+    if (!accepted || raw !== accepted.raw) {
+      let draft
+      try { draft = JSON.parse(raw) } catch { return raw }
+      if (['epic_prepared', 'epic_plan'].includes(draft?.status)) throw new Error('Missing reviewed preparation plan')
+      return raw
+    }
+    signal.throwIfAborted()
+    const ready = await require('./epicReady').saveReady({ session, run, signal, epic: batches.epic, plan: accepted.plan })
+    return JSON.stringify(ready)
+  }
+  return { index, reviewPlan, finish }
+}
+
+module.exports = { prepare }

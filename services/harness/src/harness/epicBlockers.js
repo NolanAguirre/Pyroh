@@ -87,8 +87,8 @@ const parseRequest = raw => {
   return request
 }
 
-const createReview = async ({ session, run, writeDir, askUser, signal }) => {
-  const epicId = /^Epic card ([0-9a-f-]+):/i.exec(run.plugin?.options?.prompt)?.[1]?.toLowerCase()
+const createReview = async ({ session, run, writeDir, askUser, signal, reviewPlan, epicId }) => {
+  epicId ||= /^Epic card ([0-9a-f-]+):/i.exec(run.plugin?.options?.prompt)?.[1]?.toLowerCase()
   if (!epicId || !UUID.test(epicId) || session.epicJob || session.parentRunId) return null
   const { workspaceId } = session
   const initial = await readSources(epicId, workspaceId, run.startedAt)
@@ -152,7 +152,7 @@ const createReview = async ({ session, run, writeDir, askUser, signal }) => {
   }
   const followUp = async (raw, interrupt) => {
     const request = parseRequest(raw)
-    if (!request) return
+    if (!request) return reviewPlan?.(raw, interrupt, reviews.flatMap(review => review.ids))
     const ids = request.ids.sort()
     let review = reviews.find(entry => entry.ids.some(id => ids.includes(id)))
     if (review) {

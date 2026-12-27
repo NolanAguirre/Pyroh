@@ -60,6 +60,7 @@ const createAgentOperations = () => {
   }
   const currentBoardOperations = new Set(['listColumns', 'listItems', 'listEpics', 'createColumn', 'createItem', 'moveEpic'])
   const callKanban = async (context, name, operation, args, authenticate) => {
+    if (context.epicPreparation && operation === 'getEpic') return kanban.getEpic({ ...args, includeTasks: false })
     if (operation === 'addBlocker' || (operation === 'addItemComment' && args.isBlocker) ||
         (operation === 'setCommentBlocker' && ['mark', 'reopen'].includes(args.action))) {
       return blockers.review(context, args, authenticate)

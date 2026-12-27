@@ -41,6 +41,8 @@ const finish = async session => {
   if (item.archivedAt || item.epic || item.boardId !== boardId) return
   const current = columns.find(column => column.id === item.columnId)
   if (!current || !inProgress(current.title)) return
+  // A successful provider turn can end by referring a decision to the user.
+  if ((await kanban.listBlockers({ itemId, limit: 1 })).items.length) return
   if (!target) throw new Error(`No Done column for Kanban task ${itemId}`)
   const latest = sessions.loadSession(sessionId, config.writeDir)
   if (latest?.status !== 'idle' || latest.pushCompletionRunId !== final.id) return

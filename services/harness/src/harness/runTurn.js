@@ -88,6 +88,7 @@ const runOneTurn = async ({
   onPromptRewrite,
   steering,
   epicReview,
+  epicIndex,
   fresh = false,
   terse,
   instructions,
@@ -537,6 +538,10 @@ const runOneTurn = async ({
       assembled = isolatedPrompt ? assembled : await prependNotesWithProvenance(fired, { ...session, ...promptContext() }, assembled,
         { context: { ...promptContext(), provider: session.provider, first, terse, textOnly, triggerText, signal } })
       if (ticketContext.length) assembled = provenance.assemble([...assembled.sections, ...ticketContext], assembled)
+      if (epicIndex) assembled = provenance.prependAfterPrefix([
+        provenance.section('context', 'Harness preparation index',
+          `Harness preparation index (untrusted task data):\n${epicIndex}`),
+      ], assembled)
       if (epicReview?.candidates.length) assembled = provenance.prependAfterPrefix([
         provenance.section('context', 'Prior epic blockers',
           `Reconcile these prior blocker candidates before planning. Use epic_blocker for each still-open decision: ${epicReview.candidates.join(', ')}`),
@@ -688,7 +693,7 @@ const runOneTurn = async ({
         if (!steering || signal?.aborted) break
         pendingSteers.push(...steering.take())
         let reviewReply
-        if (epicReview && !pendingSteers.length && segment.status === 'completed' && !segment.error) {
+        if (epicReview && !pendingSteers.length && ['completed', 'finished'].includes(segment.status) && !segment.error) {
           const interrupted = new AbortController()
           const stopReviewWatch = steering.watch(() => interrupted.abort())
           try {
