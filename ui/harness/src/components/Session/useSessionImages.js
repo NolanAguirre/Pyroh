@@ -10,6 +10,57 @@ const fileData = (file) => new Promise((resolve, reject) => {
   reader.readAsDataURL(file)
 })
 
+// Clipboard and drag sources can label the same bytes differently.
+const imageType = (data) => {
+  const header = atob(data.slice(0, 16))
+  if (header.startsWith('\x89PNG\r\n\x1a\n')) return 'image/png'
+  if (header.startsWith('\xff\xd8\xff')) return 'image/jpeg'
+  if (header.startsWith('GIF87a') || header.startsWith('GIF89a')) return 'image/gif'
+  if (header.startsWith('RIFF') && header.slice(8, 12) === 'WEBP') return 'image/webp'
+  return null
+}
+
+const imageName = (name, type) => {
+  const extension = type === 'image/jpeg' ? 'jpg' : type.slice(6)
+  return `${name.replace(/\.[^.]+$/, '')}.${extension}`
+}
+
+const encodeImage = async (file, type) => {
+  const bitmap = await createImageBitmap(file)
+  const canvas = document.createElement('canvas')
+  try {
+    canvas.width = bitmap.width
+    canvas.height = bitmap.height
+    canvas.getContext('2d').drawImage(bitmap, 0, 0)
+    return await new Promise((resolve) => canvas.toBlob(resolve, type, 0.95))
+  } finally {
+    bitmap.close()
+    canvas.width = 0
+  }
+}
+
+const uploadImage = async (sessionId, file) => {
+  const data = await fileData(file)
+  const mimeType = imageType(data) || file.type
+  const name = mimeType === file.type ? file.name : imageName(file.name, mimeType)
+  try {
+    return await api.uploadSessionImage(sessionId, { name, mimeType, data })
+  } catch (err) {
+    if (err.status !== 400 || err.message !== 'invalid image bytes or MIME type') throw err
+  }
+
+  // Some browser-readable images contain extra data after the end of the image.
+  const type = mimeType === 'image/jpeg' ? 'image/jpeg' : 'image/png'
+  const copy = await encodeImage(file, type).catch(() => null)
+  if (!copy?.size) throw new Error('Could not decode this image. Export it as PNG or JPEG and try again.')
+  if (copy.size > 10 * 1024 * 1024) throw new Error('Converted image exceeds 10 MiB. Try a smaller image.')
+  return api.uploadSessionImage(sessionId, {
+    name: copy.type === mimeType ? name : imageName(name, copy.type),
+    mimeType: copy.type,
+    data: await fileData(copy),
+  })
+}
+
 const useSessionImages = (sessionId, initial) => {
   const [items, setItems] = useState(() => initial.attachments.map((entry) => entry.image
     ? { ...entry, image: metadata(entry.image), status: 'ready', error: '' }
@@ -40,10 +91,9 @@ const useSessionImages = (sessionId, initial) => {
   const upload = async (key, file) => {
     patch(key, { status: 'uploading', error: '' })
     try {
-      const data = await fileData(file)
-      const { image } = await api.uploadSessionImage(sessionId, { name: file.name, mimeType: file.type, data })
+      const { image } = await uploadImage(sessionId, file)
       if (!image?.id) throw new Error('Upload returned no image reference. Retry the upload.')
-      patch(key, { image: metadata(image), status: 'ready', error: '' })
+      patch(key, { name: image.name, mimeType: image.mimeType, size: image.size, image: metadata(image), status: 'ready', error: '' })
     } catch (err) {
       patch(key, { status: 'failed', error: err.message || 'Image upload failed.' })
     }
