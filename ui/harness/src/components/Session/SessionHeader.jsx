@@ -63,7 +63,6 @@ const SessionHeader = ({ devId, session, status, isBusy, disconnected, busy, sid
       <Button
         variant="secondary"
         size="sm"
-        addClassName="session-view__pause"
         onClick={onPause}
         disabled={busy || !isBusy || queued}
         devId="hr8c4n1"

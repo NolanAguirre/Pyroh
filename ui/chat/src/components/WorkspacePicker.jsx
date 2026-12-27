@@ -102,7 +102,7 @@ const WorkspacePicker = ({ devId, accountId, workspaceId, onWorkspaceChange, dis
                   filterable
                 >
                   <DropdownTypeaheadTrigger id={`${id}-select`} disabled={unavailable}>
-                    {loading ? 'Loading workspace…' : creating ? 'Creating workspace…' : name}
+                    {creating ? 'Creating workspace…' : name}
                   </DropdownTypeaheadTrigger>
                   <DropdownTypeaheadMenu
                     filterPlaceholder="Find or create a workspace"

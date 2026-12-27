@@ -88,6 +88,7 @@ p {
 }
 
 select,
+.workspace-picker .form-dropdown__trigger,
 .chatgpt__search-input,
 .chatgpt-settings__input {
   min-width: 0;
@@ -102,6 +103,8 @@ select,
 }
 
 select:focus,
+.workspace-picker .form-dropdown__trigger:focus,
+.workspace-picker .form-dropdown__trigger--open,
 .chatgpt__search-input:focus,
 .chatgpt-settings__input:focus {
   outline: none;
@@ -1827,7 +1830,9 @@ select:focus,
   }
   .composer__input,
   .chatgpt__search-input,
-  .navigation-menu select {
+  .navigation-menu select,
+  .navigation-menu .form-dropdown__trigger,
+  .navigation-menu .form-dropdown__filter-input {
     font-size: 1rem;
   }
   .composer__top,
@@ -2081,6 +2086,11 @@ select:focus,
 .navigation-menu .workspace-picker__controls,
 .navigation-menu .workspace-picker__field {
   width: 100%;
+}
+
+.navigation-menu .form-dropdown__item,
+.navigation-menu .form-dropdown__create {
+  overflow-wrap: anywhere;
 }
 
 .navigation-menu .chatgpt__sidebar {

@@ -120,15 +120,10 @@
 }
 
 .session-view__controls {
-  display: grid;
-  grid-template-columns: repeat(6, 1fr);
+  display: flex;
   align-items: center;
   gap: 0.25rem;
   flex-shrink: 0;
-}
-
-.session-view__pause {
-  grid-column: 3;
 }
 
 .session-view__controls .button {
