@@ -22,7 +22,7 @@ export const epicHeader = /^Epic card ([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a
 export const kanbanIds = {
   id: 'kanbanIds',
   label: 'Kanban IDs',
-  description: 'Loads the full card and every child of an epic.',
+  description: 'Loads task details or an epic’s title and description.',
   scope: 'message',
   patterns: [token, epicHeader],
 }

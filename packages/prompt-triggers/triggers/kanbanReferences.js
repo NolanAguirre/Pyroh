@@ -39,7 +39,7 @@ export const kanbanReferenceNumber = text => {
 export const kanbanReferences = {
   id: 'kanbanReferences',
   label: 'Kanban references',
-  description: 'Includes the referenced card or epic and all its children as ticket context.',
+  description: 'Includes the referenced task details or epic title and description.',
   scope: 'message',
   patterns: [pattern],
   accepts: match => kanbanReferenceNumber(match[0]) !== null,

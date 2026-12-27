@@ -8,9 +8,8 @@ const { getKanbanSnapshot } = require('../../../../packages/prompt-triggers/kanb
 const boardRestricted = session => session.internalRole === 'kanban-assistant' || session.toolScope === 'kanban'
 
 const snapshotSections = (session, context, promptId, ticket, identity) => {
-  const scope = boardRestricted(session) ? ' on the selected board' : ''
-  const contents = Array.isArray(ticket.tasks)
-    ? `This epic and all ${ticket.tasks.length} direct child tasks${scope} are already included, including archived tasks. Each card has its title, description, column and top-level comments.`
+  const contents = ticket.epic
+    ? 'This epic snapshot includes its title and description only.'
     : 'This task already includes its title, definition (description), column and top-level comments.'
   const rendered = prompts.renderWithProvenance(promptId, { contents, ticket: JSON.stringify(ticket) }, session.provider, context)
   // A customized template that omits the ticket must not consume the reference.
@@ -39,7 +38,7 @@ const expandKanbanIds = async (session, context, prompt, { preview = false } = {
     } catch {
       context.signal?.throwIfAborted()
       sections.push(provenance.section('context', 'Kanban snapshot unavailable',
-        `Harness could not load the complete Kanban snapshot for ${itemId}. If needed, read an epic with one kanban_get_epic call including tasks.`))
+        `Harness could not load the Kanban snapshot for ${itemId}.`))
       continue
     }
     if (ticket) sections.push(...snapshotSections(session, context, 'kanbanIds', ticket, { itemId }))

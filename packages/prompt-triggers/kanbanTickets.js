@@ -110,9 +110,11 @@ export const getKanbanSnapshot = async ({ kanbanUrl, publicUrl, itemId, referenc
   const owner = node.boardColumnByColumnId.boardId
   if (boardId && owner !== boardId.toLowerCase()) return null
   if (referenceBoardId && owner !== referenceBoardId.toLowerCase()) return null
-  const ticket = await readCard(request, node)
-  if (ticket.epic && !ticket.parentId) ticket.tasks = await getEpicTasks(request, ticket.id, boardId, includeComments)
-  return ticket
+  if (node.epic) {
+    const { id, reference, epic, title, description } = node
+    return { id, reference, epic, title, description }
+  }
+  return readCard(request, node)
 }
 
 export const getKanbanTicket = options => getKanbanSnapshot({ ...options, includeComments: false })
