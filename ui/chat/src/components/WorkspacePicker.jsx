@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { Button, DevScope } from 'component-library'
+import { Button, DevScope, DropdownTypeahead, DropdownTypeaheadMenu, DropdownTypeaheadTrigger } from 'component-library'
 import createChatApi from '../common/chatApi.js'
 
 const api = createChatApi()
@@ -7,25 +7,38 @@ const api = createChatApi()
 const WorkspacePicker = ({ devId, accountId, workspaceId, onWorkspaceChange, disabled = false, inline = false }) => {
   const [workspaces, setWorkspaces] = useState([])
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
+  const [creating, setCreating] = useState(false)
+  const [loadError, setLoadError] = useState('')
+  const [createError, setCreateError] = useState('')
   const [reload, setReload] = useState(0)
   const missingReload = useRef('')
+  const requests = useRef(null)
+  const selectWorkspace = useRef(onWorkspaceChange)
   const id = useId()
+  const error = loadError || createError
+  const unavailable = disabled || loading || creating || Boolean(loadError)
   const selected = workspaces.find(workspace => workspace.id === workspaceId)
   const name = loading
     ? 'Loading workspace…'
     : selected?.name || (workspaceId ? 'Selected workspace' : 'Default (no workspace)')
 
   useEffect(() => {
+    selectWorkspace.current = onWorkspaceChange
+  }, [onWorkspaceChange])
+
+  useEffect(() => {
     const controller = new AbortController()
+    requests.current = controller
     const load = async () => {
       setLoading(true)
-      setError('')
+      setLoadError('')
+      setCreateError('')
+      setCreating(false)
       try {
         const result = await api.get(`/workspaces?account_id=${encodeURIComponent(accountId)}`, { signal: controller.signal })
         if (!controller.signal.aborted) setWorkspaces(result.workspaces)
       } catch (failure) {
-        if (!controller.signal.aborted) setError(failure.message)
+        if (!controller.signal.aborted) setLoadError(failure.message)
       } finally {
         if (!controller.signal.aborted) setLoading(false)
       }
@@ -45,6 +58,23 @@ const WorkspacePicker = ({ devId, accountId, workspaceId, onWorkspaceChange, dis
     setReload(current => current + 1)
   }, [workspaceId, workspaces, loading])
 
+  const createWorkspace = async name => {
+    if (unavailable) return
+    const { signal } = requests.current
+    setCreating(true)
+    setCreateError('')
+    try {
+      const { workspace } = await api.post('/workspaces', { name, account_id: accountId }, { signal })
+      if (signal.aborted) return
+      setWorkspaces(current => [...current, workspace].sort((a, b) => a.name.localeCompare(b.name)))
+      selectWorkspace.current(workspace.id)
+    } catch (failure) {
+      if (!signal.aborted) setCreateError(failure.message)
+    } finally {
+      if (!signal.aborted) setCreating(false)
+    }
+  }
+
   return (
     <DevScope id={devId} state={{ workspaceId: workspaceId || '', loading, error: Boolean(error) }}>
       <section className={`workspace-picker column${inline ? ' workspace-picker--inline' : ''}`} aria-label="Workspace">
@@ -58,12 +88,27 @@ const WorkspacePicker = ({ devId, accountId, workspaceId, onWorkspaceChange, dis
             <DevScope id="a1cz46v" state={{ workspaceId: workspaceId || '' }}>
               <div className="workspace-picker__field column">
                 <label className="workspace-picker__label" htmlFor={`${id}-select`}>Workspace</label>
-                <select id={`${id}-select`} value={workspaceId || ''} onChange={event => onWorkspaceChange(event.target.value || null)} disabled={disabled || loading || Boolean(error)}>
-                  {loading ? <option value={workspaceId || ''}>Loading workspace…</option> : <>
-                    <option value="">Default (no workspace)</option>
-                    {workspaces.map(workspace => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
-                  </>}
-                </select>
+                <DropdownTypeahead
+                  selected={workspaceId}
+                  options={[
+                    { value: null, displayValue: 'Default (no workspace)' },
+                    ...workspaces.map(workspace => ({ value: workspace.id, displayValue: workspace.name })),
+                  ]}
+                  change={next => {
+                    setCreateError('')
+                    onWorkspaceChange(next)
+                  }}
+                  create={createWorkspace}
+                  filterable
+                >
+                  <DropdownTypeaheadTrigger id={`${id}-select`} disabled={unavailable}>
+                    {loading ? 'Loading workspace…' : creating ? 'Creating workspace…' : name}
+                  </DropdownTypeaheadTrigger>
+                  <DropdownTypeaheadMenu
+                    filterPlaceholder="Find or create a workspace"
+                    createLabel={value => `Create new workspace "${value}"`}
+                  />
+                </DropdownTypeahead>
               </div>
             </DevScope>
           )}
