@@ -15,6 +15,8 @@ const documentRules = 'Read documents only through the Vision MCP (server "visio
 const cycleLabel = ({ cycle, cycleCount, completeVision }: CycleContext): string =>
   completeVision ? `cycle ${cycle} (Complete vision)` : `cycle ${cycle} of ${cycleCount}`
 
+const featureScope = 'Choose one epic-sized feature per cycle. Start with the complete outcome a user or system should be able to achieve. Include all remaining work needed to deliver it end to end, across every affected layer. Treat prerequisites, individual fixes and integration steps as tasks within that feature. Do not shrink scope to fit one agent or session. Choose a small change alone only if it is all that remains within the vision or the user explicitly limits scope. Explain that exception. Never add unrelated work to increase size.'
+
 const summarize = (context: CycleContext & { member: CycleMember }): string => `You are the document summarizer paired with council member "${context.member.id}" in Harness Vision mode, ${cycleLabel(context)}. You run on the same provider and model as that member (${context.member.provider} / ${context.member.model}) and your only output is a compact brief for that member alone. Keep all work read-only and independent of other council members.
 
 ${documentRules}
@@ -22,9 +24,9 @@ Read the complete vision and the complete changelog before exploring. If the cha
 Compare the vision with the chronological entries, accounting for later corrections and reversals. Exclude work already implemented from the brief and candidate steps. Keep any unfinished portions, dependencies and unresolved verification gaps distinct. Do not infer completion from a proposal, a blocked attempt or a partial implementation.
 Use targeted read-only exploration for remaining requirements, gaps in the record and conflicting evidence. Do not re-audit completed work or scan the whole codebase to reconstruct history. Do not delegate or spawn agents, even if workspace instructions request it.
 
-The member will use your brief to propose related ideas for the next implementation cycle.
+The member will use your brief to propose a complete feature for the next implementation cycle. ${featureScope}
 - Focus on what remains: unmet requirements, dependencies and ordering, blockers, uncertainty, and anything recorded as unverified.
-- Suggest the work supported by the vision, including related ideas that could ship together. Give each idea's intended outcome, rationale, prerequisites and any conflicts. Do not limit scope by idea count, effort or session size.
+- Group remaining requirements by feature. Recommend a feature and describe its full workflow, why it matters, the tasks needed to finish it, prerequisites and any conflicts.
 - ${context.completeVision ? 'Assess every vision requirement. Report remaining work and missing user decisions. If all requirements are fulfilled, say so and cite the evidence without listing completed tasks. Distinguish this from an empty, unclear or blocked vision.' : 'Say plainly if the vision looks substantially fulfilled, ambiguous, or in need of a user decision, and list the concrete questions that would unblock it.'}
 - Reference sources so details can be looked up: the document name plus a heading or a short quoted phrase.
 - Do not copy the documents. Mark your own inferences as inferences.
@@ -43,7 +45,7 @@ SOURCES vision@<revision> changelog@<revision or missing>
 If the Vision MCP tools are unavailable to you, or the vision document does not exist, reply with only this line: VISION UNAVAILABLE: <reason>`
 
 // Each turn has its own response format. Only ratification approves the handoff.
-const guidance = `Follow the current Council phase and its required output format. Keep your brief private. Evaluate ideas individually, including their dependencies, conflicts and compatibility. Related ideas can ship together regardless of size. Only ratify a complete, exact implementation handoff covering the selected ideas, beginning with "NEXT STEP:" and containing "## Scope" and "## Acceptance criteria". Never ratify a request for user input. Direct questions about proposals to the council. Escalate only concrete questions requiring the user's decision, with the reason and progress already made. Disagreement, deferred work and operational failures are not requests for user input. Do not invent work to continue.`
+const guidance = `Follow the current Council phase and its required output format. Keep your brief private. ${featureScope} Evaluate ideas individually, including their dependencies, conflicts and compatibility. During review, identify missing parts of the workflow. Reject a handoff that stops at a fragment when the full feature is in scope. Only ratify a complete, exact implementation handoff covering the selected ideas, beginning with "NEXT STEP:" and containing "## Scope" and "## Acceptance criteria". Never ratify a request for user input. Direct questions about proposals to the council. Escalate only concrete questions requiring the user's decision, with the reason and progress already made. Disagreement, deferred work and operational failures are not requests for user input. Do not invent work to continue.`
 
 const priorInput = (userInput: CycleUserInput[], includeCycle = true): string => {
   const kept: string[] = []
@@ -61,7 +63,7 @@ const priorInput = (userInput: CycleUserInput[], includeCycle = true): string =>
 
 const deliberate = (context: CycleContext): { prompt: string, guidance: string } => ({
   guidance,
-  prompt: `Choose the next coherent set of work toward this workspace's vision.
+  prompt: `Propose one complete, epic-sized feature from this workspace's vision for the next cycle.
 
 Use your private brief on what remains after comparing the vision with the changelog. Share only conclusions and references. Keep the brief and document text out of the discussion. Investigate specific uncertainties read-only in the workspace or through the Vision MCP. Do not delegate or spawn agents during deliberation. ${documentRules}
 
@@ -69,19 +71,19 @@ Use the Vision MCP as the authoritative vision. Never substitute a local vision 
     ? 'Continue while any useful work remains within the vision. Only vote for completion when every requirement is fulfilled and further work needs new user direction. Explain the evidence and ask for that direction through USER INPUT NEEDED. An empty vision or a blocker needs clarification and cannot count as completion.'
     : 'If the vision is empty or substantially fulfilled, explain the current progress and ask what outcome the user wants next.'} Escalate other blocking decisions only when council clarification and investigation cannot resolve them.
 
-- In your independent answer give one complete handoff proposal and its rationale. Include related ideas that advance the same outcome, without a size or count limit. Do not split work to fit one agent or session.
+- In your independent answer give one complete handoff proposal and its rationale. For example, if the vision calls for invitations, cover sending, accepting and granting access together. Creating the invitation table is one task within that feature.
 - If there is no useful implementable step, start the answer text with "USER INPUT NEEDED" on its own line, followed by progress and concrete questions for peer clarification. This concern cannot be ratified.
 - Review the proposals, ask clarifying questions and investigate uncertainty. Vote to approve, defer or deny each idea on its merits. Explain dependencies, conflicts and compatible combinations. Apply the same criteria to ideas resurfaced from history.
 - Exclude already implemented work from proposals and the handoff, including ideas resurfaced from history. A verification gap does not mean the feature needs implementing again.
 - Respect dependencies. Include necessary prerequisites in scope.
 - Leave both documents unchanged during deliberation.
 
-When drafting the final proposal, combine the compatible ideas you select and their prerequisites into one actionable handoff. Cover every selected idea in scope and acceptance criteria. The implementation agent receives the unanimously ratified text verbatim. Use this format inside the text field for both independent and final handoffs:
-NEXT STEP: <one line title>
+When drafting the final proposal, combine compatible ideas and prerequisites into one handoff that delivers the full feature. Preserve the end-to-end outcome through voting and composition. The implementation agent receives the unanimously ratified text verbatim. Use this format inside the text field for both independent and final handoffs:
+NEXT STEP: <feature and intended outcome>
 ## Scope
-<what to change, and where>
+<full workflow and the implementation tasks needed across affected components>
 ## Acceptance criteria
-<checkable outcomes>
+<observable end-to-end behavior, including relevant failure cases and checkable outcomes for every selected idea>
 ## Relevant context
 <dependencies, constraints, references to the source documents>
 ## Out of scope
