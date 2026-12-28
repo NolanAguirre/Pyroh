@@ -18,6 +18,7 @@ const internalReadOnly = require('./internalReadOnly')
 const delegationImages = require('./delegationImages')
 const { workspaceIdPattern, modeIdPattern } = require('./operationValidation')
 const provenance = require('../prompt/provenance')
+const { load } = require('../distributed/flag')
 
 const fileFor = (sessionId, runId) => path.join(paths.sessionDir(sessionId, config.writeDir), 'delegation', `${runId}.json`)
 const credentialFile = (hash) => path.join(config.writeDir, 'delegation-credentials', `${hash}.json`)
@@ -380,6 +381,7 @@ const describeRecords = (child, session, run, pendingQuestions, runs = run ? [ru
     usage: runs.length > 1 ? normalizedUsage : run?.usage ?? null, normalizedUsage,
     durationMs: runs.reduce((total, item) => total + (item.durationMs || Math.max(0, (item.endedAt || Date.now()) - item.startedAt)), 0),
     ...(done ? { finalResponse: cancelled ? null : run?.result ?? null } : {}),
+    ...(session?.remote && load('spawn')?.description(session, child, run)),
   }
 }
 const delegatedRuns = (session, runs) => session?.delegationDetached
@@ -513,6 +515,7 @@ const spawn = (context, args) => withLock(context.sessionId, context.runId, (fil
     if (agent.mode !== undefined && (typeof agent.mode !== 'string' || !modeIdPattern.test(agent.mode))) fail('Invalid mode ID')
     // Omission must keep the original four-field hash, including for saved launches.
     const identity = [agent.task, agent.provider || null, agent.model || null, agent.mode || null]
+    if (agent.target !== undefined) identity.push({ target: agent.target })
     if (agent.workspaceId !== undefined) {
       if (typeof agent.workspaceId !== 'string' || !workspaceIdPattern.test(agent.workspaceId)) fail('Invalid workspaceId')
       identity.push(agent.workspaceId)
@@ -559,8 +562,12 @@ const spawn = (context, args) => withLock(context.sessionId, context.runId, (fil
       if (pending) return pending.then(() => spawn(context, args))
       throw Object.assign(new Error('This batch is still preparing. Retry the complete batch shortly.'), { status: 409 })
     }
-    for (const key of keys) {
+    for (const { key, args: agent } of requests) {
       const child = records[key]
+      if (agent.target !== undefined && !topLevel && child.runId) {
+        const session = store.loadSession(child.sessionId, config.writeDir)
+        if (session?.remote) load('spawn')?.recover(session, child, () => writeJson(file, state))
+      }
       if (!child.runId && !child.error && !child.cancelRequestedAt) {
         child.error = 'Spawn was interrupted before launch; this retry key remains reserved. Use a new key for a new attempt.'
       }
@@ -586,6 +593,7 @@ const spawn = (context, args) => withLock(context.sessionId, context.runId, (fil
   // Validate every member before reserving any keys or starting any workers.
   const prepared = requests.map(request => {
     if (internalReadOnly.isReadOnly(parent) && (returnMode !== 'results' || request.dontReturn)) fail('Digest exploration must return child results before publication')
+    if (request.args.target !== undefined && !load('spawn')) return { ...request, workspaceId: parent.workspaceId }
     return { ...request, ...resolveChild(parent, state, request.args, root) }
   })
   delegationImages.prepare(context, parent, history, prepared)
@@ -605,6 +613,13 @@ const spawn = (context, args) => withLock(context.sessionId, context.runId, (fil
     const { key, args: agent, target, workspaceId, images } = request
     const child = records[key]
     try {
+      if (agent.target !== undefined) {
+        const remote = load('spawn')
+        if (!remote) fail('Remote spawn is disabled or unavailable. A configured distributed target is required.')
+        if (topLevel || state.toolScope || root || parent.remote || !canSelectWorkspace(parent)) fail('Remote spawn requires an attached child with workspace selection available')
+        request.remote = remote
+        continue
+      }
       const { entry, ...settings } = target
       const session = store.createSession({ workspaceId, ...settings }, config.writeDir)
       child.sessionId = session.id
@@ -641,6 +656,12 @@ const spawn = (context, args) => withLock(context.sessionId, context.runId, (fil
         assertSpawnDepth(caller)
         if (turns) {
           if (turns[index].status === 'rejected') throw turns[index].reason
+          if (request.remote) {
+            const next = resolveChild(caller, current, request.args, epicRoot(caller), target.entry)
+            request.remote.issue({ parent: caller, context: { ...context, save: () => writeJson(file, current) },
+              child, agent: request.args, target: { ...next.target, input: turns[index].value } })
+            continue
+          }
           assertPreparedChild(caller, current, request, child, batchId, turns[index].value)
         }
         require('./Harness').spawnRun(session.id, target.mode === 'plan' ? 'plan' : 'run', {
@@ -660,15 +681,16 @@ const spawn = (context, args) => withLock(context.sessionId, context.runId, (fil
     return response(members)
   }
 
-  if (!prepared.some(request => request.input && request.target.entry.kind === 'plugin')) return launch(state)
+  if (!prepared.some(request => request.remote || request.input && request.target.entry.kind === 'plugin')) return launch(state)
   const owner = { id: crypto.randomUUID(), pid: process.pid, identity: locks.identity() }
   batches[batchId].preparing = owner
   writeJson(file, state)
   // Start callbacks after the synchronous record lock releases. Reacquire it
   // only for the commit, using fresh membership, permissions and cancellation.
-  const pending = Promise.resolve().then(() => Promise.allSettled(prepared.map(async ({ session, target, input }) =>
-    input && target.entry.kind === 'plugin' ? require('./Harness').prepareChildTurn(session, target.entry, input) : input
-  ))).then(turns => withLock(context.sessionId, context.runId, () => {
+  const pending = Promise.resolve().then(() => Promise.allSettled(prepared.map(async ({ session, target, input, remote, args }) => {
+    if (remote) return remote.prepare({ parent, agent: args, target })
+    return input && target.entry.kind === 'plugin' ? require('./Harness').prepareChildTurn(session, target.entry, input) : input
+  }))).then(turns => withLock(context.sessionId, context.runId, () => {
     const current = readJson(file)
     const batch = (topLevel ? current?.topLevelBatches : current?.spawnBatches)?.[batchId]
     if (batch?.preparing?.id !== owner.id) fail('Spawn reservation changed during preparation')
@@ -909,6 +931,7 @@ const recoverChild = (child, state) => {
   if (!child.sessionId || !child.runId) return
   const session = store.loadSession(child.sessionId, config.writeDir)
   if (!session || session.delegationDetached) return
+  if (session.remote && load('spawn')?.recover(session, child)) return
   if ((state.cancelledAt || child.cancelRequestedAt) && !session.stopRequestedAt) require('./Harness').stop(session.id, { delegated: true })
   const runs = store.listRuns(child.sessionId, config.writeDir)
   if (!runs.some(run => !run.endedAt)) return
@@ -1121,4 +1144,12 @@ const guidance = (provider, child = false, { session, canDelegate: enabled, mode
 
 const withDeliveryLock = (sessionId, fn, options) => withLock(sessionId, 'delivery', fn, options)
 
-module.exports = { withDeliveryLock, childrenFor, childrenForAsync, hasPendingChildren, assertChildRun, isEpicTicket, canDelegate, canSpawn, canSelectWorkspace, eligibleWorkspace, providerRestriction, preparedSession, open, authenticate, credentialFiles, openWorkspace, authenticateWorkspace, revokeWorkspace, openVision, authenticateVision, revokeVision, diagrams, workspaceList, imageList, recordVisionImage, spawn, status, wait, stop, stopChildren, closeRun, cancelChild, recover, parentActive, parentAllowed, workflowAllowed, guidance, describe }
+// Peer events and normal delivery must serialize writes to the same batch.
+const withChildRecord = (session, update) => withLock(session.parentSessionId, session.parentRunId, file => {
+  const state = readJson(file)
+  const child = Object.values(state?.children || {}).find(item => item.sessionId === session.id)
+  if (!child) return false
+  return update(child, () => writeJson(file, state))
+}, { nonblock: true })
+
+module.exports = { withDeliveryLock, withChildRecord, childrenFor, childrenForAsync, hasPendingChildren, assertChildRun, isEpicTicket, canDelegate, canSpawn, canSelectWorkspace, eligibleWorkspace, providerRestriction, preparedSession, open, authenticate, credentialFiles, openWorkspace, authenticateWorkspace, revokeWorkspace, openVision, authenticateVision, revokeVision, diagrams, workspaceList, imageList, recordVisionImage, spawn, status, wait, stop, stopChildren, closeRun, cancelChild, recover, parentActive, parentAllowed, workflowAllowed, guidance, describe }

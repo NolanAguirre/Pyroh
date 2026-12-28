@@ -1,0 +1,41 @@
+const { randomUUID } = require('node:crypto')
+const { DEFAULTS, canonicalJson } = require('../contracts')
+const { hash, validateManifest } = require('../content/manifest')
+const blobs = require('../http/blobs')
+const { load } = require('../flag')
+
+const settings = (parent, target) => ({
+  mode: target.mode, provider: target.provider, model: target.model ?? null,
+  depth: (parent.spawnDepth ?? parent.depth) + 1,
+})
+
+// Protocol 1.0 carries a content reference. Keep prompts and all native
+// settings (including workspace paths) out of lifecycle metadata.
+const prepare = async ({ parent, agent, target }) => {
+  const { peerId, identities } = load('runtime').services()
+  if (agent.workspaceId !== undefined && agent.workspaceId !== parent.workspaceId) {
+    throw new Error('Remote spawn uses the target configured for the parent workspace')
+  }
+  if (agent.imageIds || agent.diagrams) throw new Error('Remote spawn supports text tasks only')
+  identities.resolveTarget({ alias: agent.target, localWorkspaceId: parent.workspaceId, operation: 'spawn' })
+  const selection = settings(parent, target)
+  const bytes = Buffer.from(canonicalJson({ task: agent.task, ...selection }))
+  const chunks = []
+  let start = 0
+  while (start < bytes.length) {
+    chunks.push(hash(bytes.subarray(start, start + DEFAULTS.chunkBytes)))
+    start += DEFAULTS.chunkBytes
+  }
+  const sha256 = hash(bytes)
+  const document = { entries: [{ fileId: randomUUID(), relativePath: 'spawn.json',
+    byteLength: bytes.length, sha256, chunks }] }
+  const manifest = Buffer.from(canonicalJson(document))
+  const ref = { manifestId: randomUUID(), sha256: hash(manifest), sourcePeerId: peerId,
+    byteLength: manifest.length, visibility: 'private' }
+  validateManifest(ref, document)
+  await blobs.put(sha256, bytes)
+  await blobs.put(ref.sha256, manifest)
+  return { ref, selection, workspaceId: parent.workspaceId }
+}
+
+module.exports = { prepare, settings }

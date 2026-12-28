@@ -35,4 +35,7 @@ const tick = async () => {
 module.exports = { services, register, tick }
 
 const peers = load('peers')
-if (peers) register('peers', peers.step)
+if (peers) {
+  load('spawn')?.register(peers)
+  register('peers', peers.step)
+}
