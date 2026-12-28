@@ -119,10 +119,10 @@ const UsageCard = ({ item, subscription = false, now, includedLabel }) => {
             }) : <p className="usage__muted">Subscription limits unavailable.</p>
           ) : (
             <section className="usage__section">
-              <h4>Reported spending</h4>
+              <h4>Spending for selected dates</h4>
               {hasTotal ? totals.map((total, index) => {
                 return <p className="usage__total" key={`${total.currency}-${index}`}>{amount(total)}</p>
-              }) : <p className="usage__muted">Spending unavailable. No charge amount reported.</p>}
+              }) : <p className="usage__muted">No total available for these dates.</p>}
             </section>
           )}
           {!!item.metrics?.length && (
@@ -132,9 +132,9 @@ const UsageCard = ({ item, subscription = false, now, includedLabel }) => {
               })}
             </dl>
           )}
-          <AmountList title="Reported credits and spending limits" rows={item.balances} />
-          <AmountList title="Spending details (subsets of totals)" rows={item.details} />
-          <AmountList title="Agent lifetime charges (outside date-range totals)" rows={item.lifetime} />
+          <AmountList title="Current balances and spending limits" rows={item.balances} />
+          <AmountList title="Spending details" rows={item.details} />
+          <AmountList title="Lifetime spending" rows={item.lifetime} />
           <History item={item} subscription={subscription} />
           {!!item.configuration?.length && <section className="usage__section"><h4>Configuration needed</h4><ul>{item.configuration.map((line, index) => {
             return <li key={index}>{line}</li>

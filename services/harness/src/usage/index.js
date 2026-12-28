@@ -6,6 +6,15 @@ const { getAnthropic } = require('./anthropic')
 const { getCursor } = require('./cursor')
 const { getXai } = require('./xai')
 const { getVoice } = require('./voice')
+const { getOpenRouter } = require('./openrouter')
+const { getVenice } = require('./venice')
+const { getHex } = require('./hex')
+const { getFal } = require('./fal')
+const { getRunPod } = require('./runpod')
+const { getLinear } = require('./linear')
+const { serviceKey } = require('./serviceKey')
+const { cached, digest } = require('./cache')
+const billing = require('./config')
 const { unavailable } = require('./common')
 
 const safe = async (id, label, load) => {
@@ -14,7 +23,13 @@ const safe = async (id, label, load) => {
 }
 
 const getUsage = async (range, refresh) => {
-  const [codex, claude, antigravity, openai, anthropic, cursor, xai, voice] = await Promise.all([
+  const account = (id, label, credentials, load, period = range) => safe(id, label, async () => {
+    const keys = await credentials()
+    const card = await cached({ id, scope: digest(keys), range: period, refresh, load: () => load(keys) })
+    return { id, label, ...card }
+  })
+
+  const [codex, claude, antigravity, openai, anthropic, cursor, xai, voice, ...accounts] = await Promise.all([
     safe('codex', 'Codex', () => getCodex(refresh)),
     safe('claude', 'Claude subscription', () => getClaude(refresh)),
     safe('antigravity', 'Antigravity subscription', () => getAntigravity(refresh)),
@@ -23,6 +38,21 @@ const getUsage = async (range, refresh) => {
     safe('cursor', 'Cursor team spending', () => getCursor(range, refresh)),
     safe('xai', 'xAI API', () => getXai(range, refresh)),
     safe('voice-local', 'Local dictation activity', () => getVoice(range)),
+    account('openrouter', 'OpenRouter', async () => ({
+      apiKey: billing.openRouterKey || await serviceKey('services/openrouter', 'OPENROUTER_API_KEY'),
+      managementKey: billing.openRouterManagementKey,
+    }), keys => getOpenRouter(range, keys)),
+    account('venice', 'Venice', async () => ({
+      apiKey: billing.veniceKey || await serviceKey('services/venice', 'VENICE_API_KEY'),
+      adminKey: billing.veniceAdminKey,
+    }), keys => getVenice(range, keys)),
+    account('hex', 'HEX', () => billing.hexKey || serviceKey('services/hexapi', 'HEX_API_KEY'), getHex, null),
+    account('fal', 'fal', () => billing.falBillingKey || serviceKey('services/fal', 'FAL_API_KEY', 'FAL_KEY'),
+      key => getFal(range, key)),
+    account('runpod', 'RunPod', () => billing.runPodKey, key => getRunPod(range, key)),
+    ...(billing.linearBillingKey
+      ? [account('linear-ai', 'Linear AI', () => billing.linearBillingKey, key => getLinear(range, key))]
+      : []),
   ])
   return {
     generatedAt: new Date().toISOString(), range: { start: range.start, end: range.end },
@@ -37,7 +67,12 @@ const getUsage = async (range, refresh) => {
       claude,
       antigravity,
     ],
-    api: [...openai, anthropic, cursor, xai, voice],
+    api: [
+      ...openai, anthropic, cursor, xai, ...accounts,
+      { id: 'relayllm', label: 'RelayLLM', source: { label: 'Open RelayLLM', url: 'https://relayllm.ai/' },
+        ...unavailable('unsupported', 'RelayLLM reports credits and request charges in its console. It has no documented billing API.') },
+      voice,
+    ],
   }
 }
 

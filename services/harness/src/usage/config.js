@@ -1,26 +1,30 @@
 const os = require('os')
 const path = require('path')
 
-const OPENAI_ADMIN_KEY = process.env.OPENAI_ADMIN_KEY
-const OPENAI_ORG_ID = process.env.OPENAI_ORG_ID
-const CURSOR_ADMIN_API_KEY = process.env.CURSOR_ADMIN_API_KEY
-const ANTHROPIC_ADMIN_API_KEY = process.env.ANTHROPIC_ADMIN_API_KEY
-const XAI_MANAGEMENT_API_KEY = process.env.XAI_MANAGEMENT_API_KEY
-const XAI_TEAM_ID = process.env.XAI_TEAM_ID
-const VOICE_USAGE_DIR = process.env.VOICE_USAGE_DIR
-
-// Keep billing-only secrets in this server module, out of inherited agent/shell environments.
-for (const name of ['OPENAI_ADMIN_KEY', 'CURSOR_ADMIN_API_KEY', 'ANTHROPIC_ADMIN_API_KEY', 'XAI_MANAGEMENT_API_KEY']) delete process.env[name]
-
 const trim = value => (value || '').trim()
-const voicePath = trim(VOICE_USAGE_DIR) || path.join(os.homedir(), '.harness', 'voice-usage')
+const voicePath = trim(process.env.VOICE_USAGE_DIR) || path.join(os.homedir(), '.harness', 'voice-usage')
+
+// Keep billing credentials out of inherited agent and shell environments.
+const takeSecret = name => {
+  const value = trim(process.env[name])
+  delete process.env[name]
+  return value
+}
 
 module.exports = {
-  openaiKey: trim(OPENAI_ADMIN_KEY),
-  openaiOrg: trim(OPENAI_ORG_ID),
-  cursorKey: trim(CURSOR_ADMIN_API_KEY),
-  anthropicKey: trim(ANTHROPIC_ADMIN_API_KEY),
-  xaiKey: trim(XAI_MANAGEMENT_API_KEY),
-  xaiTeam: trim(XAI_TEAM_ID),
+  openaiKey: takeSecret('OPENAI_ADMIN_KEY'),
+  openaiOrg: trim(process.env.OPENAI_ORG_ID),
+  cursorKey: takeSecret('CURSOR_ADMIN_API_KEY'),
+  anthropicKey: takeSecret('ANTHROPIC_ADMIN_API_KEY'),
+  xaiKey: takeSecret('XAI_MANAGEMENT_API_KEY'),
+  xaiTeam: trim(process.env.XAI_TEAM_ID),
+  openRouterKey: takeSecret('OPENROUTER_API_KEY'),
+  openRouterManagementKey: takeSecret('OPENROUTER_MANAGEMENT_KEY'),
+  veniceKey: takeSecret('VENICE_API_KEY'),
+  veniceAdminKey: takeSecret('VENICE_ADMIN_API_KEY'),
+  hexKey: takeSecret('HEX_API_KEY'),
+  falBillingKey: takeSecret('FAL_BILLING_KEY'),
+  runPodKey: takeSecret('RUNPOD_API_KEY'),
+  linearBillingKey: takeSecret('LINEAR_BILLING_API_KEY'),
   voiceDir: path.resolve(voicePath.startsWith('~/') ? path.join(os.homedir(), voicePath.slice(2)) : voicePath),
 }

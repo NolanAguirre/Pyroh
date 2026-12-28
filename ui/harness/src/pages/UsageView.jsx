@@ -45,8 +45,8 @@ const UsageView = ({ onBack }) => {
                 {!subscriptions.length && <p className="usage__muted">No subscription usage reported for this machine.</p>}
               </section>
               <section className="usage__group column" aria-labelledby="usage-api">
-                <h2 id="usage-api">API spending</h2>
-                <p className="usage__muted">Provider-reported amounts per account. Accounts may overlap, so no combined total is shown. Details and history are subsets, not additional charges.</p>
+                <h2 id="usage-api">API spending and credits</h2>
+                <p className="usage__muted">The dates apply to spending and daily history. Balances reflect the latest fetch. Provider totals may include activity outside Harness, and accounts can overlap.</p>
                 <div className="usage__grid">
                   {accounts.map((item) => {
                     return <UsageCard key={item.id} item={item} now={now} includedLabel={accounts.find((account) => account.id === item.includedIn)?.label} />

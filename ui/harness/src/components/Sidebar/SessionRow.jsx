@@ -93,7 +93,8 @@ const LastInteraction = memo(({ timestamp, provider, model }) => {
   const { dateLabel, fullLabel } = formatInteractionDates(timestamp, baseMs)
   const elapsedMs = Math.max(0, now - baseMs)
   const label = needsTick ? clockLabel(Math.floor(elapsedMs / 1000)) : dateLabel
-  const variant = !needsTick || !minutes ? 'neutral'
+  const variant = !needsTick ? 'danger'
+    : !minutes ? 'neutral'
     : elapsedMs < minutes * MINUTE_MS ? 'success' : 'danger'
   const interaction = needsTick ? `${fullLabel} (${label} ago)` : fullLabel
   const description = minutes && needsTick
