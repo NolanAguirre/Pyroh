@@ -237,7 +237,7 @@ const SidebarHeader = ({
     {
       id: 'new-session', label: 'New session', title: 'Start a new session', description: 'Start a session in this workspace',
       buttonId: 'hr4b7s1', icon: ICONS.session, primary: true, disabled: !workspace,
-      popupId: 'hr6d3q8', contentDevId: 'pmnymgw', panelClass: 'new-session-panel',
+      popupId: 'hr6d3q8', contentDevId: 'pmnymgw', panelClass: 'new-session-panel new-session-panel--sidebar',
       content: <NewSessionForm devId="hr4q8c0" providers={providers} workspace={workspace} onCreated={onCreated} />,
     },
   ]
