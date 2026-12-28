@@ -188,6 +188,25 @@ export interface PluginRuntime {
   startLifecycle?: () => void | (() => MaybePromise<void>)
   operations?: Record<string, (ctx: RuntimeOperationContext, input: unknown) => unknown>
 }
+export interface AgentToolInputSchema {
+  type: 'object'
+  properties: Record<string, {
+    type: 'string'
+    description?: string
+    minLength?: number
+    maxLength?: number
+  }>
+  required: string[]
+  additionalProperties: false
+}
+export interface AgentTool {
+  name: string
+  description: string
+  inputSchema: AgentToolInputSchema
+  // harness_agents calls runtime.operations[operation](ctx, { args, sourceSessionId, sourceRunId, signal }).
+  // Only args come from the model. The host supplies the calling session, run and cancellation signal.
+  operation: string
+}
 export interface PipelineStep {
   id: string
   modelSetting?: string
@@ -229,6 +248,8 @@ export interface PluginMode extends ModeBehavior {
   launch?: ((ctx: PluginContext, api: HarnessApi) => MaybePromise<RunHandle>) | null
   workflow?: PluginWorkflow
   createRuntime?: (host: PluginRuntimeHost) => PluginRuntime
+  // Requires createRuntime. Each tool name starts with the owning mode id followed by "_".
+  agentTools?: AgentTool[]
   analytics?: ModeAnalytics
   pipeline?: PhasePipeline
 }

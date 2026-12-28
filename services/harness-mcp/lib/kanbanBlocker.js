@@ -4,10 +4,9 @@ const delegation = require('../../harness/src/harness/delegation')
 const internalReadOnly = require('../../harness/src/harness/internalReadOnly')
 const kanban = require('../../harness/src/harness/kanban')
 const { deliberate, reviewPrompt, reviewText, commentBody } = require('../../harness/src/harness/kanbanBlocker')
-const { waitForChange } = require('../../harness/src/harness/lifecycleWait')
+const { withActiveTurn } = require('./agentTurn')
 const { invalid } = require('../../harness/src/registry/mcpValidation')
 const sessions = require('../../harness/src/store/sessionStore')
-const paths = require('../../harness/src/store/paths')
 
 const sourceFor = context => {
   const session = sessions.loadSession(context.sessionId, config.writeDir)
@@ -39,18 +38,7 @@ const review = async (context, args, authenticate) => {
     if (current.sessionId !== sessionId || current.runId !== runId || current.toolScope !== context.toolScope ||
         sourceFor(current).workspaceId !== workspaceId) throw invalid('Blocker review source changed', 403)
   }
-  assertActive()
-  // A tool call can outlive the turn that issued it. Cancel its member turns
-  // on source exit and recheck the credential and board at the write boundary.
-  const controller = new AbortController()
-  const { signal } = controller
-  const watching = waitForChange({
-    files: [paths.sessionFile(sessionId), paths.runFile(sessionId, runId), paths.daemonPid(sessionId)], signal,
-  }, () => {
-    if (signal.aborted) return true
-    assertActive()
-  }).catch(error => controller.abort(error))
-  try {
+  return withActiveTurn(context, assertActive, async signal => {
     const result = await deliberate({ sessionId, runId, workspaceId, signal, prompt: reviewPrompt(item, obstacle) })
     signal.throwIfAborted()
     assertActive()
@@ -74,10 +62,7 @@ const review = async (context, args, authenticate) => {
       : await kanban.addItemComment({ itemId, authorName, isBlocker: true, blockerResolved, beforeWrite,
         body: commentBody(obstacle, note), blockerReason })
     return { ...comment, ...result }
-  } finally {
-    controller.abort()
-    await watching
-  }
+  })
 }
 
 module.exports = { review }

@@ -93,6 +93,7 @@ export const normalizeMode = (value: unknown, { reserved = new Set<string>(), se
   if (mode.instructions !== undefined) turnOverrides.instructions = mode.instructions
   return modeDefaults({
     ...mode, base: mode.base || 'agent', kind: (mode.pipeline || mode.workflow) ? 'workflow' : 'plugin', turnOverrides,
+    ...(mode.agentTools !== undefined ? { agentTools: structuredClone(mode.agentTools) } : {}),
     ...(mode.modelSetting !== undefined ? { modelSetting: modelSettingId(mode.modelSetting) } : {}),
     ...(pipeline ? { pipeline } : {}),
     tools: [...new Set(mode.tools || [])],

@@ -28,7 +28,9 @@ export default definePlugin({
 
 Use a unique lowercase hyphenated manifest ID. Match each template key to its trigger key. Use global case-insensitive regular expressions. Scope 'message' prepends instructions on matching user messages including follow-ups and steers. Scope 'first' checks only the first message. Prompt-only plugins need no mode or built-in action registration.
 
-For more detail, the Harness source directory is ${sourceDir}. Relative to that directory, see sdk/types.ts and sdk/validation.ts for the API, plugins/harness-plugin/harness.plugin.ts for prompts and plugins/fork/harness.plugin.ts for getModes. Use getPrompts for dynamic prompts.
+To add a tool to harness_agents, declare agentTools on a mode with createRuntime. Prefix the tool name with the mode ID and an underscore. Set description, inputSchema and operation. The matching runtime operation receives the authenticated sourceSessionId, sourceRunId, args and cancellation signal in its second argument. Use mcpServices when registering a separate HTTP MCP server.
+
+For more detail, the Harness source directory is ${sourceDir}. Relative to that directory, see sdk/types.ts and sdk/validation.ts for the API, plugins/harness-plugin/harness.plugin.ts for prompts, plugins/fork/harness.plugin.ts for getModes and plugins/council/harness.plugin.ts for agentTools. Use getPrompts for dynamic prompts.
 
 Harness loads bundled, machine-wide, then workspace plugins. Later prompt entries override earlier ones with the same ID.
 - Bundled plugins live under ${sourceDir}/plugins/<name>/harness.plugin.ts and require registration in BUNDLED_PLUGINS in registry/sources.ts.

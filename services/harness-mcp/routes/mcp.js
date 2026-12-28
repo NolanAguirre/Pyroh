@@ -2,11 +2,13 @@ const { createBackend } = require('../lib/backend')
 const { createMcp, invalidMessage } = require('../lib/mcp')
 
 const createMcpRoute = (scope = 'workspace') => {
-  const backend = createBackend()
-  const mcp = createMcp(backend)
   return async (req, res) => {
     const { token } = req.params
     if (!/^[a-f0-9]{64}$/.test(token)) return res.status(403).json({ error: `Invalid ${scope === 'agent' ? 'delegation' : scope} credential` })
+    const controller = new AbortController()
+    res.once('close', () => controller.abort())
+    const backend = createBackend(controller.signal)
+    const mcp = createMcp(backend)
     let context
     try { context = await backend.request(token, scope, 'authenticate') }
     catch (err) { return res.status(err.status === 403 ? 403 : 503).json({ error: err.message }) }

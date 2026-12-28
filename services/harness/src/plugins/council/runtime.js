@@ -125,6 +125,8 @@ const createCouncilRuntime = host => {
       host.assertMode(run.workspaceId, savedMode(run), member.provider)
       registry.requireMode(host.workspaces.inspect(run.workspaceId), 'ask', { provider: member.provider })
       if (!session || session.workspaceId !== run.workspaceId) throw interrupted('Council session is unavailable')
+      // Resumed councils may reuse sessions created before the membership flag.
+      if (!session.councilMember) sessions.updateSession(session.id, { councilMember: true }, config.writeDir)
       if (!attempt.runId) {
         const previous = member.turns.at(-2)
         const runs = (run.retries || run.recoveries || session.status === 'paused')
@@ -203,6 +205,7 @@ const createCouncilRuntime = host => {
       member.sessionId = session.id
       sessions.updateSession(session.id, {
         name: `Council ${run.id.slice(0, 8)} / ${settings.memberName(member)}`, mode: 'ask',
+        councilMember: true,
         ...(run.epicBlocker ? { epicBlockerCouncil: true } : {}),
       }, config.writeDir)
     } catch (error) {
@@ -532,7 +535,7 @@ const createCouncilRuntime = host => {
       return store.publicRun(run)
     })
   }
-  // Both internal entry points run the same ballots. Only an agreed exact
+  // All restricted reviews run the same ballots. Only an agreed exact
   // proposal can supply a recommendation or a user question.
   const reviewBlocker = async (workspace, { prompt, signal, sourceSessionId }, guidance) => {
     if (!(signal instanceof AbortSignal)) throw settings.fail('Blocker review requires a cancellation signal', 403)
@@ -558,20 +561,47 @@ const createCouncilRuntime = host => {
     }
     return reviewBlocker(workspace, input, blocker.guidance)
   }
-  const deliberateKanbanBlocker = async ({ workspace, api }, input) => {
-    const { sourceSessionId, sourceRunId } = input
+  const assertActiveSource = ({ workspace, api }, { sourceSessionId, sourceRunId }, label) => {
+    const source = api.sessions.inspect(sourceSessionId)
+    const turn = api.runs.inspect(sourceSessionId, sourceRunId)
+    if (source.id !== sourceSessionId || source.workspaceId !== workspace.id || source.epicBlockerCouncil ||
+        require('../../harness/internalReadOnly').isReadOnly(source) || turn.id !== sourceRunId ||
+        turn.sessionId !== sourceSessionId || !require('../../harness/delegation').parentActive(sourceSessionId, sourceRunId)) {
+      throw settings.fail(`${label} requires an active writable turn in this workspace`, 403)
+    }
+    return source
+  }
+  const deliberateKanbanBlocker = async (context, input) => {
+    assertActiveSource(context, input, 'Kanban blocker review')
+    const result = await reviewBlocker(context.workspace, input, blocker.kanbanGuidance)
+    assertActiveSource(context, input, 'Kanban blocker review')
+    return result
+  }
+  const deliberateAgentQuestion = async (context, input) => {
+    const { args, sourceSessionId, signal } = input
     const assertActive = () => {
-      const source = api.sessions.inspect(sourceSessionId)
-      const turn = api.runs.inspect(sourceSessionId, sourceRunId)
-      if (source.id !== sourceSessionId || source.workspaceId !== workspace.id || source.epicBlockerCouncil ||
-          require('../../harness/internalReadOnly').isReadOnly(source) || turn.id !== sourceRunId ||
-          turn.sessionId !== sourceSessionId || !require('../../harness/delegation').parentActive(sourceSessionId, sourceRunId)) {
-        throw settings.fail('Kanban blocker review requires an active writable turn in this workspace', 403)
-      }
+      const source = assertActiveSource(context, input, 'Council consultation')
+      if (source.councilMember) throw settings.fail('Council members cannot consult Council', 403)
     }
     assertActive()
-    const result = await reviewBlocker(workspace, input, blocker.kanbanGuidance)
+    settings.keys(args, ['question', 'context'], 'Council question')
+    const question = settings.text(args.question, 'question', 4000).trim()
+    const evidence = args.context === undefined ? '' : settings.text(args.context, 'context', 16000).trim()
+    const prompt = evidence ? `Question: ${question}\n\nContext: ${evidence}` : `Question: ${question}`
+    if (prompt.includes('\0')) throw settings.fail('Invalid Council question text')
+    if (!(signal instanceof AbortSignal)) throw settings.fail('Council consultation requires a cancellation signal', 403)
+    let result
+    try {
+      result = await reviewBlocker(context.workspace, { sourceSessionId, signal, prompt }, blocker.questionGuidance)
+    } catch {
+      signal.throwIfAborted()
+      result = { decision: 'hold', reason: 'Council could not complete the consultation. Check Council settings and availability.' }
+    }
     assertActive()
+    // Internal failure reasons can contain private seat output or provider errors.
+    if (result.decision === 'hold' && result.councilId) {
+      return { decision: 'hold', councilId: result.councilId, reason: 'Council did not reach a unanimous decision.' }
+    }
     return result
   }
   const stop = (id, workspaceId, navigation) => {
@@ -635,6 +665,7 @@ const createCouncilRuntime = host => {
         startRun(workspace, { ...body, workspaceId: workspace.id }, false, { visionId, cycleNumber, completeVision, sessionId: sourceSessionId || null }),
       deliberateBlocker,
       deliberateKanbanBlocker,
+      deliberateAgentQuestion,
       get: ({ workspace }, { id, navigation }) => get(id, workspace.id, navigation),
       resumeVision: ({ workspace }, { id, visionId, cycleNumber }) =>
         get(id, workspace.id, false, undefined, `${visionId}:${cycleNumber}`),

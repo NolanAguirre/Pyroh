@@ -172,6 +172,70 @@ export const validateJson = (value: unknown, name: string, seen = new Set<object
   for (const item of Object.values(value)) validateJson(item, name, seen)
   seen.delete(value)
 }
+const closedRecord = (value: unknown, path: string, fields: string[]) => {
+  const input = record(value, path)
+  for (const key of Object.keys(input)) {
+    if (!fields.includes(key)) throw validationError(`unknown ${path} field: ${key}`)
+  }
+  return input
+}
+const agentToolKey = (value: unknown, path: string): string => {
+  const key = string(value, path, true)
+  if (!/^[a-zA-Z][a-zA-Z0-9_-]*$/.test(key) || UNSAFE_KEYS.has(key) || Object.hasOwn(Object.prototype, key)) {
+    throw validationError(`${path} must be a safe identifier`)
+  }
+  return key
+}
+const validateAgentToolSchema = (value: unknown, path: string): void => {
+  const schema = closedRecord(value, path, ['type', 'properties', 'required', 'additionalProperties'])
+  if (schema.type !== 'object' || schema.additionalProperties !== false) {
+    throw validationError(`${path} must have type object and additionalProperties false`)
+  }
+  const properties = record(schema.properties, `${path}.properties`)
+  for (const [key, declaration] of Object.entries(properties)) {
+    agentToolKey(key, `${path} property name`)
+    const field = `${path}.properties.${key}`
+    const property = closedRecord(declaration, field, ['type', 'description', 'minLength', 'maxLength'])
+    if (property.type !== 'string') throw validationError(`${field}.type must be string`)
+    if (property.description !== undefined) string(property.description, `${field}.description`)
+    for (const bound of ['minLength', 'maxLength']) {
+      const length = property[bound]
+      if (length !== undefined && (typeof length !== 'number' || !Number.isSafeInteger(length) || length < 0)) {
+        throw validationError(`${field}.${bound} must be a nonnegative safe integer`)
+      }
+    }
+    if (typeof property.minLength === 'number' && typeof property.maxLength === 'number' && property.minLength > property.maxLength) {
+      throw validationError(`${field}.minLength exceeds maxLength`)
+    }
+  }
+  if (!Array.isArray(schema.required)) throw validationError(`${path}.required must be an array of property names`)
+  const required = new Set<string>()
+  for (const key of schema.required) {
+    if (typeof key !== 'string' || !Object.hasOwn(properties, key)) throw validationError(`${path}.required must name declared properties`)
+    if (required.has(key)) throw validationError(`${path}.required repeats ${key}`)
+    required.add(key)
+  }
+}
+const validateAgentTools = (value: unknown, mode: string): void => {
+  const path = `${mode}.agentTools`
+  if (!Array.isArray(value)) throw validationError(`${path} must be an array`)
+  validateJson(value, path)
+  const seen = new Set<string>()
+  const prefix = `${mode}_`
+  for (const [index, declaration] of value.entries()) {
+    const field = `${path}[${index}]`
+    const tool = closedRecord(declaration, field, ['name', 'description', 'inputSchema', 'operation'])
+    const name = string(tool.name, `${field}.name`, true)
+    if (!name.startsWith(prefix) || !/^[a-z0-9][a-z0-9_-]*$/.test(name.slice(prefix.length))) {
+      throw validationError(`${field}.name must start with ${prefix} followed by a lowercase tool id`)
+    }
+    if (seen.has(name)) throw validationError(`duplicate agent tool name: ${name}`)
+    seen.add(name)
+    if (!string(tool.description, `${name}.description`).trim()) throw validationError(`${name}.description must not be blank`)
+    agentToolKey(tool.operation, `${name}.operation`)
+    validateAgentToolSchema(tool.inputSchema, `${name}.inputSchema`)
+  }
+}
 const validateBehavior = (input: Record<string, unknown>): void => {
   for (const key of BOOLEAN_MODE_FIELDS) {
     if (input[key] !== undefined && typeof input[key] !== 'boolean') throw validationError(`${input.id}: ${key} must be a boolean`)
@@ -180,7 +244,7 @@ const validateBehavior = (input: Record<string, unknown>): void => {
 }
 export const validateMode = (value: unknown): PluginMode => {
   const input = record(value, 'mode')
-  id(input.id, 'mode.id')
+  const modeId = id(input.id, 'mode.id')
   if (Object.hasOwn(input, 'cycle')) throw validationError(`${input.id}: .cycle is no longer supported; migrate to createRuntime and keep cycle types inside the plugin`)
   if (input.modelSetting !== undefined) id(input.modelSetting, `${input.id}.modelSetting`)
   if (input.base !== undefined && !CORE_MODES.includes(input.base as CoreMode)) throw validationError(`${input.id}: base must be one of ${CORE_MODES.join(', ')}`)
@@ -195,6 +259,10 @@ export const validateMode = (value: unknown): PluginMode => {
   if (input.instructions != null && typeof input.instructions !== 'string' && typeof input.instructions !== 'function') throw validationError(`${input.id}: instructions must be a string or function`)
   for (const key of ['buildPrompt', 'onComplete', 'launch', 'createRuntime']) {
     if (input[key] != null && typeof input[key] !== 'function') throw validationError(`${input.id}: ${key} must be a function`)
+  }
+  if (input.agentTools !== undefined) {
+    if (typeof input.createRuntime !== 'function') throw validationError(`${modeId}: agentTools requires createRuntime`)
+    validateAgentTools(input.agentTools, modeId)
   }
   if (input.analytics !== undefined) {
     const analytics = record(input.analytics, 'analytics')

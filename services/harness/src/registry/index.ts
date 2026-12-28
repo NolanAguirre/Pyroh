@@ -1,4 +1,4 @@
-import type { Decision, HarnessApi, ModeSurface, PluginDefinition, RegistryKind, SavedModeDescriptor, Session, Workspace } from '../sdk'
+import type { AgentTool, Decision, HarnessApi, ModeSurface, PluginDefinition, RegistryKind, SavedModeDescriptor, Session, Workspace } from '../sdk'
 import { MODE_SURFACES, validateSavedDescriptor, validationError } from '../sdk'
 import * as builtins from './builtins'
 import { modeDefaults, normalizeMode, normalizeModelSettings } from './schema'
@@ -247,6 +247,17 @@ export const makePluginDirectory = (workspace: Workspace, api: () => HarnessApi,
 export const toolsFor = (workspace: Workspace | null, { mode, provider }: { mode?: string; provider?: string } = {}): string[] => {
   const resolved = resolve(workspace)
   return resolved.tools.filter(tool => decide(resolved, { kind: 'tool', id: tool.id, mode, provider }).effect === 'allow').map(tool => tool.id)
+}
+export interface RegisteredAgentTool extends AgentTool {
+  mode: string
+  saved: SavedModeDescriptor
+}
+export const agentToolsFor = (workspace: Workspace | null, provider?: string): RegisteredAgentTool[] => {
+  const resolved = resolve(workspace, { provider })
+  return resolved.modes.flatMap(entry => {
+    if (!entry.agentTools?.length || decide(resolved, { kind: 'mode', id: entry.id, provider }).effect !== 'allow') return []
+    return entry.agentTools.map(tool => ({ ...tool, mode: entry.id, saved: turnDescriptor(entry) }))
+  })
 }
 // Recursion also removes pipeline parsers and future nested callbacks.
 const withoutFunctions = (value: unknown): unknown => {

@@ -11,6 +11,7 @@ const notes = require('./notes')
 const agentScope = require('./kanbanAgentScope')
 const blockers = require('./kanbanBlocker')
 const registryOperations = require('./registryOperations')
+const pluginAgentTools = require('./pluginAgentTools')
 
 const createAgentOperations = () => {
   const delegationHandlers = {
@@ -86,7 +87,7 @@ const createAgentOperations = () => {
   const isReadOnly = context => context.toolScope === 'briefing-prune'
     || internalReadOnly.isReadOnly(sessionStore.loadSession(context.sessionId, config.writeDir))
 
-  const availableOperations = context => {
+  const builtinOperations = context => {
     const session = sessionStore.loadSession(context.sessionId, config.writeDir)
     if (session?.epicBlockerCouncil) return []
     const worker = delegation.isEpicTicket(session)
@@ -102,21 +103,31 @@ const createAgentOperations = () => {
     return isReadOnly(context) ? operations.filter(name => internalReadOnly.toolNames.has(name)) : operations
   }
 
-  const authenticate = context => {
+  const discover = context => {
     const session = sessionStore.loadSession(context.sessionId, config.writeDir)
+    const pluginTools = pluginAgentTools.discover(context, session, handlers)
+    const operations = [...builtinOperations(context), ...pluginTools.map(tool => tool.name)]
+    return { session, operations, pluginTools }
+  }
+  const availableOperations = context => discover(context).operations
+
+  const authenticate = context => {
+    const { session, operations, pluginTools } = discover(context)
     const { maxSubagentDepth } = getUiSettings(config.writeDir)
-    return { operations: availableOperations(context), toolScope: context.toolScope ?? null,
+    return { operations, pluginTools, toolScope: context.toolScope ?? null,
       depth: session?.spawnDepth ?? session?.depth ?? 0, maxSubagentDepth }
   }
 
   // Context is supplied only by credential authentication.
-  const callOperation = async (context, operation, args = {}, reauthenticate) => {
+  const callOperation = async (context, operation, args = {}, reauthenticate, requestSignal) => {
     if (operation === 'authenticate') {
       validateOperation(operation, args)
       return authenticate(context)
     }
-    if (!Object.hasOwn(handlers, operation)) throw invalid('Unknown agent operation')
-    if (!availableOperations(context).includes(operation)) throw invalid('Agent operation is unavailable for this session', 403)
+    if (!Object.hasOwn(handlers, operation)) {
+      return pluginAgentTools.invoke(context, operation, args, reauthenticate, handlers, requestSignal)
+    }
+    if (!builtinOperations(context).includes(operation)) throw invalid('Agent operation is unavailable for this session', 403)
     validateOperation(operation, args)
     if (isReadOnly(context) && operation === 'kanban_get_workspace_kanban' && args.create === true) {
       throw invalid('Digest tools cannot create a Kanban board', 403)

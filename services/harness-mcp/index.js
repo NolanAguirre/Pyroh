@@ -2,6 +2,7 @@ const express = require('express')
 const config = require('./lib/config')
 const workspaceStore = require('../harness/src/store/workspaceStore')
 const { createMcpRoute } = require('./routes/mcp')
+const { stopActiveTurns } = require('./lib/agentTurn')
 
 const createApp = () => {
   const app = express()
@@ -27,7 +28,11 @@ const start = () => {
   const shutdown = () => {
     if (stopping) return
     stopping = true
-    server.close(() => process.exit(0))
+    const drained = stopActiveTurns()
+    server.close(async () => {
+      await drained
+      process.exit(0)
+    })
     server.closeAllConnections()
     setTimeout(() => process.exit(1), 5000).unref()
   }

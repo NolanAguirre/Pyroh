@@ -15,7 +15,7 @@ const availableTools = (scope, context) => {
   if (scope === 'vision') return vision.availableTools(context)
   if (scope === 'workspace') return workspace.tools
   const allowed = new Set(context.operations)
-  return agentTools.filter(tool => allowed.has(tool.name)).map(tool => {
+  return [...agentTools, ...(context.pluginTools || [])].filter(tool => allowed.has(tool.name)).map(tool => {
     if (tool.name === 'kanban_add_item_comment' && !allowed.has('kanban_add_blocker')) {
       const { isBlocker, ...properties } = tool.inputSchema.properties
       return { ...tool, inputSchema: { ...tool.inputSchema, properties } }
@@ -48,7 +48,9 @@ const callTool = async (backend, token, scope, context, name, args) => {
       ],
     }
   }
-  return { ...(scope === 'vision' || scope === 'diagrams' || structuredTools.has(name) ? { structuredContent: result } : {}),
+  const pluginResult = scope === 'agent' && context.pluginTools?.some(tool => tool.name === name)
+    && result && typeof result === 'object' && !Array.isArray(result)
+  return { ...(scope === 'vision' || scope === 'diagrams' || structuredTools.has(name) || pluginResult ? { structuredContent: result } : {}),
     ...((name === 'kanban_create_item' || (scope === 'diagrams' && name === 'create_many')) && result.error !== undefined ? { isError: true } : {}),
     content: [{ type: 'text', text: JSON.stringify(result) }] }
 }
