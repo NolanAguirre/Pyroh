@@ -1,0 +1,74 @@
+.peer-settings {
+  flex-shrink: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.peer-settings__fields,
+.peer-settings__peer,
+.peer-settings__form,
+.peer-settings__mapping {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.625rem;
+  min-width: 0;
+}
+
+.peer-settings__fields {
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+
+.peer-settings__fields legend {
+  padding: 0 0 0.375rem;
+  font-size: 0.8125rem;
+}
+
+.peer-settings__peer {
+  padding-top: 0.875rem;
+  border-top: 0.0625rem solid var(--border);
+}
+
+.peer-settings__mapping {
+  padding: 0.75rem;
+  background: var(--bg-elev-2);
+  border-radius: 0.5rem;
+  font-size: 0.8125rem;
+}
+
+.peer-settings__details > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.peer-settings__details > .peer-settings__form {
+  margin: 0.75rem 0;
+}
+
+.peer-settings__form .text-input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.peer-settings__row,
+.peer-settings__choice {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.peer-settings__row {
+  flex-wrap: wrap;
+}
+
+.peer-settings__choice {
+  font-size: 0.8125rem;
+}
+
+.peer-settings__form > .button,
+.peer-settings__peer > .button {
+  align-self: flex-start;
+}

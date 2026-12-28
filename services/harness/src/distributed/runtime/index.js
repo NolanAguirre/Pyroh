@@ -44,6 +44,11 @@ if (peers) {
   const spawn = load('spawn')
   spawn?.register(peers)
   if (spawn) register('remote-spawn', spawn.step)
+  const results = spawn && load('results')
+  if (results) {
+    results.register(peers)
+    register('remote-results', results.step)
+  }
   const controls = spawn && load('controls')
   if (controls) {
     controls.register(peers)

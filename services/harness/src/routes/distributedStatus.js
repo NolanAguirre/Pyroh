@@ -13,6 +13,7 @@ module.exports = adminRoute([], (_req, res) => {
     return {
       peerId,
       lastContactAt: nonnegative(status?.lastContactAt),
+      ...(status?.reason === 'peer_offline' && { reason: 'peer_offline' }),
       cursor: typeof cursor === 'string' && /^(0|[1-9][0-9]{0,18})$/.test(cursor) ? cursor : null,
       pendingOutboxCount: nonnegative(status?.pendingOutboxCount),
     }

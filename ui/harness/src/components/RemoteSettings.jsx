@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Button, DevScope } from 'component-library'
 import api from '../api'
 import LanSearch from './LanSearch'
+import PeerSettings from './PeerSettings'
 
 const manualConfig = ({ self, resolver, machines }) => ({
   self: self || '',
@@ -192,6 +193,7 @@ const RemoteSettings = () => {
       </>}
       {!config && error && <DevScope id="yhxeaqg"><p className="hint hint--error" role="alert">{error}</p></DevScope>}
       {!config && error && <Button type="button" variant="secondary" size="sm" onClick={() => setAttempt((value) => value + 1)}>Retry</Button>}
+      <PeerSettings />
     </div>
   )
 }

@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { Badge, Card, CardHeader, CardSection, DevScope, Matrix } from 'component-library'
 import QuestionCard from '../QuestionCard'
-import api from '../../api'
+import api, { apiFor } from '../../api'
+import usePeers from '../usePeers'
+import { RemoteChildQuestions, RemoteChildStatus } from './RemoteChild'
 import { urlWithSelection } from '../../appUrl'
 import { formatDuration, formatNumber } from '../../format'
 
@@ -24,6 +26,7 @@ const STATUS_VARIANT = {
 const liveState = (state) => state === 'running' || state === 'starting' || state === 'awaiting_input' || state === 'subagent'
 
 const childLabel = (child) => {
+  if (child.remote) return `${child.remote.alias || 'Agent'} · ${child.runId || child.sessionId}`
   if (child.name) return child.name
   if (child.childKind === 'compaction') return 'Chat summarizer'
   if (child.childKind !== 'workflow') return `Agent · ${child.runId || child.sessionId || 'Spawn failed'}`
@@ -39,6 +42,7 @@ const childKindLabel = child => {
 
 const ChildRuns = ({ devId, session, runs, children, readAloud }) => {
   const [open, setOpen] = useState(true)
+  const { config, contacts, disable } = usePeers(children.some(child => child.remote) ? apiFor(session.id) : null)
   if (!children.length) return null
   const direct = runs.reduce((sum, run) => {
     const usage = run.usage
@@ -93,12 +97,19 @@ const ChildRuns = ({ devId, session, runs, children, readAloud }) => {
             rows={children.map((child, index) => ({ ...child, id: child.runId || child.sessionId || `pending-${index}` }))}
             columns={[{ id: 'kind', title: 'Kind' }, { id: 'state', title: 'Status' }, { id: 'model', title: 'Provider / model' }, { id: 'durationMs', title: 'Duration' }, { id: 'tokens', title: 'Reported tokens' }]}
             renderRowHeader={child => child.sessionId ? <a href={link(child)} title="Open child transcript">{childLabel(child)}</a> : `${childLabel(child)} · Spawn failed`}
-            renderCell={(child, column) => column.id === 'kind' ? childKindLabel(child)
+            renderCell={(child, column) => column.id === 'state' && child.remote && config ? (
+              <>
+                <RemoteChildStatus child={child} contacts={contacts} />
+                <RemoteChildQuestions key={child.sessionId || child.runId} child={child} label={childLabel(child)}
+                  readAloud={readAloud} onDisabled={disable} />
+              </>
+            )
+              : column.id === 'kind' ? childKindLabel(child)
               : column.id === 'model' ? `${child.provider || ''} / ${modelLabel(child.model) || 'default'}`
               : column.id === 'durationMs' ? formatDuration(child.durationMs)
                 : column.id === 'tokens' ? child.normalizedUsage ? formatNumber(child.normalizedUsage.total) : 'Not reported' : child.state}
           />
-          {children.map((child, index) => (
+          {children.map((child, index) => !child.remote && (
             <div key={child.runId || child.sessionId || `pending-${index}`}>
               {child.error && <p className="hint hint--error">{child.error}</p>}
               {(child.pendingQuestions || []).map(question => (

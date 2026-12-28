@@ -11,7 +11,6 @@ endif
 	services.harness.install services.harness.start services.harness.cli services.harness.models services.harness.models.refresh services.harness.tool-stats services.harness.index.rebuild \
 	services.categorizer.install services.categorizer.install.js services.categorizer.install.python services.categorizer.install.model services.categorizer.start services.categorizer.consumer \
 	services.analytics.install services.analytics.build services.analytics.start services.analytics.sync services.analytics.backfill \
-	services.mcp-memory.install services.mcp-memory.build services.mcp-memory.start services.mcp-memory.help \
 	services.memory.install services.memory.build services.memory.start services.memory.help \
 	services.notepad.install services.notepad.build services.notepad.start services.notepad.help \
 	services.voice.install services.voice.build services.voice.start services.voice.help infrastructure.voice.reload infrastructure.voice.open-http \
@@ -40,7 +39,6 @@ service_controls := $(addprefix services.,$(addsuffix .up,$(shared_control_servi
 .PHONY: services.git.bounce
 .PHONY: services.harness.bounce
 .PHONY: services.kanban.bounce
-.PHONY: services.mcp-memory.bounce
 .PHONY: services.mcpdevid.bounce
 .PHONY: services.memory.bounce
 .PHONY: services.notepad.bounce
@@ -164,8 +162,8 @@ help: ## Show this help
 	@printf '%s\n' '  services.analytics.backfill      Recompute stale results for a metric (METRIC=<name>, FORCE=1 for all)'
 	@printf '%s\n' '  services.mcp-memory.install      mcp-memory: Install dependencies'
 	@printf '%s\n' '  services.mcp-memory.build        mcp-memory: Run the configured build'
-	@printf '%s\n' '  services.mcp-memory.start        mcp-memory: Start the memory MCP server'
-	@printf '%s\n' '  services.mcp-memory.help         mcp-memory: Show service help'
+	@printf '%s\n' '  services.mcp-memory.start        Run memory extraction and session-gated direct saves'
+	@printf '%s\n' '  services.mcp-memory.help         Show memory MCP commands and configuration'
 	@printf '%s\n' '  services.memory.install          memory: Install dependencies'
 	@printf '%s\n' '  services.memory.build            memory: Run the configured build'
 	@printf '%s\n' '  services.memory.start            memory: Start the foreground memory CRUD API'
@@ -326,9 +324,6 @@ services.harness.bounce: ## Restart supervised harness app processes; reread con
 services.kanban.bounce: ## Restart supervised kanban app processes; reread configured env
 	$(MAKE) -C services/kanban bounce
 
-services.mcp-memory.bounce: ## Restart supervised mcp-memory app processes; reread configured env
-	$(MAKE) -C services/mcp-memory bounce
-
 services.mcpdevid.bounce: ## Restart supervised mcpdevid app processes; reread configured env
 	$(MAKE) -C services/mcpdevid bounce
 
@@ -454,8 +449,10 @@ services.analytics.sync: ## Rescan sessions and compute stale metrics (SESSION=<
 services.analytics.backfill: ## Recompute stale results for a metric (METRIC=<name>, FORCE=1 for all)
 	$(MAKE) -C services/analytics backfill METRIC="$(METRIC)" FORCE="$(FORCE)"
 
-services.mcp-memory.install: ## mcp-memory: Install dependencies
-	$(MAKE) -C services/mcp-memory install
+mcp_memory_targets := $(addprefix services.mcp-memory.,help install build start bounce)
+.PHONY: $(mcp_memory_targets)
+$(mcp_memory_targets):
+	$(MAKE) -C services/mcp-memory $(patsubst services.mcp-memory.%,%,$@)
 
 epic_targets := $(addprefix services.epic.,help install up down stop bounce)
 .PHONY: $(epic_targets)
@@ -469,15 +466,6 @@ services.harness-mcp.help services.harness-mcp.install services.harness-mcp.buil
 .PHONY: infrastructure.harness-mcp.help infrastructure.harness-mcp.install infrastructure.harness-mcp.start infrastructure.harness-mcp.up infrastructure.harness-mcp.down infrastructure.harness-mcp.stop infrastructure.harness-mcp.bounce
 infrastructure.harness-mcp.help infrastructure.harness-mcp.install infrastructure.harness-mcp.start infrastructure.harness-mcp.up infrastructure.harness-mcp.down infrastructure.harness-mcp.stop infrastructure.harness-mcp.bounce:
 	$(MAKE) -C infrastructure/harness-mcp $(patsubst infrastructure.harness-mcp.%,%,$@)
-
-services.mcp-memory.build: ## mcp-memory: Run the configured build
-	$(MAKE) -C services/mcp-memory build
-
-services.mcp-memory.start: ## mcp-memory: Start the memory MCP server
-	$(MAKE) -C services/mcp-memory start
-
-services.mcp-memory.help: ## mcp-memory: Show service help
-	$(MAKE) -C services/mcp-memory help
 
 services.memory.install: ## memory: Install dependencies
 	$(MAKE) -C services/memory install

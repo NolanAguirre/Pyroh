@@ -45,6 +45,7 @@ const tools = [
       agents: { type: 'array', minItems: 1, maxItems: 4, items: {
     type: 'object', properties: { task: { type: 'string', minLength: 1 }, retryKey: { type: 'string', minLength: 1, maxLength: 256, description: 'Stable task key, unique within this batch. Reuse only when retrying the same complete batch.' },
       workspaceId: { type: 'string', minLength: 1, description: 'Execution workspace for this child or independent chat. Use an id from workspace_list or omit for the current workspace.' },
+      target: { type: 'string', minLength: 1, maxLength: 100, description: 'Configured remote target alias for an attached text-only child. Omit workspaceId when using a target.' },
       imageIds: { type: 'array', minItems: 1, maxItems: 5, uniqueItems: true,
         items: { type: 'string', pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$' },
         description: 'Attach selected images in order to this same-workspace agent. Use chat image IDs from the prompt, image_list or a Vision read_attachment image result. Reuse IDs across agents. Omit to send no images.' },

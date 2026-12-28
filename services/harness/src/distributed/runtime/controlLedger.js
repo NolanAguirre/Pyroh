@@ -88,6 +88,10 @@ const createControlLedger = ({ peerId, identities, writeDir }) => {
 
   const queuedSessions = () => transaction(state => Object.values(state.aggregates)
     .filter(item => item.owner.peerId === peerId && !item.activeEffect && item.data?.followUps?.length)
+    // recordResult fences against the current run. Keep it current across
+    // failed exports and restarts until its completion reaches the outbox.
+    .filter(item => Object.values(state.results).some(({ result }) =>
+      result.child.sessionId === item.target.sessionId && result.child.runId === item.runId))
     .map(item => item.target.sessionId))
 
   // A manifest lookup must prove the same direct recipient, replay scope

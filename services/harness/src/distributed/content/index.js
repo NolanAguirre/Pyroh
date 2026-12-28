@@ -10,6 +10,9 @@ const guarded = (module, name) => (...args) => {
 
 module.exports = {
   pull: guarded('./client', 'pull'),
+  exportResultContent: guarded('./results', 'exportResultContent'),
+  pullResultContent: guarded('./results', 'pullResultContent'),
+  withResultContent: guarded('./results', 'withResultContent'),
   push: guarded('./client', 'push'),
   exportCommandContent: guarded('./commands', 'exportCommandContent'),
   pullCommandContent: guarded('./commands', 'pullCommandContent'),

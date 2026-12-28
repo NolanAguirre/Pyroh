@@ -1,10 +1,12 @@
 const config = require('../../config')
 const { DEFAULTS } = require('../contracts')
+const { load } = require('../flag')
 const { peerFiles } = require('./files')
 const { registerHandler, registerNativeReceipt, dispatch } = require('./handlers')
 
 const active = new Set()
 const reasons = new Set(['peer_offline', 'peer_http_error', 'peer_tls_config', 'workspace_denied',
+  'incompatible_version', 'missing_capability', 'clock_skew', 'invalid_response', 'response_too_large',
   'untrusted_peer', 'wrong_owner', 'id_conflict', 'replay_unavailable', 'invalid_contract', 'storage_full'])
 
 const dispatchOffline = async (runtime, remote, progress) => {
@@ -22,7 +24,13 @@ const reconcile = async (runtime, remote) => {
   const { pullPage, verifiedPage, acknowledgePage } = require('../http/client')
   let saved
   try {
-    const exchange = await pullPage(remote, progress.cursor)
+    const compat = load('compat')
+    await compat.hello(remote)
+    const exchange = await pullPage(remote, progress.cursor).catch(async error => {
+      if (!error.restarted) throw error
+      await compat.hello(remote)
+      return pullPage(remote, progress.cursor)
+    })
     const { page } = verifiedPage(exchange)
     if (page.items.length) {
       await require('../content').pullCommandContent(exchange)

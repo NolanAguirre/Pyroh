@@ -75,8 +75,9 @@ const createAuthorization = ({ transaction }, { writeDir }) => {
   })
   const authorizeContent = (auth, request) => transaction(state => admit(state, auth, contentRequest(request)))
   const authorizePulledContent = (handle, request) => transaction(state => {
-    const { exchange, scope } = require('../http/client').verifiedContent(handle)
-    const { peer } = verifiedSource(state, exchange)
+    const proof = require('../http/client').verifiedContent(handle)
+    const { exchange, scope } = proof
+    const peer = proof.event ? require('./resultGrants').resultSource(state, proof) : verifiedSource(state, exchange).peer
     const normalized = contentRequest(request)
     const mapping = state.mappings.find(item => item.id === scope.mappingId)
     demand(mapping?.enabled && mapping.revision === scope.revision &&

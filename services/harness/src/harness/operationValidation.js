@@ -40,6 +40,7 @@ const schemas = {
     dontReturn: boolean, diagrams: boolean, model: string, provider: { ...string, enum: listProviders() },
     imageIds: { type: 'array', minItems: 1, maxItems: MAX_IMAGES, uniqueItems: true, items: { ...string, pattern: imageIdPattern.source } },
     mode: { ...string, pattern: modeIdPattern.source }, workspaceId,
+    target: { ...string, minLength: 1, maxLength: 100 },
   }, ['task', 'retryKey']), additionalProperties: false } } }, ['agents']),
   status: schema(child, childRequired),
   wait: schema({ ...child, seconds: { type: 'number', minimum: 0, maximum: 20 } }, childRequired),

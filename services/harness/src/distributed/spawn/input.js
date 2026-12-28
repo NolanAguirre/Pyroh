@@ -23,7 +23,8 @@ const prepare = async ({ parent, agent, target }) => {
     throw new Error('Remote spawn uses the target configured for the parent workspace')
   }
   if (agent.imageIds || agent.diagrams) throw new Error('Remote spawn supports text tasks only')
-  identities.resolveTarget({ alias: agent.target, localWorkspaceId: parent.workspaceId, operation: 'spawn' })
+  const destination = identities.resolveTarget({ alias: agent.target, localWorkspaceId: parent.workspaceId, operation: 'spawn' })
+  await load('compat').hello(destination.peerId)
   const selection = settings(parent, target)
   const bytes = Buffer.from(canonicalJson({ task: agent.task, ...selection }))
   if (bytes.length > maxBytes) throw new Error('Remote spawn input exceeds the command read limit')

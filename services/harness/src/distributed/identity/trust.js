@@ -226,6 +226,7 @@ const createTrust = ({ transaction }, { writeDir }) => {
     revokePeer, setOutboundCredential, getPeerConnection, authenticatePeer,
     setWorkspaceMapping, disableWorkspaceMapping, setTarget, resolveTarget, grantLocalContent, grantRemoteContent,
     revokeContent, publicConfiguration, listAudit,
+    ...require('./resultGrants').createResultGrants({ transaction, writeDir, saveContentGrant }),
     ...createCommandGrants({ transaction, writeDir, saveContentGrant }) }
 }
 

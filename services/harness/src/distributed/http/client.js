@@ -2,8 +2,9 @@ const https = require('node:https')
 const tls = require('node:tls')
 const fs = require('node:fs')
 const { services } = require('../runtime')
+const { load } = require('../flag')
 const { DEFAULTS } = require('../contracts/constants')
-const { freeze, canonicalJson, contractError, validateContract, validateSequence } = require('../contracts')
+const { freeze, canonicalJson, contentDigest, contractError, validateContract, validateSequence } = require('../contracts')
 const { commandGrant } = require('../identity/commandGrants')
 const { validateManifest } = require('../content/manifest')
 const { createHello, validatePage, checkHello, expect, acknowledgement } = require('../peers/protocol')
@@ -19,16 +20,29 @@ const request = async (peerId, options = {}) => {
   let localPeerId
   try {
     const runtime = services()
-    connection = runtime.identities.getPeerConnection(peerId)
+    connection = runtime.identities.getPullConnection(peerId)
     localPeerId = runtime.peerId
   } catch {
     return { ok: false, reason: 'untrusted_peer' }
   }
 
-  return send(connection, localPeerId, options)
+  if (options.path === '/api/peer/ping') return transport(connection, localPeerId, options)
+  try {
+    const compat = load('compat')
+    if (options.path === '/api/peer/hello') {
+      return transport(connection, localPeerId, options, DEFAULTS.maxEnvelopeBytes, {
+        'x-harness-peer-hello': JSON.stringify(createHello(localPeerId, Date.now())),
+        'x-harness-peer-instance': compat.instance(),
+      })
+    }
+    await compat.hello(peerId)
+    return await send(currentConnection(connection.trust), localPeerId, options)
+  } catch (error) {
+    return { ok: false, reason: error.code || 'peer_http_error' }
+  }
 }
 
-const send = (connection, localPeerId, { method = 'GET', path, json, body }, limit = RESPONSE_BYTES) => {
+const transport = (connection, localPeerId, { method = 'GET', path, json, body }, limit = RESPONSE_BYTES, extra = {}) => {
   let url
   let payload
   let ca
@@ -69,7 +83,7 @@ const send = (connection, localPeerId, { method = 'GET', path, json, body }, lim
     }
     const offline = () => finish({ ok: false, reason: 'peer_offline' })
     try {
-      const headers = { authorization: `Bearer ${connection.credential}`, 'x-harness-peer-id': localPeerId }
+      const headers = { authorization: `Bearer ${connection.credential}`, 'x-harness-peer-id': localPeerId, ...extra }
       if (payload !== undefined) {
         headers['content-type'] = json !== undefined ? 'application/json' : 'application/octet-stream'
         headers['content-length'] = payload.length
@@ -79,7 +93,7 @@ const send = (connection, localPeerId, { method = 'GET', path, json, body }, lim
         let bytes = 0
         incoming.on('data', chunk => {
           bytes += chunk.length
-          if (bytes > limit) {
+          if (bytes > (incoming.statusCode >= 400 ? Math.max(limit, 1024) : limit)) {
             finish({ ok: false, reason: 'response_too_large' })
             incoming.destroy()
             outgoing.destroy()
@@ -117,6 +131,39 @@ const send = (connection, localPeerId, { method = 'GET', path, json, body }, lim
   })
 }
 
+// Every data request echoes the incarnation which answered our hello.
+// A rebooted server refuses the old pair before entering a route handler.
+const send = async (connection, localPeerId, options, limit, validate) => {
+  const compat = load('compat')
+  const { trust } = connection
+  const entry = compat.current(trust)
+  const result = await transport(connection, localPeerId, options, limit, {
+    'x-harness-peer-instance': entry.localInstance, 'x-harness-peer-agreement': entry.remoteInstance,
+  })
+  currentConnection(trust)
+  try {
+    if (result.status === 401) throw contractError('Peer authentication failed', 'untrusted_peer')
+    const remoteInstance = result.headers?.['x-harness-peer-instance']
+    if (remoteInstance && remoteInstance !== entry.remoteInstance) {
+      throw Object.assign(contractError('Peer restarted', 'incompatible_version'), { restarted: true })
+    }
+    if (!result.ok && ['incompatible_version', 'missing_capability', 'clock_skew'].includes(result.json?.error)) {
+      throw contractError('Peer refused agreement', result.json.error)
+    }
+    if (!remoteInstance && (result.ok || [404, 405, 410, 426].includes(result.status))) {
+      throw contractError('Peer instance changed', 'incompatible_version')
+    }
+    compat.current(trust, entry.remoteInstance)
+    validate?.(result)
+  } catch (error) {
+    if (['incompatible_version', 'missing_capability', 'clock_skew', 'untrusted_peer'].includes(error.code)) {
+      compat.invalidate(trust, error.code, entry)
+    }
+    throw error
+  }
+  return result
+}
+
 // Only this client can mint an exchange handle. No bearer is retained on it.
 // Never allow a wire object to stand in for a completed HTTPS exchange.
 const exchanges = new WeakMap()
@@ -124,6 +171,7 @@ const exchanges = new WeakMap()
 const verifiedPage = context => {
   const exchange = exchanges.get(context)
   expect(exchange, 'untrusted_peer')
+  load('compat').current(exchange.trust, exchange.remoteInstance)
   return exchange
 }
 
@@ -150,13 +198,15 @@ const pullPage = async (peerId, after) => {
   expect(connection.trust.local === local, 'untrusted_peer')
   const hello = createHello(local, Date.now())
   const query = new URLSearchParams({ after, hello: JSON.stringify(hello) })
-  const result = await send(connection, local, { path: `/api/peer/envelopes?${query}` })
+  const result = await send(connection, local, { path: `/api/peer/envelopes?${query}` }, undefined, response => {
+    checkResponse(response, hello, connection.trust)
+    validatePage(response.json, hello, peerId, after)
+  })
   const received = Date.now()
-  checkResponse(result, hello, connection.trust)
   const page = result.json
-  validatePage(page, hello, peerId, after)
   const context = {}
-  exchanges.set(context, freeze({ trust: connection.trust, page, offset: page.hello.issuedAt - received }))
+  exchanges.set(context, freeze({ trust: connection.trust, page, offset: page.hello.issuedAt - received,
+    remoteInstance: result.headers['x-harness-peer-instance'] }))
   return context
 }
 
@@ -165,12 +215,13 @@ const acknowledgePage = async context => {
   const connection = currentConnection(trust)
   const hello = createHello(trust.local, Date.now())
   const ack = acknowledgement(page)
-  const result = await send(connection, trust.local, {
+  await send(connection, trust.local, {
     method: 'POST', path: '/api/peer/acknowledgements', json: { hello, ...ack },
+  }, undefined, result => {
+    checkResponse(result, hello, trust)
+    checkHello(result.json.hello, hello, trust.peerId)
+    expect(result.json.recipient === trust.local && result.json.through === ack.through && result.json.digest === ack.digest)
   })
-  checkResponse(result, hello, trust)
-  checkHello(result.json.hello, hello, trust.peerId)
-  expect(result.json.recipient === trust.local && result.json.through === ack.through && result.json.digest === ack.digest)
 }
 
 // A grant is evidence only inside the same authenticated exchange. Keep
@@ -180,6 +231,7 @@ const isContentPull = handle => contentPulls.has(handle)
 const verifiedContent = handle => {
   const proof = contentPulls.get(handle)
   expect(proof, 'untrusted_peer')
+  if (proof.event) load('compat').current(proof.trust, proof.remoteInstance)
   return proof
 }
 const fetchContent = async (exchange, options, limit) => {
@@ -226,6 +278,7 @@ const finishCommandPull = async handle => {
 const questionRequest = (peerId, authorize) => {
   const { trust } = services().identities.getPullConnection(peerId)
   return async (options, limit) => {
+    await load('compat').hello(peerId)
     authorize()
     const response = await send(currentConnection(trust), trust.local, options, limit)
     currentConnection(trust)
@@ -235,5 +288,34 @@ const questionRequest = (peerId, authorize) => {
   }
 }
 
-module.exports = { request, pullPage, verifiedPage, acknowledgePage, questionRequest,
+const pullResultManifest = async event => {
+  const { identities, storage, peerId } = services()
+  const { grantFor } = require('../identity/resultGrants')
+  storage.preparePeerEvent(event)
+  const scope = identities.prepareResultPull(event)
+  const ref = scope.request.content
+  const { trust } = identities.getPullConnection(event.owner.peerId)
+  await load('compat').hello(trust.peerId)
+  const grant = grantFor(event)
+  const fetch = async (options, limit) => {
+    storage.preparePeerEvent(event)
+    const response = await send(currentConnection(trust), peerId, options, limit)
+    currentConnection(trust)
+    storage.preparePeerEvent(event)
+    expect(response.ok, response.status === 403 ? 'workspace_denied' : 'content_pending')
+    return response
+  }
+  const { json, body, headers } = await fetch({ method: 'POST', path: '/api/peer/content/results',
+    json: { hello: createHello(peerId, Date.now()), eventId: event.id, eventSha256: grant.eventSha256 } },
+  ref.byteLength + DEFAULTS.maxEnvelopeBytes + 2048)
+  expect(json?.event && contentDigest(json.event) === grant.eventSha256 && json.grant &&
+    canonicalJson(json.grant) === canonicalJson(grant), 'workspace_denied')
+  validateManifest(ref, json.document)
+  expect(event.syncBoundary ? json.inline === undefined : json.inline && body.length <= DEFAULTS.maxEnvelopeBytes)
+  const handle = Object.freeze({ peerId: trust.peerId })
+  contentPulls.set(handle, freeze({ trust, event, ref, scope, remoteInstance: headers['x-harness-peer-instance'] }))
+  return { handle, document: json.document, inline: json.inline, fetch }
+}
+
+module.exports = { request, pullPage, verifiedPage, acknowledgePage, questionRequest, pullResultManifest,
   isContentPull, verifiedContent, pullCommandManifest, pullCommandChunk, finishCommandPull }

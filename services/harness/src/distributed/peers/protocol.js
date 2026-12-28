@@ -1,14 +1,18 @@
-const { DEFAULTS, createHello, validateHelloTime, negotiate, requireNegotiatedProtocol,
+const { DEFAULTS, PROTOCOL, createHello: contractHello, validateHelloTime, negotiate, requireNegotiatedProtocol,
   validateContract, validateSequence, contentDigest, contractError } = require('../contracts')
 
 const expect = (ok, code = 'invalid_contract') => {
   if (!ok) throw contractError('Invalid peer exchange', code)
 }
 
+const createHello = (peerId, issuedAt) => contractHello(peerId, issuedAt)
+
 const checkHello = (hello, local, remote) => {
   validateHelloTime(hello, Date.now())
   expect(hello.peerId === remote, 'untrusted_peer')
-  return negotiate(local, hello)
+  const result = negotiate(local, hello)
+  requireNegotiatedProtocol(PROTOCOL, result)
+  return result
 }
 
 const weight = item => 1 + Number(Boolean(item.receipt || item.intent))

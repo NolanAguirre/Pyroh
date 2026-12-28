@@ -22,6 +22,7 @@ const fields = {
   remoteWorkspaceId: matches('uuid'),
   workspaceId: matches('uuid'),
   localWorkspaceId: value => matches('localId')(value) && /^w_[a-zA-Z0-9_]+$/.test(value),
+  registerOnly: value => value === true,
   alias: matches('alias'),
   workspaceAlias: matches('alias'),
   credential: matches('digest'),

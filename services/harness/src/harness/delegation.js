@@ -385,6 +385,7 @@ const describeRecords = (child, session, run, pendingQuestions, runs = run ? [ru
     ...(done ? { finalResponse: cancelled ? null : run?.result ?? null } : {}),
     ...(shadow && { remote: session.remote }),
     ...(session?.remote && load('spawn')?.description(session, child, run)),
+    ...(shadow && load('results')?.description(session, child, run)),
   }
 }
 const delegatedRuns = (session, runs) => session?.delegationDetached
@@ -403,7 +404,10 @@ const describeAsync = async (child, readQuestions = loadQuestionsAsync) => {
     child.sessionId ? readQuestions(child.sessionId) : [],
   ])
   const originalRuns = delegatedRuns(session, runs)
-  return describeRecords(child, session, originalRuns.at(-1), pendingQuestions, originalRuns)
+  const result = describeRecords(child, session, originalRuns.at(-1), pendingQuestions, originalRuns)
+  // Only the async feed is outside native dispatch and its storage fences.
+  if (result.remote) return load('controls')?.describeRow(session, result) || result
+  return result
 }
 
 const ticketScope = (root, topLevel) => {
@@ -593,13 +597,13 @@ const spawn = (context, args) => withLock(context.sessionId, context.runId, (fil
   if (active + independent + requests.length > 4) fail('Spawn limit reached. The entire batch must fit within four active agents per session.')
   assertSpawnDepth(parent)
   const scope = root && ticketScope(root, topLevel)
-  // Validate every member before reserving any keys or starting any workers.
+  // Preflight local launches together. Resolve remote settings per child after reservation.
   const prepared = requests.map(request => {
     if (internalReadOnly.isReadOnly(parent) && (returnMode !== 'results' || request.dontReturn)) fail('Digest exploration must return child results before publication')
-    if (request.args.target !== undefined && !load('spawn')) return { ...request, workspaceId: parent.workspaceId }
+    if (request.args.target !== undefined) return { ...request, workspaceId: parent.workspaceId }
     return { ...request, ...resolveChild(parent, state, request.args, root) }
   })
-  delegationImages.prepare(context, parent, history, prepared)
+  delegationImages.prepare(context, parent, history, prepared.filter(request => request.args.target === undefined))
   const createdAt = Date.now()
   batches[batchId] = { id: batchId, childKeys: keys, returnMode, createdAt }
   for (const request of prepared) {
@@ -620,6 +624,7 @@ const spawn = (context, args) => withLock(context.sessionId, context.runId, (fil
         const remote = load('spawn')
         if (!remote) fail('Remote spawn is disabled or unavailable. A configured distributed target is required.')
         if (topLevel || state.toolScope || root || parent.remote || !canSelectWorkspace(parent)) fail('Remote spawn requires an attached child with workspace selection available')
+        request.target = resolveChild(parent, state, agent, root).target
         request.remote = remote
         continue
       }

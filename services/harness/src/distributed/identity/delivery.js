@@ -44,6 +44,12 @@ const withAuthorizedReplica = (context, envelope, change) => {
 // The callback sees only a synchronous ACL check. The identity lock stays
 // outside the storage transaction throughout page selection and ACK commit.
 const createDelivery = ({ transaction }, { writeDir }, admitPeer, recheck) => {
+  const eventPermission = (state, peer, event, command) => {
+    if (event.type !== 'parent_delivery') return targetPermission(state, peer, command, writeDir)
+    demand(command.issuer.peerId === peer.peerId && command.owner.peerId === state.peerId,
+      'untrusted_peer', 'Wrong result recipient')
+    findMapping(state, { ...commandRequest(command), action: 'replay' }, writeDir)
+  }
   const getPullConnection = peerId => transaction(state => {
     const peer = activePeer(state, peerId)
     demand(peer.outboundCredential, 'untrusted_peer', 'Outbound credential required')
@@ -56,6 +62,12 @@ const createDelivery = ({ transaction }, { writeDir }, admitPeer, recheck) => {
       const { envelope, receipt } = item
       demand(envelope.issuer.peerId === state.peerId, 'untrusted_peer', 'Forwarding is forbidden')
       if (envelope.kind === 'command') return targetPermission(state, peer, envelope, writeDir)
+      if (envelope.type === 'parent_delivery') {
+        targetPermission(state, peer, command, writeDir)
+        const { child, parent } = envelope.payload
+        return findMapping(state, { peerId: peer.peerId, workspaceId: parent.workspaceId,
+          remoteWorkspaceId: child.workspaceId, targetAlias: envelope.target.workspaceAlias, action: 'replay' }, writeDir)
+      }
       demand(envelope.owner.peerId === state.peerId && command.issuer.peerId === peer.peerId &&
         command.owner.peerId === state.peerId, 'untrusted_peer', 'Only local history for its direct issuer can be replayed')
       const request = commandRequest(command)
@@ -93,7 +105,7 @@ const createDelivery = ({ transaction }, { writeDir }, admitPeer, recheck) => {
       if (tickets.size) checkpoint()
     }
     const authorizeEvent = (item, command) => {
-      targetPermission(state, peer, command, writeDir)
+      eventPermission(state, peer, item.envelope, command)
       allowed.add(item.envelope)
       if (item.receipt) allowed.add(item.receipt)
     }
@@ -102,11 +114,11 @@ const createDelivery = ({ transaction }, { writeDir }, admitPeer, recheck) => {
 
   const withReplicaEvent = (event, command, consume) => transaction(state => {
     const peer = activePeer(state, event.owner.peerId)
-    targetPermission(state, peer, command, writeDir)
+    eventPermission(state, peer, event, command)
     return scoped(consume, new Set([event]))
   })
 
   return { getPullConnection, withPeerDelivery, withVerifiedPull, withReplicaEvent }
 }
 
-module.exports = { createDelivery, withAuthorizedReplica, targetPermission, verifiedSource }
+module.exports = { createDelivery, withAuthorizedReplica, targetPermission, verifiedSource, stamp }

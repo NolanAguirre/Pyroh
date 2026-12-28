@@ -1,5 +1,5 @@
 const express = require('express')
-const { enabled } = require('../flag')
+const { enabled, load } = require('../flag')
 const { DEFAULTS } = require('../contracts/constants')
 const { authenticate, localAdministration } = require('./auth')
 
@@ -27,11 +27,22 @@ const addRoute = (router, method, path, handler, raw = false) => {
 }
 
 // Paths are relative to /api/peer and /api/distributed, respectively.
-const addPeerRoute = (method, path, handler, options = {}) => addRoute(peerRouter, method, path, handler, options.raw === true)
+const addPeerRoute = (method, path, handler, options = {}) => {
+  addRoute(peerRouter, method, path, (req, res, next) => {
+    if (path !== '/ping') {
+      const compat = load('compat')
+      if (!compat) return res.status(503).json({ error: 'distributed_disabled' })
+      res.set('Cache-Control', 'no-store')
+      res.set('X-Harness-Peer-Instance', compat.instance())
+      if (path !== '/hello') req.peerAgreement = compat.authorize(req)
+    }
+    return handler(req, res, next)
+  }, options.raw === true)
+}
 const addAdminRoute = (method, path, handler) => addRoute(adminRouter, method, path, handler)
 
 const notFound = (_req, res) => res.status(404).json({ error: 'not_found' })
-const respondError = (error, _req, res, _next) => {
+const respondError = (error, req, res, _next) => {
   if (res.headersSent) {
     res.destroy()
     return
@@ -39,6 +50,10 @@ const respondError = (error, _req, res, _next) => {
   const status = Number.isInteger(error?.status) && error.status >= 400 && error.status < 600 ? error.status : 500
   const reason = { 400: 'invalid_request', 401: 'untrusted_peer', 403: 'forbidden', 404: 'not_found',
     409: 'conflict', 413: 'body_too_large', 415: 'unsupported_media_type' }[status] || 'internal_error'
+  if (['incompatible_version', 'missing_capability', 'clock_skew'].includes(error?.code)) {
+    if (req.peerAgreement) load('compat').reject(req, error.code)
+    return res.status(409).json({ error: error.code })
+  }
   const contentReasons = new Set(['content_invalid', 'content_pending', 'content_missing', 'content_conflict',
     'hash_mismatch', 'workspace_denied', 'untrusted_peer', 'id_conflict', 'stale_state', 'distributed_disabled'])
   res.status(status).json({ error: contentReasons.has(error?.code) ? error.code : reason })
@@ -46,17 +61,25 @@ const respondError = (error, _req, res, _next) => {
 
 const mount = app => {
   if (!enabled() || mounted.has(app)) return
+  const compat = load('compat')
+  if (!compat) return
+  try { compat.start() } catch {
+    process.stderr.write('distributed peer instance unavailable\n')
+    return
+  }
   app.use('/api/peer', wrap(authenticate), peerRouter, notFound, respondError)
   app.use('/api/distributed', wrap(localAdministration), adminRouter, notFound, respondError)
   mounted.add(app)
 }
 
 addPeerRoute('GET', '/ping', require('../../routes/peerPing'))
+addPeerRoute('GET', '/hello', require('../../routes/peerHello'))
 addPeerRoute('GET', '/envelopes', require('../../routes/peerEnvelopes'))
 addPeerRoute('POST', '/acknowledgements', require('../../routes/peerAcknowledgements'))
 addPeerRoute('POST', '/content/manifests', require('../../routes/peerContentManifest'))
 addPeerRoute('POST', '/content/commands', require('../../routes/peerCommandContent'))
 addPeerRoute('POST', '/content/questions', require('../../routes/peerQuestionContent'))
+addPeerRoute('POST', '/content/results', require('../../routes/peerResultContent'))
 addPeerRoute('PUT', '/content/:id/chunks/:fileId/:index', require('../../routes/peerContentChunk'), { raw: true })
 addPeerRoute('GET', '/content/:id/chunks/:fileId/:index', require('../../routes/peerContentChunk'))
 addPeerRoute('GET', '/content/:id/status', require('../../routes/peerContentStatus'))

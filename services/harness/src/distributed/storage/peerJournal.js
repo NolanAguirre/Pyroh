@@ -8,6 +8,9 @@ const { fenceEnvelope, fenceReplica } = require('./fence')
 // Derive the issuer workspace and operation from the stored command, never
 // from an untrusted event or an alias supplied in a GET.
 const eventCommand = (state, event, issuer, direction) => {
+  if (['completion', 'parent_delivery'].includes(event.type)) {
+    return require('./resultBinding').resultCommand(state, event, issuer, direction)
+  }
   const commandId = event.type === 'command_outcome' ? event.payload.commandId : null
   const entry = commandId ? state.commands[`${issuer}:${commandId}`] :
     Object.values(state.commands).find(entry => entry.direction === direction &&
@@ -147,6 +150,25 @@ const createPeerJournal = context => {
     }))
   }
 
+  const getResultExport = (auth, { hello, eventId, eventSha256 }) => {
+    validateContract('uuid', eventId)
+    validateContract('digest', eventSha256)
+    const negotiated = checkHello(hello, createHello(peerId, Date.now()), auth.peerId)
+    return identities.withPeerDelivery(auth, authorize => transaction(state => {
+      const record = state.outbox['event:' + peerId + ':' + eventId]
+      demand(record?.envelope.type === 'completion' && contentDigest(record.envelope) === eventSha256,
+        'Result unavailable', 'workspace_denied')
+      return delivery(state, record, auth.peerId, negotiated, authorize).envelope
+    }))
+  }
+
+  const recordParentDelivery = event => transaction(state => {
+    demand(event.type === 'parent_delivery', 'Expected parent delivery')
+    const recipient = event.payload.child.peerId
+    eventCommand(state, event, recipient, 'inbound')
+    return require('./journal').appendEvents(state, [event], [recipient], Date.now())[0]
+  })
+
   const peerStatus = remote => {
     const progress = peerFiles(context, remote).readProgress()
     const pendingOutboxCount = transaction(state => Object.values(state.outbox).filter(item =>
@@ -157,6 +179,8 @@ const createPeerJournal = context => {
     getPeerPage: (auth, request) => exchange(auth, request, false),
     acknowledgePeerPage: (auth, request) => exchange(auth, request, true),
     getCommandExport,
+    getResultExport,
+    recordParentDelivery,
     peerStatus,
   }
 }

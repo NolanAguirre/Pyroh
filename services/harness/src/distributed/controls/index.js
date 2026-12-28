@@ -2,7 +2,7 @@ const config = require('../../config')
 const store = require('../../store/sessionStore')
 const queue = require('../../store/queuedMessageStore')
 const { load } = require('../flag')
-const { send, followUp, stop, stopAll, isShadow, describe } = require('./issuer')
+const { send, followUp, stop, stopAll, isShadow, describe, describeRow } = require('./issuer')
 const { register, withDeliveryLock, terminal } = require('./owner')
 const { list, answer, pendingFor, mirror } = require('./questions')
 const { exportQuestion } = require('./questionContent')
@@ -77,5 +77,5 @@ const registerControls = peers => {
   peers.registerHandler('event:question', mirror)
 }
 
-module.exports = { send, followUp, stop, stopAll, isShadow, describe, register: registerControls, step,
+module.exports = { send, followUp, stop, stopAll, isShadow, describe, describeRow, register: registerControls, step,
   list, answer, pendingFor, exportQuestion, questionStep }

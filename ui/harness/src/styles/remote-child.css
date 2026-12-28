@@ -1,0 +1,39 @@
+.remote-child {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.1875rem;
+  padding: 0.25rem 0;
+  font-size: 0.75rem;
+}
+
+.remote-child__badges,
+.remote-child__age {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.remote-child__age {
+  gap: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.remote-child__peer {
+  font-family: monospace;
+  font-size: 0.6875rem;
+}
+
+.child-runs__matrix:has(.remote-child__questions) {
+  max-height: 28rem;
+}
+
+.remote-child__questions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  width: 24rem;
+  padding: 0.5rem 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

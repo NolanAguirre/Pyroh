@@ -32,6 +32,7 @@ const prepareSubmission = (session, view, type, payload, bodyBytes = 0) => {
   const { spawn, state, runId, pending } = view
   if (type === 'stop' && finished(state)) return null
   destination(session, view, type)
+  load('compat').requireAgreement(spawn.owner.peerId, spawn.protocol)
   const issuedAt = Date.now()
   if (type !== 'follow_up') {
     const previous = pending.find(item => item.type === type && item.runId === runId && item.expiresAt > issuedAt &&
@@ -54,6 +55,7 @@ const prepareSubmission = (session, view, type, payload, bodyBytes = 0) => {
   return () => {
     const { identities, storage } = load('runtime').services()
     if (type === 'answer') destination(session, view, type)
+    load('compat').requireAgreement(owner.peerId, command.protocol)
     if (type === 'follow_up' || type === 'answer') identities.grantCommandContent(command)
     return storage.submitCommand({ command, recipients: [owner.peerId] })
   }
@@ -80,6 +82,7 @@ const followUp = async (child, text) => {
   const view = controlLedger.snapshot(session.remote)
   if (!view) throw contractError('Remote spawn unavailable', 'replay_unavailable')
   destination(session, view, 'follow_up')
+  await load('compat').hello(view.spawn.owner.peerId)
   const ref = await input.prepare(peerId, text)
   const run = identities.ensureEntity({ kind: 'run', localId: store.genId('r'), originPeerId: session.remote.peerId })
   return send(child, 'follow_up', { runId: run.distributedId, execution: view.spawn.payload.execution, input: ref })
@@ -137,23 +140,47 @@ const createBatchStops = () => {
 
 const { stopAll, deferStops } = createBatchStops()
 
+const shadowView = (session, result) => {
+  const { remote } = session
+  const { controlLedger, identities } = load('runtime').services()
+  const view = controlLedger.snapshot(remote)
+  const current = view && view.runId !== view.spawn.payload.runId && identities.resolveEntity(view.runId)
+  const newer = current?.kind === 'run' && current.originPeerId === remote.peerId && current.localId !== result.latestRunId
+  const state = view?.state || remote.state
+  return {
+    remote: { ...remote, state, freshAt: view?.freshAt ?? null },
+    commands: view?.pending || [],
+    runId: view?.runId,
+    followUp: newer ? { latestRunId: current.localId, state, done: false, error: null, finalResponse: null } : null,
+  }
+}
+
+const pendingTypes = commands => [...new Set(commands.map(item => item.type))]
+
 const describe = (child, result, refresh) => {
   const session = shadow(child)
   if (!session) return result
-  const { remote } = session
-  const { controlLedger, identities } = load('runtime').services()
   if (refresh) send(child, 'status')
-  const view = controlLedger.snapshot(remote)
-  const state = view?.state || remote.state
-  const pending = [...new Set(view?.pending.map(item => item.type) || [])]
-  const current = view && view.runId !== view.spawn.payload.runId && identities.resolveEntity(view.runId)
-  const newer = current?.kind === 'run' && current.originPeerId === remote.peerId && current.localId !== result.latestRunId
+  const { remote, commands, followUp } = shadowView(session, result)
   // State can arrive before the result. Delivery still waits for the
   // finished shadow run and its content, even after a terminal state event.
-  return { ...result, ...(!result.done && !result.error ? { state } : {}),
-    ...(state !== 'waiting' && { pendingQuestions: [] }),
-    ...(newer && { latestRunId: current.localId, state, done: false, error: null, finalResponse: null }),
-    remote: { ...remote, state, freshAt: view?.freshAt ?? null, pending } }
+  return { ...result, ...(!result.done && !result.error ? { state: remote.state } : {}),
+    ...(remote.state !== 'waiting' && { pendingQuestions: [] }), ...followUp,
+    remote: { ...remote, pending: pendingTypes(commands) } }
 }
 
-module.exports = { send, followUp, stop, stopAll, deferStops, isShadow, describe, prepareSubmission }
+const describeRow = (session, result) => {
+  try {
+    const { remote, commands, runId, followUp } = shadowView(session, result)
+    const pending = pendingTypes(commands.filter(item => item.type !== 'stop' || item.runId === runId))
+    const preserve = !followUp && (result.done || result.error || result.reason === 'content_pending')
+    return { ...result, ...followUp, remote: {
+      ...remote, state: preserve ? session.remote.state : remote.state, pending, shadowUpdatedAt: session.updatedAt,
+    } }
+  } catch {
+    // A busy or unavailable ledger must not interrupt the parent's local feed.
+    return result
+  }
+}
+
+module.exports = { send, followUp, stop, stopAll, deferStops, isShadow, describe, describeRow, prepareSubmission }

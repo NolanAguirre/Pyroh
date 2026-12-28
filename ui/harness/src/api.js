@@ -36,6 +36,23 @@ const send = (method, url, body, signal) =>
 
 const post = (url, body, signal) => send('POST', url, body, signal).then(json)
 
+const distributed = async (machine, path, method = 'GET', body) => {
+  const url = at(machine, `/api/distributed/${path}`)
+  const response = body === undefined
+    ? await fetch(url, { method, cache: 'no-store' })
+    : await send(method, url, body)
+  if (response.status === 404) return null
+  return json(response)
+}
+
+const peerPath = peerId => `peers/${encodeURIComponent(peerId)}`
+const mirroredQuestions = (sessionId, questionId, answer) => {
+  const { machine, id } = splitId(sessionId)
+  const path = `questions/${encodeURIComponent(id)}`
+  if (questionId === undefined) return distributed(machine, path)
+  return distributed(machine, `${path}/${encodeURIComponent(questionId)}/answer`, 'POST', { answer })
+}
+
 const diagramsUrl = (workspaceId, diagramId) => {
   const { machine, id } = splitId(workspaceId)
   const path = `/api/workspaces/${encodeURIComponent(id)}/diagrams`
@@ -406,6 +423,18 @@ const createApi = scope => ({
   },
   loadMachines,
   getRemotes: () => fetch(at(null, '/api/remotes'), { cache: 'no-store' }).then(json),
+  getPeers: () => distributed(scope, 'peers'),
+  getPeerStatus: () => distributed(scope, 'status'),
+  enrollPeer: ({ peerId, endpoint, credential }) => distributed(scope, 'peers', 'POST', { peerId, endpoint, credential }),
+  setPeerCredential: (peerId, credential) => distributed(scope, `${peerPath(peerId)}/credential`, 'POST', { credential }),
+  rotatePeerCredential: (peerId, credential) => distributed(scope, `${peerPath(peerId)}/rotate`, 'POST', { credential }),
+  revokePeer: peerId => distributed(scope, peerPath(peerId), 'DELETE'),
+  registerPeerWorkspace: localWorkspaceId => distributed(scope, 'workspaces', 'POST', { registerOnly: true, localWorkspaceId }),
+  exportPeerWorkspace: mapping => distributed(scope, 'workspaces', 'POST', mapping),
+  disablePeerWorkspace: alias => distributed(scope, `workspaces/${encodeURIComponent(alias)}`, 'DELETE'),
+  setPeerTarget: target => distributed(scope, 'targets', 'POST', target),
+  getRemoteQuestions: sessionId => mirroredQuestions(sessionId),
+  answerRemoteQuestion: mirroredQuestions,
   lookupLan: address => post(at(null, '/api/discovery/lan'), { address }),
   lanSearchUrl: () => at(null, '/api/discovery/lan/search'),
   setRemotes: async (config) => {

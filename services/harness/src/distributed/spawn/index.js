@@ -14,6 +14,7 @@ const { step, publishState } = require('./watch')
 
 const submit = ({ identities, storage }, command, shadow, child, save) => {
   try {
+    load('compat').requireAgreement(command.owner.peerId, command.protocol)
     identities.grantCommandContent(command)
     storage.submitCommand({ command, recipients: [command.owner.peerId] })
     writeJson(recordFile(command.id), { submitted: true })
@@ -31,6 +32,8 @@ const issue = ({ parent, context, child, agent, target }) => {
   const { identities, storage, peerId } = services
   const alias = agent.target
   const destination = identities.resolveTarget({ alias, localWorkspaceId: parent.workspaceId, operation: 'spawn' })
+  const compat = load('compat')
+  compat.requireAgreement(destination.peerId)
   const { input, provider, model, mode, entry } = target
   if (input.workspaceId !== parent.workspaceId || input.ref.sourcePeerId !== peerId ||
       !isDeepStrictEqual(input.selection, settings(parent, target))) throw new Error('Remote child settings changed during preparation')
@@ -68,6 +71,7 @@ const issue = ({ parent, context, child, agent, target }) => {
 
   // The parent record lock covers both writes and submission. A crash after
   // saving the IDs leaves a complete immutable intent for the normal sweep.
+  compat.requireAgreement(remote.peerId)
   writeJson(recordFile(command.id), { command })
   context.save()
   submit(services, command, shadow, child, context.save)
@@ -91,7 +95,9 @@ const recover = (session, child, saveLocked) => {
       transition(current, member, save, 'cancelled')
     } else if (Date.now() >= command.expiresAt) {
       transition(current, member, save, 'expired', 'deadline_elapsed')
-    } else {
+    } else if (load('compat').negotiated(command.owner.peerId)) {
+      // Recovery may precede the first hello after a restart. Keep the
+      // durable intent pending until agreement, cancellation or expiry.
       submit(services, command, current, member, save)
     }
   }

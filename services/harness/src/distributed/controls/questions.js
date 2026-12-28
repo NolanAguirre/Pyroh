@@ -120,6 +120,7 @@ const answer = async (childSessionId, questionId, value) => {
     return { session, question, view }
   }
   const { session, question, view } = selection()
+  await load('compat').hello(view.spawn.owner.peerId)
   const file = prepareAnswer(peerId, value)
   const submit = prepareSubmission(session, view, 'answer',
     { questionId, expectedRevision: question.revision, answer: file.ref }, file.byteLength)
