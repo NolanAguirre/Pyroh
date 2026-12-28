@@ -60,7 +60,7 @@ const customInstructions = instructions => {
   return saved.slice(2, -2)
 }
 
-export const createTurnTools = async ({ files, accountId, workspaceId, chatReader, filesEnabled, instructions, spawn, childMode, signal, toolsEnabled = true }) => {
+export const createTurnTools = async ({ files, accountId, workspaceId, chatReader, filesEnabled, instructions, spawn, childMode, childLimits = { roundLimit: 8, callLimit: 12 }, signal, toolsEnabled = true }) => {
   const session = filesEnabled ? files.createSession(accountId, workspaceId) : null
   const tools = []
   const policy = [applyStoryInstructions(customInstructions(instructions))]
@@ -114,8 +114,8 @@ export const createTurnTools = async ({ files, accountId, workspaceId, chatReade
     historyItem: item => item.type === 'function_call' && remote.has(item.name) ? { ...item, arguments: '{}' } : item,
     allowed,
     instructions: policy.join('\n\n'),
-    roundLimit: childMode ? 8 : 30,
-    callLimit: childMode ? 12 : 32,
+    roundLimit: childMode ? childLimits.roundLimit : 30,
+    callLimit: childMode ? childLimits.callLimit : 32,
     execute
   }
 }

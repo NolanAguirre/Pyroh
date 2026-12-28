@@ -10,6 +10,10 @@ import { prepareClaudeInput, claudeReplayInstructions, claudeAssistantOutput, cl
 import { interruptionMessage, toolArguments, toolHistoryOutput, toolResultMetadata } from './tool-activity.js'
 import { createClaudeContextUsage, normalizeClaudeUsage } from './claude-usage.js'
 
+// The CLI counts the final report as a turn, even after the last file call.
+const childCallLimit = 24
+const childLimits = { callLimit: childCallLimit, roundLimit: childCallLimit + 1 }
+
 const canonicalArguments = value => {
   if (Array.isArray(value)) return value.map(canonicalArguments)
   if (value && typeof value === 'object') return Object.fromEntries(Object.keys(value).sort().map(key => [key, canonicalArguments(value[key])]))
@@ -62,7 +66,7 @@ export const createClaude = ({ config, files }) => {
     if (signal?.aborted) throw claudeError('Claude request cancelled', 'aborted', 499)
     const turn = textOnly
       ? { allowed: new Set(), localTools: [], instructions, roundLimit: 1 }
-      : await createTurnTools({ files, accountId, workspaceId, chatReader, filesEnabled, instructions, spawn, childMode, signal })
+      : await createTurnTools({ files, accountId, workspaceId, chatReader, filesEnabled, instructions, spawn, childMode, childLimits, signal })
     const { allowed } = turn
     const controller = new AbortController()
     if (!running.has(accountId)) running.set(accountId, new Set())
@@ -71,7 +75,9 @@ export const createClaude = ({ config, files }) => {
     signal?.addEventListener('abort', abort, { once: true })
     if (signal?.aborted) abort()
     const runId = `claude_${randomUUID()}`
-    const inputInstructions = childMode ? 'The JSON conversation contains your assigned task. Use only the provided workspace file tools.' : claudeReplayInstructions
+    const inputInstructions = childMode
+      ? `The JSON conversation contains your assigned task. Use only the provided workspace file tools. You have up to ${turn.callLimit} tool calls. Batch independent operations and report completed and remaining work when you reach the limit.`
+      : claudeReplayInstructions
     const currentInstructions = textOnly ? instructions : [inputInstructions, turn.instructions].join('\n\n')
     const requestContext = {
       model,
@@ -154,7 +160,7 @@ export const createClaude = ({ config, files }) => {
       const key = signature(name, args)
       let record = records.find(item => item.key === key && (nativeId ? !item.nativeId : !item.started && !item.result))
       if (!record) {
-        if (records.length >= turn.callLimit) throw claudeError('Claude tool call limit reached', 'tool_call_limit')
+        if (records.length >= turn.callLimit) throw claudeError(`Claude reached the limit of ${turn.callLimit} tool calls. Check saved changes before continuing.`, 'tool_call_limit')
         const callId = `claude_call_${randomUUID()}`
         const call = { type: 'function_call', call_id: callId, name, arguments: JSON.stringify(args) }
         const item = {
@@ -316,8 +322,14 @@ export const createClaude = ({ config, files }) => {
       // Queued file tasks share the parent CLI's turn deadline.
       const env = allowed.has('spawn_subagent') ? { ...connection.account.env, MCP_TOOL_TIMEOUT: '600000' } : connection.account.env
       const result = await runClaudeProcess({ command: connection.account.command, env, cwd: directory, args, input: payload, signal: controller.signal, onMessage })
-      if (result.code !== 0 || !terminal) throw claudeError('Claude ended without a completed response. Check the native login and CLI version', 'claude_stream_interrupted')
-      if (terminal.isError || terminal.subtype !== 'success' || terminal.denied) throw claudeError('Claude could not complete this response. Check tool activity and subscription limits before retrying', 'claude_response_failed')
+      // The CLI also exits nonzero for structured failures. Preserve the specific reason.
+      if (terminal?.subtype === 'error_max_turns') throw claudeError(`Claude reached the limit of ${turn.roundLimit} turns. Check saved changes and continue only the unfinished work.`, 'claude_turn_limit')
+      if (terminal?.denied) throw claudeError('Claude was denied permission to use a tool.', 'claude_permission_denied')
+      if (terminal && (terminal.isError || terminal.subtype !== 'success')) throw claudeError('Claude could not complete this response. Check tool activity and subscription limits before retrying.', 'claude_response_failed')
+      if (result.code !== 0 || !terminal) {
+        const exit = result.exitSignal ? `received ${result.exitSignal}` : `exited with code ${result.code}`
+        throw claudeError(`Claude CLI ${exit} ${terminal ? 'after returning a result' : 'without returning a final result'}.`, 'claude_stream_interrupted')
+      }
       if (records.some(record => !record.result)) throw claudeError('Claude ended with an unfinished tool call', 'claude_stream_interrupted')
       if (!visibleText.trim()) throw claudeError('Claude returned no visible reply. Review tool activity before retrying', 'empty_response')
       state = 'completed'
