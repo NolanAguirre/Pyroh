@@ -279,8 +279,9 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
   const defaultsReady = defaultsState?.version === defaultsVersion && defaultsState?.reload === defaultsReload && defaultsState?.models === models && defaultsState?.accountId === accountId && defaultsState?.workspaceId === workspaceId
   const overrides = defaultsReady && defaultsState.overrides
   const hasOverrides = Boolean(overrides?.default_model || overrides?.default_reasoning_effort)
-  const defaultModelName = defaultsReady && (models.find(item => item.id === defaultsState.model)?.name || defaultsState.model)
-  const defaultEffortName = defaultsReady && (REASONING_EFFORTS.find(item => item.id === defaultsState.reasoningEffort)?.name || defaultsState.reasoningEffort)
+  const defaultModel = defaultsReady && models.find(item => item.id === defaultsState.model)
+  const defaultEffort = defaultModel && getReasoningSelection(defaultModel, defaultsState.model, defaultsState.reasoningEffort)
+    .reasoningEfforts.find(item => item.id === defaultsState.reasoningEffort)
   const selectionScope = JSON.stringify([accountId, workspaceId || null])
   const turnSelectionKey = conversation ? `${selectionScope}:${conversation.id}` : newDraft.current
   const turnSelection = turnSelections.get(turnSelectionKey)
@@ -1289,24 +1290,22 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
                       <h2>{conversation?.title || 'New conversation'}</h2>
                       {!embedded && accountId && <WorkspacePicker devId="c9hdrws" accountId={accountId} workspaceId={workspaceId} inline />}
                       {conversation && <DevScope id="vejyyyp" state={{ conversationId: conversation.id }}><RenameConversation key={conversation.id} conversation={conversation} disabled={sending || acting || loading} onRename={renameConversation} /></DevScope>}
-                      {activeModelName && <Badge variant="neutral" size="small">{activeModelName}</Badge>}
                       {turnLabel && <Badge variant="info" size="small">{turnLabel}</Badge>}
                     </div>
                   </DevScope>
                   {workspaceId && defaultsReady && (
                     <div className="row chatgpt__defaults">
-                      <span className="chatgpt__control-label">
-                        New chats · {defaultModelName || 'Model unavailable'} ({overrides?.default_model ? 'workspace' : 'global'}) · {defaultEffortName} effort ({overrides?.default_reasoning_effort ? 'workspace' : 'global'})
+                      <span className="chatgpt__control-label" title={`Model from ${overrides?.default_model ? 'workspace' : 'global'} defaults${defaultEffort ? `, effort from ${overrides?.default_reasoning_effort ? 'workspace' : 'global'} defaults` : ''}`}>
+                        New chats · {defaultModel?.name || defaultsState.model || 'Model unavailable'}{defaultEffort && ` · ${defaultEffort.name}`}
                       </span>
                       {!isWorkspaceDefault && (
-                        <Button type="button" variant="secondary" size="sm" disabled={settingsDisabled || !modelConnected || !effortAvailable} onClick={() => saveWorkspaceDefaults(false)} title="Save the selected model and effort for new chats in this workspace">Set as workspace default</Button>
+                        <Button type="button" variant="secondary" size="sm" disabled={settingsDisabled || !modelConnected || !effortAvailable} onClick={() => saveWorkspaceDefaults(false)} title="Save these settings for new chats in this workspace">Set default</Button>
                       )}
                       {hasOverrides && (
-                        <Button type="button" variant="ghost" size="sm" disabled={settingsDisabled} onClick={() => saveWorkspaceDefaults(true)} title="Clear the workspace model and effort overrides">Use global defaults</Button>
+                        <Button type="button" variant="ghost" size="sm" disabled={settingsDisabled} onClick={() => saveWorkspaceDefaults(true)} title="Clear workspace overrides and use global defaults">Use global</Button>
                       )}
                     </div>
                   )}
-                  <p className="chatgpt__hint">Saved locally in your database.{provider === 'openai' && ' Existing ChatGPT web history is not imported.'}</p>
                 </div>
                 <DevScope id="p5q26vw" state={{ model: activeModel, filesEnabled }}>
                   <div className="row chatgpt__toolbar">
@@ -1330,22 +1329,20 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
                     </DevScope>
                     <DevScope id="u8owjom" state={{ model: activeModel }}>
                       <div className="row chatgpt__model">
-                        <span className="chatgpt__control-label">Model</span>
                         <DropdownTypeahead
                           defaultValue={activeModel}
                           options={modelOptions(models, activeModel)}
                           change={model => chooseTurnSettings({ model, reasoningEffort: effortForModelChange(models, model, activeReasoningEffort) })}
                           filterable
                         >
-                          <DropdownTypeaheadTrigger placeholder={accountId ? 'Choose a model' : 'Sign in to choose'} disabled={settingsDisabled} aria-label="Model" />
+                          <DropdownTypeaheadTrigger placeholder={accountId ? 'Choose model' : 'Sign in'} disabled={settingsDisabled} aria-label="Model" title={activeModelName} />
                           <DropdownTypeaheadMenu filterPlaceholder="Find a model" emptyMessage="No models" />
                         </DropdownTypeahead>
                       </div>
                     </DevScope>
                     {reasoningEfforts.length > 0 && <DevScope id="rffrt9k" state={{ reasoningEffort: activeReasoningEffort }}>
                       <label className="row chatgpt__effort">
-                        <span className="chatgpt__control-label">Effort</span>
-                        <select value={activeReasoningEffort} onChange={event => chooseTurnSettings({ reasoningEffort: event.target.value })} disabled={settingsDisabled}>
+                        <select aria-label="Reasoning effort" title="Reasoning effort" value={activeReasoningEffort} onChange={event => chooseTurnSettings({ reasoningEffort: event.target.value })} disabled={settingsDisabled}>
                           {!effortAvailable && <option value={activeReasoningEffort}>{activeReasoningEffortName} (unavailable)</option>}
                           {reasoningEfforts.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
                         </select>
@@ -1354,7 +1351,7 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
                     <DevScope id="vppb8mz" state={{ filesEnabled }}>
                       <label className={`row chatgpt__files${filesEnabled ? ' chatgpt__files--active' : ''}`} title={supportsTools ? 'Allow reading saved notes and saving files when you ask' : 'Workspace tools are unavailable for this model'}>
                         <input type="checkbox" checked={filesEnabled} onChange={event => setFilesRequested(event.target.checked)} disabled={sending || !supportsTools} />
-                        <span>Workspace files</span>
+                        <span>Files</span>
                       </label>
                     </DevScope>
                     {conversation && <Button devId="qglxpk0" type="button" variant="ghost" size="sm" disabled={sending || loading} onClick={() => openConversation(conversation.id)}>Reload</Button>}

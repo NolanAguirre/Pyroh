@@ -32,14 +32,12 @@ export const modelProvider = (modelId, model) => {
 export const getReasoningSelection = (model, modelId, effort) => {
   const provider = modelProvider(modelId, model)
   // Keep the stored preference for other models when this one ignores effort.
-  if (API_KEY_PROVIDERS[provider] && model?.supports_reasoning_effort === false) {
+  if (model?.supports_reasoning_effort === false) {
     return { reasoningEfforts: [], effortAvailable: !isVeniceEffort(effort) }
   }
   const choices = provider === 'venice' ? REASONING_EFFORTS : standardEfforts
   let reasoningEfforts
-  if (provider === 'claude' && model?.supports_reasoning_effort === false) {
-    reasoningEfforts = standardEfforts.map(item => ({ ...item, name: `${item.name} (not used by this model)` }))
-  } else if (Array.isArray(model?.reasoning_efforts)) {
+  if (Array.isArray(model?.reasoning_efforts)) {
     reasoningEfforts = choices.filter(item => model.reasoning_efforts.includes(item.id))
   } else {
     reasoningEfforts = standardEfforts.filter(item => provider === 'openai' || item.id !== 'xhigh')
