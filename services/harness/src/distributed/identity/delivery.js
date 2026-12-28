@@ -8,6 +8,14 @@ const stamp = (state, peer) => ({
   credentialVersion: peer.credentialVersion, outboundHash: hash(peer.outboundCredential),
 })
 
+const verifiedSource = (state, context) => {
+  const { trust, page, offset } = require('../http/client').verifiedPage(context)
+  const peer = activePeer(state, trust.peerId)
+  demand(peer.outboundCredential && same(stamp(state, peer), trust), 'untrusted_peer', 'Peer connection changed')
+  validateHelloTime(page.hello, Date.now())
+  return { peer, page, offset }
+}
+
 const targetPermission = (state, peer, command, writeDir) => {
   demand(command.issuer.peerId === state.peerId && command.owner.peerId === peer.peerId &&
     command.target.peerId === peer.peerId && command.owner.epoch === 1, 'untrusted_peer', 'Wrong command destination')
@@ -60,10 +68,7 @@ const createDelivery = ({ transaction }, { writeDir }, admitPeer, recheck) => {
   })
 
   const withVerifiedPull = (context, consume) => transaction((state, checkpoint) => {
-    const { trust, page, offset } = require('../http/client').verifiedPage(context)
-    const peer = activePeer(state, trust.peerId)
-    demand(peer.outboundCredential && same(stamp(state, peer), trust), 'untrusted_peer', 'Peer connection changed')
-    validateHelloTime(page.hello, Date.now())
+    const { peer, page, offset } = verifiedSource(state, context)
     const tickets = new Map()
     const allowed = new Set()
     for (const item of page.items) {
@@ -104,4 +109,4 @@ const createDelivery = ({ transaction }, { writeDir }, admitPeer, recheck) => {
   return { getPullConnection, withPeerDelivery, withVerifiedPull, withReplicaEvent }
 }
 
-module.exports = { createDelivery, withAuthorizedReplica }
+module.exports = { createDelivery, withAuthorizedReplica, targetPermission, verifiedSource }

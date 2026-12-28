@@ -355,7 +355,8 @@ const transcriptLink = session => session ? `/?workspace=${encodeURIComponent(se
 
 const describeRecords = (child, session, run, pendingQuestions, runs = run ? [run] : []) => {
   const detached = session?.delegationDetached
-  const cancelled = Boolean(child.cancelRequestedAt || (detached ? detached.cancelled : session?.stopRequestedAt))
+  const shadow = session?.remote && load('controls')?.isShadow(session)
+  const cancelled = !shadow && Boolean(child.cancelRequestedAt || (detached ? detached.cancelled : session?.stopRequestedAt))
   const waiting = Boolean(session && !detached && hasPendingChildren(session.id))
   const done = Boolean(detached || ((cancelled || child.error || run?.endedAt) && !waiting && runs.every(item => item.endedAt)))
   const normalized = runs.map(item => store.normalizeUsage(item.usage, session?.provider)).filter(Boolean)
@@ -381,6 +382,7 @@ const describeRecords = (child, session, run, pendingQuestions, runs = run ? [ru
     usage: runs.length > 1 ? normalizedUsage : run?.usage ?? null, normalizedUsage,
     durationMs: runs.reduce((total, item) => total + (item.durationMs || Math.max(0, (item.endedAt || Date.now()) - item.startedAt)), 0),
     ...(done ? { finalResponse: cancelled ? null : run?.result ?? null } : {}),
+    ...(shadow && { remote: session.remote }),
     ...(session?.remote && load('spawn')?.description(session, child, run)),
   }
 }
@@ -725,7 +727,12 @@ const ownedChild = (context, args) => {
   if (!child || !child.sessionId || !child.runId) fail('Child does not belong to this parent session')
   return child
 }
-const status = (context, args) => describe(ownedChild(context, args))
+const childStatus = (child, refresh = false) => {
+  const result = describe(child)
+  if (result.remote) return load('controls')?.describe(child, result, refresh) || result
+  return result
+}
+const status = (context, args) => childStatus(ownedChild(context, args), true)
 const cancelChild = (sessionId) => {
   const session = store.loadSession(sessionId, config.writeDir)
   if (!isDelegatedChild(session)) return
@@ -741,16 +748,18 @@ const cancelChild = (sessionId) => {
 }
 const stop = (context, args) => {
   const child = ownedChild(context, args)
-  if (!describe(child).done || childHasWork(child, { includeSilent: true })) {
+  const result = describe(child)
+  if (result.remote && load('controls')?.stop(child)) return childStatus(child)
+  if (!result.done || childHasWork(child, { includeSilent: true })) {
     cancelChild(child.sessionId)
     require('./Harness').stop(child.sessionId, { delegated: true })
   }
-  return status(context, args)
+  return childStatus(ownedChild(context, args))
 }
 // Waiting is a snapshot: automatic delivery resumes the parent when results arrive.
 const wait = async (context, args) => {
   if (args.seconds !== undefined && (!Number.isFinite(args.seconds) || args.seconds < 0 || args.seconds > 20)) fail('seconds must be between 0 and 20')
-  return status(context, args)
+  return childStatus(ownedChild(context, args))
 }
 
 const closeState = (state) => {
@@ -824,6 +833,7 @@ const stopChildren = (sessionId, runId) => {
     !store.loadRun(sessionId, runId, config.writeDir)?.workflow) return
   // The scheduler uses this same lock, so stop cannot race a new delivery batch.
   withLock(sessionId, 'delivery', () => {
+    const remoteStops = []
     const sessions = new Set(workflowSessions.filter(session =>
       !store.listRuns(session.id, config.writeDir).at(-1)?.endedAt ||
       ['running', 'awaiting_input'].includes(session.status) || hasPendingChildren(session.id))
@@ -835,7 +845,12 @@ const stopChildren = (sessionId, runId) => {
       state.cancelledAt ||= Date.now()
       for (const child of Object.values(state.children || {})) {
         child.delivery = { ...child.delivery, status: 'suppressed', suppressedAt: Date.now() }
-        if (!describe(child).done || childHasWork(child, { includeSilent: true })) {
+        const result = describe(child)
+        if (result.remote && load('controls')) {
+          remoteStops.push(child)
+          continue
+        }
+        if (!result.done || childHasWork(child, { includeSilent: true })) {
           child.cancelRequestedAt ||= Date.now()
           if (child.sessionId) sessions.add(child.sessionId)
         }
@@ -844,6 +859,7 @@ const stopChildren = (sessionId, runId) => {
     })
     // Release the record lock before stop calls back into cancelChild.
     for (const childSessionId of sessions) require('./Harness').stop(childSessionId, { delegated: true })
+    if (remoteStops.length) load('controls')?.stopAll(remoteStops)
   })
 }
 

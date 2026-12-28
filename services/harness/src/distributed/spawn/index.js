@@ -6,23 +6,29 @@ const store = require('../../store/sessionStore')
 const { bindDistributedRun } = require('../../store/sessionRecord')
 const { DEFAULTS, PROTOCOL, contentDigest, validateContract } = require('../contracts')
 const { load } = require('../flag')
-const { prepare, settings } = require('./input')
-const { recordFile, isShadow, description, withShadow, transition, register } = require('./shadow')
+const { prepare, settings, readInput } = require('./input')
+const { recordFile, isShadow, description, withShadow, transition, register: registerShadow } = require('./shadow')
+const { handleSpawn, launchReceipt } = require('./launch')
+const { ownerFor, listOwners, ownerEvent } = require('./owners')
+const { step, publishState } = require('./watch')
 
-const submit = (storage, command) => {
+const submit = ({ identities, storage }, command, shadow, child, save) => {
   try {
+    identities.grantCommandContent(command)
     storage.submitCommand({ command, recipients: [command.owner.peerId] })
     writeJson(recordFile(command.id), { submitted: true })
   } catch (error) {
     // A failure after the lifecycle rename must not turn committed work
     // into a failed child. Recovery can repeat the identical submission.
     const receipt = storage.getReceipt({ issuerPeerId: command.issuer.peerId, commandId: command.id })
-    if (receipt?.commandSha256 !== contentDigest(command)) throw error
+    if (receipt?.commandSha256 === contentDigest(command)) return
+    transition(shadow, child, save, 'rejected', error.message || error.code || 'Remote submission failed')
   }
 }
 
 const issue = ({ parent, context, child, agent, target }) => {
-  const { identities, storage, peerId } = load('runtime').services()
+  const services = load('runtime').services()
+  const { identities, storage, peerId } = services
   const alias = agent.target
   const destination = identities.resolveTarget({ alias, localWorkspaceId: parent.workspaceId, operation: 'spawn' })
   const { input, provider, model, mode, entry } = target
@@ -64,11 +70,7 @@ const issue = ({ parent, context, child, agent, target }) => {
   // saving the IDs leaves a complete immutable intent for the normal sweep.
   writeJson(recordFile(command.id), { command })
   context.save()
-  try {
-    submit(storage, command)
-  } catch (error) {
-    transition(shadow, child, context.save, 'rejected', error.message)
-  }
+  submit(services, command, shadow, child, context.save)
 }
 
 const recover = (session, child, saveLocked) => {
@@ -79,7 +81,8 @@ const recover = (session, child, saveLocked) => {
   const resume = (current, member, save) => {
     const command = readJson(file)?.command
     if (!command || member.error || current.remote.state !== 'pending') return
-    const { storage, peerId } = load('runtime').services()
+    const services = load('runtime').services()
+    const { storage, peerId } = services
     const receipt = storage.getReceipt({ issuerPeerId: peerId, commandId: current.remote.commandId })
     if (receipt) {
       if (receipt.commandSha256 !== contentDigest(command)) throw new Error('Remote spawn receipt conflict')
@@ -89,7 +92,7 @@ const recover = (session, child, saveLocked) => {
     } else if (Date.now() >= command.expiresAt) {
       transition(current, member, save, 'expired', 'deadline_elapsed')
     } else {
-      submit(storage, command)
+      submit(services, command, current, member, save)
     }
   }
   if (saveLocked) resume(session, child, saveLocked)
@@ -97,4 +100,11 @@ const recover = (session, child, saveLocked) => {
   return true
 }
 
-module.exports = { prepare, issue, description, isShadow, recover, register }
+const register = peers => {
+  registerShadow(peers)
+  peers.registerNativeReceipt('spawn', launchReceipt)
+  peers.registerHandler('command:spawn', handleSpawn)
+}
+
+module.exports = { prepare, issue, readInput, description, isShadow, recover, register,
+  ownerFor, listOwners, ownerEvent, publishState, step }

@@ -25,6 +25,7 @@ const reconcile = async (runtime, remote) => {
     const exchange = await pullPage(remote, progress.cursor)
     const { page } = verifiedPage(exchange)
     if (page.items.length) {
+      await require('../content').pullCommandContent(exchange)
       storage.acceptPulledPage(exchange)
       await acknowledgePage(exchange)
     }

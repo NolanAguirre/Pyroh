@@ -8,6 +8,7 @@ const { workspaceIdentity } = require('./entities')
 const { CONTENT_ACTIONS, AUXILIARY_ACTIONS, keysOnly, checkActions, activePeer, authenticate,
   localRoot, audit, invalidate } = require('./access')
 const { publicSigningKey } = require('./signingKeys')
+const { createCommandGrants } = require('./commandGrants')
 
 const publicPeer = peer => ({ peerId: peer.peerId, endpoint: peer.endpoint, enabled: peer.enabled,
   revision: peer.revision, credentialVersion: peer.credentialVersion, enrolledAt: peer.enrolledAt, updatedAt: peer.updatedAt })
@@ -224,7 +225,8 @@ const createTrust = ({ transaction }, { writeDir }) => {
   return { enrollPeer, rotateCredential, enrollPeerWithCredential, rotateInboundCredential,
     revokePeer, setOutboundCredential, getPeerConnection, authenticatePeer,
     setWorkspaceMapping, disableWorkspaceMapping, setTarget, resolveTarget, grantLocalContent, grantRemoteContent,
-    revokeContent, publicConfiguration, listAudit }
+    revokeContent, publicConfiguration, listAudit,
+    ...createCommandGrants({ transaction, writeDir, saveContentGrant }) }
 }
 
 module.exports = { createTrust, validInboundCredential, validPeerEndpoint }

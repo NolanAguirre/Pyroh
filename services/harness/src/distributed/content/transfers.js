@@ -13,7 +13,9 @@ const actionId = (id, action) => {
 }
 const authorize = (auth, request, action) => {
   const scoped = { ...request, id: action === 'manifest' ? request.id : actionId(request.id, action), action }
-  return services().identities.authorizeContent(auth, scoped)
+  const { identities } = services()
+  if (require('../http/client').isContentPull(auth)) return identities.authorizePulledContent(auth, scoped)
+  return identities.authorizeContent(auth, scoped)
 }
 const readBlob = async (sha256, maximum) => {
   const stream = await blobs.openRegular(sha256)
@@ -57,7 +59,8 @@ const create = async (auth, { request, document }) => {
   if (previous) lookup(auth, request.id, 'manifest')
   await blobs.put(request.content.sha256, bytes)
   // Storage performs its own identity-before-storage fence after the async write.
-  const transfer = storage.createTransfer({ auth, request, id: request.id,
+  const createTransfer = require('../http/client').isContentPull(auth) ? storage.createPulledTransfer : storage.createTransfer
+  const transfer = createTransfer({ auth, request, id: request.id,
     direction: request.content.sourcePeerId === peerId ? 'outgoing' : 'incoming', byteLength,
     references: [`peer:${auth.peerId}`] })
   demand(transfer.references.includes(`peer:${auth.peerId}`), 'Transfer belongs to another peer', 'workspace_denied')
@@ -155,4 +158,4 @@ const finalize = async (auth, id) => {
     proof: { manifestSha256: transfer.content.sha256, reference: `blob:${transfer.content.sha256}` } }))
 }
 
-module.exports = { create, readManifest, status, putChunk, getChunk, finalize, readBlob, actionId }
+module.exports = { create, readManifest, status, putChunk, getChunk, finalize, readBlob, documentFor, actionId }

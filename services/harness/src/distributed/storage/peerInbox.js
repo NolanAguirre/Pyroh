@@ -130,6 +130,25 @@ const createPeerInbox = (context, replay, acceptPulledCommand) => {
     }))
   }
 
+  const getCommandContent = (command, ref) => {
+    const { ticketId, transfer } = transaction(state => {
+      const entry = state.commands[commandKey(command)]
+      demand(entry?.direction === 'inbound' && same(entry.command, command) && !terminal(entry.receipt),
+        'Expected an active inbound command', 'workspace_denied')
+      const transfer = state.transfers[ref.manifestId]
+      demand(transfer?.direction === 'incoming' && transfer.state === 'complete' && same(transfer.content, ref) &&
+        transfer.references.includes(`peer:${command.issuer.peerId}`) &&
+        transfer.request.workspaceId === command.target.workspaceId &&
+        transfer.request.remoteWorkspaceId === command.issuer.workspaceId &&
+        transfer.request.targetAlias === command.target.workspaceAlias && transfer.proof?.manifestSha256 === ref.sha256,
+      'Missing verified command transfer', 'content_pending')
+      return { ticketId: entry.ticketId, transfer }
+    })
+    identities.reauthorize(transfer.ticketId, transfer.request)
+    identities.authorizeCommandRead(ticketId, command, ref)
+    return transfer
+  }
+
   const currentEvent = event => transaction(state => {
     const item = state.inbox[event.id]
     demand(item?.appliedAt === null && same(item.event, event) && nextSequence(state, event) === BigInt(event.sequence),
@@ -141,7 +160,7 @@ const createPeerInbox = (context, replay, acceptPulledCommand) => {
   const applyPeerEvent = (event, data) => identities.withReplicaEvent(event, currentEvent(event), replica =>
     replay.applyNextEvent({ context: replica, cursor: cursorOf(event, String(BigInt(event.sequence) - 1n)), data }))
 
-  return { acceptPulledPage, commitPeerCursor, peerWork, preparePeerCommand, preparePeerEvent, applyPeerEvent }
+  return { acceptPulledPage, commitPeerCursor, peerWork, preparePeerCommand, getCommandContent, preparePeerEvent, applyPeerEvent }
 }
 
 module.exports = { createPeerInbox }

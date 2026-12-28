@@ -6,12 +6,12 @@ const { fenceEnvelope } = require('./fence')
 const createTransfers = ({ transaction, identities }) => {
   // Content layout and hash verification belong to card 06. These APIs persist
   // metadata only, under the same trust fence used at actual chunk boundaries.
-  const createTransfer = ({ auth, request, id, direction, byteLength, references = [] }) => {
+  const create = (authorize, { auth, request, id, direction, byteLength, references = [] }) => {
     validateContract('uuid', id)
     demand(['incoming', 'outgoing'].includes(direction), 'Invalid transfer direction')
     demand(Number.isSafeInteger(byteLength) && byteLength >= 0 && byteLength <= DEFAULTS.maxTransferBytes, 'Transfer exceeds limits')
     demand(Array.isArray(references) && references.every(ref => typeof ref === 'string' && ref.length > 0), 'Invalid transfer references')
-    const ticket = identities.authorizeContent(auth, request)
+    const ticket = authorize(auth, request)
     return identities.withAuthorizedEffect(ticket.id, request, () => transaction(state => {
       const existing = state.transfers[id]
       if (existing) {
@@ -24,6 +24,12 @@ const createTransfers = ({ transaction, identities }) => {
         direction, byteLength, references: [...new Set(references)], state: 'pending', revision: 0,
         chunks: {}, receivedBytes: 0, finalizeIntent: null, createdAt: now, updatedAt: now }
     }))
+  }
+  const createTransfer = input => create(identities.authorizeContent, input)
+  const createPulledTransfer = input => {
+    demand(input.direction === 'incoming' && input.id === input.request.content.manifestId &&
+      input.request.action === 'manifest' && input.request.id === input.id, 'Invalid pulled manifest')
+    return create(identities.authorizePulledContent, input)
   }
   const withTransfer = (id, change) => {
     const transfer = transaction(state => state.transfers[id] || null)
@@ -110,7 +116,7 @@ const createTransfers = ({ transaction, identities }) => {
   const getDelivery = key => transaction(state => state.deliveries[key] || null)
   const getTransfer = id => transaction(state => state.transfers[id] || null)
   const listTransfers = options => transaction(state => page(Object.values(state.transfers), options))
-  return { createTransfer, recordChunk, reserveFinalize, completeTransfer, setTransferReferences, recordResult, getResult, getDelivery, getTransfer, listTransfers }
+  return { createTransfer, createPulledTransfer, recordChunk, reserveFinalize, completeTransfer, setTransferReferences, recordResult, getResult, getDelivery, getTransfer, listTransfers }
 }
 
 module.exports = { createTransfers }

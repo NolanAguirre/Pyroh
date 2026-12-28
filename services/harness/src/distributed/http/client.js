@@ -3,7 +3,9 @@ const tls = require('node:tls')
 const fs = require('node:fs')
 const { services } = require('../runtime')
 const { DEFAULTS } = require('../contracts/constants')
-const { freeze, canonicalJson, contractError, validateSequence } = require('../contracts')
+const { freeze, canonicalJson, contractError, validateContract, validateSequence } = require('../contracts')
+const { commandGrant } = require('../identity/commandGrants')
+const { validateManifest } = require('../content/manifest')
 const { createHello, validatePage, checkHello, expect, acknowledgement } = require('../peers/protocol')
 
 const HARNESS_PEER_CA_FILE = process.env.HARNESS_PEER_CA_FILE
@@ -26,7 +28,7 @@ const request = async (peerId, options = {}) => {
   return send(connection, localPeerId, options)
 }
 
-const send = (connection, localPeerId, { method = 'GET', path, json, body }) => {
+const send = (connection, localPeerId, { method = 'GET', path, json, body }, limit = RESPONSE_BYTES) => {
   let url
   let payload
   let ca
@@ -77,7 +79,7 @@ const send = (connection, localPeerId, { method = 'GET', path, json, body }) => 
         let bytes = 0
         incoming.on('data', chunk => {
           bytes += chunk.length
-          if (bytes > RESPONSE_BYTES) {
+          if (bytes > limit) {
             finish({ ok: false, reason: 'response_too_large' })
             incoming.destroy()
             outgoing.destroy()
@@ -171,4 +173,53 @@ const acknowledgePage = async context => {
   expect(result.json.recipient === trust.local && result.json.through === ack.through && result.json.digest === ack.digest)
 }
 
-module.exports = { request, pullPage, verifiedPage, acknowledgePage }
+// A grant is evidence only inside the same authenticated exchange. Keep
+// credentials out of the handle, the grant and all durable transfer state.
+const contentPulls = new WeakMap()
+const isContentPull = handle => contentPulls.has(handle)
+const verifiedContent = handle => {
+  const proof = contentPulls.get(handle)
+  expect(proof, 'untrusted_peer')
+  return proof
+}
+const fetchContent = async (exchange, options, limit) => {
+  const { trust } = verifiedPage(exchange)
+  const result = await send(currentConnection(trust), trust.local, options, limit)
+  currentConnection(trust)
+  expect(result.ok, result.status === 403 ? 'workspace_denied' : result.reason || 'invalid_response')
+  return result
+}
+const pullCommandManifest = async (exchange, command, ref) => {
+  const { trust } = verifiedPage(exchange)
+  const scope = services().identities.prepareCommandPull(exchange, command, ref)
+  const content = freeze(scope.request.content)
+  const hello = createHello(trust.local, Date.now())
+  const grant = commandGrant(command, content)
+  // Bound the wrapper separately so a maximum-size canonical manifest fits.
+  const { json } = await fetchContent(exchange, {
+    method: 'POST', path: '/api/peer/content/commands',
+    json: { hello, commandId: command.id, commandSha256: grant.commandSha256, manifestId: content.manifestId },
+  }, content.byteLength + 2048)
+  expect(json?.grant && canonicalJson(json.grant) === canonicalJson(grant), 'workspace_denied')
+  validateManifest(content, json.document)
+  const handle = Object.freeze({ peerId: trust.peerId })
+  contentPulls.set(handle, freeze({ exchange, command, ref: content, scope }))
+  return { handle, document: json.document }
+}
+const pullCommandChunk = async (handle, fileId, index) => {
+  const { exchange, ref } = verifiedContent(handle)
+  validateContract('uuid', fileId)
+  expect(Number.isSafeInteger(index) && index >= 0 && index < DEFAULTS.maxChunksPerFile)
+  const path = `/api/peer/content/${ref.manifestId}/chunks/${fileId}/${index}`
+  const result = await fetchContent(exchange, { path }, DEFAULTS.chunkBytes)
+  return result.body
+}
+const finishCommandPull = async handle => {
+  const { exchange, ref } = verifiedContent(handle)
+  const path = `/api/peer/content/${ref.manifestId}/finalize`
+  const { json } = await fetchContent(exchange, { method: 'POST', path, json: {} })
+  expect(json?.id === ref.manifestId && json.state === 'complete' && json.proof?.manifestSha256 === ref.sha256)
+}
+
+module.exports = { request, pullPage, verifiedPage, acknowledgePage,
+  isContentPull, verifiedContent, pullCommandManifest, pullCommandChunk, finishCommandPull }

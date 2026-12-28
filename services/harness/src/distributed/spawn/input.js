@@ -4,6 +4,12 @@ const { hash, validateManifest } = require('../content/manifest')
 const blobs = require('../http/blobs')
 const { load } = require('../flag')
 
+const relativePath = 'spawn.json'
+// Allow the server's full 4 MiB JSON request plus room for resolved settings.
+// The content reader defaults to one chunk and buffers the entire selected file.
+const maxBytes = 4 * 1024 * 1024 + DEFAULTS.maxEnvelopeBytes
+const readInput = command => load('content').readCommandContent(command, { relativePath, maxBytes })
+
 const settings = (parent, target) => ({
   mode: target.mode, provider: target.provider, model: target.model ?? null,
   depth: (parent.spawnDepth ?? parent.depth) + 1,
@@ -20,6 +26,7 @@ const prepare = async ({ parent, agent, target }) => {
   identities.resolveTarget({ alias: agent.target, localWorkspaceId: parent.workspaceId, operation: 'spawn' })
   const selection = settings(parent, target)
   const bytes = Buffer.from(canonicalJson({ task: agent.task, ...selection }))
+  if (bytes.length > maxBytes) throw new Error('Remote spawn input exceeds the command read limit')
   const chunks = []
   let start = 0
   while (start < bytes.length) {
@@ -27,7 +34,7 @@ const prepare = async ({ parent, agent, target }) => {
     start += DEFAULTS.chunkBytes
   }
   const sha256 = hash(bytes)
-  const document = { entries: [{ fileId: randomUUID(), relativePath: 'spawn.json',
+  const document = { entries: [{ fileId: randomUUID(), relativePath,
     byteLength: bytes.length, sha256, chunks }] }
   const manifest = Buffer.from(canonicalJson(document))
   const ref = { manifestId: randomUUID(), sha256: hash(manifest), sourcePeerId: peerId,
@@ -38,4 +45,4 @@ const prepare = async ({ parent, agent, target }) => {
   return { ref, selection, workspaceId: parent.workspaceId }
 }
 
-module.exports = { prepare, settings }
+module.exports = { prepare, settings, readInput }

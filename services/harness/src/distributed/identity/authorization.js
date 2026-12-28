@@ -1,5 +1,5 @@
 const crypto = require('node:crypto')
-const { createDelivery } = require('./delivery')
+const { createDelivery, verifiedSource } = require('./delivery')
 const { contentDigest } = require('../contracts/protocol')
 const { demand, same, uuid } = require('./state')
 const { keysOnly, authenticate, commandRequest, contentRequest, authorizeScope, audit } = require('./access')
@@ -64,7 +64,27 @@ const createAuthorization = ({ transaction }, { writeDir }) => {
     return ticket
   }
   const authorizeCommand = (auth, command) => transaction(state => admit(state, auth, commandRequest(command)))
+  const authorizeCommandRead = (ticketId, command, ref) => transaction(state => {
+    const ticket = findTicket(state, ticketId, command)
+    recheck(state, ticket)
+    const request = ticket.request
+    demand(request.kind === 'command' && request.refs.some(item => same(item, ref)) &&
+      ref.sourcePeerId === request.peerId, 'workspace_denied', 'Unbound command content')
+    authorizeScope(state, { ...request, kind: 'content', action: 'content_read', refs: [ref] }, writeDir)
+    return ticketView(ticket)
+  })
   const authorizeContent = (auth, request) => transaction(state => admit(state, auth, contentRequest(request)))
+  const authorizePulledContent = (handle, request) => transaction(state => {
+    const { exchange, scope } = require('../http/client').verifiedContent(handle)
+    const { peer } = verifiedSource(state, exchange)
+    const normalized = contentRequest(request)
+    const mapping = state.mappings.find(item => item.id === scope.mappingId)
+    demand(mapping?.enabled && mapping.revision === scope.revision &&
+      (request.action === 'manifest' ? request.id === scope.request.id : ['chunk', 'finalize'].includes(request.action)) &&
+      same({ ...request, id: scope.request.id, action: 'manifest' }, scope.request),
+    'workspace_denied', 'Content pull scope changed')
+    return admitPeer(state, peer, normalized)
+  })
   const authorizeReplay = (auth, request) => transaction(state => {
     const normalized = replayRequest(request)
     demand(request.replay.peerId === auth?.peerId && request.replay.ownerPeerId === state.peerId,
@@ -116,7 +136,8 @@ const createAuthorization = ({ transaction }, { writeDir }) => {
     const items = pending.slice(after, after + limit).map(ticketView)
     return { items, next: after + items.length < pending.length ? after + items.length : null }
   })
-  return { authorizeCommand, authorizeContent, authorizeReplay, reauthorize, withAuthorizedEffect, finishAuthorization, listInvalidatedWork,
+  return { authorizeCommand, authorizeCommandRead, authorizeContent, authorizePulledContent, authorizeReplay,
+    reauthorize, withAuthorizedEffect, finishAuthorization, listInvalidatedWork,
     ...createDelivery({ transaction }, { writeDir }, admitPeer, recheck) }
 }
 

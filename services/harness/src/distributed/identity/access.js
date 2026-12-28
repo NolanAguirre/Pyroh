@@ -114,4 +114,4 @@ const invalidate = (state, predicate, reason) => {
 }
 
 module.exports = { CONTENT_ACTIONS, AUXILIARY_ACTIONS, keysOnly, checkActions, activePeer, authenticate,
-  localRoot, findMapping, contentGrant, commandRequest, contentRequest, authorizeScope, audit, invalidate }
+  localRoot, findMapping, contentGrant, commandReferences, commandRequest, contentRequest, authorizeScope, audit, invalidate }

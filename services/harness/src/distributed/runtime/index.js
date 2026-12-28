@@ -13,7 +13,12 @@ const services = () => {
       withAuthorizedReplica, verifySnapshot: () => false, verifyNativeProof })
     const identities = storage.identities
     const peerId = identities.installation().peerId
-    cachedServices = { storage, identities, peerId, peerStatus: storage.peerStatus }
+    const spawnLedger = require('./spawnLedger').createSpawnLedger({ peerId, identities, writeDir: config.writeDir })
+    const controlLedger = require('./controlLedger').createControlLedger({ peerId, identities, writeDir: config.writeDir })
+    const reserveEffect = storage.reserveEffect
+    storage.reserveEffect = request => request.kind === 'remote_spawn'
+      ? spawnLedger.reserve(request) : reserveEffect(request)
+    cachedServices = { storage, identities, peerId, spawnLedger, controlLedger, peerStatus: storage.peerStatus }
   }
   return cachedServices
 }
@@ -36,6 +41,13 @@ module.exports = { services, register, tick }
 
 const peers = load('peers')
 if (peers) {
-  load('spawn')?.register(peers)
+  const spawn = load('spawn')
+  spawn?.register(peers)
+  if (spawn) register('remote-spawn', spawn.step)
+  const controls = spawn && load('controls')
+  if (controls) {
+    controls.register(peers)
+    register('remote-controls', controls.step)
+  }
   register('peers', peers.step)
 }

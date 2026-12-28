@@ -11,6 +11,9 @@ const guarded = (module, name) => (...args) => {
 module.exports = {
   pull: guarded('./client', 'pull'),
   push: guarded('./client', 'push'),
+  exportCommandContent: guarded('./commands', 'exportCommandContent'),
+  pullCommandContent: guarded('./commands', 'pullCommandContent'),
+  readCommandContent: guarded('./commands', 'readCommandContent'),
   materialize: guarded('./materialize', 'materialize'),
   create: guarded('./transfers', 'create'),
   readManifest: guarded('./transfers', 'readManifest'),

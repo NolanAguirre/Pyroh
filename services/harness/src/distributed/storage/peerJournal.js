@@ -132,6 +132,21 @@ const createPeerJournal = context => {
     }))
   }
 
+  // Use exactly the outbox delivery fence for content discovery too. A peer
+  // cannot name a blob, choose a mapping or request another peer's command.
+  const getCommandExport = (auth, { hello, commandId, commandSha256 }) => {
+    validateContract('uuid', commandId)
+    validateContract('digest', commandSha256)
+    const negotiated = checkHello(hello, createHello(peerId, Date.now()), auth.peerId)
+    return identities.withPeerDelivery(auth, authorize => transaction(state => {
+      const id = `command:${peerId}:${commandId}`
+      const record = state.outbox[id]
+      demand(record?.recipients.includes(auth.peerId) && contentDigest(record.envelope) === commandSha256,
+        'Command is not available to this peer', 'workspace_denied')
+      return delivery(state, record, auth.peerId, negotiated, authorize).envelope
+    }))
+  }
+
   const peerStatus = remote => {
     const progress = peerFiles(context, remote).readProgress()
     const pendingOutboxCount = transaction(state => Object.values(state.outbox).filter(item =>
@@ -141,6 +156,7 @@ const createPeerJournal = context => {
   return {
     getPeerPage: (auth, request) => exchange(auth, request, false),
     acknowledgePeerPage: (auth, request) => exchange(auth, request, true),
+    getCommandExport,
     peerStatus,
   }
 }
