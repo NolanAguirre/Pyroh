@@ -180,6 +180,10 @@ const peerIdentity = options => require('../distributed/identity').createIdentit
 const readPeers = options => peerIdentity(options).publicConfiguration()
 const enrollPeer = (request, options) => peerIdentity(options).enrollPeer(request)
 const rotatePeerCredential = (request, options) => peerIdentity(options).rotateCredential(request)
+const enrollPeerWithCredential = (request, options) =>
+  require('../distributed/flag').load('identity')?.createIdentityService(options).enrollPeerWithCredential(request) ?? null
+const rotateInboundPeerCredential = (request, options) =>
+  require('../distributed/flag').load('identity')?.createIdentityService(options).rotateInboundCredential(request) ?? null
 const revokePeer = (peerId, options) => peerIdentity(options).revokePeer(peerId)
 const setPeerCredential = (request, options) => peerIdentity(options).setOutboundCredential(request)
 const exportWorkspace = (request, options) => {
@@ -198,5 +202,6 @@ const configureOwnershipHandoff = (request, options) => peerIdentity(options).se
 const revokeOwnershipHandoffGrant = (grantId, options) => peerIdentity(options).revokeOwnershipHandoffGrant(grantId)
 
 module.exports = { read, save, settings, discovered, syncDiscovered, readPeers, enrollPeer, rotatePeerCredential, revokePeer, setPeerCredential,
+  enrollPeerWithCredential, rotateInboundPeerCredential,
   exportWorkspace, configureTarget, resolvePeerTarget, enrollOwnershipSigningKey, rotateOwnershipSigningKey,
   revokeOwnershipSigningKey, configureOwnershipHandoff, revokeOwnershipHandoffGrant }

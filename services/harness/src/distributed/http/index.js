@@ -59,7 +59,9 @@ addPeerRoute('GET', '/content/:id/status', require('../../routes/peerContentStat
 addPeerRoute('POST', '/content/:id/finalize', require('../../routes/peerContentFinalize'))
 
 addAdminRoute('GET', '/peers', require('../../routes/distributedPeers'))
+addAdminRoute('POST', '/peers', require('../../routes/distributedPeerEnroll'))
 addAdminRoute('POST', '/peers/:peerId/credential', require('../../routes/distributedPeerCredential'))
+addAdminRoute('POST', '/peers/:peerId/rotate', require('../../routes/distributedPeerRotate'))
 addAdminRoute('DELETE', '/peers/:peerId', require('../../routes/distributedPeerRevoke'))
 addAdminRoute('POST', '/workspaces', require('../../routes/distributedWorkspaceExport'))
 addAdminRoute('DELETE', '/workspaces/:alias', require('../../routes/distributedWorkspaceDisable'))

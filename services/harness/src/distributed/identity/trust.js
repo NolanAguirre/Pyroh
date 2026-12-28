@@ -17,7 +17,25 @@ const endpointOrigin = endpoint => {
     'invalid_contract', 'Peer endpoint must be an HTTPS origin without credentials')
   return url.origin
 }
-const newCredential = () => crypto.randomBytes(32).toString('hex')
+const validPeerEndpoint = value => {
+  // Reject paths and userinfo before URL parsing can normalize them away.
+  if (typeof value !== 'string' || !/^https:\/\/[^\s/\\@?#%\x00-\x1f\x7f]+\/?$/i.test(value)) return false
+  try {
+    return !/[0-9a-f]{64}/i.test(endpointOrigin(value))
+  } catch {
+    return false
+  }
+}
+const withGeneratedCredential = operation => request => {
+  const credential = crypto.randomBytes(32).toString('hex')
+  return { peer: operation(request, credential), credential }
+}
+const validInboundCredential = value => typeof value === 'string' && /^[0-9a-f]{64}$/i.test(value)
+const inboundCredential = value => {
+  demand(validInboundCredential(value), 'invalid_contract', 'Invalid inbound credential')
+  // The outbound store and bearer authenticator use lowercase hex.
+  return value.toLowerCase()
+}
 const mappingView = mapping => ({ id: mapping.id, peerId: mapping.peerId, remoteWorkspaceId: mapping.remoteWorkspaceId,
   targetAlias: mapping.targetAlias, localWorkspaceId: mapping.localWorkspaceId, enabled: mapping.enabled,
   operations: mapping.operations, allowPrivateContent: mapping.allowPrivateContent, actions: mapping.actions, revision: mapping.revision })
@@ -25,31 +43,39 @@ const mappingView = mapping => ({ id: mapping.id, peerId: mapping.peerId, remote
 // These mutation APIs are local administrative hooks. Never expose them to an
 // authenticated remote peer as a way to enroll itself or widen its own ACLs.
 const createTrust = ({ transaction }, { writeDir }) => {
-  const enrollPeer = ({ peerId, endpoint }) => transaction(state => {
+  const enroll = ({ peerId, endpoint }, credential) => transaction(state => {
     uuid(peerId)
     demand(peerId !== state.peerId && !state.retiredPeerIds.includes(peerId), 'id_conflict', 'Cannot enroll this installation or its retired identity')
     demand(!state.peers.some(peer => peer.peerId === peerId), 'id_conflict', 'Peer already exists, use explicit rotation or re-enrollment')
-    const credential = newCredential()
     const peer = { peerId, endpoint: endpointOrigin(endpoint), credentialHash: hash(credential), credentialVersion: 1,
       revision: 1, enabled: true, enrolledAt: Date.now(), updatedAt: Date.now() }
     state.peers.push(peer)
     audit(state, 'peer_enrolled', { peerId })
-    return { peer: publicPeer(peer), credential }
+    return publicPeer(peer)
   })
-  const rotateCredential = ({ peerId, endpoint, reenroll = false }) => transaction(state => {
+  const rotate = ({ peerId, endpoint, reenroll = false }, credential) => transaction(state => {
     const peer = state.peers.find(item => item.peerId === uuid(peerId))
     demand(peer && (peer.enabled || reenroll), 'untrusted_peer', 'Revoked peers require explicit re-enrollment')
+    const credentialHash = hash(credential)
+    demand(credentialHash !== peer.credentialHash, 'invalid_contract', 'Rotation requires a different credential')
     if (endpoint !== undefined) peer.endpoint = endpointOrigin(endpoint)
-    const credential = newCredential()
-    peer.credentialHash = hash(credential)
+    peer.credentialHash = credentialHash
     peer.credentialVersion += 1
     peer.revision += 1
     peer.enabled = true
     peer.updatedAt = Date.now()
     invalidate(state, ticket => ticket.request.peerId === peerId || ticket.ownershipPeers?.includes(peerId), 'credential_rotated')
     audit(state, 'credential_rotated', { peerId })
-    return { peer: publicPeer(peer), credential }
+    return publicPeer(peer)
   })
+  const enrollPeer = withGeneratedCredential(enroll)
+  const rotateCredential = withGeneratedCredential(rotate)
+  const enrollPeerWithCredential = ({ peerId, endpoint, credential }) => {
+    demand(validPeerEndpoint(endpoint), 'invalid_contract', 'Invalid HTTPS endpoint')
+    return enroll({ peerId, endpoint }, inboundCredential(credential))
+  }
+  const rotateInboundCredential = ({ peerId, credential }) =>
+    rotate({ peerId }, inboundCredential(credential))
   const revokePeer = peerId => transaction(state => {
     const peer = state.peers.find(item => item.peerId === uuid(peerId))
     demand(peer, 'untrusted_peer', 'Unknown peer')
@@ -195,9 +221,10 @@ const createTrust = ({ transaction }, { writeDir }) => {
     const items = state.audit.slice(after, after + limit)
     return { items, next: after + items.length < state.audit.length ? after + items.length : null }
   })
-  return { enrollPeer, rotateCredential, revokePeer, setOutboundCredential, getPeerConnection, authenticatePeer,
+  return { enrollPeer, rotateCredential, enrollPeerWithCredential, rotateInboundCredential,
+    revokePeer, setOutboundCredential, getPeerConnection, authenticatePeer,
     setWorkspaceMapping, disableWorkspaceMapping, setTarget, resolveTarget, grantLocalContent, grantRemoteContent,
     revokeContent, publicConfiguration, listAudit }
 }
 
-module.exports = { createTrust }
+module.exports = { createTrust, validInboundCredential, validPeerEndpoint }
