@@ -183,7 +183,9 @@ const handleTurn = async (action, sessionId, flags) => {
     if (WINDOWS) fs.rmSync(require('../store/paths').controlFile(sessionId, config.writeDir), { force: true })
     const saved = sessionStore.listRuns(sessionId, config.writeDir).findLast(item => item.mode === mode && item.plugin)?.plugin
     const plugin = prepared?.plugin || (entry?.kind === 'plugin' ? saved || registry.turnDescriptor(entry) : undefined)
-    run = sessionStore.createRun(sessionId, { mode, prompt, plugin, promptProvenance: prepared?.promptProvenance })
+    const promptProvenance = prepared?.promptProvenance ?? (!prepared && flags.prompt
+      ? require('../prompt/provenance').userPrompt(prompt) : undefined)
+    run = sessionStore.createRun(sessionId, { mode, prompt, plugin, promptProvenance })
     if (!session.mode && entry?.kind === 'turn') sessionStore.updateSession(sessionId, { mode }, config.writeDir)
   }
 

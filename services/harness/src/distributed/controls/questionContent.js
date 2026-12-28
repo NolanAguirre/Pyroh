@@ -1,4 +1,5 @@
 const { randomUUID } = require('node:crypto')
+const { constants } = require('node:buffer')
 const { DEFAULTS, canonicalJson, contentDigest, contractError } = require('../contracts')
 const { hash, validateManifest, chunkInfo, demand } = require('../content/manifest')
 const { createHello } = require('../peers/protocol')
@@ -66,11 +67,11 @@ const exportQuestion = async (auth, input) => {
   return { document }
 }
 
-const readQuestion = async event => {
+const readQuestion = async (event, authorize) => {
   const { peerId } = load('runtime').services()
   const ref = event.payload.content
   demand(ref?.visibility === 'private' && ref.sourcePeerId === event.owner.peerId, 'Wrong question origin')
-  const request = require('../http/client').questionRequest(ref.sourcePeerId)
+  const request = require('../http/client').questionRequest(ref.sourcePeerId, authorize)
   const { json } = await request({ method: 'POST', path: '/api/peer/content/questions',
     json: { hello: createHello(peerId, Date.now()), eventId: event.id, eventSha256: contentDigest(event) } },
   ref.byteLength + 128)
@@ -78,7 +79,7 @@ const readQuestion = async event => {
   const { byteLength } = validateManifest(ref, document)
   const [entry] = document.entries
   demand(document.entries.length === 1 && entry.relativePath === 'question.json' &&
-    byteLength <= DEFAULTS.maxManifestBytes, 'Invalid question file')
+    byteLength <= constants.MAX_STRING_LENGTH, 'Invalid question file')
   const base = '/api/peer/content/' + ref.manifestId
   const parts = []
   for (const index of entry.chunks.keys()) {

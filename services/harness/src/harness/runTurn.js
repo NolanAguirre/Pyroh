@@ -18,6 +18,7 @@ const { detectTriggers, triggerConditionExclusion } = require('../prompt/conditi
 const { publishPrompt } = require('./promptPublisher')
 const mcpRegistry = require('../registry/mcp')
 const mcpSelection = require('./mcpSelection')
+const directMemory = require('./directMemory')
 const workspaceAccess = require('./workspaceAccess')
 const { discoverHarnessTools } = require('./mcpDiscovery')
 const internalReadOnly = require('./internalReadOnly')
@@ -33,10 +34,10 @@ const addUsage = (total, usage) => {
   return sum
 }
 
-// mcp-memory files memories by the URL path, so each extraction session gets
-// its own route under the source session it reads.
-const memoryServer = (session) => {
+// A source session on a fork or a moved chat must never bypass the direct gate.
+const memoryServer = (session, logicalMode) => {
   if (!config.memoryMcpUrl) throw new Error('create_memory needs HARNESS_MEMORY_MCP_URL (the mcp-memory service)')
+  if (logicalMode !== 'memory-extract') return { name: MEMORY_SERVER_NAME, url: directMemory.url(session) }
   if (!session.sourceSessionId) throw new Error('create_memory needs a session with a sourceSessionId')
   const route = [session.sourceSessionId, session.id].map(encodeURIComponent).join('/')
   return { name: MEMORY_SERVER_NAME, url: `${config.memoryMcpUrl}/mcp/${route}` }
@@ -46,12 +47,12 @@ const memoryServer = (session) => {
 // callback is only present when it is allowed. Providers deliver them their own way.
 // `mcpServers` ({ name, url }) holds MCP tools resolved from current registrations
 // and live run credentials. Retained selection never grants tool permission.
-const driverTools = ({ askUser, harnessTools, session, extraMcpServers = [], selectedMcpIds = [] }) => {
+const driverTools = ({ askUser, harnessTools, session, logicalMode, extraMcpServers = [], selectedMcpIds = [] }) => {
   const list = Array.isArray(harnessTools) ? harnessTools : typeof askUser === 'function' ? ['ask_user'] : []
   const tools = { list }
   const mcpServers = [...extraMcpServers]
   if (list.includes('ask_user') && typeof askUser === 'function') tools.askUser = askUser
-  if (list.includes('create_memory') && selectedMcpIds.includes('harness:memory')) mcpServers.push(memoryServer(session))
+  if (list.includes('create_memory') && selectedMcpIds.includes('harness:memory')) mcpServers.push(memoryServer(session, logicalMode))
   if (mcpServers.length) tools.mcpServers = mcpServers
   return tools
 }
@@ -210,13 +211,17 @@ const runOneTurn = async ({
     ? mentionsDiagram(diagramInput) ? { matched: true } : await diagramHistory(session, writeDir)
     : null
   const diagramContext = { diagramInput: scanDiagrams ? diagramInput : '', diagramHistory: Boolean(diagramTranscript?.matched) }
-  const triggerContext = { ...diagramContext, first, provider: session.provider, model: settings.model, mode: logicalMode,
-    cwd: settings.cwd, workspaceId: session.workspaceId, messageType, triggerText }
-  const detectedTriggers = isolatedPrompt ? new Set() : detectTriggers(triggerText, triggerContext)
   // Retries may carry an already assembled prompt. Keep unsent instructions,
   // but remove once-only inserts that the conversation already received.
   const automation = require('../store/promptAutomations').prepare(session.id,
     provenance.supplied(prompt, { ...promptProvenance, messageType }), writeDir)
+  const allowedTools = inheritedConfiguration?.tools.list && Array.isArray(harnessTools)
+    ? inheritedConfiguration.tools.list.filter(id => harnessTools.includes(id)) : harnessTools
+  const memoryAllowed = Boolean(allowedTools?.includes('create_memory') && !session.epicBlockerCouncil && !session.epicJob)
+  const memoryInput = memoryAllowed && !run?.handoff && !run?.delegationDelivery ? directMemory.requestText(automation.prompt) : ''
+  const triggerContext = { ...diagramContext, first, provider: session.provider, model: settings.model, mode: logicalMode,
+    cwd: settings.cwd, workspaceId: session.workspaceId, messageType, triggerText, memoryInput, memoryAllowed }
+  const detectedTriggers = isolatedPrompt ? new Set() : detectTriggers(triggerText, triggerContext)
   // Only the assignment is Execute input. Preserve the board snapshot and
   // handoff format verbatim, outside trigger matching and plugin rewrites.
   const ticketContext = automation.prompt.sections.filter(part => part.epicTicket)
@@ -228,7 +233,7 @@ const runOneTurn = async ({
     return { result: { status: 'completed', result: '', durationMs: 0 }, providerAgentId: session.providerAgentId }
   }
   promptProvenance = provenance.assemble(sourcePrompt.sections.filter(part => !part.promptId || (
-    part.promptId !== 'diagrams' &&
+    part.promptId !== 'diagrams' && part.promptId !== 'addMemory' &&
     !(includedPromptIds.has(part.promptId) && prompts.includeOnce(part.promptId, session.provider,
       { model: settings.model, mode: logicalMode }))
     && !(part.promptId === 'kanbanReferences' && includedKanbanReferences.has(part.referenceNumber)
@@ -238,11 +243,9 @@ const runOneTurn = async ({
   prompt = promptProvenance.text
   const initialPromptIds = [...new Set([...includedPromptIds, ...promptIds(promptProvenance)])]
   const incomingText = run?.rewriteInput ?? prompt
-  const fired = isolatedPrompt ? [] : actionsForPrompt(incomingText, { ...diagramContext, first, textOnly, provider: session.provider, appliedPromptIds: initialPromptIds,
-    cwd: settings.cwd, workspaceId: session.workspaceId, internalRole: session.internalRole, baseMode: mode, model: settings.model, mode: logicalMode, messageType, triggerText })
+  const fired = isolatedPrompt ? [] : actionsForPrompt(incomingText, { ...triggerContext, textOnly, appliedPromptIds: initialPromptIds,
+    internalRole: session.internalRole, baseMode: mode })
   const previousTools = session.providerConfiguration?.tools
-  const allowedTools = inheritedConfiguration?.tools.list && Array.isArray(harnessTools)
-    ? inheritedConfiguration.tools.list.filter(id => harnessTools.includes(id)) : harnessTools
   const requestedMcp = run?.queuedMessage?.mcpIncludes || []
   if (!isolatedPrompt && !textOnly) mcpSelection.initialize(session, writeDir)
   const selectMcp = (text, context) => {
@@ -257,12 +260,12 @@ const runOneTurn = async ({
     }
     const selection = mcpRegistry.forTurn(session, text, { provider: session.provider, cwd: settings.cwd,
       workspaceId: session.workspaceId, internalRole: session.internalRole, baseMode: mode, model: settings.model, mode: logicalMode, messageType,
-      memoryAllowed: allowedTools?.includes('create_memory'), ...context }, requestedMcp)
+      memoryAllowed, ...context }, requestedMcp)
     if (selection.rejected.length) throw new Error(`MCP continuation could not activate: ${selection.rejected.map(item => `${item.id}: ${item.reason}`).join(', ')}`)
     mcpSelection.retain(session, selection.ids, writeDir)
     return selection
   }
-  let selectedMcp = selectMcp(incomingText, { ...diagramContext, first, terse, triggerText, appliedPromptIds: initialPromptIds })
+  let selectedMcp = selectMcp(incomingText, { ...diagramContext, first, terse, triggerText, memoryInput, appliedPromptIds: initialPromptIds })
   // Saved names track removals. Legacy recovery maps them to canonical IDs once,
   // but saved URLs are never used to activate a service.
   const managedMcpNames = new Set([...(previousTools?.mcpServers || []), ...(inheritedConfiguration?.tools.mcpServers || [])]
@@ -309,7 +312,7 @@ const runOneTurn = async ({
     const extraMcpServers = [...selectedMcp.servers, ...(agentServer ? [agentServer] : []), ...workspaceServers(selectedMcp), ...visionServers(selectedMcp), ...diagramServers(selectedMcp)]
     if (managed && ['grok', 'google'].includes(session.provider)) onEvent?.({ type: 'status', status: 'Harness cannot fully block native spawning for this provider. Only Harness delegation is requested.' })
     const configuredTools = {
-      ...(textOnly ? {} : driverTools({ askUser: readOnly ? undefined : askUser, harnessTools: allowedTools, session, extraMcpServers, selectedMcpIds: selectedMcp.ids })),
+      ...(textOnly ? {} : driverTools({ askUser: readOnly ? undefined : askUser, harnessTools: allowedTools, session, logicalMode, extraMcpServers, selectedMcpIds: selectedMcp.ids })),
       disableNativeSpawning: promptFree || managed || Boolean(inheritedConfiguration?.tools.disableNativeSpawning),
       ...(run?.delegationEligible === false && { disableDelegation: true }),
       ...(promptFree ? { summaryOnly: true } : {}),
@@ -532,11 +535,12 @@ const runOneTurn = async ({
 
       let assembled = isolatedPrompt ? sourcePrompt : await rewritePromptWithProvenance(provenance.supplied(prompt, { ...promptProvenance, messageType }),
         { cwd: settings.cwd, first, terse, triggerText, firstMessageInstructions: first ? firstMessageInstructions() : undefined, provider: session.provider,
-          workspaceId: session.workspaceId, textOnly, ...promptContext(), appliedPromptIds: initialPromptIds, rewriteSpeech: true, signal },
+          workspaceId: session.workspaceId, textOnly, ...promptContext(), memoryInput, memoryAllowed, appliedPromptIds: initialPromptIds, rewriteSpeech: true, signal },
         { rewriteInput: run?.rewriteInput })
       if (runId) assembled.userItemId = `user:${runId}`
       assembled = isolatedPrompt ? assembled : await prependNotesWithProvenance(fired, { ...session, ...promptContext() }, assembled,
-        { context: { ...promptContext(), provider: session.provider, first, terse, textOnly, triggerText, signal } })
+        { context: { ...promptContext(), provider: session.provider, first, terse, textOnly, triggerText, signal,
+          memoryInput, memoryAllowed: selectedMcp.ids.includes('harness:memory') } })
       if (ticketContext.length) assembled = provenance.assemble([...assembled.sections, ...ticketContext], assembled)
       if (epicIndex) assembled = provenance.prependAfterPrefix([
         provenance.section('context', 'Harness preparation index',
@@ -549,7 +553,7 @@ const runOneTurn = async ({
       if (assembled.text !== prompt) onPromptRewrite?.(assembled.text, assembled)
       const refreshMcp = async (text, context) => {
         const selection = selectMcp(text, context)
-        const next = textOnly ? [] : driverTools({ askUser: readOnly ? undefined : askUser, harnessTools: allowedTools, session,
+        const next = textOnly ? [] : driverTools({ askUser: readOnly ? undefined : askUser, harnessTools: allowedTools, session, logicalMode,
           selectedMcpIds: selection.ids,
           extraMcpServers: [...selection.servers, ...(agentServer && (kanbanAssistant || selection.ids.includes('harness:agents')) ? [agentServer] : []), ...workspaceServers(selection), ...visionServers(selection), ...diagramServers(selection)] }).mcpServers || []
         const nextDefinitions = await discoverHarnessTools(next)
@@ -772,6 +776,7 @@ const runOneTurn = async ({
           if (scanDiagrams && mentionsDiagram(diagramInput)) diagramTranscript = { matched: true }
           const firstSteer = newConversation && !sources.length
           const context = { ...promptContext(), diagramInput: scanDiagrams ? diagramInput : '', terse, cwd: settings.cwd, first: firstSteer, messageType: source.messageType,
+            memoryAllowed, memoryInput: memoryAllowed ? directMemory.requestText(source) : '',
             triggerText: source.triggerText ?? source.originalText ?? source.text, appliedPromptIds: [...pendingPromptIds],
             appliedKanbanReferences: [...pendingReferences] }
           mcpSources.push({ text: source.text, context })

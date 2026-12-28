@@ -26,8 +26,9 @@ const builtins = () => [
     locked: true, dynamic: 'run', requirements: ['HARNESS_MCP_URL', 'active authenticated run'], available: Boolean(config.harnessMcpUrl) },
   { id: 'harness:dev-ids', name: 'mcpdevid', label: 'Development IDs', aliases: ['mcpdevid', 'dev-ids'], promptTriggers: ['devIds'],
     dynamic: 'session', requirements: ['HARNESS_MCP_URL', 'HARNESS_DEVID_MCP_URL', 'workspace'], available: Boolean(config.harnessMcpUrl && config.devIdMcpUrl) },
-  { id: 'harness:memory', name: 'harness_memory', label: 'Memory extraction', aliases: ['harness_memory'],
-    locked: true, dynamic: 'source-session', requirements: ['HARNESS_MEMORY_MCP_URL', 'source session', 'create_memory tool permission'], available: Boolean(config.memoryMcpUrl) },
+  { id: 'harness:memory', name: 'harness_memory', label: 'Memory', aliases: ['harness_memory'],
+    description: 'Stores explicitly requested memories in writable chats and supports transcript extraction.',
+    locked: true, dynamic: 'session', alwaysInclude: true, requirements: ['HARNESS_MEMORY_MCP_URL', 'create_memory tool permission', 'writable chat or extraction session'], available: Boolean(config.memoryMcpUrl) },
 ].map(entry => ({ ...entry, transport: 'http', scope: 'builtin', source: 'builtin', file: null, default: defaults(entry) }))
 const serverName = id => `harness_mcp_${id.replace(/[^a-z0-9]/g, '_').slice(0, 32)}_${crypto.createHash('sha256').update(id).digest('hex').slice(0, 10)}`
 const registration = (definition, namespace, source) => {
@@ -126,7 +127,9 @@ const availableFor = (entry, context) => entry.available
   && (!['harness:vision', 'harness:diagrams'].includes(entry.id) || require('../harness/visionAccess').availableFor(context))
   && (entry.id !== 'harness:operations' || require('../harness/workspaceAccess').availableFor(context))
   && (entry.id !== 'harness:dev-ids' || Boolean(context.workspaceId))
-  && (entry.id !== 'harness:memory' || Boolean(context.memoryAllowed && context.sourceSessionId))
+  && (entry.id !== 'harness:memory' || (context.mode === 'memory-extract'
+    ? Boolean(context.memoryAllowed && context.sourceSessionId)
+    : require('../harness/directMemory').availableFor(context)))
 const evaluate = (resolved, text, context = {}, conditions = [], overlay) => {
   if (context.tokenOnly || context.textOnly) return []
   const applied = new Set(conditions.filter(condition => condition.effect === 'applied').map(condition => condition.id))
@@ -147,7 +150,6 @@ const evaluate = (resolved, text, context = {}, conditions = [], overlay) => {
       ...(matches.length ? ['keyword'] : []),
       ...triggers.map(id => `prompt:${id}`),
     ]
-    if (entry.id === 'harness:memory' && context.memoryAllowed) reasons.push('create_memory')
     if (!reasons.length) return null
     const available = availableFor(entry, context)
     return { id: `mcp:${entry.id}`, serviceId: entry.id, label: entry.label, target: 'mcp', defaultOn: false,

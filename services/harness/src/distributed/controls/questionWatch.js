@@ -8,7 +8,7 @@ const { withDeliveryLock, terminal } = require('./owner')
 const publish = async mapping => {
   const { localSessionId, localRunId, sessionId, runId, aggregate, remoteParent } = mapping
   const previous = aggregate.data?.openQuestions || []
-  if (aggregate.activeEffect || !previous.length && terminal(aggregate.state)) return
+  if (!previous.length && (aggregate.activeEffect || aggregate.state !== 'waiting')) return
   const spawn = load('spawn')
   const { identities, storage } = load('runtime').services()
   const records = questions.listQuestions(localSessionId, config.writeDir)
@@ -32,7 +32,7 @@ const publish = async mapping => {
   }
   // The spawn watcher publishes the waiting state first. This ensures the
   // issuer can use the exact expected state when submitting an answer.
-  if (active && aggregate.state === 'waiting') {
+  if (active && !aggregate.activeEffect && aggregate.state === 'waiting') {
     for (const question of records) {
       if (question.runId !== localRunId || question.status !== 'pending' ||
           previous.some(item => item.localId === question.id)) continue
@@ -49,7 +49,9 @@ const publish = async mapping => {
   // pending question or cause the next scan to emit it a second time.
   withDeliveryLock(localSessionId, () => {
     const fresh = spawn.ownerFor(sessionId)
-    if (!fresh || fresh.aggregate.activeEffect || fresh.aggregate.revision !== aggregate.revision ||
+    // A crashed dispatch can leave an uncertain intent. Native closure
+    // still removes the mirror without settling or retrying that intent.
+    if (!fresh || fresh.aggregate.activeEffect !== aggregate.activeEffect || fresh.aggregate.revision !== aggregate.revision ||
         fresh.runId !== runId || fresh.localSessionId !== localSessionId) return
     storage.commitTransition({ target: fresh.target, owner: fresh.owner, expectedRevision: aggregate.revision,
       patch: { data: { ...aggregate.data, openQuestions } }, events, recipients: [remoteParent.peerId] })

@@ -19,7 +19,7 @@ const withMirror = (id, action) => {
 
 const shadow = id => {
   validateContract('localId', id)
-  if (!/^s_[a-zA-Z0-9_]+$/.test(id)) throw contractError('Invalid child session')
+  if (!id.startsWith('s_')) throw contractError('Invalid child session')
   const session = store.loadSession(id, config.writeDir)
   if (session?.id !== id || !isShadow(session)) throw contractError('Unknown remote child', 'unknown_child')
   return session
@@ -32,6 +32,22 @@ const read = session => {
 }
 
 const current = (saved, event) => saved.eventId === event.id || BigInt(saved.sequence) >= BigInt(event.sequence)
+const questionPolicy = (session, event) => {
+  const { identities } = load('runtime').services()
+  const target = identities.resolveTarget({ alias: session.remote.alias, localWorkspaceId: session.workspaceId,
+    operation: 'spawn' })
+  const matches = identities.publicConfiguration().mappings.filter(item => item.enabled &&
+    item.peerId === event.owner.peerId && item.localWorkspaceId === session.workspaceId &&
+    item.remoteWorkspaceId === event.target.workspaceId && item.actions.includes('content_manifest'))
+  const [policy] = matches
+  if (target.peerId !== event.owner.peerId || target.workspaceId !== event.target.workspaceId ||
+      target.workspaceAlias !== event.target.workspaceAlias ||
+      target.issuerWorkspaceId !== event.ancestry.parent?.workspaceId || matches.length !== 1 ||
+      !policy.allowPrivateContent || !policy.actions.includes('content_read') ||
+      !policy.actions.includes('content_finalize')) throw contractError('Question access denied', 'workspace_denied')
+  return policy.id + ':' + policy.revision
+}
+
 const mirror = async (event, { ownerPeerId, sessionId, eventId }) => {
   const { identities, storage, controlLedger } = load('runtime').services()
   const { questionId, revision, state } = event.payload
@@ -44,7 +60,11 @@ const mirror = async (event, { ownerPeerId, sessionId, eventId }) => {
   if (session.remote.peerId !== ownerPeerId || session.remote.commandId !== event.causationId) return false
   if (current(read(session), event)) return
   const pending = state === 'pending'
-  const details = pending ? await readQuestion(event) : null
+  const policy = pending && questionPolicy(session, event)
+  const authorize = () => {
+    if (policy !== questionPolicy(session, event)) throw contractError('Question access changed', 'workspace_denied')
+  }
+  const details = pending ? await readQuestion(event, authorize) : null
   return withMirror(session.id, () => {
     const fresh = shadow(session.id)
     const saved = read(fresh)
@@ -56,7 +76,8 @@ const mirror = async (event, { ownerPeerId, sessionId, eventId }) => {
     const previous = saved.questions[questionId]
     if (previous && (previous.runId !== run.localId || previous.revision >= revision)) return false
     if (pending) {
-      if (view.runId !== event.target.runId) return false
+      if (view.runId !== event.target.runId || fresh.workspaceId !== session.workspaceId) return false
+      authorize()
       saved.questions[questionId] = { id: questionId, runId: run.localId, revision, status: state,
         createdAt: event.occurredAt, ...details }
     } else {
@@ -71,7 +92,17 @@ const mirror = async (event, { ownerPeerId, sessionId, eventId }) => {
 // The delegation record reader can run inside native dispatch. Read only
 // the shadow file here and never acquire identity or lifecycle locks.
 const pendingFor = session => Object.values(read(session).questions).sort((a, b) => a.createdAt - b.createdAt)
-const list = childSessionId => pendingFor(shadow(childSessionId))
+const list = childSessionId => {
+  const session = shadow(childSessionId)
+  const pending = pendingFor(session)
+  if (!pending.length) return []
+  const { controlLedger, identities } = load('runtime').services()
+  const view = controlLedger.snapshot(session.remote)
+  if (view?.state !== 'waiting') return []
+  const run = identities.resolveEntity(view.runId)
+  if (run?.kind !== 'run' || run.originPeerId !== session.remote.peerId) return []
+  return pending.filter(item => item.runId === run.localId)
+}
 
 const answer = async (childSessionId, questionId, value) => {
   validateContract('uuid', questionId)

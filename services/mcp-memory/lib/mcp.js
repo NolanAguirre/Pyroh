@@ -1,4 +1,5 @@
 const { writeMemory } = require('./store')
+const { isDirectEnabled } = require('./direct-grants')
 
 const SUPPORTED_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05']
 const SERVER_INFO = { name: 'mcp-memory', version: '1.0.0' }
@@ -18,18 +19,27 @@ const CREATE_MEMORY = {
   },
 }
 
+const DIRECT_MEMORY = {
+  ...CREATE_MEMORY,
+  description: 'Save only a memory explicitly requested by the user.',
+}
+
 const rpcError = (code, message) => Object.assign(new Error(message), { rpcCode: code })
 
 const toolText = (text, isError = false) => ({ content: [{ type: 'text', text }], ...(isError ? { isError: true } : {}) })
 
 const callTool = async ({ name, arguments: args = {} }, context) => {
   if (name !== CREATE_MEMORY.name) throw rpcError(-32602, `unknown tool: ${name}`)
+  const { direct, sourceSessionId, memorySessionId } = context
+  if (direct && !(await isDirectEnabled(direct))) {
+    return toolText('Direct saving is locked. Wait for an explicit user request to save a memory.', true)
+  }
   const title = typeof args.title === 'string' ? args.title.trim() : ''
   const content = typeof args.content === 'string' ? args.content.trim() : ''
   if (!title || !content) return toolText('title and content are required', true)
   const evidence = typeof args.evidence === 'string' && args.evidence.trim() ? args.evidence.trim() : null
   try {
-    return toolText(JSON.stringify(await writeMemory({ ...context, title, content, evidence })))
+    return toolText(JSON.stringify(await writeMemory({ sourceSessionId, memorySessionId, title, content, evidence })))
   } catch (err) {
     return toolText(`could not write memory: ${err.message}`, true)
   }
@@ -42,7 +52,7 @@ const METHODS = {
     serverInfo: SERVER_INFO,
   }),
   ping: async () => ({}),
-  'tools/list': async () => ({ tools: [CREATE_MEMORY] }),
+  'tools/list': async (_params, context) => ({ tools: [context?.direct ? DIRECT_MEMORY : CREATE_MEMORY] }),
   'tools/call': callTool,
 }
 

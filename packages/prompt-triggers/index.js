@@ -1,4 +1,5 @@
 import { diagrams } from './triggers/diagrams.js'
+import { addMemory } from './triggers/addMemory.js'
 import { devIds } from './triggers/devIds.js'
 import { devIdPaths } from './triggers/devIdPaths.js'
 import { sessionIdPaths } from './triggers/sessionIdPaths.js'
@@ -69,7 +70,7 @@ export const parseInputCommand = (text) => {
 // scope: 'message' applies to every user message (prompts, follow-ups,
 // queued messages, steers, answers); 'first' only to the first prompt sent
 // to a new agent or subagent.
-export const TRIGGERS = [devIds, diagrams, devIdPaths, sessionIdPaths, runIdPaths, chatIdPaths, kanbanIds, kanbanReferences, makefileRules, makefileConventions, toolkitTerminology, bootstrapServices, newWorkspace]
+export const TRIGGERS = [devIds, diagrams, addMemory, devIdPaths, sessionIdPaths, runIdPaths, chatIdPaths, kanbanIds, kanbanReferences, makefileRules, makefileConventions, toolkitTerminology, bootstrapServices, newWorkspace]
 
 export const inScope = (trigger, { first = true } = {}) => first || trigger.scope !== 'first'
 

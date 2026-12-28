@@ -1,57 +1,27 @@
 const express = require('express')
 const config = require('./lib/config')
-const { handleMessage } = require('./lib/mcp')
-const { isSessionId } = require('./lib/store')
-
-// Streamable HTTP MCP, JSON responses only. The harness points each agent at
-// /mcp/<sourceSessionId>/<memorySessionId>, so the URL decides where memories go.
-const MCP_PATH = '/mcp/:sourceSessionId/:memorySessionId'
-
-const jsonParser = express.json({ limit: '1mb' })
-
-const parseError = { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'parse error' } }
+const { parseError } = require('./lib/mcp-route')
+const registerHealth = require('./routes/health')
+const registerDirect = require('./routes/direct')
+const registerEnableDirect = require('./routes/enable-direct')
+const registerExtraction = require('./routes/extraction')
 
 const app = express()
 
-app.all('/health', (_req, res) => {
-  res.json({ ok: true })
-})
-
-app.use(MCP_PATH, (req, res, next) => {
-  const { sourceSessionId, memorySessionId } = req.params
-  if (!isSessionId(sourceSessionId) || !isSessionId(memorySessionId)) {
-    res.status(400).json({ error: 'invalid session id' })
-    return
-  }
-  next()
-})
-
-app.post(MCP_PATH, jsonParser, async (req, res) => {
-  if (req.body === undefined) {
-    res.status(400).json(parseError)
-    return
-  }
-  const { sourceSessionId, memorySessionId } = req.params
-  const payload = req.body
-  const messages = Array.isArray(payload) ? payload : [payload]
-  const responses = (await Promise.all(messages.map((message) => handleMessage(message, { sourceSessionId, memorySessionId })))).filter(Boolean)
-  if (!responses.length) {
-    res.status(202).end()
-    return
-  }
-  res.json(Array.isArray(payload) ? responses : responses[0])
-})
-
-app.all(MCP_PATH, (_req, res) => {
-  res.set('Allow', 'POST')
-  res.status(405).json({ error: 'only POST is supported' })
-})
+registerHealth(app)
+registerEnableDirect(app)
+registerDirect(app)
+registerExtraction(app)
 
 app.use((_req, res) => {
-  res.status(404).json({ error: 'expected /mcp/<sourceSessionId>/<memorySessionId>' })
+  res.status(404).json({ error: 'unknown route' })
 })
 
 app.use((err, _req, res, _next) => {
+  if (err instanceof URIError && err.status === 400) {
+    res.status(400).json({ error: 'invalid path' })
+    return
+  }
   if (err.type === 'entity.parse.failed') {
     res.status(400).json(parseError)
     return

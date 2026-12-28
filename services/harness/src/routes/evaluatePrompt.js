@@ -67,6 +67,9 @@ const evaluatePromptRoute = async (req, res) => {
     const context = {
       baseMode: entry.base || entry.id,
       internalRole: session.internalRole,
+      memoryAllowed: !session.epicBlockerCouncil && !session.internalReadOnly && !session.epicJob
+        && registry.toolsFor(workspace, { mode: entry.id, provider }).includes('create_memory'),
+      memoryInput: require('../harness/directMemory').requestText(stripped.prompt),
       diagramHistory: canUseDiagrams && await require('../prompt/diagramTranscript').previewHistory(session, config.writeDir),
       diagramInput: body.prompt,
       selectedMcpIds: canUseDiagrams ? session.mcpSelection?.ids?.filter(id => id === 'harness:diagrams') : [],

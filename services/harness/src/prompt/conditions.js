@@ -22,7 +22,8 @@ const detectTriggers = (text, context = {}) => {
     if (!inScope(trigger, context)) return false
     const diagrams = trigger.id === 'diagrams'
     const historyMatch = diagrams && context.diagramHistory && !overlay.triggers.get(trigger.id)?.patterns
-    const input = diagrams ? context.diagramInput ?? incoming : incoming
+    const input = trigger.id === 'addMemory' ? context.memoryInput ?? ''
+      : diagrams ? context.diagramInput ?? incoming : incoming
     if (!historyMatch && !matchesFor(input, trigger.patterns, trigger.accepts).length) return false
     return trigger.excludePatterns === undefined
       ? !hasNegativeTrigger(incoming, trigger.id, context)
@@ -53,7 +54,7 @@ const condition = ({ id, label, description, target, defaultOn, eligible, patter
     const selectedPatterns = trigger?.patterns ?? patterns
     const matches = matchesFor(text, selectedPatterns, accepts)
     // A prior message or the original input can match without a span in the current draft.
-    if (id === 'diagrams' ? !detected.has(id) : selectedPatterns && !matches.length) return null
+    if (['diagrams', 'addMemory'].includes(id) ? !detected.has(id) : selectedPatterns && !matches.length) return null
     if (!overlay.enabled(id)) return {
       id, label, target, defaultOn, effect: 'excluded', disabledByPlugin: true, description: 'Excluded by a prompt overlay', matches,
     }
@@ -106,6 +107,7 @@ const buildConditions = (entries = TEMPLATES, triggers = TRIGGERS) => [
         && !(context.messageType === 'agent' && context.first === false && ['kanbanIds', 'kanbanReferences'].includes(trigger.id))
         && (target !== 'action' || !context.textOnly)
         && (trigger.id !== 'diagrams' || require('../harness/visionAccess').availableFor(context))
+        && (trigger.id !== 'addMemory' || (context.messageType === 'user' && require('../harness/directMemory').availableFor(context)))
         && (trigger.id !== 'newWorkspace' || require('../harness/workspaceAccess').availableFor(context))
         && (trigger.id !== 'devIds' || Boolean(config.harnessMcpUrl && config.devIdMcpUrl && context.workspaceId)),
     })

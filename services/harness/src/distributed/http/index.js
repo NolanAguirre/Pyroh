@@ -56,6 +56,7 @@ addPeerRoute('GET', '/envelopes', require('../../routes/peerEnvelopes'))
 addPeerRoute('POST', '/acknowledgements', require('../../routes/peerAcknowledgements'))
 addPeerRoute('POST', '/content/manifests', require('../../routes/peerContentManifest'))
 addPeerRoute('POST', '/content/commands', require('../../routes/peerCommandContent'))
+addPeerRoute('POST', '/content/questions', require('../../routes/peerQuestionContent'))
 addPeerRoute('PUT', '/content/:id/chunks/:fileId/:index', require('../../routes/peerContentChunk'), { raw: true })
 addPeerRoute('GET', '/content/:id/chunks/:fileId/:index', require('../../routes/peerContentChunk'))
 addPeerRoute('GET', '/content/:id/status', require('../../routes/peerContentStatus'))
@@ -70,5 +71,7 @@ addAdminRoute('POST', '/workspaces', require('../../routes/distributedWorkspaceE
 addAdminRoute('DELETE', '/workspaces/:alias', require('../../routes/distributedWorkspaceDisable'))
 addAdminRoute('POST', '/targets', require('../../routes/distributedTarget'))
 addAdminRoute('GET', '/status', require('../../routes/distributedStatus'))
+addAdminRoute('GET', '/questions/:sessionId', require('../../routes/distributedQuestions'))
+addAdminRoute('POST', '/questions/:sessionId/:questionId/answer', require('../../routes/distributedQuestionAnswer'))
 
 module.exports = { mount, addPeerRoute, addAdminRoute }

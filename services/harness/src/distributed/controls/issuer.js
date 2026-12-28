@@ -53,6 +53,7 @@ const prepareSubmission = (session, view, type, payload, bodyBytes = 0) => {
   }
   return () => {
     const { identities, storage } = load('runtime').services()
+    if (type === 'answer') destination(session, view, type)
     if (type === 'follow_up' || type === 'answer') identities.grantCommandContent(command)
     return storage.submitCommand({ command, recipients: [owner.peerId] })
   }
@@ -150,6 +151,7 @@ const describe = (child, result, refresh) => {
   // State can arrive before the result. Delivery still waits for the
   // finished shadow run and its content, even after a terminal state event.
   return { ...result, ...(!result.done && !result.error ? { state } : {}),
+    ...(state !== 'waiting' && { pendingQuestions: [] }),
     ...(newer && { latestRunId: current.localId, state, done: false, error: null, finalResponse: null }),
     remote: { ...remote, state, freshAt: view?.freshAt ?? null, pending } }
 }

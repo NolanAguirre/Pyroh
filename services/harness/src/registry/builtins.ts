@@ -74,8 +74,8 @@ export const TOOLS: Tool[] = [
   {
     id: 'create_memory',
     label: 'Create memory',
-    hint: 'Writes a proposed memory through the mcp-memory service.',
-    modes: ['memory-extract'],
+    hint: 'Saves explicitly requested memories or records memories during extraction.',
+    modes: ['agent', 'memory-extract'],
     delivery: { cursor: 'MCP harness_memory', codex: 'MCP harness_memory', claude: 'MCP harness_memory', grok: 'MCP harness_memory', google: 'MCP harness_memory' },
   },
 ]

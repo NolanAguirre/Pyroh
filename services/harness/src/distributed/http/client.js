@@ -223,11 +223,13 @@ const finishCommandPull = async handle => {
 
 // Question events can still be awaiting application after a restart. Pin
 // the connection for the whole read without retaining the pull credential.
-const questionRequest = peerId => {
+const questionRequest = (peerId, authorize) => {
   const { trust } = services().identities.getPullConnection(peerId)
   return async (options, limit) => {
+    authorize()
     const response = await send(currentConnection(trust), trust.local, options, limit)
     currentConnection(trust)
+    authorize()
     expect(response.ok, response.status === 403 ? 'workspace_denied' : 'content_pending')
     return response
   }

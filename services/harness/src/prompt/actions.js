@@ -3,6 +3,7 @@ const prompts = require('../prompts')
 const { sessionContext } = require('./context')
 const provenance = require('./provenance')
 const { evaluateConditions } = require('./conditions')
+const directMemory = require('../harness/directMemory')
 
 // Server-side effects for triggers found by `findTriggers`, keyed by trigger
 // id. mcpServers(session) returns { name, url } entries; prepend() resolves to
@@ -43,6 +44,19 @@ const actions = {
     sections: (session, context, prompt, options) => require('./kanbanReferences').expandKanbanReferences(session, context, prompt, options),
   },
   diagrams: instructionAction('diagrams'),
+  addMemory: {
+    ...instructionAction('addMemory'),
+    prepend: async (session, context) => {
+      if (!context.memoryInput || !directMemory.availableFor(context)) return null
+      try {
+        await directMemory.enable(session, context.signal)
+      } catch {
+        context.signal?.throwIfAborted()
+        return 'Harness could not enable direct memory saves. Tell the user the memory was not saved. Do not use another write path.'
+      }
+      return prompts.render('addMemory', {}, session.provider, context)
+    },
+  },
   newWorkspace: instructionAction('newWorkspace'),
   toolkitTerminology: instructionAction('toolkitTerminology'),
   makefileRules: instructionAction('makefileRules'),
@@ -68,6 +82,7 @@ const actionsFromConditions = evaluated => evaluated
   .filter(entry => entry.target === 'action' && entry.effect === 'applied')
   .filter(entry => entry.id !== 'newWorkspace' || evaluated.some(item => item.serviceId === 'harness:operations' && item.effect === 'applied'))
   .filter(entry => entry.id !== 'diagrams' || evaluated.some(item => item.serviceId === 'harness:diagrams' && item.effect === 'applied'))
+  .filter(entry => entry.id !== 'addMemory' || evaluated.some(item => item.serviceId === 'harness:memory' && item.effect === 'applied'))
   .filter(entry => entry.id !== 'devIds' || evaluated.some(item => item.serviceId === 'harness:dev-ids' && item.effect === 'applied'))
   .map(entry => actions[entry.id])
   .filter(Boolean)
