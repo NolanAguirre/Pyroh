@@ -48,6 +48,7 @@ if (peers) {
   if (controls) {
     controls.register(peers)
     register('remote-controls', controls.step)
+    register('remote-questions', controls.questionStep)
   }
   register('peers', peers.step)
 }

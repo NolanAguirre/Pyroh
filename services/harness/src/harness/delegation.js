@@ -375,7 +375,8 @@ const describeRecords = (child, session, run, pendingQuestions, runs = run ? [ru
     state: cancelled ? 'cancelled' : child.error ? 'error' : done ? run?.status || 'detached' : session?.status === 'awaiting_input' ? 'awaiting_input' : waiting && run?.endedAt ? 'subagent' : run?.status || 'starting',
     done, spawnBatchId: child.spawnBatchId || null, returnMode: child.returnMode || 'results',
     dontReturn: child.dontReturn === true, provider: session?.provider, model: session?.model, mode: run?.mode,
-    pendingQuestions: pendingQuestions.filter(q => q.runId === run?.id && q.status === 'pending'),
+    pendingQuestions: (shadow && load('controls')?.pendingFor(session)) ||
+      pendingQuestions.filter(q => q.runId === run?.id && q.status === 'pending'),
     error: child.error || run?.error || null,
     nativeSpawningBlocked: session ? !['grok', 'google'].includes(session.provider) : null,
     ...(['grok', 'google'].includes(session?.provider) ? { warning: 'Harness cannot fully block native spawning for this provider. The child is instructed to use only Harness delegation.' } : {}),

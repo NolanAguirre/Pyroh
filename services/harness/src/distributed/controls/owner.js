@@ -6,6 +6,8 @@ const { load } = require('../flag')
 const input = require('./input')
 const { apply, nativeReceipt } = require('./native')
 const { deferStops } = require('./issuer')
+const { applyAnswer, answerReceipt, answerTarget } = require('./answer')
+const { readAnswer } = require('./questionContent')
 
 const terminal = state => ['completed', 'failed', 'interrupted', 'cancelled'].includes(state)
 const withDeliveryLock = (id, action) => require('../../harness/delegation').withDeliveryLock(id, action, { nonblock: true })
@@ -32,12 +34,20 @@ const handle = async (command, key) => {
       !isDeepStrictEqual(initial.target, { ...command.target, runId: null })) return refuse('workspace_denied')
 
   let text
+  const answering = command.type === 'answer'
+  if (answering) {
+    const question = answerTarget(command, initial)
+    if (!question || terminal(initial.aggregate.state)) return refuse('question_closed')
+    if (question.secret) return refuse('workspace_denied')
+  }
   if (command.type === 'follow_up') {
     const { execution, runId } = command.payload
     if (execution.kind !== 'turn' || !['run', 'plan'].includes(execution.mode)) return refuse('invalid_contract')
     if (identities.resolveEntity(runId)) return refuse('id_conflict')
+  }
+  if (answering || command.type === 'follow_up') {
     try {
-      text = await input.read(command)
+      text = answering ? await readAnswer(command) : await input.read(command)
     } catch (error) {
       if (['content_invalid', 'invalid_contract', 'hash_mismatch'].includes(error.code)) return refuse('content_invalid')
       throw error
@@ -50,12 +60,18 @@ const handle = async (command, key) => {
     const mapping = spawn.ownerFor(key.sessionId)
     if (!mapping || mapping.localSessionId !== initial.localSessionId) return refuse('wrong_owner')
     const { aggregate, session, runId, localRunId } = mapping
-    if (command.target.runId !== runId) return refuse('stale_state')
+    if (command.target.runId !== runId) return refuse(answering ? 'question_closed' : 'stale_state')
     if (command.type === 'status') {
       spawn.publishState(mapping)
       return controlLedger.status(key, mapping, spawn.ownerEvent)
     }
     const latest = store.listRuns(session.id, config.writeDir).at(-1)
+    if (answering) {
+      if (latest?.id !== localRunId || latest.endedAt || terminal(aggregate.state) || session.delegationDetached) {
+        return refuse('question_closed')
+      }
+      return applyAnswer(command, key, mapping, text, refuse)
+    }
     if (latest?.id !== localRunId || session.delegationDetached) return refuse('stale_state')
     if (command.type === 'stop' && (latest.endedAt || terminal(aggregate.state))) {
       spawn.publishState(mapping)
@@ -71,7 +87,8 @@ const handle = async (command, key) => {
 }
 
 const register = peers => {
-  for (const type of ['stop', 'status', 'follow_up']) peers.registerHandler('command:' + type, handle)
+  for (const type of ['stop', 'status', 'follow_up', 'answer']) peers.registerHandler('command:' + type, handle)
+  peers.registerNativeReceipt('answer', answerReceipt)
   for (const type of ['stop', 'follow_up']) peers.registerNativeReceipt(type, nativeReceipt)
 }
 

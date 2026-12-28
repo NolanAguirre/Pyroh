@@ -221,5 +221,17 @@ const finishCommandPull = async handle => {
   expect(json?.id === ref.manifestId && json.state === 'complete' && json.proof?.manifestSha256 === ref.sha256)
 }
 
-module.exports = { request, pullPage, verifiedPage, acknowledgePage,
+// Question events can still be awaiting application after a restart. Pin
+// the connection for the whole read without retaining the pull credential.
+const questionRequest = peerId => {
+  const { trust } = services().identities.getPullConnection(peerId)
+  return async (options, limit) => {
+    const response = await send(currentConnection(trust), trust.local, options, limit)
+    currentConnection(trust)
+    expect(response.ok, response.status === 403 ? 'workspace_denied' : 'content_pending')
+    return response
+  }
+}
+
+module.exports = { request, pullPage, verifiedPage, acknowledgePage, questionRequest,
   isContentPull, verifiedContent, pullCommandManifest, pullCommandChunk, finishCommandPull }

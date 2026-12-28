@@ -4,6 +4,9 @@ const queue = require('../../store/queuedMessageStore')
 const { load } = require('../flag')
 const { send, followUp, stop, stopAll, isShadow, describe } = require('./issuer')
 const { register, withDeliveryLock, terminal } = require('./owner')
+const { list, answer, pendingFor, mirror } = require('./questions')
+const { exportQuestion } = require('./questionContent')
+const { step: questionStep } = require('./questionWatch')
 
 // The native queue assigns both message and run IDs. Its persisted
 // queuedMessage receipt is the only link to the reserved distributed run.
@@ -45,7 +48,7 @@ const recover = storage => {
     const page = storage.listRecoverableEffects({ after, limit: 500 })
     after = page.next
     for (const { command, effectIntent, receipt } of page.items) {
-      if (!['stop', 'follow_up'].includes(command.type) || effectIntent.state !== 'dispatching' ||
+      if (!['stop', 'follow_up', 'answer'].includes(command.type) || effectIntent.state !== 'dispatching' ||
           receipt.reason === 'execution_uncertain') continue
       try {
         withDeliveryLock(effectIntent.native.sessionId, () => {
@@ -69,4 +72,10 @@ const step = () => {
   }
 }
 
-module.exports = { send, followUp, stop, stopAll, isShadow, describe, register, step }
+const registerControls = peers => {
+  register(peers)
+  peers.registerHandler('event:question', mirror)
+}
+
+module.exports = { send, followUp, stop, stopAll, isShadow, describe, register: registerControls, step,
+  list, answer, pendingFor, exportQuestion, questionStep }

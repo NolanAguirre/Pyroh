@@ -28,8 +28,7 @@ const destination = (session, view, type) => {
   }
 }
 
-const submit = (session, view, type, payload, bodyBytes = 0) => {
-  const { identities, storage } = load('runtime').services()
+const prepareSubmission = (session, view, type, payload, bodyBytes = 0) => {
   const { spawn, state, runId, pending } = view
   if (type === 'stop' && finished(state)) return null
   destination(session, view, type)
@@ -38,7 +37,7 @@ const submit = (session, view, type, payload, bodyBytes = 0) => {
     const previous = pending.find(item => item.type === type && item.runId === runId && item.expiresAt > issuedAt &&
       (type !== 'answer' || item.questionId === payload.questionId))
     if (previous && type === 'answer') throw contractError('Answer already submitted', 'answer_pending')
-    if (previous) return previous.receipt
+    if (previous) return () => previous.receipt
   }
   const { issuer, owner, ancestry, correlationId } = spawn
   const command = validateContract('command', {
@@ -52,8 +51,11 @@ const submit = (session, view, type, payload, bodyBytes = 0) => {
   if (type === 'answer' && Buffer.byteLength(canonicalJson(command)) + bodyBytes > DEFAULTS.maxEnvelopeBytes) {
     throw contractError('Answer exceeds the command size limit', 'answer_too_large')
   }
-  if (type === 'follow_up' || type === 'answer') identities.grantCommandContent(command)
-  return storage.submitCommand({ command, recipients: [owner.peerId] })
+  return () => {
+    const { identities, storage } = load('runtime').services()
+    if (type === 'follow_up' || type === 'answer') identities.grantCommandContent(command)
+    return storage.submitCommand({ command, recipients: [owner.peerId] })
+  }
 }
 
 const send = (child, type, payload = {}) => {
@@ -66,7 +68,8 @@ const send = (child, type, payload = {}) => {
     if (type === 'follow_up') throw contractError('Remote spawn unavailable', 'stale_state')
     return null
   }
-  return submit(session, view, type, payload)
+  const submit = prepareSubmission(session, view, type, payload)
+  return submit ? submit() : null
 }
 
 const followUp = async (child, text) => {
@@ -151,4 +154,4 @@ const describe = (child, result, refresh) => {
     remote: { ...remote, state, freshAt: view?.freshAt ?? null, pending } }
 }
 
-module.exports = { send, followUp, stop, stopAll, deferStops, isShadow, describe, submit, destination }
+module.exports = { send, followUp, stop, stopAll, deferStops, isShadow, describe, prepareSubmission }
