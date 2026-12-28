@@ -1,9 +1,26 @@
 const fs = require('node:fs')
 const path = require('node:path')
 
+// Run-less exits and reconnects can only request another inspection. The
+// same serialized read decides completion for IPC, file and timer wakes.
+const listenForSession = (sessionId, runId, wake) => {
+  const { apiEvents } = require('./agentEvents')
+  const changed = event => {
+    if (!runId || !event.runId || event.runId === runId) wake()
+  }
+  const offIdle = apiEvents.onIdle(changed, sessionId)
+  const offFinish = apiEvents.onFinish(changed, sessionId)
+  const offReconcile = apiEvents.onReconcile(wake)
+  return () => {
+    offIdle()
+    offFinish()
+    offReconcile()
+  }
+}
+
 // Watch the containing directory because records are atomically replaced.
 // Install before the initial read and remember changes during async reads.
-const waitForChange = async ({ files = [], directories = [], optional = [], signal }, inspect) => {
+const waitForChange = async ({ files = [], directories = [], optional = [], signal, sessionId, runId }, inspect) => {
   const watchers = new Map()
   const targets = new Map()
   for (const file of files) {
@@ -41,6 +58,7 @@ const waitForChange = async ({ files = [], directories = [], optional = [], sign
     }
   }
   signal?.addEventListener('abort', wake)
+  const unsubscribe = sessionId ? listenForSession(sessionId, runId, wake) : null
   try {
     while (true) {
       pending = false
@@ -62,6 +80,7 @@ const waitForChange = async ({ files = [], directories = [], optional = [], sign
       resume = null
     }
   } finally {
+    unsubscribe?.()
     clearTimeout(timer)
     signal?.removeEventListener('abort', wake)
     for (const watcher of watchers.values()) watcher.close()

@@ -19,7 +19,9 @@ const available = (sessionId, retry) => {
   }
 }
 
-const observe = ({ sessionId, deadline, check, signal, stopFile }, inspect) => waitForChange({
+const observe = ({ sessionId, runId, followDelegation, deadline, check, signal, stopFile }, inspect) => waitForChange({
+  // Automatic deliveries have their own run IDs. Validate the chain on disk.
+  sessionId, runId: followDelegation ? undefined : runId,
   files: [paths.sessionFile(sessionId), paths.daemonPid(sessionId), stopFile].filter(Boolean),
   optional: [path.join(paths.sessionDir(sessionId), 'delegation')],
   directories: [paths.runsDir(sessionId)], signal,
@@ -123,6 +125,7 @@ const awaitTurn = options => {
     }
     if (pid) return
     if (record.status === 'completed') {
+      if (!record.endedAt || (!recovered && !['idle', 'completed', 'finished'].includes(current.status))) return
       if (pendingChildren) {
         kickDelegation()
         return

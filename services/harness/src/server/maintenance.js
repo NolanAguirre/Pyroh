@@ -3,7 +3,7 @@ const { fork } = require('child_process')
 const config = require('../config')
 const { createRunLifecycleConsumer } = require('../harness/runLifecycleConsumer')
 const { createLifecycleJobs } = require('./lifecycleJobs')
-const { createAgentEvents } = require('../harness/agentEvents')
+const { apiEvents, createAgentEvents } = require('../harness/agentEvents')
 const epicScheduler = require('../harness/epicScheduler')
 const kanbanProgress = require('../harness/kanbanProgress')
 const transport = require('../harness/spawnConfig')
@@ -12,7 +12,7 @@ const { archiveEmptyChats, FIVE_MINUTES } = require('../store/emptyChats')
 // Internal worker, not another service: it shares configuration and dies when
 // the API's IPC channel closes. Agent daemons retain their existing lifecycle.
 const startMaintenance = ({ onReconciled = () => {} } = {}) => {
-  let child = null
+  let stopWorker = null
   let retry = null
   let stopped = false
   const launch = () => {
@@ -21,31 +21,52 @@ const startMaintenance = ({ onReconciled = () => {} } = {}) => {
       env: { ...process.env, HARNESS_MAINTENANCE_WORKER: '1' },
       stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
     })
-    child = worker
-    worker.on('message', message => {
-      if (message?.type === 'reconciled') onReconciled()
-    })
-    const restart = () => {
-      if (child !== worker) return
-      child = null
-      if (!stopped) retry = setTimeout(launch, 1000)
+    let detached = false
+    const onMessage = message => {
+      if (detached || stopped) return
+      const { type, sessionId, runId } = message || {}
+      if (type === 'reconciled' || type === 'reconnect') {
+        if (type === 'reconciled') onReconciled()
+        apiEvents.emit('reconcile')
+      } else if ((type === 'idle' || type === 'finish') && sessionId) {
+        apiEvents.emit(type, { sessionId, runId })
+      }
     }
-    worker.once('error', err => {
+    const detach = () => {
+      detached = true
+      stopWorker = null
+      worker.off('message', onMessage)
+      worker.off('disconnect', restart)
+      worker.off('exit', onExit)
+      worker.off('error', onError)
+      if (worker.connected) worker.disconnect()
+      if (stopped) worker.kill('SIGTERM')
+    }
+    const restart = () => {
+      if (detached || stopped) return
+      detach()
+      apiEvents.emit('reconcile')
+      retry = setTimeout(launch, 1000)
+    }
+    const onExit = (code, signal) => {
+      process.stderr.write(`maintenance worker exited (${signal || code}), restarting\n`)
+      restart()
+    }
+    const onError = err => {
       process.stderr.write(`maintenance worker: ${err.message}\n`)
       restart()
-    })
-    worker.once('exit', (code, signal) => {
-      if (!stopped) process.stderr.write(`maintenance worker exited (${signal || code}); restarting\n`)
-      restart()
-    })
+    }
+    stopWorker = detach
+    worker.on('message', onMessage)
+    worker.once('disconnect', restart)
+    worker.once('error', onError)
+    worker.once('exit', onExit)
   }
   launch()
   return () => {
     stopped = true
     clearTimeout(retry)
-    if (child?.connected) child.disconnect()
-    child?.kill('SIGTERM')
-    child = null
+    stopWorker?.()
   }
 }
 
@@ -58,6 +79,19 @@ const runMaintenance = () => {
   const jobs = createLifecycleJobs()
   const intervals = []
   let stopping = false
+  // IPC is a best-effort hint. A disconnected API must never fail a
+  // maintenance listener or change the broker acknowledgement path.
+  const reportSend = error => {
+    if (error && !stopping && process.connected) process.stderr.write(`maintenance IPC: ${error.message}\n`)
+  }
+  const send = message => {
+    if (stopping || !process.connected) return
+    try { process.send(message, reportSend) }
+    catch (error) { reportSend(error) }
+  }
+  const forward = type => ({ sessionId, runId }) => {
+    send({ type, sessionId, runId })
+  }
   // Each job owns a process-local guard; durable claims remain scoped to the
   // particular session or delivery being changed.
   const schedule = (name, interval, task) => {
@@ -88,6 +122,7 @@ const runMaintenance = () => {
     onReconnect: async () => {
       await initiallyReconciled
       if (stopping) return
+      send({ type: 'reconnect' })
       await require('../harness/delegation').recover()
       await epicScheduler.pump()
       jobs.recover()
@@ -169,7 +204,10 @@ const runMaintenance = () => {
     if (name === 'delivery' && sessionId) return resume({ sessionId })
     jobs.wake(name)
   }
-  const listeners = [agentEvents.onWork(onWork), agentEvents.onIdle(resume), agentEvents.onFinish(resume)]
+  const listeners = [
+    agentEvents.onWork(onWork), agentEvents.onIdle(resume), agentEvents.onFinish(resume),
+    agentEvents.onIdle(forward('idle')), agentEvents.onFinish(forward('finish')),
+  ]
   summaryQueue?.start()
   spawn.start()
   questions.start()
@@ -198,7 +236,7 @@ const runMaintenance = () => {
     if (stopping) return
     agentEvents.start()
     markReconciled()
-    if (process.connected) process.send({ type: 'reconciled' })
+    send({ type: 'reconciled' })
     // Repair durable queues on startup and after a missed filesystem or
     // broker event. Ordinary dispatch is driven by the listeners above.
     jobs.recover()

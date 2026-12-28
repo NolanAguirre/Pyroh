@@ -67,6 +67,7 @@ export const makeHarnessApi = (workspace: Workspace, source?: Session, provider 
     const started = Date.now()
     loadSession(sessionId)
     return waitForChange({
+      sessionId, runId,
       files: [paths.sessionFile(sessionId), paths.daemonPid(sessionId)],
       directories: [paths.runsDir(sessionId)],
       signal,

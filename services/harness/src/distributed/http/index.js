@@ -58,4 +58,12 @@ addPeerRoute('GET', '/content/:id/chunks/:fileId/:index', require('../../routes/
 addPeerRoute('GET', '/content/:id/status', require('../../routes/peerContentStatus'))
 addPeerRoute('POST', '/content/:id/finalize', require('../../routes/peerContentFinalize'))
 
+addAdminRoute('GET', '/peers', require('../../routes/distributedPeers'))
+addAdminRoute('POST', '/peers/:peerId/credential', require('../../routes/distributedPeerCredential'))
+addAdminRoute('DELETE', '/peers/:peerId', require('../../routes/distributedPeerRevoke'))
+addAdminRoute('POST', '/workspaces', require('../../routes/distributedWorkspaceExport'))
+addAdminRoute('DELETE', '/workspaces/:alias', require('../../routes/distributedWorkspaceDisable'))
+addAdminRoute('POST', '/targets', require('../../routes/distributedTarget'))
+addAdminRoute('GET', '/status', require('../../routes/distributedStatus'))
+
 module.exports = { mount, addPeerRoute, addAdminRoute }

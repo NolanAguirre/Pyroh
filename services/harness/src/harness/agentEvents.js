@@ -26,16 +26,41 @@ const notifyFinish = (sessionId, runId, writeDir) => notify('finish', sessionId,
 
 const notifyWork = (name, writeDir, sessionId) => notify('work', name, sessionId, writeDir)
 
-const createAgentEvents = writeDir => {
-  const events = new EventEmitter({ captureRejections: true })
-  events.on('error', report)
+// The API shares these subscriptions across handoffs without opening the
+// signal directory. Only maintenance creates the reader below.
+const createAgentListeners = () => {
+  const events = new EventEmitter()
+  // Every pending wait subscribes to reconciliation until it settles.
+  events.setMaxListeners(0)
+  const key = (type, sessionId) => sessionId ? `${type}:${sessionId}` : type
   const subscribe = (type, callback, sessionId) => {
-    const listener = async event => {
-      if (!sessionId || event.sessionId === sessionId) return callback(event)
-    }
-    events.on(type, listener)
-    return () => events.off(type, listener)
+    const name = key(type, sessionId)
+    const listener = async event => callback(event)
+    events.on(name, listener)
+    return () => events.off(name, listener)
   }
+  const dispatch = (type, event) => {
+    const listeners = events.listeners(type)
+    if (event?.sessionId) listeners.push(...events.listeners(key(type, event.sessionId)))
+    return listeners.map(listener => listener(event))
+  }
+  return {
+    onWork: callback => subscribe('work', callback),
+    onIdle: (callback, sessionId) => subscribe('idle', callback, sessionId),
+    onFinish: (callback, sessionId) => subscribe('finish', callback, sessionId),
+    onReconcile: callback => subscribe('reconcile', callback),
+    emit: (type, event) => {
+      for (const delivery of dispatch(type, event)) delivery.catch(report)
+    },
+    finish: event => Promise.all(dispatch('finish', event)),
+    clear: () => events.removeAllListeners(),
+  }
+}
+
+const apiEvents = createAgentListeners()
+
+const createAgentEvents = writeDir => {
+  const events = createAgentListeners()
   const dir = directory(writeDir)
   let watcher
   let scheduled
@@ -94,17 +119,15 @@ const createAgentEvents = writeDir => {
     watcher = null
     clearImmediate(scheduled)
     scheduled = null
-    events.removeAllListeners('idle')
-    events.removeAllListeners('finish')
-    events.removeAllListeners('work')
+    events.clear()
   }
   return {
     start, stop,
-    onWork: callback => subscribe('work', callback),
-    onIdle: (callback, sessionId) => subscribe('idle', callback, sessionId),
-    onFinish: (callback, sessionId) => subscribe('finish', callback, sessionId),
-    finish: event => Promise.all(events.listeners('finish').map(listener => listener(event))),
+    onWork: events.onWork,
+    onIdle: events.onIdle,
+    onFinish: events.onFinish,
+    finish: events.finish,
   }
 }
 
-module.exports = { createAgentEvents, notifyIdle, notifyFinish, notifyWork }
+module.exports = { apiEvents, createAgentEvents, notifyIdle, notifyFinish, notifyWork }
