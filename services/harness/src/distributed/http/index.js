@@ -52,6 +52,8 @@ const mount = app => {
 }
 
 addPeerRoute('GET', '/ping', require('../../routes/peerPing'))
+addPeerRoute('GET', '/envelopes', require('../../routes/peerEnvelopes'))
+addPeerRoute('POST', '/acknowledgements', require('../../routes/peerAcknowledgements'))
 addPeerRoute('POST', '/content/manifests', require('../../routes/peerContentManifest'))
 addPeerRoute('PUT', '/content/:id/chunks/:fileId/:index', require('../../routes/peerContentChunk'), { raw: true })
 addPeerRoute('GET', '/content/:id/chunks/:fileId/:index', require('../../routes/peerContentChunk'))

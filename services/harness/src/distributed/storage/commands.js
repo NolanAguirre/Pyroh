@@ -109,37 +109,50 @@ const createCommands = ({ transaction, peerId, identities, writeDir, verifyNativ
       demand(existing.direction === 'inbound', 'Local issuer loopback requires separate owner admission', 'id_conflict')
       return existing.receipt
     }
-    return identities.withAuthorizedEffect(ticket.id, command, () => transaction(state => {
-      const key = commandKey(command)
-      const duplicate = state.commands[key] || state.commandTombstones[key]
-      if (duplicate) {
-        demand(duplicate.receipt.commandSha256 === contentDigest(command), 'Command ID conflict', 'id_conflict')
-        return duplicate.receipt
-      }
-      demand(command.issuedAt > (state.commandFloors[commandFloorKey(command)]?.issuedThrough ?? -1), 'Command is below retained floor', 'replay_unavailable')
-      initializeOwnership(state, state.aggregates[keyOf(command)] || command)
-      fenceEnvelope(state, command)
-      const now = Date.now()
-      // Cancellation survives even when its delivery command has expired.
-      retainCancellation(state, command, now)
-      const time = commandTimeOutcome(command, { now, clockOffsetMs })
-      const entry = { command: copy(command), direction: 'inbound', receipt: makeReceipt(command, time?.outcome || 'pending', time?.reason || 'none', now),
-        recipients: [command.issuer.peerId], acknowledgedBy: [], ticketId: ticket.id, clockOffsetMs,
-        effectIntent: null, terminalAt: time ? now : null }
-      state.commands[key] = entry
-      if (command.type === 'deliver_result') {
-        const result = command.payload.result
-        const deliveryKey = deliveryKeyOf(state, command)
-        const delivery = state.deliveries[deliveryKey]
-        if (delivery) {
-          demand(delivery.resultSha256 === contentDigest(result) && delivery.continuationRunId === command.payload.continuationRunId,
-            'Result or reserved continuation changed', 'id_conflict')
-        } else state.deliveries[deliveryKey] = { key: deliveryKey, resultId: result.resultId, resultSha256: contentDigest(result),
-          result: copy(result), continuationRunId: command.payload.continuationRunId, state: 'pending', effectKey: null, completedAt: null }
-      }
-      receiptEvent(state, entry, now)
-      return entry.receipt
-    }))
+    return identities.withAuthorizedEffect(ticket.id, command, () =>
+      transaction(state => admitCommand(state, command, ticket, clockOffsetMs)))
+  }
+
+  // Pulled commands enter under withVerifiedPull's identity lock. Both
+  // transports use the same lifecycle transaction body and receipt ledger.
+  const admitCommand = (state, command, ticket, clockOffsetMs) => {
+    const key = commandKey(command)
+    const duplicate = state.commands[key] || state.commandTombstones[key]
+    if (duplicate) {
+      demand(duplicate.receipt.commandSha256 === contentDigest(command), 'Command ID conflict', 'id_conflict')
+      demand(duplicate.direction === 'inbound', 'Expected inbound command', 'id_conflict')
+      return duplicate.receipt
+    }
+    demand(ticket.state !== 'finished', 'No receipt for finished authorization', 'id_conflict')
+    demand(command.issuedAt > (state.commandFloors[commandFloorKey(command)]?.issuedThrough ?? -1), 'Command is below retained floor', 'replay_unavailable')
+    initializeOwnership(state, state.aggregates[keyOf(command)] || command)
+    fenceEnvelope(state, command)
+    const now = Date.now()
+    // Cancellation survives even when its delivery command has expired.
+    retainCancellation(state, command, now)
+    const time = commandTimeOutcome(command, { now, clockOffsetMs })
+    const entry = { command: copy(command), direction: 'inbound', receipt: makeReceipt(command, time?.outcome || 'pending', time?.reason || 'none', now),
+      recipients: [command.issuer.peerId], acknowledgedBy: [], ticketId: ticket.id, clockOffsetMs,
+      effectIntent: null, terminalAt: time ? now : null }
+    state.commands[key] = entry
+    if (command.type === 'deliver_result') {
+      const result = command.payload.result
+      const deliveryKey = deliveryKeyOf(state, command)
+      const delivery = state.deliveries[deliveryKey]
+      if (delivery) {
+        demand(delivery.resultSha256 === contentDigest(result) && delivery.continuationRunId === command.payload.continuationRunId,
+          'Result or reserved continuation changed', 'id_conflict')
+      } else state.deliveries[deliveryKey] = { key: deliveryKey, resultId: result.resultId, resultSha256: contentDigest(result),
+        result: copy(result), continuationRunId: command.payload.continuationRunId, state: 'pending', effectKey: null, completedAt: null }
+    }
+    receiptEvent(state, entry, now)
+    return entry.receipt
+  }
+
+  const acceptPulledCommand = (state, command, tickets, offset) => {
+    const ticket = tickets.get(command)
+    demand(ticket && command.target.peerId === peerId, 'Missing verified pull authorization', 'untrusted_peer')
+    return admitCommand(state, command, ticket, offset)
   }
 
   const reserveEffect = ({ issuerPeerId, commandId, native, kind, contentReady = false }) => {
@@ -419,9 +432,9 @@ const createCommands = ({ transaction, peerId, identities, writeDir, verifyNativ
     receipts.forEach(finishAuthorization)
     return { finished: receipts.length }
   }
-  return { submitCommand, acceptCommand: settle(acceptCommand), reserveEffect: settle(reserveEffect),
+  return { submitCommand, acceptCommand: settle(acceptCommand), acceptPulledCommand, reserveEffect: settle(reserveEffect),
     dispatchEffect, completeEffect: settle(completeEffect), markUncertain, applyStatus: settle(applyStatus), reconcileAuthorizations,
     getReceipt, listCommands, listRecoverableEffects, listCancellations, acknowledgeReceipt, reconcileInvalidations }
 }
 
-module.exports = { createCommands, terminal, changeReceipt, commandEntry, retainCancellation }
+module.exports = { createCommands, terminal, changeReceipt, commandEntry, retainCancellation, blockingCancellation }

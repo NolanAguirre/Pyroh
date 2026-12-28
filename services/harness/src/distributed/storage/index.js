@@ -7,6 +7,8 @@ const { createReplay } = require('./replay')
 const { createTransfers } = require('./transfers')
 const { createNativeBridge } = require('./native')
 const { createOwnership } = require('./ownership')
+const { createPeerJournal } = require('./peerJournal')
+const { createPeerInbox } = require('./peerInbox')
 
 // Opt-in only. Creating this facade does not scan/import legacy state, start a
 // broker, trust a peer, deliver work or perform content materialization.
@@ -46,7 +48,10 @@ const createLifecycleStorage = (options = {}) => {
   const context = { ...storage, identities, withAuthorizedReplica: options.withAuthorizedReplica,
     verifySnapshot: options.verifySnapshot, verifyNativeProof: options.verifyNativeProof }
   const ownership = createOwnership(context, options.ownership)
-  return { ...createJournal(context), ...createCommands(context), ...createReplay(context),
+  const { acceptPulledCommand, ...commands } = createCommands(context)
+  const replay = createReplay(context)
+  return { ...createJournal(context), ...commands, ...replay, ...createPeerJournal(context),
+    ...createPeerInbox(context, replay, acceptPulledCommand),
     ...createTransfers(context), ...createNativeBridge(context), ...ownership, identityOwnership, identities }
 }
 

@@ -3,6 +3,8 @@ const tls = require('node:tls')
 const fs = require('node:fs')
 const { services } = require('../runtime')
 const { DEFAULTS } = require('../contracts/constants')
+const { freeze, canonicalJson, contractError, validateSequence } = require('../contracts')
+const { createHello, validatePage, checkHello, expect, acknowledgement } = require('../peers/protocol')
 
 const HARNESS_PEER_CA_FILE = process.env.HARNESS_PEER_CA_FILE
 const TIMEOUT_MS = 30000
@@ -10,7 +12,7 @@ const RESPONSE_BYTES = Math.max(DEFAULTS.maxManifestBytes, DEFAULTS.maxReplayPag
 
 // path is an absolute /api/peer/... path. Redirects are never followed.
 // All failures resolve to a result, and no result includes credentials or error text.
-const request = async (peerId, { method = 'GET', path, json, body } = {}) => {
+const request = async (peerId, options = {}) => {
   let connection
   let localPeerId
   try {
@@ -21,6 +23,10 @@ const request = async (peerId, { method = 'GET', path, json, body } = {}) => {
     return { ok: false, reason: 'untrusted_peer' }
   }
 
+  return send(connection, localPeerId, options)
+}
+
+const send = (connection, localPeerId, { method = 'GET', path, json, body }) => {
   let url
   let payload
   let ca
@@ -109,4 +115,60 @@ const request = async (peerId, { method = 'GET', path, json, body } = {}) => {
   })
 }
 
-module.exports = { request }
+// Only this client can mint an exchange handle. No bearer is retained on it.
+// Never allow a wire object to stand in for a completed HTTPS exchange.
+const exchanges = new WeakMap()
+
+const verifiedPage = context => {
+  const exchange = exchanges.get(context)
+  expect(exchange, 'untrusted_peer')
+  return exchange
+}
+
+const currentConnection = trust => {
+  const connection = services().identities.getPullConnection(trust.peerId)
+  expect(canonicalJson(connection.trust) === canonicalJson(trust), 'untrusted_peer')
+  return connection
+}
+
+const checkResponse = (result, hello, trust) => {
+  if (result.status === 410 && result.json?.error === 'replay_unavailable') {
+    currentConnection(trust)
+    checkHello(result.json.hello, hello, trust.peerId)
+    expect(result.json.recipient === hello.peerId, 'untrusted_peer')
+    throw contractError('Peer replay unavailable', 'replay_unavailable')
+  }
+  expect(result.ok && result.json && result.body.length <= DEFAULTS.maxReplayPageBytes, result.reason || 'invalid_response')
+}
+
+const pullPage = async (peerId, after) => {
+  validateSequence(after)
+  const { identities, peerId: local } = services()
+  const connection = identities.getPullConnection(peerId)
+  expect(connection.trust.local === local, 'untrusted_peer')
+  const hello = createHello(local, Date.now())
+  const query = new URLSearchParams({ after, hello: JSON.stringify(hello) })
+  const result = await send(connection, local, { path: `/api/peer/envelopes?${query}` })
+  const received = Date.now()
+  checkResponse(result, hello, connection.trust)
+  const page = result.json
+  validatePage(page, hello, peerId, after)
+  const context = {}
+  exchanges.set(context, freeze({ trust: connection.trust, page, offset: page.hello.issuedAt - received }))
+  return context
+}
+
+const acknowledgePage = async context => {
+  const { trust, page } = verifiedPage(context)
+  const connection = currentConnection(trust)
+  const hello = createHello(trust.local, Date.now())
+  const ack = acknowledgement(page)
+  const result = await send(connection, trust.local, {
+    method: 'POST', path: '/api/peer/acknowledgements', json: { hello, ...ack },
+  })
+  checkResponse(result, hello, trust)
+  checkHello(result.json.hello, hello, trust.peerId)
+  expect(result.json.recipient === trust.local && result.json.through === ack.through && result.json.digest === ack.digest)
+}
+
+module.exports = { request, pullPage, verifiedPage, acknowledgePage }

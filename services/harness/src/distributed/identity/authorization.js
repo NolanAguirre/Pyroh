@@ -1,4 +1,5 @@
 const crypto = require('node:crypto')
+const { createDelivery } = require('./delivery')
 const { contentDigest } = require('../contracts/protocol')
 const { demand, same, uuid } = require('./state')
 const { keysOnly, authenticate, commandRequest, contentRequest, authorizeScope, audit } = require('./access')
@@ -18,8 +19,8 @@ const replayRequest = request => {
 }
 
 const createAuthorization = ({ transaction }, { writeDir }) => {
-  const admit = (state, auth, request) => {
-    const peer = authenticate(state, auth)
+  const admit = (state, auth, request) => admitPeer(state, authenticate(state, auth), request)
+  const admitPeer = (state, peer, request) => {
     demand(!request.peerId || request.peerId === peer.peerId, 'untrusted_peer', 'Issuer does not match authenticated peer')
     request.peerId = peer.peerId
     request.targetPeerId ||= state.peerId
@@ -115,7 +116,8 @@ const createAuthorization = ({ transaction }, { writeDir }) => {
     const items = pending.slice(after, after + limit).map(ticketView)
     return { items, next: after + items.length < pending.length ? after + items.length : null }
   })
-  return { authorizeCommand, authorizeContent, authorizeReplay, reauthorize, withAuthorizedEffect, finishAuthorization, listInvalidatedWork }
+  return { authorizeCommand, authorizeContent, authorizeReplay, reauthorize, withAuthorizedEffect, finishAuthorization, listInvalidatedWork,
+    ...createDelivery({ transaction }, { writeDir }, admitPeer, recheck) }
 }
 
 module.exports = { createAuthorization }

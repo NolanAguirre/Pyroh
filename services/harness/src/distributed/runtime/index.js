@@ -1,15 +1,19 @@
 const config = require('../../config')
 const { createLifecycleStorage } = require('../storage')
+const { load } = require('../flag')
+const { withAuthorizedReplica } = require('../identity/delivery')
+const { verifyNativeProof } = require('../peers/handlers')
 
 const steps = new Map()
 let cachedServices = null
 
 const services = () => {
   if (!cachedServices) {
-    const storage = createLifecycleStorage({ writeDir: config.writeDir })
+    const storage = createLifecycleStorage({ writeDir: config.writeDir,
+      withAuthorizedReplica, verifySnapshot: () => false, verifyNativeProof })
     const identities = storage.identities
     const peerId = identities.installation().peerId
-    cachedServices = { storage, identities, peerId }
+    cachedServices = { storage, identities, peerId, peerStatus: storage.peerStatus }
   }
   return cachedServices
 }
@@ -29,3 +33,6 @@ const tick = async () => {
 }
 
 module.exports = { services, register, tick }
+
+const peers = load('peers')
+if (peers) register('peers', peers.step)
