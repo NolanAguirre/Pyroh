@@ -15,7 +15,9 @@ const workspaceTools = async ({ accountId, workspaceId, signal }) => {
   signal?.throwIfAborted()
   if (!Array.isArray(client?.tools) || typeof client.call !== 'function') return remote
   const seen = new Set()
-  for (const tool of client.tools) {
+  // Keep definitions and aliases stable when discovery returns the same tools in a different order.
+  const ordered = [...client.tools].sort((left, right) => String(left?.name).localeCompare(String(right?.name)))
+  for (const tool of ordered) {
     const schema = tool?.inputSchema
     if (typeof tool?.name !== 'string' || !tool.name || seen.has(tool.name) || schema?.type !== 'object') continue
     if (schema.required !== undefined && (!Array.isArray(schema.required) || schema.required.some(scopeKey))) continue

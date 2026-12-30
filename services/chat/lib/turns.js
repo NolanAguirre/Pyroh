@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { failure, logUnexpectedError, publicError, requireUuid } from './errors.js'
 import { conversationState, publicConversation, publicMessage, REASONING_EFFORTS } from './conversations.js'
 import { createResponses } from './responses.js'
+import { createTurnTools } from './turn-tools.js'
 import { createSubagents } from './subagents.js'
 import { createChatReader } from './chats.js'
 import { expandKanbanIds } from './kanban.js'
@@ -175,22 +176,6 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
       const corrected = !user.content.trim() ? user.content : await correctText(user.content, { first, accountId: account.id, signal: controller.signal, maxLength: 200000 })
       controller.signal.throwIfAborted()
       const expanded = await expandKanbanIds(corrected, { publicUrl: config.publicUrl, signal: controller.signal })
-      const savePrompt = async content => {
-        if (content === user.content) return
-        const title = corrected.trim().replace(/\s+/g, ' ').slice(0, 80)
-        await connection.query(`
-          WITH rewritten AS (
-            UPDATE chatgpt.messages SET content = $3, updated_at = NOW()
-            WHERE id = $1 AND conversation_id = $2
-            RETURNING id
-          )
-          UPDATE chatgpt.conversations
-          SET title = CASE WHEN $5 AND NOT COALESCE((provider_state->>'custom_title')::BOOLEAN, FALSE) THEN $4 ELSE title END,
-              updated_at = NOW()
-          WHERE id = $2 AND EXISTS (SELECT 1 FROM rewritten)
-        `, [user.id, id, content, title, history.indexOf(user) === 0 && corrected !== user.content && Boolean(title)])
-        user.content = content
-      }
       const engine = providerName === 'claude' ? claude : responses
       const toolsEnabled = capabilities.supports_tools !== false
       const options = {
@@ -208,7 +193,25 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
       }
       const chatReader = createChatReader({ conversations, accountId: account.id, workspaceId: conversation.workspace_id, conversationId: id })
       const turnOptions = { ...options, spawn: subagents?.spawn, chatReader }
-      await savePrompt(expanded)
+      // Use the same tools for the opening guidance and the first provider request.
+      const preparedTools = first ? await createTurnTools({ ...turnOptions, files, first }) : undefined
+      const content = preparedTools?.instructions ? [preparedTools.instructions, expanded].filter(Boolean).join('\n\n') : expanded
+      controller.signal.throwIfAborted()
+      if (content !== user.content) {
+        const title = corrected.trim().replace(/\s+/g, ' ').slice(0, 80)
+        await connection.query(`
+          WITH rewritten AS (
+            UPDATE chatgpt.messages SET content = $3, updated_at = NOW()
+            WHERE id = $1 AND conversation_id = $2
+            RETURNING id
+          )
+          UPDATE chatgpt.conversations
+          SET title = CASE WHEN $5 AND NOT COALESCE((provider_state->>'custom_title')::BOOLEAN, FALSE) THEN $4 ELSE title END,
+              updated_at = NOW()
+          WHERE id = $2 AND EXISTS (SELECT 1 FROM rewritten)
+        `, [user.id, id, content, title, history.indexOf(user) === 0 && corrected !== user.content && Boolean(title)])
+        user.content = content
+      }
       const replay = history.slice(0, history.indexOf(user) + 1).filter(message => message.status === 'completed' && ['user', 'assistant', 'developer'].includes(message.role))
       const input = await attachments.input(account.id, id, replay, job.settings.model)
       controller.signal.throwIfAborted()
@@ -216,6 +219,7 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
       controller.signal.throwIfAborted()
       await engine.run({
         ...turnOptions,
+        preparedTools,
         input,
         onDelta: async delta => {
           partial += delta
