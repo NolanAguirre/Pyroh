@@ -31,7 +31,7 @@ const copyText = async (text) => {
   }
 }
 
-const CopyButton = ({ text, getText, label = 'Copy text', className, disabled = false }) => {
+const CopyButton = ({ text, getText, writeText = copyText, label = 'Copy text', className, disabled = false }) => {
   const [result, setResult] = useState(null)
 
   useEffect(() => {
@@ -47,7 +47,7 @@ const CopyButton = ({ text, getText, label = 'Copy text', className, disabled = 
   const copy = async () => {
     try {
       const value = getText ? getText() : text
-      const copied = value && await copyText(value)
+      const copied = value && await writeText(value)
       setResult(copied ? 'Copied' : 'Copy failed')
     } catch {
       setResult('Copy failed')

@@ -1,20 +1,24 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { Button, speechSourcePositions } from 'component-library'
+import { Button, speechSourcePositions, writeClipboardText } from 'component-library'
 import { MarkdownLink } from '../../common/TextWithLinks'
 import { displayFileLinks } from './fileLinks'
 
 const PlanMarkdown = ({ plan, sourceId }) => {
   const [raw, setRaw] = useState(false)
-  const [copied, setCopied] = useState(false)
+  const [copyResult, setCopyResult] = useState(null)
 
-  const copy = () => {
-    if (!plan) return
-    navigator.clipboard?.writeText(plan).then(() => {
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
-    }).catch(() => {})
+  useEffect(() => {
+    if (!copyResult) return
+    const timer = setTimeout(() => setCopyResult(null), 2000)
+    return () => clearTimeout(timer)
+  }, [copyResult])
+
+  const copy = async () => {
+    setCopyResult(null)
+    const copied = await writeClipboardText(plan)
+    setCopyResult(copied ? 'Copied' : 'Copy failed')
   }
 
   if (!plan) return <p className="hint">Writing plan…</p>
@@ -32,7 +36,7 @@ const PlanMarkdown = ({ plan, sourceId }) => {
           Raw
         </Button>
         <Button variant="ghost" size="sm" onClick={copy} devId="hr6p1w4">
-          {copied ? 'Copied' : 'Copy'}
+          {copyResult ?? 'Copy'}
         </Button>
       </div>
       {raw

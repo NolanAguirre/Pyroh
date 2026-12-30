@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Button, TextArea } from 'component-library'
+import { Button, TextArea, writeClipboardText } from 'component-library'
 import CopyButton from '../../common/CopyButton'
 import { rawPrompt } from '../Session/runAfter'
 import { RunLinks } from './RunLinks'
@@ -45,7 +45,12 @@ const RawPrompt = ({ runAfter, onSave }) => {
       <div className="raw-prompt__header row">
         <span className="tx__user-tag">{runAfter ? 'Raw prompt' : 'Unsaved draft'}</span>
         <div className="tx__user-actions">
-          <CopyButton className="tx__user-copy" text={draft?.text ?? original} label={draft ? 'Copy draft' : 'Copy raw prompt'} />
+          <CopyButton
+            className="tx__user-copy"
+            text={draft?.text ?? original}
+            writeText={writeClipboardText}
+            label={draft ? 'Copy draft' : 'Copy raw prompt'}
+          />
           {!draft && <Button type="button" variant="secondary" size="sm" onClick={() => edit(original)}>Edit</Button>}
         </div>
       </div>

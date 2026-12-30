@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { DevScope, Terminal } from 'component-library'
 import PreparedTerminalCommand from './PreparedTerminalCommand'
 import useTerminalSocket from './useTerminalSocket'
 
-const TerminalPanel = ({ terminal, active, focused = active, closing, onChange, onStatus, onName, onCommandOutput }) => {
+const TerminalPanel = ({ terminal, active, focused = active, closing, onChange, onStatus, onName, onCommandOutput, inputRef }) => {
   const termRef = useRef(null)
   const [size, setSize] = useState(null)
   const socket = useTerminalSocket(terminal.id, termRef, onName, onCommandOutput)
@@ -11,6 +11,12 @@ const TerminalPanel = ({ terminal, active, focused = active, closing, onChange, 
   const pending = terminal.preparedState === 'pending' && !submission && !terminal.exited && !exited
   const preparedError = submission?.error || terminal.preparedError
   const focusAfterRun = useRef(false)
+  const canInput = connected && !exited && !terminal.exited && !closing && !pending
+
+  useImperativeHandle(inputRef, () => active && canInput ? {
+    paste: (text) => termRef.current?.paste(text),
+    enter: () => input('\r'),
+  } : null, [active, canInput, input])
 
   useEffect(() => {
     if (pending || !focusAfterRun.current) return
@@ -19,8 +25,8 @@ const TerminalPanel = ({ terminal, active, focused = active, closing, onChange, 
   }, [pending, active, exited, terminal.exited])
 
   useEffect(() => {
-    onStatus(terminal.id, { connected, exited, exitCode, cols: size?.cols, rows: size?.rows })
-  }, [onStatus, terminal.id, connected, exited, exitCode, size])
+    onStatus(terminal.id, { connected, exited, exitCode, canInput, cols: size?.cols, rows: size?.rows })
+  }, [onStatus, terminal.id, connected, exited, exitCode, canInput, size])
 
   const handleResize = useCallback((next) => {
     setSize(next)

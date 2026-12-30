@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { CodeDiff, DevScope, Fold, FoldContent, FoldDisplay, FoldTrigger } from 'component-library'
+import { CodeDiff, DevScope, Fold, FoldContent, FoldDisplay, FoldTrigger, writeClipboardText } from 'component-library'
 import CopyButton from '../../common/CopyButton'
 import { providerSections } from './speechSources'
 import { usePromptGrouping } from '../../common/promptGrouping'
@@ -37,6 +37,7 @@ const ProviderPrompt = ({ prompt, devId, plain = false, sourceId }) => {
         <div className={`tx__prompt-section tx__prompt-section--${kind}`}>
           <CopyButton
             text={section.text}
+            writeText={writeClipboardText}
             label={`Copy ${section.label || kinds[section.kind] || 'section text'}`}
             className="tx__user-copy tx__prompt-copy"
           />

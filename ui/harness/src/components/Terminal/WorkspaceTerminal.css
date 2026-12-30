@@ -1,6 +1,7 @@
 .workspace-terminal {
   display: flex;
   flex-direction: column;
+  container-type: inline-size;
   height: 100%;
   min-width: 0;
   min-height: 0;
@@ -68,29 +69,66 @@
   min-height: 0;
 }
 
-.workspace-terminal__copy {
+.workspace-terminal__action {
   display: grid;
   place-items: center;
   align-self: center;
   flex-shrink: 0;
-  width: 28px;
-  height: 24px;
-  margin-right: 4px;
+  width: 1.75rem;
+  height: 1.5rem;
+  margin-right: 0.125rem;
   padding: 0;
   border: 0;
-  border-radius: 4px;
+  border-radius: 0.25rem;
   background: transparent;
   color: inherit;
   cursor: pointer;
 }
 
-.workspace-terminal__copy:hover:enabled {
+.workspace-terminal__action:hover:enabled {
   background: var(--border);
 }
 
-.workspace-terminal__copy:disabled {
+.workspace-terminal__action:disabled {
   opacity: 0.45;
   cursor: default;
+}
+
+.workspace-terminal__paste {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  background: var(--bg-elev);
+}
+
+.workspace-terminal__paste textarea {
+  flex: 1 1 7rem;
+  min-width: 0;
+  resize: none;
+  font-size: 1rem;
+}
+
+@media (pointer: coarse) {
+  .workspace-terminal__action,
+  .workspace-terminal__tabs .workspace-terminal__add {
+    width: 2.25rem;
+    height: 2.25rem;
+  }
+}
+
+@container (max-width: 14rem) {
+  .workspace-terminal__tabs {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .workspace-terminal__tabs > .dev-scope,
+  .workspace-terminal__tabs .workspace-terminal__strip {
+    flex-basis: 100%;
+  }
 }
 
 .workspace-terminal__message {

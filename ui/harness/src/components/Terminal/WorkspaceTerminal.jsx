@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button, DevScope } from 'component-library'
 import api from '../../api'
 import CopyButton from '../../common/CopyButton'
+import { Icon, ICONS } from '../Session/icons'
 import TabStrip from '../TabStrip/tabStrip'
 import TerminalPanel from './TerminalPanel'
 import ensureWorkspaceTerminal from './ensureWorkspaceTerminal'
@@ -14,6 +15,8 @@ const WorkspaceTerminalSession = ({ workspace }) => {
   const [activeId, setActiveId] = useState(null)
   const [statuses, setStatuses] = useState({})
   const [commandOutputs, setCommandOutputs] = useState({})
+  const inputRef = useRef(null)
+  const [pasteState, setPasteState] = useState(null)
   const [loading, setLoading] = useState(true)
   const [creating, setCreating] = useState(false)
   const creatingRef = useRef(false)
@@ -22,6 +25,35 @@ const WorkspaceTerminalSession = ({ workspace }) => {
   const { id, cwd } = workspace
   const status = statuses[activeId]
   const readActiveOutput = commandOutputs[activeId]
+  const inputDisabled = !status?.canInput || Boolean(pasteState)
+
+  useEffect(() => {
+    setPasteState(null)
+  }, [activeId, status?.canInput])
+
+  const paste = async () => {
+    const target = inputRef.current
+    if (!target || inputDisabled) return
+    setPasteState('reading')
+    let text
+    try {
+      text = await navigator.clipboard.readText()
+    } catch {
+      if (target === inputRef.current) setPasteState('manual')
+      return
+    }
+    // A tab change or disconnect invalidates the original input handle.
+    if (target !== inputRef.current) return
+    setPasteState(null)
+    if (text) target.paste(text)
+  }
+
+  const pasteManually = (event) => {
+    event.preventDefault()
+    const text = event.currentTarget.elements.namedItem('pasteText').value
+    if (text) inputRef.current?.paste(text)
+    setPasteState(null)
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -115,11 +147,31 @@ const WorkspaceTerminalSession = ({ workspace }) => {
           />
           <CopyButton
             key={activeId}
-            className="workspace-terminal__copy"
+            className="workspace-terminal__action"
             label="Copy last command output"
             getText={readActiveOutput}
             disabled={!readActiveOutput}
           />
+          <button
+            type="button"
+            className="workspace-terminal__action"
+            title="Paste into terminal"
+            aria-label="Paste into terminal"
+            disabled={inputDisabled}
+            onClick={paste}
+          >
+            <Icon d="M5.5 3H3v11h10V3h-2.5M5.5 1.5h5v3h-5zM5.5 8h5M5.5 11H9" />
+          </button>
+          <button
+            type="button"
+            className="workspace-terminal__action"
+            title="Send Enter"
+            aria-label="Send Enter"
+            disabled={inputDisabled}
+            onClick={() => inputRef.current?.enter()}
+          >
+            <Icon d={ICONS.send} />
+          </button>
           <Button
             variant="ghost"
             size="sm"
@@ -132,6 +184,29 @@ const WorkspaceTerminalSession = ({ workspace }) => {
             +
           </Button>
         </div>
+        {pasteState === 'manual' && status?.canInput && (
+          <form
+            className="workspace-terminal__paste"
+            onSubmit={pasteManually}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') setPasteState(null)
+            }}
+          >
+            <textarea
+              name="pasteText"
+              aria-label="Paste text here"
+              placeholder="Paste text here"
+              rows={2}
+              autoFocus
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellCheck={false}
+              required
+            />
+            <Button type="submit" size="sm">Paste</Button>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setPasteState(null)}>Cancel</Button>
+          </form>
+        )}
         {error && (
           <DevScope id="k4pex4k" state={{ error: true }}>
             <p className="workspace-terminal__message" role="alert">{error}</p>
@@ -143,6 +218,7 @@ const WorkspaceTerminalSession = ({ workspace }) => {
               key={terminal.id}
               terminal={terminal}
               active={terminal.id === activeId}
+              inputRef={terminal.id === activeId ? inputRef : null}
               focused={false}
               onChange={(next) => setTerminals((current) => current.map((item) => item.id === next.id ? next : item))}
               onStatus={onStatus}

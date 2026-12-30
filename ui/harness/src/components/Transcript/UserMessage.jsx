@@ -1,25 +1,13 @@
 import { useState } from 'react'
-import { DevScope } from 'component-library'
+import { DevScope, writeClipboardText } from 'component-library'
 import api from '../../api'
 import { urlWithSelection } from '../../appUrl'
+import CopyButton from '../../common/CopyButton'
 import ProviderPrompt from './ProviderPrompt'
 import { RunLinks } from './RunLinks'
 import SessionImagePreviews from '../Session/SessionImagePreviews'
 import { rawPrompt } from '../Session/runAfter'
 import { speechItemId } from './speechSources'
-
-const CopyIcon = () => (
-  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <rect x="9" y="9" width="13" height="13" rx="2" />
-    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-  </svg>
-)
-
-const CheckIcon = () => (
-  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <polyline points="20 6 9 17 4 12" />
-  </svg>
-)
 
 const dependencySessionId = (event) => {
   const sessionId = event.runAfter?.sessionId
@@ -35,7 +23,6 @@ const loadSessionHref = (event) => {
 }
 
 const UserMessage = ({ event, sessionId }) => {
-  const [copied, setCopied] = useState(false)
   const [whole, setWhole] = useState(false)
   const dependency = event.runAfter
   const text = dependency?.prompt ?? event.text ?? ''
@@ -45,14 +32,6 @@ const UserMessage = ({ event, sessionId }) => {
   const images = dependency?.images?.length ? dependency.images : event.images || event.providerPrompt?.images
   const copyText = captured ? captured.text : text
   const href = dependency ? loadSessionHref(event) : ''
-
-  const copy = () => {
-    if (!copyText) return
-    navigator.clipboard?.writeText(copyText).then(() => {
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
-    }).catch(() => {})
-  }
 
   return (
     <DevScope id="hr9k4u2" state={{ runId: event.runId, queued: Boolean(dependency), captured: Boolean(captured), whole, answer: Boolean(event.answer), steer: Boolean(event.steer) }}>
@@ -77,16 +56,14 @@ const UserMessage = ({ event, sessionId }) => {
                 </button>
               </DevScope>
             )}
-            <DevScope id="k3w8n1p" state={{ copied }}>
-              <button
-                type="button"
+            <DevScope id="k3w8n1p">
+              <CopyButton
                 className="tx__user-copy"
-                aria-label={copied ? 'Copied' : dependency && !dependency.preparing ? 'Copy prepared prompt' : captured ? 'Copy exact agent prompt' : 'Copy message'}
-                title={copied ? 'Copied' : captured ? 'Copy exact agent prompt' : 'Copy'}
-                onClick={copy}
-              >
-                {copied ? <CheckIcon /> : <CopyIcon />}
-              </button>
+                text={copyText}
+                writeText={writeClipboardText}
+                disabled={!copyText}
+                label={dependency && !dependency.preparing ? 'Copy prepared prompt' : captured ? 'Copy exact agent prompt' : 'Copy message'}
+              />
             </DevScope>
           </span>
         </div>
