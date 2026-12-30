@@ -1,6 +1,6 @@
 import { failure, providerFailure } from './errors.js'
 import { integrationFor } from './integratedModels.js'
-import { createTurnTools } from './turn-tools.js'
+import { createTurnTools, prepareChildInput } from './turn-tools.js'
 import { interruptionMessage, toolArguments, toolHistoryOutput, toolResultMetadata } from './tool-activity.js'
 
 const INPUT_LIMIT = 36 * 1024 * 1024
@@ -23,10 +23,11 @@ const addUsage = (total, value) => {
 }
 
 export const createResponses = (provider, files) => {
-  const run = async ({ token, model, input, signal, accountId, workspaceId, chatReader, filesEnabled, toolsEnabled = true, spawn, childMode, instructions = null, reasoningEffort = null, onDelta, onText, onState, onTool }) => {
+  const run = async ({ token, model, input, signal, accountId, workspaceId, chatReader, filesEnabled, toolsEnabled = true, spawn, childMode, preparedTools, reasoningEffort = null, onDelta, onText, onState, onTool }) => {
     const integration = integrationFor(model)
     const providerName = integration?.label ?? 'OpenAI'
-    const turn = await createTurnTools({ files, accountId, workspaceId, chatReader, filesEnabled, toolsEnabled, instructions, spawn, childMode, signal })
+    const turn = preparedTools ?? await createTurnTools({ files, accountId, workspaceId, chatReader, filesEnabled, toolsEnabled, spawn, childMode, first: Boolean(childMode), signal })
+    if (childMode) input = prepareChildInput(input, turn.instructions)
     const activity = []
     const rounds = []
     const seenCalls = new Set()
@@ -36,7 +37,6 @@ export const createResponses = (provider, files) => {
       reasoning: reasoningEffort ? { effort: reasoningEffort } : null,
       mode: 'replay',
       previous_response_id: null,
-      instructions: turn.instructions,
       tools: turn.localTools,
       files_enabled: filesEnabled
     }
@@ -64,7 +64,7 @@ export const createResponses = (provider, files) => {
         if (Buffer.byteLength(JSON.stringify(input)) > INPUT_LIMIT) throw failure(502, 'The response context limit was reached, including replayed attachments. Start a new chat with less content.', 'tool_context_limit')
         const options = {
           store: false,
-          ...(requestContext.instructions !== null ? { instructions: requestContext.instructions } : {}),
+          ...(!integration ? { instructions: '' } : {}),
           ...(!integration || reasoningEffort ? { include: ['reasoning.encrypted_content'] } : {})
         }
         if (toolsEnabled) {
@@ -119,12 +119,7 @@ export const createResponses = (provider, files) => {
               throw failure(502, `${providerName} returned no visible reply. Review any tool activity before retrying.`, 'empty_response')
             }
             continuedEmptyResponse = true
-            const continuation = {
-              role: 'user',
-              content: [{ type: 'input_text', text: 'Provide a visible answer to my request using the context and tool results already returned. State the outcome and any conflicts or remaining limitations. Do not repeat completed file operations or expose internal reasoning.' }]
-            }
-            input.push(...terminal.output, continuation)
-            contextOutput.push(continuation)
+            input.push(...terminal.output)
             await update()
             continue
           }

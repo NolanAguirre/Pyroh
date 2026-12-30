@@ -1,7 +1,7 @@
 import { randomUUID, createHash } from 'node:crypto'
 import { mkdtemp, writeFile, rm } from 'node:fs/promises'
 import path from 'node:path'
-import { createTurnTools } from './turn-tools.js'
+import { createTurnTools, prepareChildInput } from './turn-tools.js'
 import { createClaudeAccounts } from './claude-accounts.js'
 import { createClaudeModels } from './claude-models.js'
 import { createClaudeBridge } from './claude-bridge.js'
@@ -55,19 +55,20 @@ export const createClaude = ({ config, files }) => {
   const modelMetadata = catalog.modelMetadata
   const loginInstructions = async accountId => (await accounts.prepare(accountId)).login
 
-  const run = async ({ model, input, signal, accountId, workspaceId = null, chatReader, filesEnabled = false, spawn, childMode, instructions = null, reasoningEffort = null, onDelta, onText, onState, onTool, textOnly = false }) => {
+  const run = async ({ model, input, signal, accountId, workspaceId = null, chatReader, filesEnabled = false, toolsEnabled = true, spawn, childMode, preparedTools, instructions = null, reasoningEffort = null, onDelta, onText, onState, onTool, textOnly = false }) => {
     if (disconnecting.has(accountId)) throw claudeError('Claude is disconnecting.', 'claude_disconnecting', 409)
     if (typeof model !== 'string' || !model.startsWith('claude:')) throw claudeError('Choose an available Claude model', 'claude_invalid_model', 400)
     if (reasoningEffort && !['low', 'medium', 'high', 'xhigh'].includes(reasoningEffort)) throw claudeError('Choose a supported Claude reasoning effort', 'claude_invalid_effort', 400)
-    if (instructions !== null && typeof instructions !== 'string') throw claudeError('Claude instructions must be text', 'invalid_input', 400)
-    if (Buffer.byteLength(instructions || '') > 131072) throw claudeError('Claude instructions exceed 128 KiB', 'input_too_large', 413)
-    // Validate all history and attachments before authentication probes or tools.
-    const payload = prepareClaudeInput(input)
+    if (textOnly && instructions !== null && typeof instructions !== 'string') throw claudeError('Claude instructions must be text', 'invalid_input', 400)
+    if (textOnly && Buffer.byteLength(instructions || '') > 131072) throw claudeError('Claude instructions exceed 128 KiB', 'input_too_large', 413)
+    // Validate replayed history and attachments before tool discovery.
+    const replay = childMode && !textOnly ? null : prepareClaudeInput(input)
     if (signal?.aborted) throw claudeError('Claude request cancelled', 'aborted', 499)
     const turn = textOnly
-      ? { allowed: new Set(), localTools: [], instructions, roundLimit: 1 }
-      : await createTurnTools({ files, accountId, workspaceId, chatReader, filesEnabled, instructions, spawn, childMode, childLimits, signal })
+      ? { allowed: new Set(), localTools: [], roundLimit: 1 }
+      : preparedTools ?? await createTurnTools({ files, accountId, workspaceId, chatReader, filesEnabled, toolsEnabled, spawn, childMode, childLimits, first: Boolean(childMode), signal })
     const { allowed } = turn
+    const payload = replay ?? prepareClaudeInput(prepareChildInput(input, turn.instructions))
     const controller = new AbortController()
     if (!running.has(accountId)) running.set(accountId, new Set())
     running.get(accountId).add(controller)
@@ -75,16 +76,12 @@ export const createClaude = ({ config, files }) => {
     signal?.addEventListener('abort', abort, { once: true })
     if (signal?.aborted) abort()
     const runId = `claude_${randomUUID()}`
-    const inputInstructions = childMode
-      ? `The JSON conversation contains your assigned task. Use only the provided workspace file tools. You have up to ${turn.callLimit} tool calls. Batch independent operations and report completed and remaining work when you reach the limit.`
-      : claudeReplayInstructions
-    const currentInstructions = textOnly ? instructions : [inputInstructions, turn.instructions].join('\n\n')
     const requestContext = {
       model,
       reasoning: reasoningEffort ? { effort: reasoningEffort } : null,
       mode: 'replay',
       previous_response_id: null,
-      instructions: turn.instructions,
+      ...(textOnly ? { instructions } : {}),
       files_enabled: Boolean(filesEnabled),
       tools: turn.localTools
     }
@@ -304,7 +301,7 @@ export const createClaude = ({ config, files }) => {
       const mcpPath = path.join(directory, 'mcp.json')
       const instructionsPath = path.join(directory, 'instructions.txt')
       await writeFile(mcpPath, JSON.stringify(bridge?.config ?? { mcpServers: {} }), { mode: 0o600, flag: 'wx' })
-      await writeFile(instructionsPath, currentInstructions, { mode: 0o600, flag: 'wx' })
+      await writeFile(instructionsPath, textOnly ? instructions : claudeReplayInstructions, { mode: 0o600, flag: 'wx' })
       const args = [
         ...connection.account.baseArgs,
         '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',

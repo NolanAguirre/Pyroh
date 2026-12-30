@@ -6,8 +6,9 @@ import { interruptionMessage } from './tool-activity.js'
 export const conversationState = (row, history = []) => {
   // ChatGPT requires stateless requests, including for chats previously saved in native mode.
   const state = { ...row.provider_state, mode: 'replay', previous_response_id: null, head_message_id: null }
+  // Older conversations kept a copy of the prompt outside the transcript.
+  delete state.instructions
   const latest = history.findLast(message => message.role === 'assistant' && message.status === 'completed')?.provider_response
-  if (state.instructions === undefined && latest) state.instructions = latest.request_context?.instructions ?? latest.instructions ?? null
   if (state.tools === undefined && latest) state.tools = latest.request_context?.tools ?? (latest.tools?.length ? latest.tools : null)
   if (state.files_enabled === undefined && latest?.request_context) state.files_enabled = latest.request_context.files_enabled
   const activity = history.findLast(message => message.usage)

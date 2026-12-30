@@ -118,7 +118,7 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
       const activity = rounds.findLast(round => round.usage)
       const hit = rounds.findLast(round => round.usage?.input_tokens_details?.cached_tokens > 0)
       const state = {
-        ...(context ? { instructions: context.instructions, tools: context.tools, files_enabled: context.files_enabled } : {}),
+        ...(context ? { tools: context.tools, files_enabled: context.files_enabled } : {}),
         last_cache_activity_at: activity?.completed_at ?? providerState.last_cache_activity_at,
         last_cache_hit_at: hit?.completed_at ?? providerState.last_cache_hit_at
       }
@@ -174,10 +174,12 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
       const first = !history.slice(0, history.indexOf(user)).some(message => message.role === 'user')
       const corrected = !user.content.trim() ? user.content : await correctText(user.content, { first, accountId: account.id, signal: controller.signal, maxLength: 200000 })
       controller.signal.throwIfAborted()
-      if (corrected !== user.content) {
+      const expanded = await expandKanbanIds(corrected, { publicUrl: config.publicUrl, signal: controller.signal })
+      const savePrompt = async content => {
+        if (content === user.content) return
         const title = corrected.trim().replace(/\s+/g, ' ').slice(0, 80)
         await connection.query(`
-          WITH corrected AS (
+          WITH rewritten AS (
             UPDATE chatgpt.messages SET content = $3, updated_at = NOW()
             WHERE id = $1 AND conversation_id = $2
             RETURNING id
@@ -185,17 +187,10 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
           UPDATE chatgpt.conversations
           SET title = CASE WHEN $5 AND NOT COALESCE((provider_state->>'custom_title')::BOOLEAN, FALSE) THEN $4 ELSE title END,
               updated_at = NOW()
-          WHERE id = $2 AND EXISTS (SELECT 1 FROM corrected)
-        `, [user.id, id, corrected, title, history.indexOf(user) === 0])
-        user.content = corrected
+          WHERE id = $2 AND EXISTS (SELECT 1 FROM rewritten)
+        `, [user.id, id, content, title, history.indexOf(user) === 0 && corrected !== user.content && Boolean(title)])
+        user.content = content
       }
-      const replay = history.slice(0, history.indexOf(user) + 1).filter(message => message.status === 'completed' && ['user', 'assistant', 'developer'].includes(message.role))
-      const content = await expandKanbanIds(user.content, { publicUrl: config.publicUrl, signal: controller.signal })
-      replay[replay.length - 1] = { ...user, content }
-      const input = await attachments.input(account.id, id, replay, job.settings.model)
-      controller.signal.throwIfAborted()
-      await connection.query("UPDATE chatgpt.messages SET status = 'streaming', updated_at = NOW() WHERE id = $1 AND status = 'pending'", [assistant.id])
-      controller.signal.throwIfAborted()
       const engine = providerName === 'claude' ? claude : responses
       const toolsEnabled = capabilities.supports_tools !== false
       const options = {
@@ -206,17 +201,22 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
         workspaceId: conversation.workspace_id,
         toolsEnabled,
         filesEnabled: toolsEnabled && job.settings.filesEnabled,
-        instructions: providerState.instructions,
         reasoningEffort: capabilities.supports_reasoning_effort === false ? null : job.settings.reasoningEffort
       }
       if (options.filesEnabled) {
-        subagents = createSubagents({ run: engine.run, options, provider: providerName, userRequest: user.content, persist: persistPartial })
+        subagents = createSubagents({ run: engine.run, options, provider: providerName, userRequest: corrected, persist: persistPartial })
       }
+      const chatReader = createChatReader({ conversations, accountId: account.id, workspaceId: conversation.workspace_id, conversationId: id })
+      const turnOptions = { ...options, spawn: subagents?.spawn, chatReader }
+      await savePrompt(expanded)
+      const replay = history.slice(0, history.indexOf(user) + 1).filter(message => message.status === 'completed' && ['user', 'assistant', 'developer'].includes(message.role))
+      const input = await attachments.input(account.id, id, replay, job.settings.model)
+      controller.signal.throwIfAborted()
+      await connection.query("UPDATE chatgpt.messages SET status = 'streaming', updated_at = NOW() WHERE id = $1 AND status = 'pending'", [assistant.id])
+      controller.signal.throwIfAborted()
       await engine.run({
-        ...options,
+        ...turnOptions,
         input,
-        spawn: subagents?.spawn,
-        chatReader: createChatReader({ conversations, accountId: account.id, workspaceId: conversation.workspace_id, conversationId: id }),
         onDelta: async delta => {
           partial += delta
           await persistPartial(false)

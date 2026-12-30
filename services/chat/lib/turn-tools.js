@@ -1,8 +1,7 @@
 import { fileTools, fileInstructions } from './files.js'
 import { web, webTools, webInstructions } from './web.js'
-import { chatTools, chatInstructions, legacyChatInstructions } from './chats.js'
+import { chatTools, chatInstructions } from './chats.js'
 import { subagentTool, parentInstructions, childInstructions } from './subagents.js'
-import { applyStoryInstructions } from './story-instructions.js'
 import { discoverWorkspaceMcp } from './workspace-mcp.js'
 
 const readTools = new Set(['list_files', 'search_files', 'read_file'])
@@ -51,31 +50,29 @@ const workspaceTools = async ({ accountId, workspaceId, signal }) => {
   return remote
 }
 
-// Rebuild app policy from this turn's permissions, retaining custom instructions.
-const customInstructions = instructions => {
-  let saved = `\n\n${instructions ?? ''}\n\n`
-  for (const block of [fileInstructions, webInstructions, legacyChatInstructions, chatInstructions, workspaceInstructions, parentInstructions, childInstructions]) {
-    saved = saved.replaceAll(`\n\n${block}\n\n`, '\n\n')
-  }
-  return saved.slice(2, -2)
+export const prepareChildInput = (input, instructions) => {
+  const [message, ...rest] = input
+  const content = [{ type: 'input_text', text: `${instructions}\n\n` }, ...message.content]
+  return [{ ...message, content }, ...rest]
 }
 
-export const createTurnTools = async ({ files, accountId, workspaceId, chatReader, filesEnabled, instructions, spawn, childMode, childLimits = { roundLimit: 8, callLimit: 12 }, signal, toolsEnabled = true }) => {
+export const createTurnTools = async ({ files, accountId, workspaceId, chatReader, filesEnabled, first = false, spawn, childMode, childLimits = { roundLimit: 8, callLimit: 12 }, signal, toolsEnabled = true }) => {
   const session = filesEnabled ? files.createSession(accountId, workspaceId) : null
   const tools = []
-  const policy = [applyStoryInstructions(customInstructions(instructions))]
+  const guidance = first ? [] : null
   if (filesEnabled) {
     tools.push(...fileTools.filter(tool => !childMode || childMode === 'edit' || readTools.has(tool.name)))
-    policy.push(fileInstructions)
+    guidance?.push(fileInstructions)
   }
   if (childMode) {
-    policy.push(childInstructions, childMode === 'edit' ? 'You are in edit mode.' : 'You are in read mode. Do not modify or delete files.')
+    guidance?.push(childInstructions, childMode === 'edit' ? 'You are in edit mode.' : 'You are in read mode. Do not modify or delete files.')
+    guidance?.push(`You have up to ${childLimits.callLimit} tool calls. Batch independent operations and report completed and remaining work when you reach the limit.`)
   } else if (toolsEnabled) {
     tools.push(...webTools, ...chatTools)
-    policy.push(webInstructions, chatInstructions)
+    guidance?.push(webInstructions, chatInstructions)
     if (spawn && filesEnabled) {
       tools.push(subagentTool)
-      policy.push(parentInstructions)
+      guidance?.push(parentInstructions)
     }
   }
 
@@ -83,7 +80,7 @@ export const createTurnTools = async ({ files, accountId, workspaceId, chatReade
   const remote = toolsEnabled && !childMode && accountId && workspaceId ? await workspaceTools({ accountId, workspaceId, signal }) : new Map()
   if (remote.size) {
     for (const { definition } of remote.values()) tools.push(definition)
-    policy.push(workspaceInstructions)
+    guidance?.push(workspaceInstructions)
   }
   const allowed = new Set(tools.map(tool => tool.name))
   const execute = async ({ name, callId, args, signal }) => {
@@ -113,7 +110,7 @@ export const createTurnTools = async ({ files, accountId, workspaceId, chatReade
     isWorkspaceTool: name => remote.has(name),
     historyItem: item => item.type === 'function_call' && remote.has(item.name) ? { ...item, arguments: '{}' } : item,
     allowed,
-    instructions: policy.join('\n\n'),
+    instructions: guidance?.join('\n\n') ?? '',
     roundLimit: childMode ? childLimits.roundLimit : 30,
     callLimit: childMode ? childLimits.callLimit : 32,
     execute
