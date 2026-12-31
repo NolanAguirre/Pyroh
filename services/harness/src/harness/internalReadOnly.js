@@ -12,7 +12,7 @@ const assertMode = (session, mode) => {
 }
 const exploration = writeDir => {
   const target = explorationTarget(writeDir)
-  return digestProviders.has(target.provider) ? target : null
+  return target.model && digestProviders.has(target.provider) ? target : null
 }
 const instructions = writeDir => {
   const target = exploration(writeDir)

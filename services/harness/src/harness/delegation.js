@@ -1175,9 +1175,9 @@ const guidance = (provider, child = false, { session, canDelegate: enabled, mode
   const template = prompts.text(id, provider, context)
   if (!template.trim()) return ''
   const target = exploration ?? explorationTarget()
-  const selection = `For exploration and fact-finding, use model ${target.model} with provider ${target.provider}. This replaces earlier exploration defaults. If unavailable or restricted, use inherit.`
+  const vars = { explorationModel: target.model ?? 'default (omit the model argument)', explorationProvider: target.provider }
+  const selection = `For exploration and fact-finding, use model ${vars.explorationModel} with provider ${target.provider}. This replaces earlier exploration defaults. If unavailable or restricted, use inherit.`
   if (explorationOnly) return selection
-  const vars = { explorationModel: target.model, explorationProvider: target.provider }
   const needsSelection = !template.includes('{{explorationModel}}') || !template.includes('{{explorationProvider}}')
   const scope = child && id === 'delegationParent' ? 'Stay within your assigned task. Return findings to your parent after any child work finishes, then stop.' : ''
   return [scope, prompts.render(id, vars, provider, context), needsSelection && selection].filter(Boolean).join('\n\n')

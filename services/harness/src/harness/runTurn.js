@@ -7,6 +7,7 @@ const registry = require('../registry')
 const workspaceStore = require('../store/workspaceStore')
 const paths = require('../store/paths')
 const sessionStore = require('../store/sessionStore')
+const { explorationTarget } = require('../store/modelSettings')
 const { rewritePromptWithProvenance } = require('../prompt/rewrite')
 const provenance = require('../prompt/provenance')
 const { diagramHistory, messageText, mentionsDiagram } = require('../prompt/diagramTranscript')
@@ -394,8 +395,13 @@ const runOneTurn = async ({
       sessionStore.updateSession(session.id, { providerConfiguration: configuration }, writeDir)
       if (typeof onCreated === 'function') onCreated(providerAgentId)
       session.providerAgentId = providerAgentId
+      const previous = session.promptInclusions
+      let includedExploration = !first && previous?.provider === session.provider && previous.providerAgentId === providerAgentId
+        ? previous.exploration : undefined
+      let pendingExploration
       const saveInclusions = () => sessionStore.updateSession(session.id, {
-        promptInclusions: { provider: session.provider, providerAgentId, ids: [...includedPromptIds], kanbanReferences: [...includedKanbanReferences] },
+        promptInclusions: { provider: session.provider, providerAgentId, ids: [...includedPromptIds], kanbanReferences: [...includedKanbanReferences],
+          exploration: includedExploration },
       }, writeDir)
       saveInclusions()
 
@@ -418,7 +424,9 @@ const runOneTurn = async ({
       let pendingInclusions = []
       let pendingKanbanReferences = []
       const commitInclusions = () => {
-        if (!pendingInclusions.length && !pendingKanbanReferences.length) return
+        if (!pendingInclusions.length && !pendingKanbanReferences.length && !pendingExploration) return
+        if (pendingExploration) includedExploration = pendingExploration
+        pendingExploration = undefined
         for (const id of pendingInclusions) includedPromptIds.add(id)
         pendingInclusions = []
         const references = pendingKanbanReferences
@@ -497,18 +505,24 @@ const runOneTurn = async ({
         sessionStore.updateSession(session.id, { context: null }, writeDir)
       }
 
-      const firstMessageInstructions = () => managed && logicalMode !== 'leader'
-        ? delegation.guidance(session.provider, child, {
-          session: delegationSession, canDelegate: canDelegate && !textOnly, ...promptContext(),
-        }) : undefined
+      const delegationInstructions = (onlyChanges = false) => {
+        const allowed = canDelegate && !textOnly
+        const exploration = allowed && explorationTarget(writeDir)
+        const key = exploration && `${exploration.provider}:${exploration.model}`
+        if (onlyChanges && (!allowed || key === includedExploration)) return ''
+        const guidance = delegation.guidance(session.provider, child, {
+          session: delegationSession, canDelegate: allowed, ...promptContext(), exploration, explorationOnly: onlyChanges,
+        })
+        if (guidance && key) pendingExploration = key
+        return guidance
+      }
+      const firstMessageInstructions = () => managed && logicalMode !== 'leader' ? delegationInstructions() : undefined
       const managedInstructions = managed
         ? [
           instructions,
           run?.delegationEligible === false && 'Work directly. Do not delegate or spawn agents, even if workspace instructions request it.',
           leavingLeader && 'Leader mode is off. The following delegation guidance replaces the earlier Leader instructions.',
-          (logicalMode === 'leader' || leavingLeader) && delegation.guidance(session.provider, child, {
-            session: delegationSession, canDelegate: canDelegate && !textOnly, ...promptContext(),
-          }),
+          messageType !== 'agent' && (logicalMode === 'leader' || leavingLeader) && delegationInstructions(),
           canManageChildren && !canDelegate && !textOnly && 'Existing children may still finish. Use harness_agents status/wait/stop to manage them; spawning is unavailable. If their results are needed, end this turn with a brief pending-work update. Their batch returnMode controls resumption: results delivers child output, completion delivers one short notice after all members finish, and silent delivers nothing. Legacy dontReturn suppresses individual output only in results mode. Do not poll or wait in a loop.',
         ].filter(Boolean).join('\n\n')
         : instructions
@@ -597,6 +611,7 @@ const runOneTurn = async ({
         compaction.commit(providerAgentId)
         includedPromptIds.clear()
         includedKanbanReferences.clear()
+        includedExploration = undefined
         configuration.settings = { ...settings, ...driver.resolvedSettings?.() }
         sessionStore.updateSession(session.id, { providerConfiguration: configuration }, writeDir)
         onCreated?.(providerAgentId)
@@ -617,6 +632,12 @@ const runOneTurn = async ({
           sendPrompt = provenance.prependAfterPrefix([provenance.section('context', transferred ? 'Moved chat transcript' : 'Fork conversation history', history)], assembled)
           historySent = false
           historyObserved = false
+        }
+        // Resumed threads already have the full delegation prompt. Refresh only
+        // the selected pair, including threads started before it was tracked.
+        if (managed && !isolatedPrompt && !pendingExploration && canDelegate && !textOnly) {
+          const update = delegationInstructions(true)
+          if (update) sendPrompt = provenance.prepend([provenance.section('system', 'Exploration model', update)], sendPrompt)
         }
         if (readOnly) sendPrompt = provenance.prepend([
           provenance.section('system', 'Read-only digest restrictions', internalReadOnly.instructions(writeDir)),
@@ -694,6 +715,7 @@ const runOneTurn = async ({
         durationMs = (durationMs || 0) + (segment.durationMs ?? Date.now() - segmentStart)
         result = { ...segment, usage, durationMs, modelRequests: publishRequestMetrics(segment) }
 
+        pendingExploration = undefined
         if (!steering || signal?.aborted) break
         pendingSteers.push(...steering.take())
         let reviewReply

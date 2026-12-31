@@ -126,7 +126,8 @@ const explorationTarget = (writeDir = config.writeDir) => {
   if (target.model) return target
   const models = readCatalog()[target.provider] || []
   const model = models.find(item => item.isDefault) || models[0]
-  return model ? { ...target, model: model.id } : exploration.default
+  // A missing catalog must not switch a saved provider back to the global default.
+  return model ? { ...target, model: model.id } : target
 }
 
 const describe = (entries, stored) => ({
