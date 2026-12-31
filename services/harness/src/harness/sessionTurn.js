@@ -136,8 +136,11 @@ const awaitTurn = options => {
       }
       return record.result
     }
-    if (Date.now() >= launchDeadline) throw fail(`${label}: member process exited without a result`)
-    retry(launchDeadline)
+    if (Date.now() < launchDeadline) return retry(launchDeadline)
+    if (!available(sessionId, retry)) return
+    const latest = sessions.loadRun(sessionId, record.id, config.writeDir)
+    if (latest?.status !== 'running') return retry(Date.now())
+    throw fail(`${label}: member process exited without a result`)
   })
 }
 
