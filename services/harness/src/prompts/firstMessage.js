@@ -70,7 +70,7 @@ const FIRST_MESSAGE_TEMPLATES = [
   {
     id: 'uiRefreshState',
     name: 'Restore UI state on refresh',
-    template: 'Make sure refreshing the page restores the current subpage, selections, and any open popups.',
+    template: 'Encode the current subpage, selections, and open popups in the URI so refreshing the page restores them. Add a browser history entry when this state changes so the Back button restores the previous view.',
   },
   {
     id: 'cssConventions',
