@@ -56,19 +56,25 @@ const mergePlan = async ({ epic, tickets }, session, draft) => {
   }
   const { scope, exclusions, constraints, maxConcurrency, pauseBefore, pauseAfter } = draft
   return { version: 1, boardId: epic.boardId, epicId: epic.id, preparationSessionId: session.id,
-    scope, exclusions, constraints, maxConcurrency, pauseBefore, pauseAfter, unresolvedQuestions: [], tickets: [...byId.values()] }
+    scope, exclusions, constraints, maxConcurrency, pauseBefore, pauseAfter, unresolvedQuestions: [],
+    blockerResolutions: draft.blockerResolutions, tickets: [...byId.values()] }
 }
 
 // A draft from a read-only batch can contain a hold without an MCP write.
 // Review it before READY, while the coordinator can still change the plan.
-const reviewHolds = async (plan, options, reviewed, signal) => {
+const reviewHolds = async (plan, options, { reviews, save }, signal, reconsider) => {
   const { session, run } = options
   const replies = []
+  const reviewed = new Set(reviews.flatMap(review => review.ids))
   for (const ticket of plan.tickets) {
     if (!ticket.blockedReason || reviewed.has(ticket.id)) continue
     signal.throwIfAborted()
     const comments = await commentsFor(ticket.id)
     if (comments.some(comment => comment.isBlocker && (!comment.blockerResolved || Date.parse(comment.createdAt) >= run.startedAt))) continue
+    if (reconsider) {
+      replies.push({ id: ticket.id, blocker: ticket.blockedReason.slice(0, 1000) })
+      continue
+    }
     const item = await kanban.getItem({ itemId: ticket.id })
     if (item.parentId !== plan.epicId || item.boardId !== plan.boardId || item.archivedAt ||
         item.description !== ticket.description || item.title !== ticket.title) throw new Error('Held ticket changed before review')
@@ -78,31 +84,64 @@ const reviewHolds = async (plan, options, reviewed, signal) => {
         exclusions: plan.exclusions, constraints: [...plan.constraints, ...ticket.constraints], ownedPaths: ticket.ownedPaths })),
     })
     signal.throwIfAborted()
-    const note = reviewText(result)
-    await kanban.addItemComment({ itemId: item.id, isBlocker: true, blockerResolved: result.decision === 'resolve',
-      body: commentBody(ticket.blockedReason, note), blockerReason: ticket.blockedReason + '\n\n' + note })
-    reviewed.add(item.id)
-    if (result.decision === 'resolve') replies.push({ id: item.id, steps: result.recommendation, reason: result.reason })
+    reviews.push({ epicId: plan.epicId, ids: [item.id], blocker: ticket.blockedReason, ...result })
+    save()
+    if (result.decision === 'resolve') {
+      replies.push({ id: item.id, steps: result.recommendation, reason: result.reason })
+    } else {
+      const note = reviewText(result)
+      await kanban.addItemComment({ itemId: item.id, isBlocker: true,
+        body: commentBody(ticket.blockedReason, note), blockerReason: ticket.blockedReason + '\n\n' + note })
+    }
   }
-  if (replies.length) return 'Council reviewed these holds. Reconcile the suggested steps within scope, then return the complete epic_plan again. Use blockedReason:null for each cleared hold. Leave any remaining uncertainty blocked. Do not repeat the review.\n' + JSON.stringify(replies)
+  if (!replies.length) return
+  const instruction = reconsider
+    ? 'Before referring these draft holds, inspect the relevant contracts, callers, handoffs and saved decisions. Apply a narrow in-scope planning fix yourself when the evidence settles it. Do not guess, override a hold or assume a prerequisite landed. Leave unresolved holds for Council.'
+    : 'Council reviewed these holds. Reconcile the suggested steps within scope. Leave any remaining uncertainty blocked. Do not repeat the review.'
+  return instruction + ' Return the complete epic_plan again. Use blockedReason:null and include a blockerResolutions entry for each cleared hold. Preserve all earlier decisions.\n' + JSON.stringify(replies)
 }
 
 const prepare = async options => {
   const { session, run, signal } = options
   const batches = await require('./epicBatches').prepareBatches(options)
   const index = await preparationIndex(batches)
-  const reviewed = new Set()
+  const holds = new Set(batches.tickets.filter(ticket => ticket.blockedReason).map(ticket => ticket.id))
+  let reconsider = true
+  let requestedRecord = false
   let accepted
-  const reviewPlan = async (raw, interrupt, prior) => {
+  const reviewPlan = async (raw, interrupt, blockers) => {
     accepted = null
     let draft
     try { draft = JSON.parse(raw) } catch { return }
     if (draft?.status !== 'epic_plan') return
-    for (const id of prior) reviewed.add(id)
     const plan = await mergePlan(batches, session, draft)
     validate(plan, { boardId: batches.epic.boardId, epicId: batches.epic.id, preparationSessionId: session.id })
+    for (const id of blockers.candidates) holds.add(id)
+    for (const review of blockers.reviews) {
+      for (const id of review.ids) {
+        holds.add(id)
+        if (['resolve', 'answered'].includes(review.decision)) continue
+        const ticket = plan.tickets.find(item => item.id === id)
+        if (!ticket || (ticket.disposition === 'included' && !ticket.blockedReason)) {
+          throw new Error('Unresolved blocker must stay on hold: ' + id)
+        }
+      }
+    }
+    for (const ticket of plan.tickets) {
+      if (ticket.blockedReason) holds.add(ticket.id)
+    }
+    const recorded = new Set(plan.blockerResolutions?.map(entry => entry.id))
+    const missing = plan.tickets.filter(ticket => ticket.disposition === 'included' && !ticket.blockedReason &&
+      (holds.has(ticket.id) || ticket.retryResolution) && !recorded.has(ticket.id)).map(ticket => ticket.id)
+    if (holds.has(plan.epicId) && !recorded.has(plan.epicId)) missing.push(plan.epicId)
+    if (missing.length) {
+      if (requestedRecord) throw new Error('Missing epic blocker decisions: ' + missing.join(', '))
+      requestedRecord = true
+      return 'Return the complete epic_plan with blockerResolutions [{id,blocker,decision,evidence}] for these cleared holds or retries. Record what changed and why, not just advice. Keep unresolved work blocked: ' + missing.join(', ')
+    }
     try {
-      const reply = await reviewHolds(plan, options, reviewed, AbortSignal.any([signal, interrupt]))
+      const reply = await reviewHolds(plan, options, blockers, AbortSignal.any([signal, interrupt]), reconsider)
+      reconsider = false
       if (!reply && !interrupt.aborted && !signal.aborted) accepted = { raw, plan }
       return reply
     } catch (error) {

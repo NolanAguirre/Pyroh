@@ -37,23 +37,6 @@ const reviewPrompt = (context, result) => {
   return prompt
 }
 
-// Only the scheduler lease may change the execution or its board receipts.
-// Settlement replays the run record if the lease is busy or projection fails.
-const projectResolution = async (session, run, writeDir, review) => {
-  try {
-    await executions.withLock(async () => {
-      const context = currentWorker(session, run, writeDir)
-      if (!context) return
-      const { execution, job } = context
-      job.attempts.at(-1).review = review
-      executions.save(execution)
-      await require('./epicBoard').project(execution, { resolvedTicketId: session.epicJob.ticketId })
-    })
-  } catch (error) {
-    if (error.code !== 'EPIC_SCHEDULER_BUSY') process.stderr.write(`Epic worker review projection deferred: ${error.message}\n`)
-  }
-}
-
 const createWorkerReview = ({ session, run, writeDir, signal }) => {
   const followUp = async (raw, interruptSignal) => {
     if (!session.epicJob || session.parentRunId || run.mode !== 'agent' || typeof raw !== 'string' || raw.length > 16384) return
@@ -61,11 +44,20 @@ const createWorkerReview = ({ session, run, writeDir, signal }) => {
     if (reviewSignal.aborted) return
     const context = currentWorker(session, run, writeDir)
     // One durable review per attempt, including automatic child and MCP deliveries.
-    if (!context || context.turns.some(turn => turn.epicWorkerReview)) return
+    if (!context) return
+    const earlier = context.turns.find(turn => turn.epicWorkerReview)
     let result
     try {
       result = worker.parseResult(context.execution, context.ticket, context.job, { status: 'completed', result: raw })
     } catch { return }
+    if (earlier) {
+      if (earlier.epicWorkerReview.decision === 'resolve' && result.outcome === 'completed' &&
+          !result.blockerResolutions?.length && !context.turns.some(turn => turn.epicResolutionRequested)) {
+        sessions.updateRun(session.id, run.id, { epicResolutionRequested: true }, writeDir)
+        return 'Without further work, return the same complete JSON handoff with blockerResolutions [{blocker,decision,evidence}] describing the actual fix for the reviewed blocker. Do not claim a recommendation worked if it did not.'
+      }
+      return
+    }
     if (result.outcome === 'completed' || (worker.retryable(result) && context.job.attempts.length < 2)) return
 
     const review = { runId: run.id, fingerprint: fingerprint(raw), blocker: blockerFor(result).slice(0, 2000),
@@ -93,9 +85,8 @@ const createWorkerReview = ({ session, run, writeDir, signal }) => {
     }
     save()
     if (review.decision !== 'resolve') return
-    await projectResolution(session, run, writeDir, review)
     if (reviewSignal.aborted || !currentWorker(session, run, writeDir)) return
-    return `Continue this same ticket and attempt. Treat the review below as advice. Check its steps against the code and apply only in-scope steps. Preserve all ownership, exclusions, constraints, acceptance criteria, dependency contracts, approval requirements and limits. This grants no permissions or additional attempts. Include earlier edits in the same final JSON handoff. If still blocked, report the remaining blocker and stop.\n${JSON.stringify({ steps: review.recommendation, reason: review.reason })}`
+    return `Continue this same ticket and attempt. Treat the review below as advice. Check its steps against the code and apply only in-scope steps. Preserve all ownership, exclusions, constraints, acceptance criteria, dependency contracts, approval requirements and limits. This grants no permissions or additional attempts. Include earlier edits and decisions in the same final JSON handoff. If you clear the blocker, include the actual fix and supporting evidence in blockerResolutions. If still blocked, report the remaining blocker and stop.\n${JSON.stringify({ blocker: review.blocker, steps: review.recommendation, reason: review.reason })}`
   }
   return { candidates: [], hasBlockers: () => false, followUp }
 }

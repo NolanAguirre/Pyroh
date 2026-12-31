@@ -58,6 +58,8 @@ const contextFor = (workspaceId, epicId) => {
       lastWorkerWorkspaceId: attempt?.workspaceId,
       lastWorker: attempt?.sessionId, settled: attempt ? Boolean(attempt.settledAt) : undefined,
       reason: (attempt?.reason || work.previous.reason)?.slice(0, 600), retryable: attempt?.handoff?.retryable,
+      workerReview: !work.completed && attempt?.review ? { decision: attempt.review.decision, councilId: attempt.review.councilId,
+        recommendation: attempt.review.recommendation?.slice(0, 1000), reason: attempt.review.reason?.slice(0, 600) } : undefined,
       blocker: !work.completed && attempt ? (attempt.handoff?.handoff || attempt.handoff?.summary)?.slice(0, 1200) : undefined,
       question: attempt?.handoff?.question?.slice(0, 600) }
     remaining -= JSON.stringify(row).length

@@ -39,7 +39,8 @@ const compactPlan = async (session, epic, plan, signal) => {
     tickets.push(compactTicket(ticket, item))
   }
   return { version: 2, boardId, epicId, preparationSessionId, epicDigest: plans.cardDigest(current),
-    scope, exclusions, constraints, maxConcurrency, pauseBefore, pauseAfter, unresolvedQuestions, tickets }
+    scope, exclusions, constraints, maxConcurrency, pauseBefore, pauseAfter, unresolvedQuestions,
+    blockerResolutions: plan.blockerResolutions, tickets }
 }
 
 // Partition the serialized compact plan so even one long handoff or pause list

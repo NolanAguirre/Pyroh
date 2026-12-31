@@ -357,25 +357,40 @@ const markLaunched = async (execution, ticket) => {
   await moveOnce(execution, ticket.id, progress, `progress:${attempt.number}`, columns)
 }
 
-const project = async (execution, { resolvedTicketId } = {}) => {
+const recordDecision = (execution, itemId, key, heading, resolution, source) => {
+  const { blocker, decision, evidence } = resolution
+  const note = [blocker, source.attempt ? 'Worker decision' : 'Planning decision', decision, 'Evidence', evidence]
+  if (source.councilId) note.push(`Council review: ${source.councilId}`)
+  return commentOnce(execution, itemId, key, heading, { ...source, blocker, decision, evidence }, note.join('\n\n'), true)
+}
+
+const project = async execution => {
   if (execution.state === 'staged' || execution.boardSettled) return
   const statusUrl = `/api/epic-executions/${execution.id}`
   const tickets = execution.plan.tickets.filter(item => item.disposition === 'included')
+  for (const [index, resolution] of (execution.plan.blockerResolutions || []).entries()) {
+    const itemId = resolution.id
+    const job = execution.jobs[itemId]
+    if (execution.state === 'cancelled' || (job && !['pending', 'launching', 'running', 'completed'].includes(job.state))) continue
+    const review = execution.blockerReviews?.find(entry => entry.ids.includes(itemId))
+    await recordDecision(execution, itemId, `planning-decision:${index}`, 'EPIC PLANNING DECISION', resolution, {
+      itemId, sessionId: execution.sourceSessionId, runId: execution.sourceRunId, councilId: review?.councilId, statusUrl,
+    })
+  }
   // A retry can already be reserved when the previous attempt is first projected.
   for (const ticket of tickets) {
-    if (resolvedTicketId && ticket.id !== resolvedTicketId) continue
     const job = execution.jobs[ticket.id]
     for (const source of job.attempts) {
-      const review = source.review
-      if (source.executionId !== execution.id || review?.decision !== 'resolve') continue
-      await commentOnce(execution, ticket.id, `resolved:${source.number}`, 'EPIC WORKER RESOLVED', {
-        ticketId: ticket.id, workspaceId: source.workspaceId ?? job.workspaceId ?? execution.workspaceId,
-        attempt: source.number, sessionId: source.sessionId, runId: review.runId,
-        councilId: review.councilId, blocker: review.blocker, steps: review.recommendation, reason: review.reason, statusUrl,
-      }, `${review.blocker}\n\nResolution steps\n${review.recommendation}`, true)
+      if (source.executionId !== execution.id || !source.settledAt) continue
+      for (const [index, resolution] of (source.handoff?.blockerResolutions || []).entries()) {
+        await recordDecision(execution, ticket.id, `resolved:${source.number}:${index}`, 'EPIC WORKER RESOLVED', resolution, {
+          ticketId: ticket.id, workspaceId: source.workspaceId ?? job.workspaceId ?? execution.workspaceId,
+          attempt: source.number, sessionId: source.sessionId, runId: source.finalRunId || source.runId,
+          councilId: source.review?.decision === 'resolve' ? source.review.councilId : undefined, statusUrl,
+        })
+      }
     }
   }
-  if (resolvedTicketId) return
   const { columns, progress, done } = await statusColumns(execution.ready.boardId)
   await commentOnce(execution, execution.ready.epicId, 'plan', 'EPIC PLAN', {
     preparationSessionId: execution.sourceSessionId, preparationRunId: execution.sourceRunId,

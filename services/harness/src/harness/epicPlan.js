@@ -1,5 +1,6 @@
 const { createHash } = require('node:crypto')
 const { isPath } = require('./epicWorker')
+const { validateResolutions } = require('./epicResolutions')
 const workspaces = require('./epicWorkspace')
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -52,6 +53,7 @@ const validate = (plan, ready) => {
   if (!Number.isInteger(plan.maxConcurrency) || plan.maxConcurrency < 1 || plan.maxConcurrency > 3) fail('concurrency must be between one and three')
   if (!Array.isArray(plan.unresolvedQuestions) || plan.unresolvedQuestions.length) fail('unresolved questions')
   const byId = validateScope(plan)
+  validateResolutions(plan.blockerResolutions, plan)
   for (const ticket of plan.tickets) {
     if (ticket.workspaceId !== undefined && !workspaces.validId(ticket.workspaceId)) fail(`invalid workspace ID: ${ticket.id}`)
     if (ticket.cwd !== undefined || ticket.workspacePath !== undefined) fail('use a registered workspaceId for ticket placement')
