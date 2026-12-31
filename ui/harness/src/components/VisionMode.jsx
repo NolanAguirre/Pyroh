@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Button, DevScope } from 'component-library'
+import { Button, DevScope, randomUUID } from 'component-library'
 import { runReference } from 'prompt-triggers'
 import { splitId, tagId } from '../common/serviceRoutes'
 import api from '../api'
@@ -163,7 +163,7 @@ const VisionMode = ({ devId, workspace, visionId, onSelectVision, onOpenSession 
     }
   }
   const start = () => act(async () => {
-    const request = pending || { id: crypto.randomUUID(), workspaceId: workspace.id }
+    const request = pending || { id: randomUUID(), workspaceId: workspace.id }
     setPending(request)
     let created
     try { ({ run: created } = await api.startVisionMode(request)) }

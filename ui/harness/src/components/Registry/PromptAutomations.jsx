@@ -1,11 +1,11 @@
 import { useState } from 'react'
-import { Badge, Button, Card, CardHeader, CardSection, CheckboxDisplay, FormInput, SelectDisplay } from 'component-library'
+import { Badge, Button, Card, CardHeader, CardSection, CheckboxDisplay, FormInput, SelectDisplay, randomUUID } from 'component-library'
 import { useWorkspaceApi } from '../../common/workspaceApi'
 import usePromptAutomations from './usePromptAutomations'
 import './PromptAutomations.css'
 
 const blankRule = () => ({
-  id: `automation_${crypto.randomUUID()}`,
+  id: `automation_${randomUUID()}`,
   name: '',
   enabled: true,
   phrase: '',

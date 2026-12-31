@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Button, DevScope } from 'component-library'
+import { Button, DevScope, randomUUID } from 'component-library'
 import api from '../api'
 import useProviders, { loadProviders } from '../useProviders'
 import { defaultSessionModel } from '../newSessionDefaults'
@@ -121,7 +121,7 @@ const Council = ({ devId, workspace, onOpenSession }) => {
     }
   }
   const startRun = () => act(async () => {
-    const request = pending || { ...configuration, id: crypto.randomUUID(), workspaceId: workspace.id, prompt }
+    const request = pending || { ...configuration, id: randomUUID(), workspaceId: workspace.id, prompt }
     setPending(request)
     let created
     try { ({ run: created } = await api.startCouncil(request)) }
@@ -157,7 +157,7 @@ const Council = ({ devId, workspace, onOpenSession }) => {
     members: previous.members.map(item => item.id === id ? member : item),
   }))
   const addMember = () => {
-    const id = `member_${crypto.randomUUID().slice(0, 8)}`
+    const id = `member_${randomUUID().slice(0, 8)}`
     setDraft(previous => previous.members.length >= MAX_MEMBERS ? previous : {
       ...previous, members: [...previous.members, makeMember(memberProviders(providers)[0], id)],
     })

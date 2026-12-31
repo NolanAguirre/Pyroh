@@ -1,4 +1,4 @@
-import { createSpeechSource } from 'component-library'
+import { createSpeechSource, randomUUID } from 'component-library'
 
 const eventIds = new WeakMap()
 
@@ -6,7 +6,7 @@ export const speechItemId = (event) => {
   if (event.speechSourceId) return event.speechSourceId
   let id = event.itemId ?? event.eventId ?? event.id
   if (id == null) {
-    if (!eventIds.has(event)) eventIds.set(event, crypto.randomUUID())
+    if (!eventIds.has(event)) eventIds.set(event, randomUUID())
     id = eventIds.get(event)
   }
   return JSON.stringify([event.runId, event.type, id])

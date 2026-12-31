@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { randomUUID } from 'component-library'
 import api from '../../api'
 
 const metadata = ({ id, sessionId, name, mimeType, size }) => ({ id, sessionId, name, mimeType, size })
@@ -104,7 +105,7 @@ const useSessionImages = (sessionId, initial) => {
       return
     }
     const entries = incoming.map((file) => {
-      const key = crypto.randomUUID()
+      const key = randomUUID()
       files.current.set(key, file)
       previews.current.set(key, URL.createObjectURL(file))
       return { key, name: file.name, mimeType: file.type, size: file.size, status: 'uploading' }

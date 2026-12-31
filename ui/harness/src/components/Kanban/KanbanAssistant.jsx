@@ -1,6 +1,6 @@
 import { useKanbanApi } from './api'
 import { useEffect, useRef, useState } from 'react'
-import { AudioDictationRecovery, Button, readDictationDraft, writeDictationDraft } from 'component-library'
+import { AudioDictationRecovery, Button, randomUUID, readDictationDraft, writeDictationDraft } from 'component-library'
 import useAudioDictation from '../../common/useAudioDictation'
 import { useWorkspaceApi } from '../../common/workspaceApi'
 import { Icon, ICONS } from '../Session/icons'
@@ -91,7 +91,7 @@ const RequestForm = ({ board, workspaceId }) => {
   const submit = async event => {
     event?.preventDefault()
     if (sendingRef.current || dictation.recording || dictation.pending || dictation.recoverable) return
-    const input = submission || { requestId: crypto.randomUUID(), boardId: board.id,
+    const input = submission || { requestId: randomUUID(), boardId: board.id,
       ...(workspaceId ? { workspaceId } : {}), prompt: prompt.trim() }
     if (!input.prompt || input.prompt.length > 20000) return
     sendingRef.current = true

@@ -7,6 +7,7 @@ import {
   SelectDisplay,
   StatusBar,
   StatusBarItem,
+  randomUUID,
 } from 'component-library'
 import TabStrip from '../TabStrip/tabStrip'
 import { useWorkspaceApi } from '../../common/workspaceApi'
@@ -198,7 +199,7 @@ const TerminalView = ({ devId, workspaces = [], workspace, workspaceId, term = n
   }
 
   const joinGroup = async (item, other) => {
-    const groupId = other.groupId || item.groupId || crypto.randomUUID()
+    const groupId = other.groupId || item.groupId || randomUUID()
     if (other.groupId !== groupId) {
       const ok = await setGroup(other.id, groupId)
       if (!ok) return
@@ -207,7 +208,7 @@ const TerminalView = ({ devId, workspaces = [], workspace, workspaceId, term = n
   }
 
   const createInGroup = async (item) => {
-    const groupId = item.groupId || crypto.randomUUID()
+    const groupId = item.groupId || randomUUID()
     if (!item.groupId) {
       const ok = await setGroup(item.id, groupId)
       if (!ok) return
