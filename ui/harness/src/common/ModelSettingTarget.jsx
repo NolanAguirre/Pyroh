@@ -4,6 +4,7 @@ import ClaudeSettings from '../components/ClaudeSettings'
 import { providerLabel, providerModeError } from './providers'
 import ProviderOptions from './ProviderOptions'
 import { modelLabel } from './modelLabel'
+import { reasoningChoices } from './reasoningChoices'
 import { DEFAULT_CODEX_SETTINGS, DEFAULT_GROK_SETTINGS, DEFAULT_CLAUDE_SETTINGS } from '../newSessionDefaults'
 import '../styles/model-settings.css'
 
@@ -17,7 +18,7 @@ export const getModelSettingTargetError = (value, { allowInherit = false, suppor
   return ''
 }
 
-const ModelSettingTarget = ({ value, onChange, providers = [], allowInherit = false, supportedProviders, promptOnly = false, mode, disabled = false, label = 'Model target', devId = 'modelsettingtarget' }) => {
+const ModelSettingTarget = ({ value, onChange, providers = [], allowInherit = false, supportedProviders, reasoningOnly = false, mode, disabled = false, label = 'Model target', devId = 'modelsettingtarget' }) => {
   const inherited = value?.model === 'inherit'
   const restrictions = { allowInherit, supportedProviders, mode }
   const provider = providers.find(item => item.id === value?.provider)
@@ -28,7 +29,8 @@ const ModelSettingTarget = ({ value, onChange, providers = [], allowInherit = fa
   const selectedModel = value?.model ? models.find(item => item.id === value.model) : models.find(item => item.isDefault) || models[0]
   const effort = value?.[value?.provider]?.reasoningEffort
   const supportedEfforts = selectedModel?.supportedReasoningEfforts || []
-  const controlModel = effort && !supportedEfforts.some(item => item.reasoningEffort === effort)
+  const unavailableEffort = effort && !supportedEfforts.some(item => item.reasoningEffort === effort)
+  const controlModel = unavailableEffort
     ? { ...selectedModel, supportedReasoningEfforts: [...supportedEfforts, { reasoningEffort: effort }] }
     : selectedModel
   const error = getModelSettingTargetError(value, restrictions)
@@ -57,6 +59,7 @@ const ModelSettingTarget = ({ value, onChange, providers = [], allowInherit = fa
         <label className="field model-setting-target__field">
           <span className="field__label">Model</span>
           <select className="model-setting-target__select" value={value.model || ''} disabled={providerUnavailable || Boolean(error)} onChange={event => {
+            if (reasoningOnly) return onChange({ provider: value.provider, model: event.target.value || null })
             const options = value[value.provider]
             onChange({ ...value, model: event.target.value || null, ...(options ? { [value.provider]: { ...options, reasoningEffort: '' } } : {}) })
           }}>
@@ -68,7 +71,25 @@ const ModelSettingTarget = ({ value, onChange, providers = [], allowInherit = fa
           </select>
         </label>
       ) : null}
-      {!promptOnly && !inherited && !providerUnavailable && !error ? (
+      {reasoningOnly && !inherited && !providerUnavailable && !error && (supportedEfforts.length > 0 || effort) ? (
+        <label className="field model-setting-target__field">
+          <span className="field__label">Reasoning effort</span>
+          <select className="model-setting-target__select" value={effort || ''} onChange={event => {
+            const reasoningEffort = event.target.value
+            const { provider, model } = value
+            onChange(reasoningEffort ? { provider, model, [provider]: { reasoningEffort } } : { provider, model })
+          }}>
+            {reasoningChoices(selectedModel).map(choice => {
+              return <option key={choice.value} value={choice.value}>{choice.displayValue}</option>
+            })}
+            {unavailableEffort ? <option value={effort} disabled>{effort} (unavailable)</option> : null}
+          </select>
+        </label>
+      ) : null}
+      {reasoningOnly && selectedModel && !providerUnavailable && !error && !supportedEfforts.length && !effort ? (
+        <p className="hint">This provider offers no reasoning levels for the selected model.</p>
+      ) : null}
+      {!reasoningOnly && !inherited && !providerUnavailable && !error ? (
         <div className="model-setting-target__options">
           {value.provider === 'codex' ? <CodexSettings devId={`${devId}codex`} value={{ ...DEFAULT_CODEX_SETTINGS, reasoningEffort: '', ...value.codex }} model={controlModel} onChange={options => updateOptions('codex', options)} /> : null}
           {value.provider === 'grok' ? <GrokSettings devId={`${devId}grok`} value={{ ...DEFAULT_GROK_SETTINGS, ...value.grok }} model={controlModel} onChange={options => updateOptions('grok', options)} /> : null}

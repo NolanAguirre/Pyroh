@@ -22,9 +22,9 @@ const storageOptions = (writeDir) => ({ writeDir, legacy: () => readJson(setting
 
 const exploration = {
   id: 'harness:exploration', pluginId: 'harness', label: 'Exploration model', group: 'Subagents',
-  description: 'Sets {{explorationModel}} and {{explorationProvider}} in subagent prompts for exploration and fact-finding.',
+  description: 'Choose the provider and model for exploration and fact-finding. Harness applies your reasoning effort when a subagent requests this model from this provider.',
   supportedProviders: ['claude', 'codex', 'cursor', 'grok'],
-  allowInherit: false, promptOnly: true, default: { provider: 'cursor', model: 'grok-4.7' },
+  allowInherit: false, reasoningOnly: true, default: { provider: 'cursor', model: 'grok-4.7' },
 }
 
 const safeObject = (value, label) => {
@@ -76,14 +76,19 @@ const normalizeValue = (value, definition, { checkCatalog = true, preserved = []
     throw invalid('model must be a nonempty model ID or null')
   }
   const catalog = readCatalog()
-  const entry = (catalog[value.provider] || []).find(model => model.id === value.model)
+  const models = catalog[value.provider] || []
+  const entry = value.model === null && definition.reasoningOnly
+    ? models.find(model => model.isDefault) || models[0]
+    : models.find(model => model.id === value.model)
   const existing = preserved.some(target => target?.provider === value.provider && target.model === value.model)
   if (checkCatalog && value.model !== null && !entry && !existing) throw invalid(`Unknown model for ${value.provider}: ${value.model}`)
   const result = { provider: value.provider, model: value.model }
   for (const provider of Object.keys(NORMALIZERS)) {
     if (value[provider] === undefined) continue
-    if (definition.promptOnly) throw invalid(`${definition.id} only accepts provider and model`)
     safeObject(value[provider], `${provider} options`)
+    if (definition.reasoningOnly && (provider !== value.provider || Object.keys(value[provider]).some(key => key !== 'reasoningEffort'))) {
+      throw invalid(`${definition.id} only accepts reasoning effort for the selected provider`)
+    }
     try {
       NORMALIZERS[provider](value[provider])
       result[provider] = { ...value[provider] }
@@ -91,9 +96,9 @@ const normalizeValue = (value, definition, { checkCatalog = true, preserved = []
     catch (error) { throw invalid(error.message) }
   }
   const effort = result[value.provider]?.reasoningEffort
-  if (checkCatalog && effort && Array.isArray(entry?.supportedReasoningEfforts) &&
-    !entry.supportedReasoningEfforts.some(option => (typeof option === 'string' ? option : option.reasoningEffort) === effort)) {
-    throw invalid(`${value.model} does not support reasoning effort ${effort}`)
+  if (checkCatalog && effort && (definition.reasoningOnly || Array.isArray(entry?.supportedReasoningEfforts)) &&
+    !entry?.supportedReasoningEfforts?.some(option => (typeof option === 'string' ? option : option.reasoningEffort) === effort)) {
+    throw invalid(`${entry?.id || value.model || value.provider} does not support reasoning effort ${effort}`)
   }
   return result
 }
@@ -108,7 +113,7 @@ const definitions = (workspace) => {
     return { id, pluginId, label, ...(description === undefined ? {} : { description }),
       ...(group === undefined ? {} : { group }), allowInherit, ...(mode === undefined ? {} : { mode }),
       ...(entry.supportedProviders ? { supportedProviders: entry.supportedProviders } : {}),
-      ...(entry.promptOnly ? { promptOnly: true } : {}),
+      ...(entry.reasoningOnly ? { reasoningOnly: true } : {}),
       default: normalizeValue(entry.default, entry, { checkCatalog: false }) }
   })
 }
@@ -119,7 +124,7 @@ const explorationTarget = (writeDir = config.writeDir) => {
   if (target.model) return target
   const models = readCatalog()[target.provider] || []
   const model = models.find(item => item.isDefault) || models[0]
-  return model ? { provider: target.provider, model: model.id } : exploration.default
+  return model ? { ...target, model: model.id } : exploration.default
 }
 
 const describe = (entries, stored) => ({

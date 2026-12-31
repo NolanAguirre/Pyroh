@@ -113,7 +113,7 @@ const ModelSettings = ({ workspaceId: selectedId }) => {
                         {setting.description ? <p className="hint">{setting.description}</p> : null}
                         <p className="hint model-settings__default">Default: {describeTarget(setting.default, providers)}</p>
                         <p className="hint">{changed ? 'Unsaved change' : override == null ? 'Using default' : 'Override saved'}</p>
-                        <ModelSettingTarget value={value} onChange={next => change(setting.id, next)} providers={providers} allowInherit={setting.allowInherit} supportedProviders={setting.supportedProviders} promptOnly={setting.promptOnly} mode={setting.mode} disabled={saving} label={setting.label} devId={`modelsetting-${setting.id}`} />
+                        <ModelSettingTarget value={value} onChange={next => change(setting.id, next)} providers={providers} allowInherit={setting.allowInherit} supportedProviders={setting.supportedProviders} reasoningOnly={setting.reasoningOnly} mode={setting.mode} disabled={saving} label={setting.label} devId={`modelsetting-${setting.id}`} />
                       </section>
                     )
                   })}
