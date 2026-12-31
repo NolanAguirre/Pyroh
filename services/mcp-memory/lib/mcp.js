@@ -1,4 +1,4 @@
-const { writeMemory } = require('./store')
+const { writeMemory, deleteMemory } = require('./store')
 const { isDirectEnabled } = require('./direct-grants')
 
 const SUPPORTED_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05']
@@ -24,15 +24,39 @@ const DIRECT_MEMORY = {
   description: 'Save only a memory explicitly requested by the user.',
 }
 
+const DELETE_MEMORY = {
+  name: 'delete_memory',
+  description: 'Move one direct memory from this session to trash only when the user explicitly requests deletion by exact memory ID. An absent ID returns deleted: false.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      id: { type: 'string', pattern: '^[A-Za-z0-9_-]+$', description: 'Exact memory ID returned by create_memory.' },
+    },
+    required: ['id'],
+    additionalProperties: false,
+  },
+}
+
 const rpcError = (code, message) => Object.assign(new Error(message), { rpcCode: code })
 
 const toolText = (text, isError = false) => ({ content: [{ type: 'text', text }], ...(isError ? { isError: true } : {}) })
 
 const callTool = async ({ name, arguments: args = {} }, context) => {
-  if (name !== CREATE_MEMORY.name) throw rpcError(-32602, `unknown tool: ${name}`)
   const { direct, sourceSessionId, memorySessionId } = context
+  const deleting = name === DELETE_MEMORY.name && direct
+  if (name !== CREATE_MEMORY.name && !deleting) throw rpcError(-32602, `unknown tool: ${name}`)
   if (direct && !(await isDirectEnabled(direct))) {
-    return toolText('Direct saving is locked. Wait for an explicit user request to save a memory.', true)
+    return toolText('Direct memory tools are locked. Wait for an explicit user request to save or delete a memory.', true)
+  }
+  if (deleting) {
+    if (typeof args?.id !== 'string' || Object.keys(args).length !== 1) {
+      return toolText('Provide only the exact memory id.', true)
+    }
+    try {
+      return toolText(JSON.stringify(await deleteMemory({ sessionId: direct.sessionId, id: args.id })))
+    } catch (err) {
+      return toolText(`could not delete memory: ${err.message}`, true)
+    }
   }
   const title = typeof args.title === 'string' ? args.title.trim() : ''
   const content = typeof args.content === 'string' ? args.content.trim() : ''
@@ -52,7 +76,7 @@ const METHODS = {
     serverInfo: SERVER_INFO,
   }),
   ping: async () => ({}),
-  'tools/list': async (_params, context) => ({ tools: [context?.direct ? DIRECT_MEMORY : CREATE_MEMORY] }),
+  'tools/list': async (_params, context) => ({ tools: context?.direct ? [DIRECT_MEMORY, DELETE_MEMORY] : [CREATE_MEMORY] }),
   'tools/call': callTool,
 }
 

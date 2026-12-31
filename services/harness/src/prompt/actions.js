@@ -52,7 +52,7 @@ const actions = {
         await directMemory.enable(session, context.signal)
       } catch {
         context.signal?.throwIfAborted()
-        return 'Harness could not enable direct memory saves. Tell the user the memory was not saved. Do not use another write path.'
+        return 'Harness could not enable direct memory tools. Tell the user the requested memory change was not made. Do not use another write path.'
       }
       return prompts.render('addMemory', {}, session.provider, context)
     },

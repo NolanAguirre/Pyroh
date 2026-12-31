@@ -27,7 +27,7 @@ const builtins = () => [
   { id: 'harness:dev-ids', name: 'mcpdevid', label: 'Development IDs', aliases: ['mcpdevid', 'dev-ids'], promptTriggers: ['devIds'],
     dynamic: 'session', requirements: ['HARNESS_MCP_URL', 'HARNESS_DEVID_MCP_URL', 'workspace'], available: Boolean(config.harnessMcpUrl && config.devIdMcpUrl) },
   { id: 'harness:memory', name: 'harness_memory', label: 'Memory', aliases: ['harness_memory'],
-    description: 'Stores explicitly requested memories in writable chats and supports transcript extraction.',
+    description: 'Saves or deletes direct memories on explicit user request in writable chats. Transcript extraction can only create memories.',
     locked: true, dynamic: 'session', alwaysInclude: true, requirements: ['HARNESS_MEMORY_MCP_URL', 'create_memory tool permission', 'writable chat or extraction session'], available: Boolean(config.memoryMcpUrl) },
 ].map(entry => ({ ...entry, transport: 'http', scope: 'builtin', source: 'builtin', file: null, default: defaults(entry) }))
 const serverName = id => `harness_mcp_${id.replace(/[^a-z0-9]/g, '_').slice(0, 32)}_${crypto.createHash('sha256').update(id).digest('hex').slice(0, 10)}`

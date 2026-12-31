@@ -73,8 +73,8 @@ export const TOOLS: Tool[] = [
   },
   {
     id: 'create_memory',
-    label: 'Create memory',
-    hint: 'Saves explicitly requested memories or records memories during extraction.',
+    label: 'Memory tools',
+    hint: 'Allows explicit saves and deletions in the current writable chat. Extraction can only create memories.',
     modes: ['agent', 'memory-extract'],
     delivery: { cursor: 'MCP harness_memory', codex: 'MCP harness_memory', claude: 'MCP harness_memory', grok: 'MCP harness_memory', google: 'MCP harness_memory' },
   },
