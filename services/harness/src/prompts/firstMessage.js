@@ -68,6 +68,11 @@ const FIRST_MESSAGE_TEMPLATES = [
     template: 'React components use a return statement. Single-tag components return on one line. Use common components and style with CSS. Use /src/pages/, /src/components/ for API data, and /src/common/.',
   },
   {
+    id: 'uiRefreshState',
+    name: 'Restore UI state on refresh',
+    template: 'Make sure refreshing the page restores the current subpage, selections, and any open popups.',
+  },
+  {
     id: 'cssConventions',
     name: 'CSS conventions',
     template: 'Use BEM naming for CSS. Reuse shared class patterns such as row, column, and card-section. Use REM for sizing.',
