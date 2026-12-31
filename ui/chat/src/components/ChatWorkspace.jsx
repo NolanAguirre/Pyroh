@@ -1322,9 +1322,11 @@ const ChatWorkspace = ({ chatSelection, onChatChange, auth, setAuth, modelCatalo
                         <DevScope id="8kv3vza" state={{ tabId: 'metrics', active: view === 'metrics' }}>
                           <Button type="button" role="tab" aria-selected={view === 'metrics'} variant={view === 'metrics' ? 'secondary' : 'ghost'} size="sm" onClick={() => setView('metrics')}>Metrics</Button>
                         </DevScope>
-                        <DevScope id="f7m2vqs" state={{ tabId: 'subagents', active: view === 'subagents' }}>
-                          <Button type="button" role="tab" aria-selected={view === 'subagents'} variant={view === 'subagents' ? 'secondary' : 'ghost'} size="sm" onClick={() => setView('subagents')}>Subagents ({subagents.length})</Button>
-                        </DevScope>
+                        {subagents.length > 0 && (
+                          <DevScope id="f7m2vqs" state={{ tabId: 'subagents', active: view === 'subagents' }}>
+                            <Button type="button" role="tab" aria-selected={view === 'subagents'} variant={view === 'subagents' ? 'secondary' : 'ghost'} size="sm" onClick={() => setView('subagents')}>Subagents ({subagents.length})</Button>
+                          </DevScope>
+                        )}
                       </nav>
                     </DevScope>
                     <DevScope id="u8owjom" state={{ model: activeModel }}>

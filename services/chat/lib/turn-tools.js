@@ -1,7 +1,7 @@
 import { fileTools, fileInstructions } from './files.js'
 import { web, webTools, webInstructions } from './web.js'
 import { chatTools, chatInstructions } from './chats.js'
-import { subagentTool, parentInstructions, childInstructions } from './subagents.js'
+import { subagentsEnabled, subagentTool, parentInstructions, childInstructions } from './subagents.js'
 import { discoverWorkspaceMcp } from './workspace-mcp.js'
 
 const readTools = new Set(['list_files', 'search_files', 'read_file'])
@@ -52,6 +52,15 @@ const workspaceTools = async ({ accountId, workspaceId, signal }) => {
   return remote
 }
 
+// Older chats saved tool guidance as part of the first user message.
+export const prepareOpeningMessage = message => {
+  if (subagentsEnabled) return message
+  const guidance = [fileInstructions, webInstructions, chatInstructions].join('\n\n')
+  const previous = `${guidance}\n\n${parentInstructions}`
+  if (message.content !== previous && !message.content.startsWith(`${previous}\n\n`)) return message
+  return { ...message, content: guidance + message.content.slice(previous.length) }
+}
+
 export const prepareChildInput = (input, instructions) => {
   const [message, ...rest] = input
   const content = [{ type: 'input_text', text: `${instructions}\n\n` }, ...message.content]
@@ -72,7 +81,7 @@ export const createTurnTools = async ({ files, accountId, workspaceId, chatReade
   } else if (toolsEnabled) {
     tools.push(...webTools, ...chatTools)
     guidance?.push(webInstructions, chatInstructions)
-    if (spawn && filesEnabled) {
+    if (subagentsEnabled && spawn && filesEnabled) {
       tools.push(subagentTool)
       guidance?.push(parentInstructions)
     }

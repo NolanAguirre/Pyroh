@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { failure, logUnexpectedError, publicError, requireUuid } from './errors.js'
 import { conversationState, publicConversation, publicMessage, REASONING_EFFORTS } from './conversations.js'
 import { createResponses } from './responses.js'
-import { createTurnTools } from './turn-tools.js'
-import { createSubagents } from './subagents.js'
+import { createTurnTools, prepareOpeningMessage } from './turn-tools.js'
+import { createSubagents, subagentsEnabled } from './subagents.js'
 import { createChatReader } from './chats.js'
 import { expandKanbanIds } from './kanban.js'
 import { createTurnQueue } from './turnQueue.js'
@@ -188,7 +188,7 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
         filesEnabled: toolsEnabled && job.settings.filesEnabled,
         reasoningEffort: capabilities.supports_reasoning_effort === false ? null : job.settings.reasoningEffort
       }
-      if (options.filesEnabled) {
+      if (subagentsEnabled && options.filesEnabled) {
         subagents = createSubagents({ run: engine.run, options, provider: providerName, userRequest: corrected, persist: persistPartial })
       }
       const chatReader = createChatReader({ conversations, accountId: account.id, workspaceId: conversation.workspace_id, conversationId: id })
@@ -213,6 +213,8 @@ export const createTurns = (pool, conversations, oauth, provider, files, session
         user.content = content
       }
       const replay = history.slice(0, history.indexOf(user) + 1).filter(message => message.status === 'completed' && ['user', 'assistant', 'developer'].includes(message.role))
+      const opening = replay.findIndex(message => message.role === 'user')
+      if (!first && opening >= 0) replay[opening] = prepareOpeningMessage(replay[opening])
       const input = await attachments.input(account.id, id, replay, job.settings.model)
       controller.signal.throwIfAborted()
       await connection.query("UPDATE chatgpt.messages SET status = 'streaming', updated_at = NOW() WHERE id = $1 AND status = 'pending'", [assistant.id])

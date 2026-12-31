@@ -7,6 +7,8 @@ const REPORT_BYTES = 8192
 const TRANSCRIPT_LIMIT = 65536
 const MAX_CHILDREN = 4
 
+export const subagentsEnabled = false
+
 export const subagentTool = {
   type: 'function',
   name: 'spawn_subagent',
