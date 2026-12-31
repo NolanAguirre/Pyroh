@@ -67,7 +67,6 @@ const ModelSettings = ({ workspaceId: selectedId }) => {
   }
 
   const settings = config?.settings || []
-  const groups = [...new Set(settings.map(setting => setting.group || 'Other models'))]
   const changedIds = Object.keys(changes)
   const invalidIds = new Set(settings
     .filter(setting => getModelSettingTargetError(changes[setting.id], setting))
@@ -105,40 +104,44 @@ const ModelSettings = ({ workspaceId: selectedId }) => {
       {loading ? <p className="hint" role="status">Loading model settings…</p> : null}
       {!loading && config ? (
         <fieldset className="model-settings__fields column" disabled={savingAll}>
-          {groups.map(group => {
-            return (
-              <section key={group} className="model-settings__group column" aria-label={group}>
-                <h3 className="model-settings__heading">{group}</h3>
-                <div className="model-settings__cards">
-                  {settings.filter(setting => (setting.group || 'Other models') === group).map(setting => {
-                    const changed = Object.hasOwn(changes, setting.id)
-                    const savingCard = saving?.id === setting.id
-                    const cardFeedback = feedback?.id === setting.id ? feedback : null
-                    const override = changed ? changes[setting.id] : config.values?.[setting.id]
-                    const value = changed ? changes[setting.id] ?? setting.default : setting.value ?? override ?? setting.default
-                    return (
-                      <section key={setting.id} className="model-settings__card card-section column" aria-label={setting.label}>
-                        <div className="model-settings__title row">
-                          <h4 className="model-settings__heading">{setting.label}</h4>
-                          <div className="model-settings__actions row">
-                            <Button type="button" size="sm" disabled={savingAll || savingCard || override == null} onClick={() => change(setting, null)} aria-label={`Reset ${setting.label}`}>Reset</Button>
-                            {changed ? (
-                              <Button type="button" size="sm" variant="primary" loading={savingCard} disabled={Boolean(saving) || invalidIds.has(setting.id)} onClick={() => save(setting.id)} aria-label={`Save ${setting.label}`}>Save</Button>
-                            ) : null}
-                          </div>
-                        </div>
-                        {setting.description ? <p className="hint">{setting.description}</p> : null}
-                        <p className="hint model-settings__default">Default: {describeTarget(setting.default, providers)}</p>
-                        <p className="hint" role="status">{changed ? 'Unsaved change' : override != null ? 'Override saved' : cardFeedback ? 'Default restored' : 'Using default'}</p>
-                        {cardFeedback?.error ? <p className="hint hint--error" role="alert">{cardFeedback.error}</p> : null}
-                        <ModelSettingTarget value={value} onChange={next => change(setting, next)} providers={providers} allowInherit={setting.allowInherit} supportedProviders={setting.supportedProviders} reasoningOnly={setting.reasoningOnly} mode={setting.mode} disabled={savingAll || savingCard} label={setting.label} devId={`modelsetting-${setting.id}`} />
-                      </section>
-                    )
-                  })}
-                </div>
-              </section>
-            )
-          })}
+          <div className="model-settings__cards">
+            {settings.map(setting => {
+              const changed = Object.hasOwn(changes, setting.id)
+              const savingCard = saving?.id === setting.id
+              const cardFeedback = feedback?.id === setting.id ? feedback : null
+              const override = changed ? changes[setting.id] : config.values?.[setting.id]
+              const value = changed ? changes[setting.id] ?? setting.default : setting.value ?? override ?? setting.default
+              const group = setting.group || 'Other models'
+              let status = override != null ? 'Override saved' : cardFeedback ? 'Default restored' : 'Using default'
+              if (changed) status = 'Unsaved'
+              if (invalidIds.has(setting.id)) status = 'Invalid target'
+              if (cardFeedback?.error) status = 'Save failed'
+              return (
+                <details key={setting.id} className="model-settings__card card-section">
+                  <summary className="model-settings__summary">
+                    <span className="model-settings__context row">
+                      {group !== setting.label ? <span>{group}</span> : null}
+                      <span className={changed ? 'model-settings__status' : undefined} role="status">{status}</span>
+                    </span>
+                    <h3 className="model-settings__heading">{setting.label}</h3>
+                    <span className="hint">{describeTarget(value, providers)}</span>
+                  </summary>
+                  <div className="model-settings__editor column">
+                    <ModelSettingTarget value={value} onChange={next => change(setting, next)} providers={providers} allowInherit={setting.allowInherit} supportedProviders={setting.supportedProviders} reasoningOnly={setting.reasoningOnly} mode={setting.mode} disabled={savingAll || savingCard} label={setting.label} devId={`modelsetting-${setting.id}`} />
+                    {setting.description ? <p className="hint">{setting.description}</p> : null}
+                    {override != null ? <p className="hint">Default: {describeTarget(setting.default, providers)}</p> : null}
+                    {cardFeedback?.error ? <p className="hint hint--error" role="alert">{cardFeedback.error}</p> : null}
+                    <div className="model-settings__actions row">
+                      <Button type="button" size="sm" disabled={savingAll || savingCard || override == null} onClick={() => change(setting, null)} aria-label={`Reset ${setting.label}`}>Reset</Button>
+                      {changed ? (
+                        <Button type="button" size="sm" variant="primary" loading={savingCard} disabled={Boolean(saving) || invalidIds.has(setting.id)} onClick={() => save(setting.id)} aria-label={`Save ${setting.label}`}>Save</Button>
+                      ) : null}
+                    </div>
+                  </div>
+                </details>
+              )
+            })}
+          </div>
           {!settings.length ? <p className="hint">No model settings are registered.</p> : null}
           {settings.length ? (
             <div className="model-settings__actions row">

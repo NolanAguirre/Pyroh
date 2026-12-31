@@ -77,7 +77,14 @@ const validEdits = (entries) => Object.fromEntries(Object.entries(isRecord(entri
       && (edit.includeOnce === undefined || typeof edit.includeOnce === 'boolean')
       && (edit.includeOncePerReference === undefined || (supportsIncludeOncePerReference(id) && typeof edit.includeOncePerReference === 'boolean'))
       && (edit.triggerConditions === undefined || (supportsTriggerConditions(id) && validTriggerConditions(edit.triggerConditions)))))))
-const editText = (edit) => typeof edit === 'string' ? edit : edit?.template
+const editText = (id, edit) => {
+  const template = typeof edit === 'string' ? edit : edit?.template
+  if (!template || !['delegationParent', 'delegationLeader', 'delegationGrokSubagent'].includes(id)) return template
+  // Older saved instructions predate the exploration setting. Keep the operator's
+  // surrounding text and expose the live placeholders in the prompt editor too.
+  return template.replace(/\bUse (?:model )?grok[- ]4\.7(?: (?:via|with provider) cursor)? for (?=fact-finding|(?:code )?exploration)/gi,
+    'Use model {{explorationModel}} with provider {{explorationProvider}} for ')
+}
 
 // Keep existing flat shared edits and $providers. Model edits are keyed by
 // model id across providers, with optional overrides for each logical mode.
@@ -110,13 +117,13 @@ const providerDefaultText = (id, provider, context = {}) => {
   const entry = get(id, context, provider)
   const version = providerEntries(provider)?.get(id)
   if (provider == null) return entry.template
-  const shared = editText(loadOverrides()[id]) ?? entry.template
+  const shared = editText(id, loadOverrides()[id]) ?? entry.template
   return typeof version === 'function' ? version(shared, context) : version ?? shared
 }
 const providerText = (id, provider, context = {}) => {
   const fallback = providerDefaultText(id, provider, context)
   const edits = loadOverrides()
-  return editText(provider == null ? edits[id] : edits.$providers[provider]?.[id]) ?? fallback
+  return editText(id, provider == null ? edits[id] : edits.$providers[provider]?.[id]) ?? fallback
 }
 const modelEdits = (model) => own(loadOverrides().$models, model)
 const selectedEdit = (id, provider, { model, mode } = {}) => {
@@ -131,7 +138,7 @@ const defaultText = (id, provider, context = {}) => {
   const { model, mode } = context
   if (model == null) return providerDefaultText(id, provider, context)
   const inherited = providerText(id, provider, context)
-  return mode == null ? inherited : editText(modelEdits(model)?.prompts?.[id]) ?? inherited
+  return mode == null ? inherited : editText(id, modelEdits(model)?.prompts?.[id]) ?? inherited
 }
 const defaultMessageTypes = (id, provider, context = {}) => {
   const { model, mode } = context
@@ -186,7 +193,7 @@ const resolvedText = (id, provider, context = {}) => {
   const overlay = overlays.resolve(context, provider)
   const entry = overlay.entries.get(id)
   if (!entry) throw new Error(`prompts: unknown prompt ${id}`)
-  return overlay.edits.get(id)?.template ?? editText(selectedEdit(id, provider, context)) ?? defaultText(id, provider, context)
+  return editText(id, overlay.edits.get(id)) ?? editText(id, selectedEdit(id, provider, context)) ?? defaultText(id, provider, context)
 }
 const text = (id, provider, context = {}) => {
   const versionId = selectVersion(id, context)
@@ -300,7 +307,7 @@ const setOverride = (id, template, provider, context = {}, types, once, conditio
     const declared = new Set(definition.vars.map((item) => item.name))
     const undeclared = placeholders(template ?? '').filter((name) => !declared.has(name))
     if (undeclared.length) throw badRequest(`unknown vars ${undeclared.map((name) => `{{${name}}}`).join(', ')}`)
-    const nextTemplate = template === undefined ? editText(target[id])
+    const nextTemplate = template === undefined ? editText(id, target[id])
       : model == null && template === defaultText(id, provider, context) ? undefined : template
     const nextTypes = types === undefined ? target[id]?.messageTypes : ['user', 'agent'].filter(type => types.includes(type))
     const nextOnce = once === undefined ? target[id]?.includeOnce : once
