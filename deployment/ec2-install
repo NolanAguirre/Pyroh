@@ -35,8 +35,9 @@ mv services/nginx/nginx-next.local services/nginx/nginx-loopback.local
 for service in harness terminal editor git; do
     overlay=services/$service/env-dir/$ENV_USER
     mkdir -p "$overlay"
-    if [ -x /home/enclave/src/mono ] && [ ! -e "$overlay/HARNESS_BASE_PATH" ]; then
-        printf '%s\n' /home/enclave/src/mono > "$overlay/HARNESS_BASE_PATH"
+    base=$overlay/HARNESS_BASE_PATH
+    if [ -f "$base" ] && [ "$(cat "$base")" = /home/enclave/src/mono ]; then
+        rm "$base"
     fi
 done
 for service in harness terminal; do
