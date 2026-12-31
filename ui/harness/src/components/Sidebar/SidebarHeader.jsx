@@ -294,6 +294,7 @@ const SidebarHeader = ({
     {
       id: 'models', label: 'Modes and nodes', description: 'Model targets for modes and nodes', icon: ICONS.models,
       buttonId: 'bbhg3a7', popupId: 'md5n9q2', contentDevId: '65zkp4o', backDevId: 'h8f2p6j',
+      panelClass: 'ui-settings-panel ui-settings-panel--models',
       content: (
         <SettingsPanel title="Modes and nodes" hint="Saved for this workspace.">
           <DevScope id="qguhscm"><ModelSettings key={workspace?.id || 'global'} workspaceId={workspace?.id} /></DevScope>
