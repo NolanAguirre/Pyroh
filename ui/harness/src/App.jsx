@@ -200,7 +200,7 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
 
   const { workspaces, workspacesLoaded, available, putWorkspace, deleteWorkspace } = catalog
 
-  const { toolSettings, transcriptFontSize, changeTranscriptFontSize, maxSubagentDepth, changeMaxSubagentDepth, ttsSpeed, changeTtsSpeed, ttsMode, changeTtsMode, ttsVoice, ttsSpeakerId, changeTtsSelection, ttsSelectionSaving, audioAutoSubmit, changeAudioAutoSubmit, audioAutoSubmitSaving, settingsError } = useTranscriptFontSize()
+  const { toolSettings, transcriptFontSize, changeTranscriptFontSize, maxSubagentDepth, changeMaxSubagentDepth, ttsSpeed, changeTtsSpeed, ttsMode, changeTtsMode, ttsVoice, ttsSpeakerId, changeTtsSelection, ttsSelectionSaving, audioAutoSubmit, refreshAudioAutoSubmit, changeAudioAutoSubmit, audioAutoSubmitSaving, settingsError } = useTranscriptFontSize()
   const hotkeySettings = useHotkeys()
   const leaveSession = () => go(activeWorkspaceId, null, { replace: true })
   const {
@@ -587,6 +587,7 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
           onCreated={onCreated}
           transcriptFontSize={transcriptFontSize}
           audioAutoSubmit={audioAutoSubmit}
+          refreshAudioAutoSubmit={refreshAudioAutoSubmit}
           dictationRef={chatDictationRef}
           dictationHotkey={hotkeySettings.ready && chatVisible ? hotkeySettings.hotkeys.chatDictation : null}
           onChanged={() => {

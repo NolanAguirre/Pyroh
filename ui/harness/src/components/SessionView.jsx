@@ -91,7 +91,7 @@ const SessionView = props => {
   )
 }
 
-const SessionContent = ({ devId, sessionId, initialSession, session, feed, providers = [], workspaces = [], sessions = [], modes: registryModes, onChanged, onCreated, onOpenFile, transcriptFontSize, audioAutoSubmit = false, dictationHotkey, dictationRef }) => {
+const SessionContent = ({ devId, sessionId, initialSession, session, feed, providers = [], workspaces = [], sessions = [], modes: registryModes, onChanged, onCreated, onOpenFile, transcriptFontSize, audioAutoSubmit = false, refreshAudioAutoSubmit, dictationHotkey, dictationRef }) => {
   const { events, runs, children, queuedMessages, submissions, questions, pendingQuestions, answerQuestion, connected } = feed
   const parentWorkspaceId = session?.parentWorkspaceId || initialSession?.parentWorkspaceId || session?.workspaceId
   const compact = useMediaQuery(COMPACT_QUERY)
@@ -157,6 +157,13 @@ const SessionContent = ({ devId, sessionId, initialSession, session, feed, provi
       if (combined.trim() && autoSubmit && (delivery || audioAutoSubmit)) submitMessage(delivery || 'send', combined, true)
     },
   })
+
+  useEffect(() => {
+    if (!dictation.recording || !refreshAudioAutoSubmit) return
+    const controller = new AbortController()
+    void refreshAudioAutoSubmit(controller.signal)
+    return () => controller.abort()
+  }, [dictation.recording, refreshAudioAutoSubmit])
 
   const changeMode = (next) => {
     if (promptLocked.current || next === mode) return
@@ -460,7 +467,13 @@ const SessionContent = ({ devId, sessionId, initialSession, session, feed, provi
     if (composerBusy || promptLocked.current) return
     if (!transcribed && dictation.finishForSubmit(delivery)) return
     const { inputCommand, queueDisabled, sendDisabled } = getComposerState(prompt)
-    if (delivery === 'queue' ? queueDisabled : sendDisabled) return
+    if (delivery === 'queue' ? queueDisabled : sendDisabled) {
+      if (transcribed) {
+        const action = delivery === 'queue' ? 'queue' : 'send'
+        setActionError(`Could not ${action} this message. The transcript is in your draft.`)
+      }
+      return
+    }
     promptLocked.current = true
     dictation.discard()
     setActionError('')
@@ -494,9 +507,18 @@ const SessionContent = ({ devId, sessionId, initialSession, session, feed, provi
 
   const send = () => submitMessage('send')
   const queueMessage = () => submitMessage('queue')
-  const dictationLabel = dictation.recording ? 'Stop dictation' : 'Record and save'
+  const toggleDictation = () => {
+    if (dictation.recording && audioAutoSubmit) {
+      dictation.finishForSubmit('send')
+      return
+    }
+    dictation.toggle()
+  }
+  const dictationLabel = dictation.recording
+    ? audioAutoSubmit ? 'Stop dictation and send' : 'Stop dictation'
+    : audioAutoSubmit ? 'Record and send when stopped' : 'Record and save'
   const dictationDisabled = composerBusy || dictation.pending || dictation.recoverable || !dictation.supported
-  useImperativeHandle(dictationRef, () => session && !dictationDisabled ? dictation.toggle : null, [session, dictationDisabled, dictation.toggle])
+  useImperativeHandle(dictationRef, () => session && !dictationDisabled ? toggleDictation : null, [session, dictationDisabled, toggleDictation])
   useSubmitShortcut(send, { enabled: dictation.recording || dictation.pending })
 
   useEffect(() => {
@@ -506,11 +528,11 @@ const SessionContent = ({ devId, sessionId, initialSession, session, feed, provi
       if (!allowsChatDictation(event)) return
       event.preventDefault()
       event.stopPropagation()
-      if (!event.repeat) dictation.toggle()
+      if (!event.repeat) toggleDictation()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [session, dictationHotkey, dictationDisabled, dictation.toggle])
+  }, [session, dictationHotkey, dictationDisabled, toggleDictation])
 
   const act = (fn) => async () => {
     setBusy(true)
@@ -927,7 +949,7 @@ const SessionContent = ({ devId, sessionId, initialSession, session, feed, provi
                   type="button"
                   variant={dictation.recording ? 'danger' : 'primary'}
                   size="sm"
-                  onClick={dictation.toggle}
+                  onClick={toggleDictation}
                   onPointerDown={dictation.prepareMicrophone}
                   disabled={dictationDisabled}
                   aria-pressed={dictation.recording}

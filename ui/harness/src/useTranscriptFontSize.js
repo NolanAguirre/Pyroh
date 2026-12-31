@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useWorkspaceApi } from './common/workspaceApi'
 import { DEFAULT_JOB_LIST_LIMIT, MAX_JOB_LIST_LIMIT } from './common/jobs'
 
@@ -28,7 +28,7 @@ const useTranscriptFontSize = () => {
   const ttsSpeedTouched = useRef(false)
   const ttsSelectionTouched = useRef(false)
   const ttsSelectionBusy = useRef(false)
-  const audioAutoSubmitTouched = useRef(false)
+  const audioAutoSubmitRevision = useRef(0)
   const settingsRevision = useRef({})
   const audioAutoSubmitBusy = useRef(false)
 
@@ -52,7 +52,7 @@ const useTranscriptFontSize = () => {
           && settings.maxSubagentDepth >= 0 && settings.maxSubagentDepth <= 10) {
           setMaxSubagentDepth(settings.maxSubagentDepth)
         }
-        if (!audioAutoSubmitTouched.current && typeof settings.audioAutoSubmit === 'boolean') {
+        if (!audioAutoSubmitRevision.current && typeof settings.audioAutoSubmit === 'boolean') {
           setAudioAutoSubmit(settings.audioAutoSubmit)
         }
         if (!ttsSpeedTouched.current && Number.isFinite(settings.ttsSpeed)
@@ -200,10 +200,24 @@ const useTranscriptFontSize = () => {
     }
   }
 
+  // A chat can stay open while another tab or the inspector changes this setting.
+  const refreshAudioAutoSubmit = useCallback(async signal => {
+    if (audioAutoSubmitBusy.current) return
+    const revision = audioAutoSubmitRevision.current
+    try {
+      const { settings } = await api.getUiSettings({ signal })
+      if (signal.aborted || revision !== audioAutoSubmitRevision.current || typeof settings?.audioAutoSubmit !== 'boolean') return
+      audioAutoSubmitRevision.current += 1
+      setAudioAutoSubmit(settings.audioAutoSubmit)
+    } catch {
+      // Keep the last known preference if the settings service is unreachable.
+    }
+  }, [api])
+
   const changeAudioAutoSubmit = async (next) => {
     if (typeof next !== 'boolean' || audioAutoSubmitBusy.current) return
     const previous = audioAutoSubmit
-    audioAutoSubmitTouched.current = true
+    audioAutoSubmitRevision.current += 1
     audioAutoSubmitBusy.current = true
     setAudioAutoSubmit(next)
     setAudioAutoSubmitSaving(true)
@@ -225,7 +239,7 @@ const useTranscriptFontSize = () => {
     sidebarLayout, saveSidebarLayout,
     showAiArchiveButton, onShowAiArchiveButton: changeAiArchiveButton, aiArchiveButtonSaving,
   }
-  return { toolSettings, transcriptFontSize, changeTranscriptFontSize, maxSubagentDepth, changeMaxSubagentDepth, ttsSpeed, changeTtsSpeed, ttsMode, changeTtsMode, ttsVoice, ttsSpeakerId, changeTtsSelection, ttsSelectionSaving, audioAutoSubmit, changeAudioAutoSubmit, audioAutoSubmitSaving, settingsError }
+  return { toolSettings, transcriptFontSize, changeTranscriptFontSize, maxSubagentDepth, changeMaxSubagentDepth, ttsSpeed, changeTtsSpeed, ttsMode, changeTtsMode, ttsVoice, ttsSpeakerId, changeTtsSelection, ttsSelectionSaving, audioAutoSubmit, refreshAudioAutoSubmit, changeAudioAutoSubmit, audioAutoSubmitSaving, settingsError }
 }
 
 export default useTranscriptFontSize
