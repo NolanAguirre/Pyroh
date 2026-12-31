@@ -215,7 +215,7 @@ const KeypadSettings = ({ bindings, actions, onChange, ready, saving, refresh, e
                 {owner && <p className="hint hint--warn">{code} belongs to {keyName(owner)}. Clear its action or learn another code.</p>}
                 {sharedCode(code) && (
                   <p className="hint hint--warn">
-                    Binding {code} affects every keyboard.
+                    Binding {code} takes over that key on every keyboard, even while typing.
                     {code === 'Tab' && ' It can interrupt focus navigation.'}
                     {code === 'Escape' && ' It can replace the usual cancel shortcut.'}
                   </p>
@@ -233,7 +233,7 @@ const KeypadSettings = ({ bindings, actions, onChange, ready, saving, refresh, e
             </section>
           </DevScope>
           <div className="keypad__notes column">
-            <p className="hint">Bindings save automatically on this Harness machine and work across domains. Harness must have focus. Shortcuts pause in inputs, editors and terminals. Chat Record/Stop also works while typing in the chat prompt.</p>
+            <p className="hint">Bindings save automatically on this Harness machine and work across domains. While Harness has focus, assigned keys work in chat, other inputs, editors and terminals. Shortcuts pause in popups and while composing text with an input method.</p>
             <p className="hint">Browsers see the same code across keyboards. Here, Tab moves focus and Escape closes the panel.</p>
             <p className="hint">Silent Fn or macro keys and system volume controls may need remapping in QMK/VIA. Give each a distinct F13–F24 code, then learn it here.</p>
           </div>

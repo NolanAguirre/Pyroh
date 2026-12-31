@@ -86,9 +86,10 @@ export const hasInputFocus = (event) => [event.target, document.activeElement, .
 
 export const allowsChatDictation = event => !hasInputFocus(event) || Boolean(event.target.closest?.('.composer'))
 
-export const hotkeyBlocked = (event, allowedMenu) => {
+export const hotkeyBlocked = (event, { allowedMenu, keypad = false } = {}) => {
   if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.getModifierState?.('AltGraph')) return true
-  if ([event.target, document.activeElement, ...(event.composedPath?.() || [])].some((element) => element?.closest?.('[data-hotkey-recorder], .xterm, [data-hotkeys-ignore]'))) return true
+  const blocked = keypad ? '[data-hotkey-recorder], [data-hotkeys-ignore]' : '[data-hotkey-recorder], [data-hotkeys-ignore], .xterm'
+  if ([event.target, document.activeElement, ...(event.composedPath?.() || [])].some(element => element?.closest?.(blocked))) return true
   return [...document.querySelectorAll(POPUP_OWNER)].some((element) =>
     !allowedMenu?.contains(element) && element.getClientRects().length > 0 && !element.closest('[hidden], [aria-hidden="true"]'))
 }

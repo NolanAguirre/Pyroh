@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useWorkspaceApi } from './common/workspaceApi'
-import { hasInputFocus, hotkeyBlocked } from './hotkeys'
+import { hotkeyBlocked } from './hotkeys'
 import { KEYPAD_KEYS, keypadCode } from './keypad'
 
 const LEGACY_KEY = 'harness.keypad.q0-max.v1'
@@ -94,10 +94,9 @@ const useKeypad = (actions) => {
       const command = shortcuts.get(keypadCode(event, true))
       if (!command) return
       const menu = command.pickerRef?.current?.menu
-      if (hotkeyBlocked(event, menu)) return
+      if (hotkeyBlocked(event, { allowedMenu: menu, keypad: true })) return
       if (menu && ['Enter', 'Escape'].includes(event.key)) return
-      const navigatingMenu = menu?.contains(event.target) && event.key.length > 1
-      if (command.canRun ? !command.canRun(event) : !navigatingMenu && hasInputFocus(event)) return
+      if (command.canRun && !command.canRun()) return
       event.preventDefault()
       event.stopPropagation()
       if (!event.repeat || command.repeat) command.run()

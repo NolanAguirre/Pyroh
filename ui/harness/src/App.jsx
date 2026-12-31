@@ -37,7 +37,7 @@ import useTranscriptFontSize from './useTranscriptFontSize'
 import useHotkeys from './useHotkeys'
 import useNewChatHotkey from './useNewChatHotkey'
 import useNavigationHotkeys from './useNavigationHotkeys'
-import { DEFAULT_NEW_SESSION_HOTKEYS, HOTKEY_ACTIONS, allowsChatDictation } from './hotkeys'
+import { DEFAULT_NEW_SESSION_HOTKEYS, HOTKEY_ACTIONS } from './hotkeys'
 import useKeypad from './useKeypad'
 import KeypadSettings from './components/KeypadSettings'
 import Notepad from './components/Notepad/Notepad'
@@ -457,7 +457,7 @@ const WorkspaceApp = ({ catalog, url, navigate, activeWorkspaceId, activeId, ter
     {
       id: 'chatDictation',
       label: 'Chat Record/Stop',
-      canRun: event => chatVisible && chatDictationRef.current && allowsChatDictation(event),
+      canRun: () => chatVisible && chatDictationRef.current,
       run: () => chatDictationRef.current(),
     },
     { id: 'dictate', label: 'Dictate', run: () => setRecordingOpen(true) },
