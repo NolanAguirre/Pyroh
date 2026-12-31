@@ -1165,18 +1165,22 @@ const assertChildRun = (session, mode, { userFollowup = false, baseMode = mode }
     modeRank[baseMode] < modeRank[floor]) fail('Child permissions cannot be broadened')
 }
 
-const guidance = (provider, child = false, { session, canDelegate: enabled, model, mode, messageType, delegationTools } = {}) => {
+const guidance = (provider, child = false, { session, canDelegate: enabled, model, mode, messageType, delegationTools, exploration, explorationOnly } = {}) => {
   const maxDepth = getUiSettings(config.writeDir).maxSubagentDepth
   const allowed = enabled ?? (session ? canSpawn(session) : !child && maxDepth > 0)
   const prompts = require('../prompts')
   const context = { model: model || require('../prompt/context').sessionModel(session), mode: mode ?? session?.mode, messageType, child, canDelegate: allowed, delegationTools }
-  if (!allowed) return prompts.text('delegationChild', provider, context)
-  const target = explorationTarget()
+  if (!allowed) return explorationOnly ? '' : prompts.text('delegationChild', provider, context)
+  const id = !child && context.mode === 'leader' ? 'delegationLeader' : prompts.selectVersion('delegationParent', context)
+  const template = prompts.text(id, provider, context)
+  if (!template.trim()) return ''
+  const target = exploration ?? explorationTarget()
+  const selection = `For exploration and fact-finding, use model ${target.model} with provider ${target.provider}. This replaces earlier exploration defaults. If unavailable or restricted, use inherit.`
+  if (explorationOnly) return selection
   const vars = { explorationModel: target.model, explorationProvider: target.provider }
-  if (!child && context.mode === 'leader') return prompts.render('delegationLeader', vars, provider, context)
-  const id = prompts.selectVersion('delegationParent', context)
+  const needsSelection = !template.includes('{{explorationModel}}') || !template.includes('{{explorationProvider}}')
   const scope = child && id === 'delegationParent' ? 'Stay within your assigned task. Return findings to your parent after any child work finishes, then stop.' : ''
-  return [scope, prompts.render(id, vars, provider, context)].filter(Boolean).join('\n\n')
+  return [scope, prompts.render(id, vars, provider, context), needsSelection && selection].filter(Boolean).join('\n\n')
 }
 
 const withDeliveryLock = (sessionId, fn, options) => withLock(sessionId, 'delivery', fn, options)
