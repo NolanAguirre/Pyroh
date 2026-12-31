@@ -20,6 +20,13 @@ const invalid = (message, status = 400) => Object.assign(new Error(message), { s
 const settingsFile = (writeDir = config.writeDir) => path.join(writeDir, 'model-settings.json')
 const storageOptions = (writeDir) => ({ writeDir, legacy: () => readJson(settingsFile(writeDir), {}) })
 
+const exploration = {
+  id: 'harness:exploration', pluginId: 'harness', label: 'Exploration model', group: 'Subagents',
+  description: 'Sets {{explorationModel}} and {{explorationProvider}} in subagent prompts for exploration and fact-finding.',
+  supportedProviders: ['claude', 'codex', 'cursor', 'grok'],
+  allowInherit: false, promptOnly: true, default: { provider: 'cursor', model: 'grok-4.7' },
+}
+
 const safeObject = (value, label) => {
   if (!value || typeof value !== 'object' || Array.isArray(value) ||
     ![Object.prototype, null].includes(Object.getPrototypeOf(value))) throw invalid(`${label} must be a plain object`)
@@ -63,7 +70,7 @@ const normalizeValue = (value, definition, { checkCatalog = true, preserved = []
   }
   assertProviderMode(value.provider, definition.mode)
   if (definition.supportedProviders && !definition.supportedProviders.includes(value.provider)) {
-    throw invalid(`${definition.id} requires native tools to be disabled; supported providers: ${definition.supportedProviders.join(', ')}`)
+    throw invalid(`Supported providers for ${definition.id}: ${definition.supportedProviders.join(', ')}`)
   }
   if (value.model !== null && (typeof value.model !== 'string' || !value.model.trim() || value.model !== value.model.trim())) {
     throw invalid('model must be a nonempty model ID or null')
@@ -75,6 +82,7 @@ const normalizeValue = (value, definition, { checkCatalog = true, preserved = []
   const result = { provider: value.provider, model: value.model }
   for (const provider of Object.keys(NORMALIZERS)) {
     if (value[provider] === undefined) continue
+    if (definition.promptOnly) throw invalid(`${definition.id} only accepts provider and model`)
     safeObject(value[provider], `${provider} options`)
     try {
       NORMALIZERS[provider](value[provider])
@@ -91,7 +99,7 @@ const normalizeValue = (value, definition, { checkCatalog = true, preserved = []
 }
 
 const definitions = (workspace) => {
-  const entries = [...builtins(), ...require('../registry').listModelSettings(workspace || null)]
+  const entries = [exploration, ...builtins(), ...require('../registry').listModelSettings(workspace || null)]
   const seen = new Set()
   return entries.map(entry => {
     if (!SETTING_ID.test(entry.id) || seen.has(entry.id)) throw invalid(`Invalid or duplicate model setting ID: ${entry.id}`)
@@ -100,11 +108,20 @@ const definitions = (workspace) => {
     return { id, pluginId, label, ...(description === undefined ? {} : { description }),
       ...(group === undefined ? {} : { group }), allowInherit, ...(mode === undefined ? {} : { mode }),
       ...(entry.supportedProviders ? { supportedProviders: entry.supportedProviders } : {}),
+      ...(entry.promptOnly ? { promptOnly: true } : {}),
       default: normalizeValue(entry.default, entry, { checkCatalog: false }) }
   })
 }
 
 const readValues = (writeDir) => safeObject(readSection('modelSettings', storageOptions(writeDir)), 'Saved model settings')
+const explorationTarget = (writeDir = config.writeDir) => {
+  const target = readValues(writeDir)[exploration.id] ?? exploration.default
+  if (target.model) return target
+  const models = readCatalog()[target.provider] || []
+  const model = models.find(item => item.isDefault) || models[0]
+  return model ? { provider: target.provider, model: model.id } : exploration.default
+}
+
 const describe = (entries, stored) => ({
   settings: entries.map(entry => ({ ...entry, value: Object.hasOwn(stored, entry.id) ? stored[entry.id] : entry.default })),
   values: Object.fromEntries(entries.filter(entry => Object.hasOwn(stored, entry.id)).map(entry => [entry.id, stored[entry.id]])),
@@ -174,4 +191,4 @@ const requestWorkspace = (req, writeDir = config.writeDir) => {
   return workspace
 }
 
-module.exports = { getModelSettings, patchModelSettings, resolveModelSetting, targetOptions, requestWorkspace }
+module.exports = { getModelSettings, patchModelSettings, resolveModelSetting, explorationTarget, targetOptions, requestWorkspace }

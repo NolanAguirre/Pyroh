@@ -17,7 +17,7 @@ export const getModelSettingTargetError = (value, { allowInherit = false, suppor
   return ''
 }
 
-const ModelSettingTarget = ({ value, onChange, providers = [], allowInherit = false, supportedProviders, mode, disabled = false, label = 'Model target', devId = 'modelsettingtarget' }) => {
+const ModelSettingTarget = ({ value, onChange, providers = [], allowInherit = false, supportedProviders, promptOnly = false, mode, disabled = false, label = 'Model target', devId = 'modelsettingtarget' }) => {
   const inherited = value?.model === 'inherit'
   const restrictions = { allowInherit, supportedProviders, mode }
   const provider = providers.find(item => item.id === value?.provider)
@@ -68,7 +68,7 @@ const ModelSettingTarget = ({ value, onChange, providers = [], allowInherit = fa
           </select>
         </label>
       ) : null}
-      {!inherited && !providerUnavailable && !error ? (
+      {!promptOnly && !inherited && !providerUnavailable && !error ? (
         <div className="model-setting-target__options">
           {value.provider === 'codex' ? <CodexSettings devId={`${devId}codex`} value={{ ...DEFAULT_CODEX_SETTINGS, reasoningEffort: '', ...value.codex }} model={controlModel} onChange={options => updateOptions('codex', options)} /> : null}
           {value.provider === 'grok' ? <GrokSettings devId={`${devId}grok`} value={{ ...DEFAULT_GROK_SETTINGS, ...value.grok }} model={controlModel} onChange={options => updateOptions('grok', options)} /> : null}

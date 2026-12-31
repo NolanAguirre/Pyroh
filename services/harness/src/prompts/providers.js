@@ -4,7 +4,7 @@ const noNativeSpawning = (shared) => `${shared}\nNative spawning cannot be fully
 const withDelegationSchemas = (shared, { delegationTools = [] } = {}) => !delegationTools.length ? shared : `${shared}\n\nThe harness_agents MCP tools accept the following JSON argument schemas. Call these tools using their registered MCP names.\n${JSON.stringify(delegationTools.filter(tool => ['terminal_prepare', 'workspace_list', 'image_list', 'spawn', 'status', 'wait', 'stop', 'council_ask'].includes(tool.name)).map(({ name, inputSchema }) => ({ name, inputSchema })), null, 2)}`
 
 const googleDelegation = (shared) => `${noNativeSpawning(shared)}
-When a single task spans several parts of the codebase, split exploration into independent questions, even if they all concern the same feature. Launch multiple grok-4.7 subagents in parallel in one spawn call. Give each a distinct question and a narrow search scope. For example, one can trace the UI caller, another the API handler, and another the storage layer. Combine their findings yourself. Keep small or tightly dependent lookups together.`
+When a single task spans several parts of the codebase, split exploration into independent questions, even if they all concern the same feature. Launch multiple subagents in parallel in one spawn call using model {{explorationModel}} with provider {{explorationProvider}} when available. Give each a distinct question and a narrow search scope. For example, one can trace the UI caller, another the API handler, and another the storage layer. Combine their findings yourself. Keep small or tightly dependent lookups together.`
 
 const PROVIDER_VERSIONS = {
   codex: {

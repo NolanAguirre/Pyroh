@@ -13,6 +13,7 @@ const fileLock = require('../store/fileLock')
 const questions = require('../store/questionStore')
 const registry = require('../registry')
 const { getUiSettings } = require('../store/uiSettings')
+const { explorationTarget } = require('../store/modelSettings')
 const { isDelegatedChild } = require('../store/delegationBoundary')
 const internalReadOnly = require('./internalReadOnly')
 const delegationImages = require('./delegationImages')
@@ -332,8 +333,9 @@ const targetFor = (parent, state, args, workspace, expected) => {
     // Inheritance keeps the provider/model pair together; only a different model needs routing.
     const candidates = require('../agents/driver').listProviders().filter(id => models[id]?.some(item => item.id === model))
     if (!candidates.length) fail(`Unknown model: ${model}`)
-    provider = internalReadOnly.isReadOnly(parent) && model === 'grok-4.7' && candidates.includes('cursor')
-      ? 'cursor' : candidates.includes(parent.provider) ? parent.provider : candidates[0]
+    const preferred = internalReadOnly.isReadOnly(parent) ? internalReadOnly.exploration() : null
+    provider = preferred?.model === model && candidates.includes(preferred.provider)
+      ? preferred.provider : candidates.includes(parent.provider) ? parent.provider : candidates[0]
   }
   const mode = args.mode ?? state.baseMode
   internalReadOnly.assertMode({ ...parent, provider }, mode)
@@ -1158,10 +1160,12 @@ const guidance = (provider, child = false, { session, canDelegate: enabled, mode
   const prompts = require('../prompts')
   const context = { model: model || require('../prompt/context').sessionModel(session), mode: mode ?? session?.mode, messageType, child, canDelegate: allowed, delegationTools }
   if (!allowed) return prompts.text('delegationChild', provider, context)
-  if (!child && context.mode === 'leader') return prompts.text('delegationLeader', provider, context)
+  const target = explorationTarget()
+  const vars = { explorationModel: target.model, explorationProvider: target.provider }
+  if (!child && context.mode === 'leader') return prompts.render('delegationLeader', vars, provider, context)
   const id = prompts.selectVersion('delegationParent', context)
   const scope = child && id === 'delegationParent' ? 'Stay within your assigned task. Return findings to your parent after any child work finishes, then stop.' : ''
-  return [scope, prompts.text(id, provider, context)].filter(Boolean).join('\n\n')
+  return [scope, prompts.render(id, vars, provider, context)].filter(Boolean).join('\n\n')
 }
 
 const withDeliveryLock = (sessionId, fn, options) => withLock(sessionId, 'delivery', fn, options)
