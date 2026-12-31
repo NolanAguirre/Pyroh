@@ -619,7 +619,7 @@ const runOneTurn = async ({
           historyObserved = false
         }
         if (readOnly) sendPrompt = provenance.prepend([
-          provenance.section('system', 'Read-only digest restrictions', internalReadOnly.instructions),
+          provenance.section('system', 'Read-only digest restrictions', internalReadOnly.instructions(writeDir)),
         ], sendPrompt)
         if (segmentImages.length) {
           const ids = segmentImages.map(({ id }, index) => `${index + 1}. ${id}`).join('\n')
