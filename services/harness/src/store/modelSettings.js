@@ -60,6 +60,9 @@ const assertProviderMode = (provider, mode) => {
   if (['grok', 'google'].includes(provider) && mode !== 'agent') throw invalid(`Restricted ${mode} calls require Cursor, Codex, or Claude.`)
 }
 
+const supportsEffort = (entry, effort) => Array.isArray(entry?.supportedReasoningEfforts) &&
+  entry.supportedReasoningEfforts.some(option => (typeof option === 'string' ? option : option.reasoningEffort) === effort)
+
 const normalizeValue = (value, definition, { checkCatalog = true, preserved = [] } = {}) => {
   safeObject(value, `Model setting ${definition.id}`)
   for (const key of Object.keys(value)) if (!TARGET_FIELDS.includes(key)) throw invalid(`Unknown model setting field: ${key}`)
@@ -96,8 +99,7 @@ const normalizeValue = (value, definition, { checkCatalog = true, preserved = []
     catch (error) { throw invalid(error.message) }
   }
   const effort = result[value.provider]?.reasoningEffort
-  if (checkCatalog && effort && (definition.reasoningOnly || Array.isArray(entry?.supportedReasoningEfforts)) &&
-    !entry?.supportedReasoningEfforts?.some(option => (typeof option === 'string' ? option : option.reasoningEffort) === effort)) {
+  if (checkCatalog && effort && (definition.reasoningOnly || Array.isArray(entry?.supportedReasoningEfforts)) && !supportsEffort(entry, effort)) {
     throw invalid(`${entry?.id || value.model || value.provider} does not support reasoning effort ${effort}`)
   }
   return result
@@ -196,4 +198,4 @@ const requestWorkspace = (req, writeDir = config.writeDir) => {
   return workspace
 }
 
-module.exports = { getModelSettings, patchModelSettings, resolveModelSetting, explorationTarget, targetOptions, requestWorkspace }
+module.exports = { getModelSettings, patchModelSettings, resolveModelSetting, explorationTarget, supportsEffort, targetOptions, requestWorkspace }

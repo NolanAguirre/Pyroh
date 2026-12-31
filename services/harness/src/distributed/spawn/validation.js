@@ -3,6 +3,7 @@ const { TextDecoder, isDeepStrictEqual } = require('node:util')
 const config = require('../../config')
 const { listProviders } = require('../../agents/driver')
 const { readCatalog } = require('../../agents/modelCatalog')
+const { supportsEffort } = require('../../store/modelSettings')
 const { loadWorkspace } = require('../../store/workspaceStore')
 const { getUiSettings } = require('../../store/uiSettings')
 const { PROTOCOL, canonicalJson, validateContract, contractError } = require('../contracts')
@@ -35,14 +36,20 @@ const readSettings = async command => {
     throw contractError('Invalid spawn input', 'content_invalid')
   }
   requireField(input && typeof input === 'object' && !Array.isArray(input), 'content_invalid')
-  const { task, provider, model, mode, depth } = input
+  const { task, provider, model, mode, depth, explorationEffort } = input
   requireField(typeof task === 'string' && task.trim() && !task.includes('\0') &&
     typeof provider === 'string' && provider.trim() && typeof mode === 'string' && mode.trim() &&
     (model === null || typeof model === 'string' && model.trim() && model === model.trim() &&
       !model.includes('\0') && model !== 'inherit') &&
     Number.isSafeInteger(depth) && depth >= command.ancestry.depth && depth > 0, 'content_invalid')
   // The issuer writes canonical JSON. Also reject extra and duplicate fields.
-  requireField(bytes.equals(Buffer.from(canonicalJson({ task, provider, model, mode, depth }))), 'content_invalid')
+  const fields = { task, provider, model, mode, depth }
+  if (explorationEffort !== undefined) {
+    requireField(typeof explorationEffort === 'string' && explorationEffort.trim() &&
+      ['codex', 'claude', 'grok'].includes(provider) && model !== null, 'content_invalid')
+    fields.explorationEffort = explorationEffort
+  }
+  requireField(bytes.equals(Buffer.from(canonicalJson(fields))), 'content_invalid')
   requireField(command.payload.execution.mode === (mode === 'plan' ? 'plan' : 'run'))
   return input
 }
@@ -54,8 +61,9 @@ const checkLocal = (input, { localWorkspaceId, allowedRoot }) => {
     realpathSync(workspace.cwd) === allowedRoot, 'workspace_denied')
   requireField(depth <= getUiSettings(config.writeDir).maxSubagentDepth, 'workspace_denied')
   requireField(listProviders().includes(provider), 'missing_capability')
-  if (model !== null && model !== 'default') {
-    requireField(readCatalog()[provider]?.some(item => item.id === model), 'missing_capability')
+  if (input.explorationEffort || (model !== null && model !== 'default')) {
+    const selected = readCatalog()[provider]?.find(item => item.id === model)
+    requireField(selected && (!input.explorationEffort || supportsEffort(selected, input.explorationEffort)), 'missing_capability')
   }
   // Plugin names alone do not pin the issuer's plugin version or permission floor.
   requireField(['agent', 'plan', 'ask'].includes(mode) &&

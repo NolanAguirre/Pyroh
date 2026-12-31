@@ -10,6 +10,7 @@ const { readReceipt } = require('../../harness/spawnRecord')
 const { contentDigest, contractError } = require('../contracts')
 const { load } = require('../flag')
 const { validateSpawn, readSettings, checkLocal } = require('./validation')
+const { reasoningOptions } = require('./input')
 const { readOwner, saveOwner, withLaunchLock, parentOf, mappingFor, bindOwner, ownerEvent } = require('./owners')
 
 const permanent = new Set(['invalid_contract', 'content_invalid', 'content_conflict', 'id_conflict',
@@ -48,7 +49,7 @@ const launch = (command, key, input, native) => {
     checkLocal(input, authorization)
     const { provider, model, mode, depth, task } = input
     const workspaceId = authorization.localWorkspaceId
-    const session = store.createSession({ workspaceId, provider, model, mode }, config.writeDir)
+    const session = store.createSession({ workspaceId, provider, model, mode, ...reasoningOptions(input) }, config.writeDir)
     lease = locks.acquire(session.id, config.writeDir)
     mapping = saveOwner(mappingFor(command, intent, session))
     store.updateSession(session.id, { remoteParent: mapping.remoteParent, spawnDepth: depth, mode }, config.writeDir)

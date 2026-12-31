@@ -80,7 +80,7 @@ const ModelSettingTarget = ({ value, onChange, providers = [], allowInherit = fa
             onChange(reasoningEffort ? { provider, model, [provider]: { reasoningEffort } } : { provider, model })
           }}>
             {reasoningChoices(selectedModel).map(choice => {
-              return <option key={choice.value} value={choice.value}>{choice.displayValue}</option>
+              return <option key={choice.value} value={choice.value}>{choice.value ? choice.displayValue : 'No override'}</option>
             })}
             {unavailableEffort ? <option value={effort} disabled>{effort} (unavailable)</option> : null}
           </select>

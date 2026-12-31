@@ -12,8 +12,12 @@ const readInput = command => load('content').readCommandContent(command, { relat
 
 const settings = (parent, target) => ({
   mode: target.mode, provider: target.provider, model: target.model ?? null,
+  ...(target.explorationEffort ? { explorationEffort: target.explorationEffort } : {}),
   depth: (parent.spawnDepth ?? parent.depth) + 1,
 })
+
+const reasoningOptions = ({ provider, explorationEffort }) => explorationEffort
+  ? { [provider]: { reasoningEffort: explorationEffort } } : {}
 
 // Protocol 1.0 carries a content reference. Keep prompts and all native
 // settings (including workspace paths) out of lifecycle metadata.
@@ -46,4 +50,4 @@ const prepare = async ({ parent, agent, target }) => {
   return { ref, selection, workspaceId: parent.workspaceId }
 }
 
-module.exports = { prepare, settings, readInput }
+module.exports = { prepare, settings, readInput, reasoningOptions }

@@ -13,7 +13,7 @@ const fileLock = require('../store/fileLock')
 const questions = require('../store/questionStore')
 const registry = require('../registry')
 const { getUiSettings } = require('../store/uiSettings')
-const { explorationTarget } = require('../store/modelSettings')
+const { explorationTarget, supportsEffort } = require('../store/modelSettings')
 const { isDelegatedChild } = require('../store/delegationBoundary')
 const internalReadOnly = require('./internalReadOnly')
 const delegationImages = require('./delegationImages')
@@ -312,7 +312,7 @@ const workspaceList = (context, { limit = 50, offset = 0 } = {}) => {
   return { items, next: offset + limit < workspaces.length ? offset + limit : null }
 }
 
-const targetFor = (parent, state, args, workspace, expected) => {
+const targetFor = (parent, state, args, workspace, { expected, topLevel = false } = {}) => {
   if (args.model !== undefined && (typeof args.model !== 'string' || !args.model.trim())) fail('model must be a nonempty model ID or inherit')
   if (args.provider !== undefined && (typeof args.provider !== 'string' || !args.provider.trim())) fail('provider must be a nonempty provider ID')
   const parentModel = require('../prompt/context').sessionModel(parent)
@@ -346,11 +346,22 @@ const targetFor = (parent, state, args, workspace, expected) => {
   if (!Object.hasOwn(modeRank, entry.base) || !Object.hasOwn(modeRank, state.baseMode) ||
     modeRank[entry.base] < modeRank[state.baseMode]) fail('Child mode must be at least as restrictive as the parent base mode')
   if (['grok', 'google'].includes(provider) && entry.base !== 'agent') fail('Restricted child modes require Cursor, Codex, or Claude.')
-  return { provider, model, mode, entry,
+  const target = { provider, model, mode, entry,
     ...(provider === 'codex' && parent.provider === 'codex' ? { codex: { ...parent.codex, ...(model !== parentModel ? { reasoningEffort: null } : {}) } } : {}),
     ...(provider === 'claude' && parent.provider === 'claude' ? { claude: parent.claude } : {}),
     ...(provider === 'grok' && parent.provider === 'grok' ? { grok: parent.grok } : {}),
   }
+  // Only explicit model requests identify exploration. Inherit keeps the parent's settings.
+  if (!topLevel && args.model !== undefined && args.model !== 'inherit') {
+    const exploration = explorationTarget()
+    const effort = exploration[provider]?.reasoningEffort
+    if (effort && exploration.provider === provider && exploration.model === model &&
+      supportsEffort(models[provider]?.find(item => item.id === model), effort)) {
+      if (args.target !== undefined) target.explorationEffort = effort
+      else target[provider] = { ...target[provider], reasoningEffort: effort }
+    }
+  }
+  return target
 }
 
 const transcriptLink = session => session ? `/?workspace=${encodeURIComponent(session.workspaceId)}&session=${encodeURIComponent(session.id)}` : null
@@ -454,7 +465,7 @@ const preparing = batch => {
   return owner && (owner.pid === process.pid ? preparations.has(owner.id) : locks.ownerAlive(owner))
 }
 
-const resolveChild = (parent, state, agent, root, expected) => {
+const resolveChild = (parent, state, agent, root, options) => {
   let workspace
   if (agent.workspaceId === undefined) {
     workspace = registry.sessionWorkspace(parent)
@@ -464,7 +475,7 @@ const resolveChild = (parent, state, agent, root, expected) => {
     workspace = workspaceStore.loadWorkspace(agent.workspaceId, config.writeDir)
     if (workspace?.id !== agent.workspaceId || !eligibleWorkspace(workspace)) fail('Workspace not found or unavailable')
   }
-  const target = targetFor(parent, state, agent, workspace, expected)
+  const target = targetFor(parent, state, agent, workspace, options)
   if (!Object.hasOwn(modeRank, target.mode) &&
     (target.entry.kind !== 'plugin' || root || state.toolScope || parent.internalRole || internalReadOnly.isReadOnly(parent))) {
     fail('Only core child modes are available for this request')
@@ -493,11 +504,11 @@ const preparedSession = session => {
   return live
 }
 
-const assertPreparedChild = (caller, current, request, child, batchId, turn) => {
+const assertPreparedChild = (caller, current, request, child, batchId, turn, topLevel) => {
   const { session, target } = request
   if (child.sessionId !== session.id || child.spawnBatchId !== batchId) fail('Child reservation changed during preparation')
   const live = preparedSession(session)
-  const { workspaceId, target: next } = resolveChild(caller, current, request.args, epicRoot(caller), target.entry)
+  const { workspaceId, target: next } = resolveChild(caller, current, request.args, epicRoot(caller), { expected: target.entry, topLevel })
   if (workspaceId !== live.workspaceId || next.provider !== live.provider || next.model !== target.model ||
     !isDeepStrictEqual(next[next.provider], target[target.provider]) || next.mode !== target.mode) fail('Child target changed during preparation')
   if (next.entry.kind === 'plugin') {
@@ -603,7 +614,7 @@ const spawn = (context, args) => withLock(context.sessionId, context.runId, (fil
   const prepared = requests.map(request => {
     if (internalReadOnly.isReadOnly(parent) && (returnMode !== 'results' || request.dontReturn)) fail('Digest exploration must return child results before publication')
     if (request.args.target !== undefined) return { ...request, workspaceId: parent.workspaceId }
-    return { ...request, ...resolveChild(parent, state, request.args, root) }
+    return { ...request, ...resolveChild(parent, state, request.args, root, { topLevel }) }
   })
   delegationImages.prepare(context, parent, history, prepared.filter(request => request.args.target === undefined))
   const createdAt = Date.now()
@@ -667,12 +678,12 @@ const spawn = (context, args) => withLock(context.sessionId, context.runId, (fil
         if (turns) {
           if (turns[index].status === 'rejected') throw turns[index].reason
           if (request.remote) {
-            const next = resolveChild(caller, current, request.args, epicRoot(caller), target.entry)
+            const next = resolveChild(caller, current, request.args, epicRoot(caller), { expected: target.entry })
             request.remote.issue({ parent: caller, context: { ...context, save: () => writeJson(file, current) },
               child, agent: request.args, target: { ...next.target, input: turns[index].value } })
             continue
           }
-          assertPreparedChild(caller, current, request, child, batchId, turns[index].value)
+          assertPreparedChild(caller, current, request, child, batchId, turns[index].value, topLevel)
         }
         require('./Harness').spawnRun(session.id, target.mode === 'plan' ? 'plan' : 'run', {
           mode: target.mode, autoName: true, ...(turns ? turns[index].value : input),

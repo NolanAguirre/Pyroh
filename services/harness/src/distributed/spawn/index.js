@@ -6,7 +6,7 @@ const store = require('../../store/sessionStore')
 const { bindDistributedRun } = require('../../store/sessionRecord')
 const { DEFAULTS, PROTOCOL, contentDigest, validateContract } = require('../contracts')
 const { load } = require('../flag')
-const { prepare, settings, readInput } = require('./input')
+const { prepare, settings, readInput, reasoningOptions } = require('./input')
 const { recordFile, isShadow, description, withShadow, transition, register: registerShadow } = require('./shadow')
 const { handleSpawn, launchReceipt } = require('./launch')
 const { ownerFor, listOwners, ownerEvent } = require('./owners')
@@ -43,7 +43,7 @@ const issue = ({ parent, context, child, agent, target }) => {
     throw new Error('Remote spawn requires a local parent in the configured workspace')
   }
 
-  const session = store.createSession({ workspaceId: parent.workspaceId, provider, model }, config.writeDir)
+  const session = store.createSession({ workspaceId: parent.workspaceId, provider, model, ...reasoningOptions(target) }, config.writeDir)
   child.sessionId = session.id
   child.runId = store.genId('r')
   const remote = { peerId: destination.peerId, alias, commandId: randomUUID(), state: 'pending' }
