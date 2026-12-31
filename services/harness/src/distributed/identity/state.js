@@ -54,13 +54,22 @@ const createIdentityState = ({ writeDir, anchorDir }) => {
     writeJson(anchorFile(anchorId), { peerId, secret, host: hostBinding(), storagePath: fs.realpathSync(directory) })
     return state
   }
+  const readState = () => {
+    const state = readJson(file)
+    if (state) demand(state.version === 1, 'invalid_contract', 'Unsupported identity store version')
+    return state
+  }
+  const readAnchor = (state, location) => {
+    const anchor = readJson(location)
+    demand(anchor && anchor.peerId === state.peerId && hash(anchor.secret) === state.anchorHash &&
+      anchor.host === hostBinding(), 'reenrollment_required', 'Installation anchor is missing or belongs to another host')
+    return anchor
+  }
   const assertAnchor = state => {
     const location = anchorFile(state.anchorId)
     const lock = fileLock.acquire(`${location}.lock`)
     try {
-      const anchor = readJson(location)
-      demand(anchor && anchor.peerId === state.peerId && hash(anchor.secret) === state.anchorHash &&
-        anchor.host === hostBinding(), 'reenrollment_required', 'Installation anchor is missing or belongs to another host')
+      const anchor = readAnchor(state, location)
       const current = fs.realpathSync(directory)
       if (anchor.storagePath !== current) {
         demand(!fs.existsSync(anchor.storagePath), 'reenrollment_required', 'Copied installations require explicit clone re-enrollment')
@@ -73,8 +82,7 @@ const createIdentityState = ({ writeDir, anchorDir }) => {
     privateDirectory(anchorDir)
     const lock = fileLock.acquire(path.join(directory, 'state.lock'))
     try {
-      let state = readJson(file)
-      if (state) demand(state.version === 1, 'invalid_contract', 'Unsupported identity store version')
+      let state = readState()
       if (reenroll) {
         demand(state, 'id_conflict', 'There is no installation to re-enroll')
         demand(state.peerId === previousPeerId, 'id_conflict', 'Clone source identity does not match')
@@ -93,7 +101,15 @@ const createIdentityState = ({ writeDir, anchorDir }) => {
       return result === undefined ? undefined : copy(result)
     } finally { lock.release() }
   }
-  const installation = () => transaction(publicInstallation)
+  const installation = () => {
+    privateDirectory(directory)
+    privateDirectory(anchorDir)
+    const state = readState()
+    if (state && readAnchor(state, anchorFile(state.anchorId)).storagePath === fs.realpathSync(directory)) {
+      return publicInstallation(state)
+    }
+    return transaction(publicInstallation)
+  }
   const reenrollClone = ({ previousPeerId }) => {
     uuid(previousPeerId)
     // Check the operator's expected identity without requiring the old anchor.
