@@ -18,7 +18,7 @@ endif
 	ui.harness.setup ui.harness.install ui.harness.dev ui.harness.bounce ui.harness.build ui.harness.lint ui.harness.preview \
 	services.nginx.start services.nginx.reload services.nginx.status services.nginx.test services.nginx.render
 
-stack_services := agent-spawn analytics categorizer chat editor git harness harness-mcp hexapi kanban kokoro \
+stack_services := agent-spawn analytics categorizer chat editor file-watcher git harness harness-mcp hexapi kanban kokoro \
 	mcp-memory mcpdevid memory nats nginx notepad openrouter relayllm spellcheck terminal voice wavenet
 shared_control_services := $(filter-out relayllm,$(stack_services))
 service_controls := $(addprefix services.,$(addsuffix .up,$(shared_control_services)) \
@@ -82,6 +82,7 @@ help: ## Show this help
 	@printf '%s\n' '  services.relayllm.bounce        Restart supervised RelayLLM with its configured environment'
 	@printf '%s\n' '  release / services.openrouter.release  Package OpenRouter locally under .release/'
 	@printf '%s\n' '  services.scheduler.{help,install,start,consumer,bounce}  Scheduled programs and jobs API on port 6023'
+	@printf '%s\n' '  services.file-watcher.{help,install,build,test,start,up,down,stop,bounce}  Private Unix socket service (Go 1.22+)'
 	@printf '%s\n' '  services.qwen4.{help,install,install.python,install.quant,install.model,start,consumer,package,deploy}  Background text API on port 6021; local auto-start disabled'
 	@printf '%s\n' '  infrastructure.qwen4.help        Remote qwen4 setup and packaging notes'
 	@printf '%s\n' '  services.deepseek.help           Configure transcript processing and self-hosted vLLM'
@@ -321,6 +322,11 @@ services.relayllm.bounce:
 
 services.scheduler.help services.scheduler.install services.scheduler.start services.scheduler.consumer services.scheduler.bounce:
 	$(MAKE) -C services/scheduler $(patsubst services.scheduler.%,%,$@)
+
+file_watcher_targets := $(addprefix services.file-watcher.,help install build test start bounce)
+.PHONY: $(file_watcher_targets)
+$(file_watcher_targets):
+	$(MAKE) -C services/file-watcher $(patsubst services.file-watcher.%,%,$@)
 
 services.git.bounce: ## Restart supervised git app processes; reread configured env
 	$(MAKE) -C services/git bounce
@@ -669,6 +675,7 @@ install: services.harness.install services.chat.install ## Install all services 
 	$(MAKE) services.hexapi.install
 	$(MAKE) services.relayllm.install
 	$(MAKE) services.scheduler.install
+	$(MAKE) services.file-watcher.install
 	$(MAKE) services.mcpdevid.install
 	$(MAKE) services.harness-mcp.install
 	$(MAKE) ui.harness.install

@@ -1,5 +1,6 @@
 const delegation = require('./delegationTools')
 const notes = require('./notesTools')
+const fileWatcher = require('./fileWatcherTools')
 const kanban = require('./kanbanTools')
 const registry = require('./registryTools')
 const workspace = require('./workspaceTools')
@@ -7,8 +8,9 @@ const diagrams = require('./diagramTools')
 const vision = require('./visionTools')
 const { validateArguments } = require('./arguments')
 
-const agentTools = [...delegation.tools, ...notes.tools, ...kanban.tools, ...registry.tools]
-const structuredTools = new Set(['terminal_prepare', 'mcp_list', 'mcp_include', 'workspace_create', 'workspace_list', 'image_list'])
+const agentTools = [...delegation.tools, ...notes.tools, ...fileWatcher.tools, ...kanban.tools, ...registry.tools]
+const structuredTools = new Set(['terminal_prepare', 'mcp_list', 'mcp_include', 'workspace_create', 'workspace_list', 'image_list',
+  ...fileWatcher.tools.map(tool => tool.name)])
 
 const availableTools = (scope, context) => {
   if (scope === 'diagrams') return diagrams.availableTools(context)

@@ -123,7 +123,7 @@ const open = (session, runId, baseMode, { delegationAllowed = false } = {}) => w
     toolScope: kanbanOnly ? 'kanban' : internalReadOnly.isReadOnly(session) ? 'briefing-prune' : null,
     kanbanTarget: kanbanOnly ? session.kanbanTarget : null,
     credentialHash: hash, children: previous?.children || {} })
-  writeJson(credentialFile(hash), { sessionId: session.id, runId })
+  writeJson(credentialFile(hash), { sessionId: session.id, runId, workspaceId: session.workspaceId, baseMode })
   return { name: 'harness_agents', url: `${config.harnessMcpUrl}/mcp/agents/${token}` }
 })
 

@@ -1,12 +1,10 @@
-const { services } = require('../runtime')
-
 const authenticate = (req, res, next) => {
   const credential = /^Bearer ([0-9a-f]{64})$/i.exec(req.get('authorization') || '')?.[1]
   const peerId = req.get('x-harness-peer-id')
   if (!credential || !peerId) return res.status(401).json({ error: 'untrusted_peer' })
   try {
     const auth = { peerId, credential }
-    req.peer = services().identities.authenticatePeer(auth)
+    req.peer = require('../runtime').services().identities.authenticatePeer(auth)
     // Authorization APIs need the authenticated credential as well as the public peer.
     req.peerAuth = auth
   } catch {

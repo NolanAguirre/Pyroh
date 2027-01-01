@@ -26,6 +26,15 @@ const remotes = require('./remotes')
 
 const router = express.Router()
 
+router.use('/file-watcher', require('../distributed/http/auth').localAdministration, require('./fileWatcher').protect)
+router.get('/file-watcher/health', require('../routes/fileWatcherHealth'))
+router.get('/file-watcher/watches', require('../routes/listFileWatches'))
+router.post('/file-watcher/watches', require('../routes/createFileWatch'))
+router.get('/file-watcher/watches/:id', require('../routes/getFileWatch'))
+router.patch('/file-watcher/watches/:id', require('../routes/updateFileWatch'))
+router.delete('/file-watcher/watches/:id', require('../routes/deleteFileWatch'))
+router.get('/file-watcher/watches/:id/grep', require('../routes/grepFileWatch'))
+
 router.get('/sessions/:id/completion-notification', require('../routes/getCompletionNotification'))
 router.put('/sessions/:id/completion-notification', require('../routes/saveCompletionNotification'))
 router.post('/completion-notifications/speech/claim', require('../routes/claimCompletionSpeech'))

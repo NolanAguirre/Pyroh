@@ -29,6 +29,9 @@ export const urlWithSelection = (url, workspaceId, sessionId, view, file, term, 
   else if (visionId === null || view !== undefined || councilId) next.searchParams.delete(VISION_PARAM)
   if (view) next.searchParams.set(VIEW_PARAM, view)
   else if (view === null) next.searchParams.delete(VIEW_PARAM)
+  if (view !== undefined && view !== 'file-watcher') {
+    for (const param of ['watchMachine', 'watchGrep', 'watchId', 'watchAction', 'watchQuery', 'watchOffset']) next.searchParams.delete(param)
+  }
   if (file) next.searchParams.set(FILE_PARAM, file)
   else if (file === null || file === '') next.searchParams.delete(FILE_PARAM)
   if (term) next.searchParams.set(TERM_PARAM, term)

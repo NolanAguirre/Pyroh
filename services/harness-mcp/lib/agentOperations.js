@@ -8,6 +8,7 @@ const { validateOperation } = require('../../harness/src/harness/operationValida
 const { invalid } = require('../../harness/src/registry/mcpValidation')
 const terminalPreparation = require('./terminalPreparation')
 const notes = require('./notes')
+const fileWatcher = require('./fileWatcherOperations')
 const agentScope = require('./kanbanAgentScope')
 const blockers = require('./kanbanBlocker')
 const registryOperations = require('./registryOperations')
@@ -83,7 +84,10 @@ const createAgentOperations = () => {
     mcp_list: context => registryOperations.list(context),
     mcp_include: (context, args) => registryOperations.include(context, args),
   }
-  const handlers = { ...delegationHandlers, ...notesHandlers, ...kanbanHandlers, ...registryHandlers }
+  const watcherHandlers = Object.fromEntries(fileWatcher.names.map(name => [
+    name, (context, args, authenticate, signal) => fileWatcher.invoke(context, name, args, authenticate, signal),
+  ]))
+  const handlers = { ...delegationHandlers, ...notesHandlers, ...watcherHandlers, ...kanbanHandlers, ...registryHandlers }
   const isReadOnly = context => context.toolScope === 'briefing-prune'
     || internalReadOnly.isReadOnly(sessionStore.loadSession(context.sessionId, config.writeDir))
 
@@ -98,7 +102,7 @@ const createAgentOperations = () => {
       .filter(name => name === 'workspace_list' ? delegation.canSelectWorkspace(session)
         : !['spawn', 'image_list'].includes(name) || delegation.canSpawn(session))
     const operations = context.toolScope === 'kanban' ? kanbanNames.filter(name => agentScope.available(name))
-      : [...delegationNames, ...Object.keys(notesHandlers), ...kanbanNames,
+      : [...delegationNames, ...Object.keys(notesHandlers), ...fileWatcher.available(context, session), ...kanbanNames,
       ...(registryOperations.available(context) ? Object.keys(registryHandlers) : [])]
     return isReadOnly(context) ? operations.filter(name => internalReadOnly.toolNames.has(name)) : operations
   }
@@ -132,7 +136,7 @@ const createAgentOperations = () => {
     if (isReadOnly(context) && operation === 'kanban_get_workspace_kanban' && args.create === true) {
       throw invalid('Digest tools cannot create a Kanban board', 403)
     }
-    return handlers[operation](context, args, reauthenticate)
+    return handlers[operation](context, args, reauthenticate, requestSignal)
   }
 
   return { authenticate, availableOperations, callOperation }

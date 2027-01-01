@@ -95,6 +95,7 @@ export const PANELS: Panel[] = [
   { id: 'analytics', label: 'Analytics', title: 'Open tool-call analytics', icon: 'analytics', placement: 'page', needsWorkspace: false },
   { id: 'usage', label: 'Usage', title: 'Usage for this machine’s configured accounts', icon: 'usage', placement: 'page', needsWorkspace: false },
   { id: 'scheduler', label: 'Scheduler', title: 'View scheduled jobs and their latest runs', icon: 'clock', placement: 'page', needsWorkspace: false },
+  { id: 'file-watcher', label: 'File Watcher', title: 'Run programs when files change', icon: 'fileWatcher', placement: 'page', needsWorkspace: false },
   { id: 'memories', label: 'Memories', title: 'View extracted memories', icon: 'memory', placement: 'page', needsWorkspace: false },
   { id: 'registry', label: 'Registry', title: 'Show loaded plugins, rules, modes, tools, and panels', icon: 'registry', placement: 'page', needsWorkspace: false },
 ]

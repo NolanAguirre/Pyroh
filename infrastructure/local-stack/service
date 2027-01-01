@@ -25,7 +25,7 @@ esac
 app=$2
 entry=services.$app.start
 case "$app" in
-    agent-spawn|analytics|categorizer|chat|editor|git|harness|harness-mcp|hexapi|kanban|kokoro|mcp-memory|mcpdevid|memory|nats|nginx|notepad|openrouter|relayllm|spellcheck|terminal|venice|voice|wavenet)
+    agent-spawn|analytics|categorizer|chat|editor|file-watcher|git|harness|harness-mcp|hexapi|kanban|kokoro|mcp-memory|mcpdevid|memory|nats|nginx|notepad|openrouter|relayllm|spellcheck|terminal|venice|voice|wavenet)
         ;;
     credentials|fal|scheduler|ui.analytics.start|ui.chat.start|ui.harness.dev)
         if [ "$action" != bounce ]; then

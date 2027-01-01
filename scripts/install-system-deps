@@ -9,6 +9,7 @@ Install system dependencies on Ubuntu, Fedora, Amazon Linux 2023, or macOS
 using sudo (Linux) or Homebrew (macOS). Amazon Linux 2 is not supported.
 Includes PostgreSQL, SQLite, Sqitch and its drivers, nginx, NATS Server, Python,
 native build tools, Git, ripgrep, and s6 supervision and environment tools.
+On Linux, installs distro Go for file-watcher if Go 1.22+ is missing.
 Installs distro Node/npm only when they are missing; requires Node >=22.13.
 Fedora/Amazon Linux install Sqitch from CPAN and build missing s6 helpers
 from source. Amazon Linux preserves an installed PostgreSQL major (defaults
@@ -112,6 +113,22 @@ if ! command -v node >/dev/null 2>&1; then
 fi
 if ! command -v npm >/dev/null 2>&1 && [ "${1:-}" != "$npm_package" ]; then
     set -- "$@" "$npm_package"
+fi
+
+has_watcher_go() {
+    go env GOVERSION 2>/dev/null | awk -F. '
+        /^go[0-9]+\.[0-9]+/ {
+            major = substr($1, 3) + 0
+            supported = major > 1 || (major == 1 && $2 + 0 >= 22)
+        }
+        END { exit !supported }
+    '
+}
+if [ "$ID" != macos ] && ! has_watcher_go; then
+    case "$ID" in
+        ubuntu) set -- "$@" golang-go ;;
+        fedora|amzn) set -- "$@" golang ;;
+    esac
 fi
 
 case "$ID" in
@@ -288,6 +305,10 @@ case "$ID" in
         fi
         ;;
 esac
+
+if [ "$ID" != macos ] && ! has_watcher_go; then
+    die 'File-watcher requires Go 1.22 or newer. Put a supported Go on PATH and rerun this script.'
+fi
 
 if [ "$start_postgres" -eq 1 ] && [ "$ID" = macos ]; then
     # Homebrew initializes the cluster when the formula is installed.

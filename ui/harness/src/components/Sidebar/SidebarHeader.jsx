@@ -17,7 +17,7 @@ import SessionDefaultsSettings from '../SessionDefaultsSettings'
 import SidebarLayoutSettings, { resolveLayout } from './SidebarLayoutSettings'
 import { ICONS, Icon } from './icons'
 
-const MENU_PANEL_IDS = ['council', 'vision', 'diagrams', 'deployments', 'code-stats', 'usage', 'scheduler', 'memories', 'registry']
+const MENU_PANEL_IDS = ['council', 'vision', 'diagrams', 'deployments', 'code-stats', 'usage', 'scheduler', 'file-watcher', 'memories', 'registry']
 const GENERAL_SETTINGS_LABELS = Object.values(uiSettingsLabels)
 
 const shouldFocusSearch = () => !window.matchMedia(COMPACT_QUERY).matches
@@ -29,6 +29,7 @@ const MENU_PANEL_DESCRIPTIONS = {
   'code-stats': 'Inspect file sizes, line counts, and split candidates',
   usage: 'Subscription limits and API spending for configured accounts',
   scheduler: 'View scheduled jobs, upcoming runs, and failures',
+  'file-watcher': 'Watch files, search their contents and run programs on change',
   memories: 'Browse and manage stored agent memories',
   registry: 'Configure modes, panels, and prompt automations',
 }
@@ -138,6 +139,7 @@ const actionViews = {
   'panel-analytics': { header: <SidebarAction devId="s6p6ntu" />, more: <SidebarAction devId="xnae8fg" /> },
   'panel-usage': { header: <SidebarAction devId="mz37wks" />, more: <SidebarAction devId="5rfzp3n" /> },
   'panel-scheduler': { header: <SidebarAction devId="mm9rb2v" />, more: <SidebarAction devId="io4cqax" /> },
+  'panel-file-watcher': { header: <SidebarAction devId="fwhead1" />, more: <SidebarAction devId="fwmore1" /> },
   'panel-memories': { header: <SidebarAction devId="9611inj" />, more: <SidebarAction devId="gsl2bee" /> },
   'panel-registry': { header: <SidebarAction devId="0a1vlog" />, more: <SidebarAction devId="k0e3rbr" /> },
 }

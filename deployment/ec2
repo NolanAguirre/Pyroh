@@ -13,7 +13,7 @@ and NolanAguirre/component-library over HTTPS. Git credentials and provider
 logins belong to that account; no local files or credentials are uploaded.
 
 deploy  Fast-forward both default branches under ~/.local/share/pyroh-ec2.
-        Install system and JS dependencies, set up local PostgreSQL and
+        Install system and JS dependencies, build file-watcher, set up PostgreSQL and
         Sqitch, and enable the pyroh-ec2.service user unit with lingering.
         Redeploying stops this unit and its terminals during installation.
         User settings: Pyroh/services/<name>/env-dir/pyroh-ec2/.

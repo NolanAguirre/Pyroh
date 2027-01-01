@@ -27,6 +27,7 @@ const childRequired = ['sessionId', 'runId']
 
 // API input constraints are independent of provider tool definitions.
 const schemas = {
+  ...require('./fileWatcherSchemas'),
   authenticate: schema({}),
   workspace_list: schema(pagination),
   image_list: schema(pagination),
@@ -130,6 +131,11 @@ const validateOperation = (operation, args) => {
   if (!Object.hasOwn(schemas, operation)) throw invalid('Unknown agent operation')
   const { properties, required } = schemas[operation]
   fields(args, Object.keys(properties), 'argument')
+  if (operation === 'file_watcher_update' && !Object.keys(args).some(key => key !== 'id')) {
+    throw invalid('Supply at least one watch setting to update')
+  }
+  if (operation.startsWith('file_watcher_') && typeof args.program === 'string' &&
+      (!args.program.trim() || ['.', '..'].includes(args.program))) throw invalid('Invalid program')
   for (const key of required) {
     if (!Object.hasOwn(args, key)) throw invalid(`${key} is required`)
   }

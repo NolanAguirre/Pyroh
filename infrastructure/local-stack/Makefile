@@ -9,6 +9,7 @@ help:
 	@echo 'down    Stop services and wait up to 25 seconds; leave the supervisor and terminal host running'
 	@echo 'restart Stop and start one service; requires SERVICE=<scan-entry>'
 	@echo '        SERVICE=services.<name>.start, services.categorizer.consumer, ui.harness.dev, or ui.analytics.start'
+	@echo '        File watcher uses SERVICE=services.file-watcher.start and requires Go 1.22+ on PATH'
 	@echo '        Kokoro: SERVICE=services.kokoro.start (API) or services.kokoro.consumer (Python queue)'
 	@echo '        WaveNet: SERVICE=services.wavenet.start; voice exposes cloud routes only with WAVENET_ENABLED=true'
 	@echo '        Piper starts with the stack as the fallback for local and cloud speech'

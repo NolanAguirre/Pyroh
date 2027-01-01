@@ -11,6 +11,7 @@ import KanbanView from '../pages/KanbanView'
 import CouncilView from '../pages/CouncilView'
 import VisionModeView from '../pages/VisionModeView'
 import UsageView from '../pages/UsageView'
+import FileWatcherView from '../pages/FileWatcherView'
 import SchedulerView from '../pages/SchedulerView'
 import DeploymentsView from '../pages/DeploymentsView'
 
@@ -63,6 +64,9 @@ export const createPanelComponents = ({
   },
   scheduler: () => {
     return <SchedulerView onBack={() => closePanel('scheduler')} />
+  },
+  'file-watcher': () => {
+    return <FileWatcherView onBack={() => closePanel('file-watcher')} />
   },
   deployments: () => {
     return <DeploymentsView key={workspaceId} workspace={workspace} onBack={() => closePanel('deployments')} />

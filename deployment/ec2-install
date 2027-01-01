@@ -46,6 +46,7 @@ done
 
 sh scripts/setup-local-postgres
 npm_config_save=false make install.js
+make services.file-watcher.install
 make db.harness.deploy db.mcpdevid.deploy
 
 mkdir -p "$HOME/.config/systemd/user"
