@@ -1,20 +1,16 @@
 import { CheckboxDisplay, DevScope } from 'component-library'
+import { isActiveJob } from '../../common/jobs'
 import { modelLabel } from '../../common/modelLabel'
 import { providerLabel } from '../../common/providers'
 import { runAfterTitle } from './runAfter'
 
-const RUN_AFTER_STATUSES = new Set(['running', 'awaiting_input', 'subagent', 'queued'])
-
-// Only top-level sessions are targets; forks count as top-level, matching the sidebar.
-const isTopLevel = (session) => !session.parentSessionId || session.childKind === 'fork'
-
 export const eligibleRunAfterSessions = (sessions, sessionId) => (sessions || [])
-  .filter((item) => item.id !== sessionId && isTopLevel(item) && RUN_AFTER_STATUSES.has(item.status))
+  .filter((item) => item.id !== sessionId && (isActiveJob(item) || item.status === 'queued'))
   .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0) || String(a.id).localeCompare(String(b.id)))
 
 const optionLabel = (session) => {
   const queued = session.status === 'queued'
-  const name = runAfterTitle(session) || (queued ? `Untitled session · ${session.id.slice(0, 8)}` : 'Untitled session')
+  const name = runAfterTitle(session) || `Untitled session · ${session.id.slice(0, 8)}`
   const detail = [providerLabel(session.provider), modelLabel(session.model)].filter(Boolean).join(' / ')
   return [queued && 'Queued', name, detail].filter(Boolean).join(' · ')
 }
