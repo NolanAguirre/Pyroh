@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Badge, DevScope, ScrollingText } from 'component-library'
-import { ChevronIcon, PinIcon, RestoreIcon, TrashIcon } from './icons'
+import { ChevronIcon, Icon, PinIcon, RestoreIcon, STATUS_ICONS, TrashIcon } from './icons'
 import { formatCompactNumber, formatDuration } from '../../format'
 import { providerLabel } from '../../common/providers'
 import { STATUS_VARIANT } from '../../common/sessionStatus'
@@ -198,6 +198,7 @@ const SessionRow = memo(({
   }
 
   const isLive = session.status === 'running' || session.status === 'awaiting_input'
+  const statusLabel = (session.status || 'unknown').replaceAll('_', ' ')
   const isSubagent = Boolean(session.parentSessionId) && session.childKind !== 'fork'
   const originId = session.parentSessionId || session.epicJob?.preparationSessionId
   const crossWorkspace = (isSubagent || session.epicJob?.preparationSessionId) && parentWorkspaceId &&
@@ -321,15 +322,21 @@ const SessionRow = memo(({
           <DevScope id="l9d2h6e" state={{ status: session.status, live: isLive }}>
             <div className="session-row__top-right">
               {hasChildren && subagentCount > 0 && (
-                <span title={countLabel} aria-label={countLabel}>
-                  <Badge size="small" variant="primary">
-                    {subagentCount}
-                  </Badge>
-                </span>
+                <Badge size="small" variant="primary" addClassName="session-row__badge" role="img" title={countLabel} aria-label={countLabel}>
+                  <Icon d={STATUS_ICONS.subagent} />
+                  {subagentCount}
+                </Badge>
               )}
               {isLive && <span className="session-row__pulse" aria-hidden="true" />}
-              <Badge size="small" variant={STATUS_VARIANT[session.status] || 'neutral'}>
-                {session.status}
+              <Badge
+                size="small"
+                variant={STATUS_VARIANT[session.status] || 'neutral'}
+                addClassName="session-row__badge"
+                role="img"
+                title={statusLabel}
+                aria-label={statusLabel}
+              >
+                <Icon d={STATUS_ICONS[session.status] || STATUS_ICONS.unknown} />
               </Badge>
             </div>
           </DevScope>

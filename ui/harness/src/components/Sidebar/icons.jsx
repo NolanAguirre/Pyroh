@@ -26,6 +26,20 @@ export const ICONS = {
   collapse: 'M4 6.25 8 2.75 12 6.25M4 11.25 8 7.75 12 11.25',
 }
 
+export const STATUS_ICONS = {
+  idle: ICONS.clock,
+  running: 'M4 2.5 13 8 4 13.5Z',
+  awaiting_input: ICONS.chat,
+  paused: 'M5.5 3v10M10.5 3v10',
+  disconnected: 'M1.5 5a10 10 0 0 1 8-2.3M13 3.8l1.5 1.2M4 7.5a6 6 0 0 1 2-1.2M10 6.3a6 6 0 0 1 2 1.2M8 9.5q1 0 2 .8M8 13h.01M2 14 14 2',
+  stopped: 'M3 3h10v10H3Z',
+  finished: 'M2 8l4 4 8-8',
+  error: 'M8 1.5 15 14H1ZM8 6v3M8 11.5h.01',
+  queued: 'M3 2h10M3 14h10M4 2v2q0 2 4 4t4 4v2M12 2v2q0 2-4 4t-4 4v2',
+  subagent: ICONS.diagrams,
+  unknown: 'M5 5a3 3 0 1 1 4.5 2.6Q8 8.5 8 10M8 13h.01',
+}
+
 export const Icon = ({ d }) => (
   <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d={d} />

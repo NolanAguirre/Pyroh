@@ -208,6 +208,15 @@
   flex-shrink: 0;
 }
 
+.session-row__top-right .session-row__badge {
+  padding: 0.125rem 0.25rem;
+}
+
+.session-row__badge svg {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
 .session-row__pulse {
   width: 6px;
   height: 6px;
