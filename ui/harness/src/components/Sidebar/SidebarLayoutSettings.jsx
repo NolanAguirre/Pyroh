@@ -2,14 +2,25 @@ import { useState } from 'react'
 import { Button } from 'component-library'
 
 const locations = { header: 'Header', more: 'More' }
+const newSession = 'new-session'
+
+const orderHeader = ids => {
+  if (!ids.includes(newSession)) return ids
+  return [...ids.filter(id => id !== newSession), newSession]
+}
 
 // Keep positions for unavailable panels so changing workspaces doesn't lose them.
 export const resolveLayout = (defaults, saved) => {
-  const header = [...(saved?.header ?? [])]
+  const savedHeader = saved?.header ?? []
+  const plusIndex = savedHeader.indexOf(newSession)
+  // Older layouts could append Deployments after the plus. Restore it to More.
+  const header = savedHeader.filter((id, index) =>
+    id !== 'panel-deployments' || plusIndex === -1 || index < plusIndex
+  )
   const more = (saved?.more ?? []).filter(id => id !== 'more')
   const placed = new Set([...header, ...more])
   return {
-    header: [...header, ...defaults.header.filter(id => !placed.has(id))],
+    header: orderHeader([...header, ...defaults.header.filter(id => !placed.has(id))]),
     more: [...more, ...defaults.more.filter(id => !placed.has(id))],
   }
 }
@@ -21,9 +32,10 @@ const SidebarLayoutSettings = ({ popup, actions, defaults, toolSettings, setting
   const layout = resolveLayout(defaults, draft ?? toolSettings.sidebarLayout)
 
   const move = (id, from, to) => {
+    const destination = [...layout[to], id]
     setDraft({
       [from]: layout[from].filter(item => item !== id),
-      [to]: [...layout[to], id],
+      [to]: to === 'header' ? orderHeader(destination) : destination,
     })
   }
 
@@ -55,7 +67,7 @@ const SidebarLayoutSettings = ({ popup, actions, defaults, toolSettings, setting
     <div className="ui-settings">
       <div className="ui-settings__header">
         <h2>Sidebar layout</h2>
-        <p className="hint">Choose where each action appears and set its position. More stays in the header.</p>
+        <p className="hint">More stays in the header. New session always appears last when shown in the header.</p>
       </div>
       <div className="ui-settings__body">
         {toolSettings.sidebarLayout ? (
@@ -63,6 +75,8 @@ const SidebarLayoutSettings = ({ popup, actions, defaults, toolSettings, setting
             {Object.entries(locations).map(([location, title]) => {
               const destination = location === 'header' ? 'more' : 'header'
               const ids = layout[location].filter(id => actions.has(id))
+              const pinnedLast = location === 'header' && ids.at(-1) === newSession
+              const positions = pinnedLast ? ids.slice(0, -1) : ids
               return (
                 <section className="ui-settings__card sidebar-layout" key={location}>
                   <h3 className="sidebar-layout__heading">{title}</h3>
@@ -75,10 +89,10 @@ const SidebarLayoutSettings = ({ popup, actions, defaults, toolSettings, setting
                           className="text-input sidebar-layout__position"
                           aria-label={`${label} position in ${title}`}
                           value={index}
-                          disabled={saving}
+                          disabled={saving || (pinnedLast && id === newSession)}
                           onChange={event => reorder(location, ids, index, Number(event.target.value))}
                         >
-                          {ids.map((_, position) => <option key={position} value={position}>{position + 1}</option>)}
+                          {(id === newSession ? ids : positions).map((_, position) => <option key={position} value={position}>{position + 1}</option>)}
                         </select>
                         <span className="sidebar-layout__label">{label}</span>
                         {id !== 'more' && (

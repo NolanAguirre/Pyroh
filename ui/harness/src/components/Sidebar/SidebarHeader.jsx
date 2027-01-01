@@ -23,7 +23,7 @@ const GENERAL_SETTINGS_LABELS = Object.values(uiSettingsLabels)
 const shouldFocusSearch = () => !window.matchMedia(COMPACT_QUERY).matches
 
 const MENU_PANEL_DESCRIPTIONS = {
-  deployments: 'Recorded service deployments, remotes, and deployed commits',
+  deployments: 'See which commit was last deployed for each service and remote',
   council: 'Configure and run a council',
   vision: 'Run council-agreed implementation cycles toward the workspace vision',
   'code-stats': 'Inspect file sizes, line counts, and split candidates',
@@ -234,7 +234,7 @@ const SidebarHeader = ({
   const panelActions = panels.map(panel => ({
     id: `panel-${panel.id}`,
     label: panel.label,
-    title: panel.title || panel.label,
+    title: panel.id === 'deployments' ? panel.label : panel.title || panel.label,
     description: MENU_PANEL_DESCRIPTIONS[panel.id] || panel.title,
     icon: ICONS[panel.icon],
     pressed: panel.placement === 'main' || panel.id === 'kanban' ? view === panel.id : undefined,
