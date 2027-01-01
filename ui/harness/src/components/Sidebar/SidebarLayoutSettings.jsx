@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Button } from 'component-library'
+import { Button, DevScope, FormSearch } from 'component-library'
 
 const locations = { header: 'Header', more: 'More' }
 const newSession = 'new-session'
@@ -27,6 +27,7 @@ export const resolveLayout = (defaults, saved) => {
 
 const SidebarLayoutSettings = ({ popup, actions, defaults, toolSettings, settingsError }) => {
   const [draft, setDraft] = useState(null)
+  const [filters, setFilters] = useState({ header: '', more: '' })
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const layout = resolveLayout(defaults, draft ?? toolSettings.sidebarLayout)
@@ -75,47 +76,67 @@ const SidebarLayoutSettings = ({ popup, actions, defaults, toolSettings, setting
             {Object.entries(locations).map(([location, title]) => {
               const destination = location === 'header' ? 'more' : 'header'
               const ids = layout[location].filter(id => actions.has(id))
+              const query = filters[location]
+              const needle = query.trim().toLowerCase()
+              const visible = ids.filter(id => actions.get(id).label.toLowerCase().includes(needle))
               const pinnedLast = location === 'header' && ids.at(-1) === newSession
               const positions = pinnedLast ? ids.slice(0, -1) : ids
               return (
-                <section className="ui-settings__card sidebar-layout" key={location}>
-                  <h3 className="sidebar-layout__heading">{title}</h3>
-                  {!ids.length && <p className="hint">No actions here.</p>}
-                  {ids.map((id, index) => {
-                    const { label } = actions.get(id)
-                    return (
-                      <div className="sidebar-layout__row" key={id}>
-                        <select
-                          className="text-input sidebar-layout__position"
-                          aria-label={`${label} position in ${title}`}
-                          value={index}
-                          disabled={saving || (pinnedLast && id === newSession)}
-                          onChange={event => reorder(location, ids, index, Number(event.target.value))}
-                        >
-                          {(id === newSession ? ids : positions).map((_, position) => <option key={position} value={position}>{position + 1}</option>)}
-                        </select>
-                        <span className="sidebar-layout__label">{label}</span>
-                        {id !== 'more' && (
-                          <Button type="button" variant="secondary" size="sm" disabled={saving}
-                            aria-label={`Move ${label} to ${locations[destination]}`}
-                            onClick={() => move(id, location, destination)}>
-                            To {locations[destination]}
-                          </Button>
-                        )}
+                <DevScope key={location} id="czit0r3" state={{ location, filtering: Boolean(needle) }}>
+                  <section className="ui-settings__card sidebar-layout">
+                    <h3 className="sidebar-layout__heading">{title}</h3>
+                    <DevScope id="du3g724" state={{ location }}>
+                      <div className="sidebar-layout__filter">
+                        <FormSearch aria-label={`Filter ${title} actions`} placeholder={`Filter ${title} actions…`}
+                          field={{ value: query, onChange: event => setFilters({ ...filters, [location]: event.target.value }) }} />
                       </div>
-                    )
-                  })}
-                </section>
+                    </DevScope>
+                    {!visible.length && <p className="hint" role="status">{ids.length ? 'No matches.' : 'No actions here.'}</p>}
+                    {visible.map(id => {
+                      const { label } = actions.get(id)
+                      const index = ids.indexOf(id)
+                      return (
+                        <DevScope key={id} id="bw9uorq" state={{ id, location }}>
+                          <div className="sidebar-layout__row">
+                            <DevScope id="94k2dn0" state={{ id, location }}>
+                              <select
+                                className="text-input sidebar-layout__position"
+                                aria-label={`${label} position in ${title}`}
+                                value={index}
+                                disabled={saving || (pinnedLast && id === newSession)}
+                                onChange={event => reorder(location, ids, index, Number(event.target.value))}
+                              >
+                                {(id === newSession ? ids : positions).map((_, position) => <option key={position} value={position}>{position + 1}</option>)}
+                              </select>
+                            </DevScope>
+                            <span className="sidebar-layout__label">{label}</span>
+                            {id !== 'more' && (
+                              <Button devId="jk54cbu" type="button" variant="secondary" size="sm" disabled={saving}
+                                aria-label={`Move ${label} to ${locations[destination]}`}
+                                onClick={() => move(id, location, destination)}>
+                                To {locations[destination]}
+                              </Button>
+                            )}
+                          </div>
+                        </DevScope>
+                      )
+                    })}
+                  </section>
+                </DevScope>
               )
             })}
           </div>
-        ) : <p className="hint" role="status">{settingsError || 'Loading layout…'}</p>}
+        ) : (
+          <DevScope id="yi2p2qx" state={{ error: Boolean(settingsError) }}>
+            <p className="hint" role="status">{settingsError || 'Loading layout…'}</p>
+          </DevScope>
+        )}
       </div>
-      {error && <p className="hint hint--error" role="alert">{error}</p>}
+      {error && <DevScope id="1tetd5m"><p className="hint hint--error" role="alert">{error}</p></DevScope>}
       <div className="sidebar-layout__footer">
-        <Button type="button" variant="ghost" disabled={saving || !toolSettings.sidebarLayout}
+        <Button devId="e5xay87" type="button" variant="ghost" disabled={saving || !toolSettings.sidebarLayout}
           onClick={() => setDraft({ header: [], more: [] })}>Restore defaults</Button>
-        <Button type="button" disabled={!draft || saving} onClick={save}>{saving ? 'Saving…' : 'Save layout'}</Button>
+        <Button devId="y0k7cb4" type="button" disabled={!draft || saving} onClick={save}>{saving ? 'Saving…' : 'Save layout'}</Button>
       </div>
     </div>
   )

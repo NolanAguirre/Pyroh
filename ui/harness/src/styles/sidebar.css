@@ -60,6 +60,14 @@
   margin: 0 0 0.5rem;
 }
 
+.sidebar-layout__filter {
+  margin-bottom: 0.625rem;
+}
+
+.sidebar-layout__filter .form-search {
+  width: 100%;
+}
+
 .sidebar-layout__row,
 .sidebar-layout__footer {
   display: flex;
