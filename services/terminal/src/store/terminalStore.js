@@ -1,3 +1,4 @@
+const path = require('path')
 const { resolveRoot, resolvePreparedCwd, findWorkspaceId } = require('./workspaceRoot')
 const paths = require('./paths')
 const startup = require('./startup')
@@ -16,6 +17,7 @@ const PASTE_MARKER = /\x1b\[20[01]~/g
 const TRIVIAL_COMMAND = /^(cd|ls|ll|la|l|pwd|clear|reset|exit|history)(\s|$)/
 const COMMAND_CHAIN = /[;&|]/
 const DEFAULT_NAME = /^Terminal (\d+)$/
+const PREPARED_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
 
 const httpError = (httpStatus, message) => Object.assign(new Error(message), { httpStatus })
 
@@ -88,6 +90,7 @@ const createTerminalStore = () => {
   data.counters = new Map()
   data.stopping = false
   data.ready = false
+  data.synced = false
   data.startupRun = Promise.resolve([])
   data.preparing = new Map()
 
@@ -188,6 +191,18 @@ const createTerminalStore = () => {
     preparedState: summary.preparedState || null,
   })
 
+  // An old card may outlive the host. Reading it must never start a shell.
+  const savedCard = (id) => {
+    if (!PREPARED_ID.test(id)) return null
+    const meta = readJson(paths.terminalMetaFile(id))
+    if (!meta?.preparationAttempted || !meta.workspaceId || !meta.sessionId ||
+      !['pending', 'submitted'].includes(meta.preparedState) ||
+      typeof meta.preparedCommand !== 'string' || typeof meta.cwd !== 'string' || !path.isAbsolute(meta.cwd)) return null
+    const entry = readMeta(fromHost({ ...meta, id, exited: meta.preparedState === 'submitted' }))
+    entry.saved = true
+    return entry
+  }
+
   const create = async ({ workspace, cols, rows, groupId, name, startup: startupKey, command } = {}) => {
     const workspaceId = workspaceKey(workspace)
     const cwd = await resolveRoot(workspace)
@@ -241,7 +256,11 @@ const createTerminalStore = () => {
         data.terminals.set(id, entry)
         return toJSON(entry)
       }
-      // A lost host or an interrupted launch must never recreate a terminal on retry.
+      // A retry can return a saved card but must never launch another shell.
+      if (previous?.createdAt && previous.workspaceId === workspaceId && previous.sessionId === sessionId) {
+        const saved = savedCard(id)
+        if (saved) return toJSON(saved)
+      }
       if (previous?.preparationAttempted) throw httpError(410, 'Prepared terminal is unavailable or its launch was interrupted. Use a new retryKey for a new terminal')
       const cwd = await resolvePreparedCwd(workspaceId, request.cwd)
       writeMeta(id, { name, nameSource: 'manual', sessionId, workspaceId, cwd,
@@ -250,6 +269,7 @@ const createTerminalStore = () => {
       if (!summary || summary.id !== id || summary.workspaceId !== workspaceId || summary.cwd !== cwd || summary.preparedState !== 'pending') {
         throw httpError(503, 'PTY host did not return the requested pending terminal with its supplied id and workspace')
       }
+      writeMeta(id, { createdAt: summary.createdAt })
       const entry = readMeta(fromHost(summary))
       data.terminals.set(id, entry)
       return toJSON(entry)
@@ -261,9 +281,10 @@ const createTerminalStore = () => {
 
   const scoped = (id, workspace, session) => {
     if (typeof workspace !== 'string' || !workspace || typeof session !== 'string' || !session) throw httpError(400, 'workspace and session are required')
-    const entry = readMeta(find(id))
-    if (!entry.preparedState || entry.workspaceId !== workspace || entry.sessionId !== session) throw httpError(404, 'Terminal not found in this workspace and session')
+    const entry = data.terminals.has(id) ? readMeta(find(id)) : savedCard(id)
+    if (!entry?.preparedState || entry.workspaceId !== workspace || entry.sessionId !== session) throw httpError(404, 'Terminal not found in this workspace and session')
     if (entry.preparedClosed) throw httpError(410, 'Prepared terminal was closed')
+    if (entry.saved) data.terminals.set(id, entry)
     return entry
   }
 
@@ -271,10 +292,37 @@ const createTerminalStore = () => {
 
   const submissionMessage = (entry) => ({ type: 'submitted', error: entry.preparedError || null })
 
+  const restorePending = async (entry, request) => {
+    const { id, workspaceId, cwd } = entry
+    const root = await resolveRoot(workspaceId)
+    const resolved = await resolvePreparedCwd(workspaceId, path.relative(root, cwd) || '.')
+    if (resolved !== cwd) throw httpError(409, 'The prepared terminal directory has changed')
+    if (data.stopping || data.terminals.get(id) !== entry || readMeta(entry).preparedClosed || entry.preparedState !== 'pending') {
+      throw httpError(409, 'The prepared terminal is no longer pending')
+    }
+    const summary = await hostRequest('prepare', { id, workspaceId, cwd, cols: entry.cols, rows: entry.rows }, request)
+    if (summary?.id !== id || summary.workspaceId !== workspaceId || summary.cwd !== cwd || summary.preparedState !== 'pending' || summary.exited) {
+      throw httpError(409, 'Could not restore the pending terminal in its original workspace')
+    }
+    entry.saved = false
+    entry.createdAt = summary.createdAt
+    entry.cols = summary.cols
+    entry.rows = summary.rows
+  }
+
   const run = async (id, { workspace, session, command } = {}) => {
     if (typeof command !== 'string' || !command.trim() || command.length > 65536 || /[\x00-\x08\x0b-\x1f\x7f]/.test(command)) throw httpError(400, 'command must contain 1–65536 characters without terminal control characters')
-    const preparedRequest = await requirePreparedHost()
     const entry = scoped(id, workspace, session)
+    const preparedRequest = await requirePreparedHost()
+    if (entry.saved && entry.preparedState === 'pending') {
+      if (!entry.restoring) {
+        entry.restoring = restorePending(entry, preparedRequest).finally(() => { entry.restoring = null })
+      }
+      await entry.restoring
+    }
+    if (data.stopping || data.terminals.get(id) !== entry || scoped(id, workspace, session) !== entry) {
+      throw httpError(409, 'The terminal changed while preparing to run. Reopen the card')
+    }
     if (entry.preparedState === 'submitted') {
       if (entry.preparedError) throw httpError(409, entry.preparedError)
       if (command !== entry.preparedCommand) throw httpError(409, 'This terminal already submitted a different command')
@@ -336,6 +384,7 @@ const createTerminalStore = () => {
     const all = options.all === true
     const workspaceId = workspaceKey(workspace)
     return Array.from(data.terminals.values())
+      .filter((entry) => !entry.saved)
       .filter((entry) => all || entry.workspaceId === workspaceId)
       .sort((a, b) => a.createdAt - b.createdAt)
       .map(toJSON)
@@ -410,6 +459,11 @@ const createTerminalStore = () => {
       hostClient.request('write', { id: entry.id, data: message.data }).catch(() => {})
       watchCommands(entry, message.data)
     } else if (message.type === 'resize') {
+      if (entry.saved) {
+        entry.cols = message.cols
+        entry.rows = message.rows
+        return
+      }
       hostClient.request('resize', { id: entry.id, cols: message.cols, rows: message.rows })
         .then((size) => {
           entry.cols = size.cols
@@ -422,11 +476,25 @@ const createTerminalStore = () => {
   // The host stream is ordered: output events before the snapshot reply are in
   // the snapshot, and events after it reach the socket once it is added.
   const attach = (id, socket) => {
-    const entry = data.terminals.get(id)
+    if (!data.synced) {
+      socket.close(CLOSE_UNAVAILABLE, 'Reconnecting to terminal host')
+      return
+    }
+    let entry = data.terminals.get(id)
     if (!entry) {
+      try {
+        entry = savedCard(id)
+      } catch (err) {
+        console.error(`Could not load terminal card: ${err.message}`)
+        socket.close(CLOSE_UNAVAILABLE, 'Could not load terminal card')
+        return
+      }
+    }
+    if (!entry || entry.preparedClosed) {
       socket.close(CLOSE_NOT_FOUND, 'Terminal not found')
       return
     }
+    if (entry.saved) data.terminals.set(id, entry)
     const state = Object.create(null)
     state.open = true
     const detach = () => {
@@ -436,6 +504,10 @@ const createTerminalStore = () => {
     socket.on('message', (raw) => handleMessage(entry, raw))
     socket.on('close', detach)
     socket.on('error', detach)
+    if (entry.saved && entry.preparedState === 'pending') {
+      entry.clients.add(socket)
+      return
+    }
     hostClient.request('snapshot', { id }).then((snapshot) => {
       if (!state.open) return
       if (data.terminals.get(id) !== entry) {
@@ -471,12 +543,14 @@ const createTerminalStore = () => {
     }
   }
 
-  // The host's shells are gone (or unreachable), so every attached view is stale.
+  // A dropped host connection is transient. Let the browser attach again
+  // once we know which shells survived.
   const handleHostDisconnect = () => {
+    data.synced = false
     const entries = Array.from(data.terminals.values())
     data.terminals.clear()
     entries.forEach((entry) => {
-      entry.clients.forEach((socket) => socket.close(CLOSE_NOT_FOUND, 'Terminal host restarted'))
+      entry.clients.forEach((socket) => socket.close(CLOSE_GOING_AWAY, 'Terminal host reconnecting'))
       entry.clients.clear()
     })
   }
@@ -500,6 +574,7 @@ const createTerminalStore = () => {
       writeMeta(entry.id, { name: entry.name, groupId: entry.groupId })
     })
     data.terminals = new Map(entries.map((entry) => [entry.id, entry]))
+    data.synced = true
   }
 
   const init = async () => {

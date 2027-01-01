@@ -15,6 +15,9 @@ const terminalDir = (terminalId, writeDir = config.writeDir) => {
 const terminalMetaFile = (terminalId, writeDir = config.writeDir) =>
   path.join(terminalDir(terminalId, writeDir), 'metadata.json')
 
+const preparedHistoryFile = (terminalId, writeDir = config.writeDir) =>
+  path.join(terminalDir(terminalId, writeDir), 'prepared-history.json')
+
 const terminalGroupsFile = (writeDir = config.writeDir) =>
   path.join(terminalsDir(writeDir), 'groups.json')
 
@@ -42,6 +45,7 @@ module.exports = {
   terminalsDir,
   terminalDir,
   terminalMetaFile,
+  preparedHistoryFile,
   terminalGroupsFile,
   terminalStartupFile,
   terminalPreparationFile,
