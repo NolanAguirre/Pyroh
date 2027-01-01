@@ -90,8 +90,15 @@ const createHostClient = () => {
       if (!pending) return
       data.pending.delete(message.reqId)
       clearTimeout(pending.timer)
-      if (message.ok) pending.resolve(message.result)
-      else pending.reject(Object.assign(new Error(message.error || 'pty host error'), { code: message.code }))
+      if (message.ok) {
+        // Apply a snapshot before processing later output in the same socket read.
+        try {
+          pending.onResult?.(message.result)
+          pending.resolve(message.result)
+        } catch (err) {
+          pending.reject(err)
+        }
+      } else pending.reject(Object.assign(new Error(message.error || 'pty host error'), { code: message.code }))
       return
     }
     data.eventHandlers.forEach((handler) => handler(message))
@@ -150,7 +157,7 @@ const createHostClient = () => {
     return data.connecting
   }
 
-  const requestOnSocket = (socket, type, payload = {}) => {
+  const requestOnSocket = (socket, type, payload = {}, onResult) => {
     if (data.socket !== socket || socket.destroyed) return Promise.reject(new Error('pty host disconnected'))
     const reqId = data.nextReqId
     data.nextReqId += 1
@@ -159,12 +166,12 @@ const createHostClient = () => {
         data.pending.delete(reqId)
         reject(new Error(`pty host request timed out: ${type}`))
       }, REQUEST_TIMEOUT)
-      data.pending.set(reqId, { resolve, reject, timer })
+      data.pending.set(reqId, { resolve, reject, timer, onResult })
       socket.write(encode({ reqId, type, payload }))
     })
   }
 
-  const request = async (type, payload = {}) => requestOnSocket(await ensure(), type, payload)
+  const request = async (type, payload = {}, onResult) => requestOnSocket(await ensure(), type, payload, onResult)
 
   const requireCapabilities = async (types, { allowLegacyPrepared = false } = {}) => {
     const socket = await ensure()

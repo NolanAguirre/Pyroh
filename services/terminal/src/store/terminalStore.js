@@ -3,6 +3,7 @@ const { resolveRoot, resolvePreparedCwd, findWorkspaceId } = require('./workspac
 const paths = require('./paths')
 const startup = require('./startup')
 const { readJson, writeJson } = require('./jsonFile')
+const { createPreparedHistory } = require('./preparedHistory')
 const { requestTerminalName } = require('../categorizer')
 const hostClient = require('../hostClient')
 
@@ -86,6 +87,7 @@ const isNameable = (command) => !TRIVIAL_COMMAND.test(command) || COMMAND_CHAIN.
 
 const createTerminalStore = () => {
   const data = Object.create(null)
+  const history = createPreparedHistory()
   data.terminals = new Map()
   data.counters = new Map()
   data.stopping = false
@@ -108,8 +110,7 @@ const createTerminalStore = () => {
     return next || null
   }
 
-  const readMeta = (entry) => {
-    const meta = readJson(paths.terminalMetaFile(entry.id), null)
+  const readMeta = (entry, meta = readJson(paths.terminalMetaFile(entry.id), null)) => {
     if (meta && typeof meta === 'object' && !Array.isArray(meta)) {
       if (typeof meta.name === 'string') {
         const name = meta.name.trim().slice(0, MAX_NAME)
@@ -198,9 +199,22 @@ const createTerminalStore = () => {
     if (!meta?.preparationAttempted || !meta.workspaceId || !meta.sessionId ||
       !['pending', 'submitted'].includes(meta.preparedState) ||
       typeof meta.preparedCommand !== 'string' || typeof meta.cwd !== 'string' || !path.isAbsolute(meta.cwd)) return null
-    const entry = readMeta(fromHost({ ...meta, id, exited: meta.preparedState === 'submitted' }))
+    const entry = readMeta(fromHost({ ...meta, id, exited: meta.preparedState === 'submitted' }), meta)
     entry.saved = true
     return entry
+  }
+
+  const submissionMessage = (entry) => ({ type: 'submitted', error: entry.preparedError || null })
+
+  const replay = (entry, socket) => {
+    const snapshot = history.read(entry.id)
+    const command = entry.preparedCommand.replace(/\r?\n/g, '\r\n')
+    const output = snapshot?.data || `$ ${command}\r\n[No output was saved for this terminal.]`
+    const note = snapshot?.exited ? '' : '\r\n[The terminal host stopped. The command was not run again.]'
+    send(socket, submissionMessage(entry))
+    send(socket, { type: 'output', data: output + note })
+    send(socket, { type: 'exit', code: snapshot?.exitCode ?? null })
+    socket.close(1000, 'Saved terminal history')
   }
 
   const create = async ({ workspace, cols, rows, groupId, name, startup: startupKey, command } = {}) => {
@@ -288,16 +302,22 @@ const createTerminalStore = () => {
     return entry
   }
 
-  const get = (id, workspace, session) => toJSON(scoped(id, workspace, session))
-
-  const submissionMessage = (entry) => ({ type: 'submitted', error: entry.preparedError || null })
+  const get = (id, workspace, session) => {
+    const entry = scoped(id, workspace, session)
+    const terminal = toJSON(entry)
+    if (entry.saved && entry.exited) {
+      terminal.exited = data.synced
+      terminal.exitCode = history.read(id)?.exitCode ?? null
+    }
+    return terminal
+  }
 
   const restorePending = async (entry, request) => {
     const { id, workspaceId, cwd } = entry
     const root = await resolveRoot(workspaceId)
     const resolved = await resolvePreparedCwd(workspaceId, path.relative(root, cwd) || '.')
     if (resolved !== cwd) throw httpError(409, 'The prepared terminal directory has changed')
-    if (data.stopping || data.terminals.get(id) !== entry || readMeta(entry).preparedClosed || entry.preparedState !== 'pending') {
+    if (data.stopping || !data.synced || data.terminals.get(id) !== entry || readMeta(entry).preparedClosed || entry.preparedState !== 'pending') {
       throw httpError(409, 'The prepared terminal is no longer pending')
     }
     const summary = await hostRequest('prepare', { id, workspaceId, cwd, cols: entry.cols, rows: entry.rows }, request)
@@ -320,9 +340,10 @@ const createTerminalStore = () => {
       }
       await entry.restoring
     }
-    if (data.stopping || data.terminals.get(id) !== entry || scoped(id, workspace, session) !== entry) {
+    if (data.stopping || !data.synced || data.terminals.get(id) !== entry) {
       throw httpError(409, 'The terminal changed while preparing to run. Reopen the card')
     }
+    scoped(id, workspace, session)
     if (entry.preparedState === 'submitted') {
       if (entry.preparedError) throw httpError(409, entry.preparedError)
       if (command !== entry.preparedCommand) throw httpError(409, 'This terminal already submitted a different command')
@@ -438,6 +459,7 @@ const createTerminalStore = () => {
     const entry = find(id)
     readMeta(entry)
     if (entry.preparedState) writeMeta(id, { preparedClosed: true })
+    history.release(id)
     data.terminals.delete(id)
     entry.clients.forEach((socket) => socket.close(1000, 'Terminal closed'))
     entry.clients.clear()
@@ -483,7 +505,10 @@ const createTerminalStore = () => {
     let entry = data.terminals.get(id)
     if (!entry) {
       try {
-        entry = savedCard(id)
+        // A pending editor may reconnect after an API bounce without another
+        // GET. Only a scoped lookup can introduce historical output.
+        const saved = savedCard(id)
+        if (saved?.preparedState === 'pending') entry = saved
       } catch (err) {
         console.error(`Could not load terminal card: ${err.message}`)
         socket.close(CLOSE_UNAVAILABLE, 'Could not load terminal card')
@@ -492,6 +517,10 @@ const createTerminalStore = () => {
     }
     if (!entry || entry.preparedClosed) {
       socket.close(CLOSE_NOT_FOUND, 'Terminal not found')
+      return
+    }
+    if (entry.saved && entry.exited) {
+      replay(entry, socket)
       return
     }
     if (entry.saved) data.terminals.set(id, entry)
@@ -508,7 +537,7 @@ const createTerminalStore = () => {
       entry.clients.add(socket)
       return
     }
-    hostClient.request('snapshot', { id }).then((snapshot) => {
+    hostClient.request('snapshot', { id }, (snapshot) => {
       if (!state.open) return
       if (data.terminals.get(id) !== entry) {
         socket.close(CLOSE_NOT_FOUND, 'Terminal not found')
@@ -523,8 +552,15 @@ const createTerminalStore = () => {
     }).catch((err) => {
       if (!state.open) return
       if (err && err.code === 'not_found') {
-        data.terminals.delete(id)
-        socket.close(CLOSE_NOT_FOUND, 'Terminal not found')
+        if (data.terminals.get(id) === entry && entry.preparedState && !entry.preparedClosed) {
+          history.release(id)
+          entry.saved = true
+          entry.exited = entry.preparedState === 'submitted'
+          socket.close(CLOSE_GOING_AWAY, 'Reconnecting to saved terminal')
+        } else {
+          if (data.terminals.get(id) === entry) data.terminals.delete(id)
+          socket.close(CLOSE_NOT_FOUND, 'Terminal not found')
+        }
       } else {
         socket.close(CLOSE_UNAVAILABLE, 'pty host unavailable')
       }
@@ -535,10 +571,12 @@ const createTerminalStore = () => {
     const entry = data.terminals.get(message.id)
     if (!entry) return
     if (message.type === 'output' && typeof message.data === 'string') {
+      if (entry.preparedState === 'submitted') history.append(entry.id, message.data)
       broadcast(entry, { type: 'output', data: message.data })
     } else if (message.type === 'exit') {
       entry.exited = true
       entry.exitCode = message.code == null ? null : message.code
+      if (entry.preparedState === 'submitted') history.finish(entry.id, entry.exitCode)
       broadcast(entry, { type: 'exit', code: entry.exitCode })
     }
   }
@@ -548,8 +586,12 @@ const createTerminalStore = () => {
   const handleHostDisconnect = () => {
     data.synced = false
     const entries = Array.from(data.terminals.values())
-    data.terminals.clear()
     entries.forEach((entry) => {
+      history.release(entry.id)
+      if (entry.preparedState && !entry.preparedClosed) {
+        entry.saved = true
+        entry.exited = entry.preparedState === 'submitted'
+      } else data.terminals.delete(entry.id)
       entry.clients.forEach((socket) => socket.close(CLOSE_GOING_AWAY, 'Terminal host reconnecting'))
       entry.clients.clear()
     })
@@ -573,8 +615,19 @@ const createTerminalStore = () => {
       entry.name = nextName(entry.workspaceId)
       writeMeta(entry.id, { name: entry.name, groupId: entry.groupId })
     })
-    data.terminals = new Map(entries.map((entry) => [entry.id, entry]))
+    const live = new Map(entries.map((entry) => [entry.id, entry]))
+    data.terminals.forEach((entry, id) => {
+      if (entry.saved && !live.has(id)) live.set(id, entry)
+    })
+    data.terminals = live
     data.synced = true
+    // The detached host can produce output while the API is down.
+    entries.forEach((entry) => {
+      if (entry.preparedState !== 'submitted' || entry.preparedClosed) return
+      hostClient.request('snapshot', { id: entry.id }, (snapshot) => {
+        if (!data.stopping && !entry.saved && data.terminals.get(entry.id) === entry) history.seed(entry.id, snapshot)
+      }).catch((err) => console.warn(`Could not restore terminal output: ${err.message}`))
+    })
   }
 
   const init = async () => {
@@ -595,6 +648,7 @@ const createTerminalStore = () => {
   const shutdown = () => {
     data.stopping = true
     data.terminals.forEach((entry) => {
+      history.release(entry.id)
       entry.clients.forEach((socket) => socket.close(CLOSE_GOING_AWAY, 'Terminal service restarting'))
       entry.clients.clear()
     })
