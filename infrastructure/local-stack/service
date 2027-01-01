@@ -2,6 +2,7 @@
 set -e
 ##<help>
 ## Usage: sh service up|down|stop|bounce <app-name>
+##        sh service bounce ui.analytics.start|ui.chat.start|ui.harness.dev
 ## Control the registered start and optional consumer under the running s6.
 ## Stop means down. Bounce waits for shutdown and observes startup for up to 10s.
 ## Keep other services, the supervisor, and the terminal host running.
@@ -22,27 +23,32 @@ case "$1" in
         ;;
 esac
 app=$2
+entry=services.$app.start
 case "$app" in
     agent-spawn|analytics|categorizer|chat|editor|git|harness|harness-mcp|hexapi|kanban|kokoro|mcp-memory|mcpdevid|memory|nats|nginx|notepad|openrouter|relayllm|spellcheck|terminal|venice|voice|wavenet)
         ;;
-    credentials|fal|scheduler)
+    credentials|fal|scheduler|ui.analytics.start|ui.chat.start|ui.harness.dev)
         if [ "$action" != bounce ]; then
             echo "$action: unsupported service $app" >&2
             exit 2
         fi
+        case "$app" in
+            ui.*) entry=$app ;;
+        esac
         ;;
     *)
         echo "$action: unsupported service $app" >&2
         exit 2
         ;;
 esac
-set -- "scan/services.$app.start"
+set -- "scan/$entry"
 if [ ! -f "$1/run" ]; then
-    echo "$action: missing supervision entry services.$app.start, no registered run script" >&2
+    echo "$action: missing supervision entry $entry, no registered run script" >&2
     exit 1
 fi
-if [ -f "scan/services.$app.consumer/run" ]; then
-    set -- "$@" "scan/services.$app.consumer"
+consumer=scan/${entry%.*}.consumer
+if [ -f "$consumer/run" ]; then
+    set -- "$@" "$consumer"
 fi
 if ! command -v s6-svscanctl >/dev/null 2>&1 ||
     ! command -v s6-svok >/dev/null 2>&1 ||

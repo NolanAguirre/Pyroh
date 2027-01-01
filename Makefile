@@ -15,7 +15,7 @@ endif
 	services.notepad.install services.notepad.build services.notepad.start services.notepad.help \
 	services.voice.install services.voice.build services.voice.start services.voice.help infrastructure.voice.reload infrastructure.voice.open-http \
 	services.mcpdevid.install services.mcpdevid.build services.mcpdevid.start services.mcpdevid.import services.mcpdevid.reclaim services.mcpdevid.help \
-	ui.harness.setup ui.harness.install ui.harness.dev ui.harness.build ui.harness.lint ui.harness.preview \
+	ui.harness.setup ui.harness.install ui.harness.dev ui.harness.bounce ui.harness.build ui.harness.lint ui.harness.preview \
 	services.nginx.start services.nginx.reload services.nginx.status services.nginx.test services.nginx.render
 
 stack_services := agent-spawn analytics categorizer chat editor git harness harness-mcp hexapi kanban kokoro \
@@ -114,6 +114,7 @@ help: ## Show this help
 	@printf '%s\n' '  ui.chat.install                Install chat UI dependencies'
 	@printf '%s\n' '  ui.chat.build                  Build the chat UI'
 	@printf '%s\n' '  ui.chat.start                  Start the chat UI in the foreground'
+	@printf '%s\n' '  ui.chat.bounce                 Restart only the supervised chat UI'
 	@printf '%s\n' '  ui.chat.help                   Show chat UI commands'
 	@printf '%s\n' '  db.chat.init                   Create the chat PostgreSQL database'
 	@printf '%s\n' '  db.chat.deploy                 Deploy pending chat Sqitch changes'
@@ -125,6 +126,7 @@ help: ## Show this help
 	@printf '%s\n' '  infrastructure.chat.reload    Reload nginx with chat routing'
 	@printf '%s\n' '  ui.analytics.install             Install analytics UI dependencies'
 	@printf '%s\n' '  ui.analytics.start               Start the analytics UI in the foreground'
+	@printf '%s\n' '  ui.analytics.bounce              Restart only the supervised analytics UI'
 	@printf '%s\n' '  ui.analytics.build               Build the analytics UI'
 	@printf '%s\n' '  services.nats.start              Start NATS with JetStream'
 	@printf '%s\n' '  services.nats.help               Show NATS service commands'
@@ -194,6 +196,7 @@ help: ## Show this help
 	@printf '%s\n' '  ui.harness.setup                 Set up the harness UI component-library checkout'
 	@printf '%s\n' '  ui.harness.install               Install harness UI deps'
 	@printf '%s\n' '  ui.harness.dev                   Start the harness UI dev server'
+	@printf '%s\n' '  ui.harness.bounce                Restart only the supervised harness UI dev server'
 	@printf '%s\n' '  ui.harness.build                 Build the harness UI'
 	@printf '%s\n' '  ui.harness.lint                  Lint the harness UI'
 	@printf '%s\n' '  ui.harness.preview               Preview the harness UI build'
@@ -546,6 +549,9 @@ ui.harness.install: ## Install harness UI deps
 ui.harness.dev: ## Start the harness UI dev server
 	$(MAKE) -C ui/harness dev
 
+ui.harness.bounce:
+	$(MAKE) -C ui/harness bounce
+
 ui.harness.build: ## Build the harness UI
 	$(MAKE) -C ui/harness build
 
@@ -555,13 +561,16 @@ ui.harness.lint: ## Lint the harness UI
 ui.harness.preview: ## Preview the harness UI build
 	$(MAKE) -C ui/harness preview
 
-.PHONY: ui.analytics.install ui.analytics.start ui.analytics.build
+.PHONY: ui.analytics.install ui.analytics.start ui.analytics.bounce ui.analytics.build
 
 ui.analytics.install: ## Install analytics UI dependencies
 	$(MAKE) -C ui/analytics install
 
 ui.analytics.start: ## Start the analytics UI in the foreground
 	$(MAKE) -C ui/analytics start
+
+ui.analytics.bounce:
+	$(MAKE) -C ui/analytics bounce
 
 ui.analytics.build: ## Build the analytics UI
 	$(MAKE) -C ui/analytics build
@@ -867,7 +876,7 @@ db.chat.verify:
 db.chat.revert:
 	$(MAKE) -C db/chat revert
 
-.PHONY: services.chat.help services.chat.install services.chat.build services.chat.start ui.chat.help ui.chat.install ui.chat.build ui.chat.start infrastructure.chat.help infrastructure.chat.reload
+.PHONY: services.chat.help services.chat.install services.chat.build services.chat.start ui.chat.help ui.chat.install ui.chat.build ui.chat.start ui.chat.bounce infrastructure.chat.help infrastructure.chat.reload
 
 services.chat.help:
 	$(MAKE) -C services/chat help
@@ -892,6 +901,9 @@ ui.chat.build:
 
 ui.chat.start:
 	$(MAKE) -C ui/chat start
+
+ui.chat.bounce:
+	$(MAKE) -C ui/chat bounce
 
 infrastructure.chat.help:
 	$(MAKE) -C infrastructure/chat help

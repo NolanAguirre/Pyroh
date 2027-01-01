@@ -23,6 +23,11 @@ const FIRST_MESSAGE_TEMPLATES = [
     template: 'Always work in the existing local project directory. Do not create Git worktrees unless the user explicitly requests one.',
   },
   {
+    id: 'sudoTerminal',
+    name: 'Prepare a terminal for sudo',
+    template: 'If a command requires sudo, use terminal_prepare to put the full command in a terminal for the user to run instead of running it yourself.',
+  },
+  {
     id: 'sqitchMigrations',
     name: 'Sqitch migrations',
     template: 'Use Sqitch within db/<project>. Do not implement revert or verify scripts; leave them empty. After creating or changing database migrations, deploy them yourself before bouncing affected backend app services or UIs and before the final response. Run make db.<project>.deploy from the project root, or make deploy in db/<project>, using the existing Sqitch configuration. Do this without asking for permission, even when the write-code-only rule is active. Do not tell the user to run the deployment. If deployment fails, report the failure and stop. Report the deployment result without running verification scripts.',
