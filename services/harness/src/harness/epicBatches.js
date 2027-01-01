@@ -1,7 +1,7 @@
 const { isDeepStrictEqual } = require('node:util')
 const sessions = require('../store/sessionStore')
 const kanban = require('./kanban')
-const { checkWorkers, columnFor, commentsFor } = require('./epicBoard')
+const { checkWorkers, columnFor, commentsFor, sharedHoldsFor } = require('./epicBoard')
 const { competing, done, historyFor, inProgress, priorWork } = require('./epicContinuation')
 const { hasLiveOwner } = require('./epicWorker')
 const plans = require('./epicPlan')
@@ -207,7 +207,8 @@ const prepareBatches = async ({ session, run, signal, writeDir, epicId }) => {
   }
   if (drafts.length) await applyChanges(state, changes, workspaceId, signal)
   signal?.throwIfAborted()
-  return { epic, tickets, priorPlan }
+  const sharedHolds = await sharedHoldsFor(state.history)
+  return { epic, tickets, priorPlan, sharedHolds }
 }
 
 module.exports = { prepareBatches }

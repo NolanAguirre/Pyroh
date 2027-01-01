@@ -69,7 +69,7 @@ const prepare = async (sessionId, runId, ready) => {
     const history = historyFor(ready.epicId, null, ready.boardId)
     const busy = history.find(competing)
     if (busy) fail(`Epic already has execution ${busy.id}. Pause points must be resumed on that execution.`)
-    const prepared = await board().readPreparation(source, ready, history)
+    const prepared = await board().readPreparation(source, ready, history, run.epicReviews)
     // Also enforce holds during receipt recovery, before reserving any worker.
     for (const review of run.epicReviews || []) {
       if (review.epicId !== ready.epicId) fail('Blocker review belongs to a different epic')
@@ -130,7 +130,9 @@ const settle = (execution, ticket, job, { run, cancelled, review }) => {
         job.reason = blockerFor(result)
         // A steer or a subsequent delivery can supersede the reviewed handoff.
         if (review && review.decision !== 'resolve' && review.runId === run.id && review.fingerprint === fingerprint(run.result)) {
-          job.reason = [review.question || review.blocker, ...(review.options || []).map(option => `- ${option}`), review.reason].join('\n')
+          job.reason = review.decision === 'escalate'
+            ? [review.question, ...(review.options || []).map(option => `- ${option}`), review.reason].join('\n')
+            : [review.reason, ...result.unfinished].join('\n').slice(0, 4000)
           attempt.openReview = true
         }
       }
@@ -225,6 +227,7 @@ const finishState = execution => {
       const missing = missingHandoffs(execution, ticket)
       if (job.state === 'pending' && (blockers.length || missing.length)) {
         job.state = 'blocked'
+        if (!missing.length) job.waitingOn = blockers
         job.reason = missing.length ? `Recover completion handoffs before continuing: ${missing.join(', ')}`
           : `Unfinished dependencies: ${blockers.join(', ')}`
         changed = true
@@ -252,6 +255,10 @@ const reserve = (execution, ticket, comments) => {
   const attempt = { number: job.attempts.length + 1, executionId: execution.id, workspaceId: job.workspaceId ?? execution.workspaceId,
     intentAt: Date.now(), unlaunched: true,
     sessionId: worker.sessionIdFor(execution.id, ticket.id, job.attempts.length + 1) }
+  const notes = (comments || []).filter(comment => !/^EPIC (WORKER|DONE|BLOCKED)(\s|$)/.test(comment.body))
+  if (notes.length) attempt.reviewComments = notes.slice(-5).map(({ id, body }) => ({
+    id, body: body.length > 1000 ? body.slice(0, 1000) + ' [truncated]' : body,
+  }))
   try { attempt.prompt = worker.promptFor(execution, ticket, { ...job, attempts: [...job.attempts, attempt] }, comments) }
   catch (error) {
     job.state = 'blocked'

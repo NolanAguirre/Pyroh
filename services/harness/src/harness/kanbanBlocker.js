@@ -17,7 +17,7 @@ const deliberate = async ({ sessionId, runId, workspaceId, signal, prompt }) => 
   } catch {
     // Provider and runtime errors can contain information unsuitable for a card.
     if (signal?.aborted) return { decision: 'hold', reason: 'Blocker review was interrupted.' }
-    return { decision: 'hold', reason: 'Council review failed or was unavailable. User input is needed.' }
+    return { decision: 'hold', reason: 'Council review failed or was unavailable. Work remains on hold.' }
   }
 }
 
@@ -34,7 +34,7 @@ const reviewText = result => {
   if (result.decision === 'escalate') {
     return [heading, result.reason, result.question, ...result.options.map(option => `- ${option}`)].join('\n')
   }
-  return `${heading}\n${result.reason}\nPlease review this blocker and decide how to proceed.`
+  return `${heading}\n${result.reason}`
 }
 
 const commentBody = (obstacle, note) => {

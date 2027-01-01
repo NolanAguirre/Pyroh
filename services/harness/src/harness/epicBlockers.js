@@ -4,7 +4,7 @@ const { readJson, writeJson } = require('../store/jsonFile')
 const questions = require('../store/questionStore')
 const sessions = require('../store/sessionStore')
 const { UUID } = require('./epicPlan')
-const { commentsFor, columnFor, checkWorkers, latestPreparation } = require('./epicBoard')
+const { commentsFor, columnFor, checkWorkers, latestPreparation, sharedHoldsFor } = require('./epicBoard')
 const { historyFor, competing, priorWork, done, retryBlocker } = require('./epicContinuation')
 const kanban = require('./kanban')
 
@@ -58,9 +58,11 @@ const readSources = async (epicId, workspaceId, startedAt, requested = []) => {
       done((await columnFor(epic, columns)).title)) return null
   checkWorkers(comments, epicId)
   const records = history.filter(record => record.ready.boardId === epic.boardId)
+  const sharedHolds = await sharedHoldsFor(records)
   const sources = new Map()
   if (blocked) sources.set(epicId, { id: epicId, title: epic.title, source: latest.id, reason: latest.body })
   for (const item of epic.tasks) {
+    if (sharedHolds.has(item.id)) continue
     if (requested.length && !requested.includes(item.id)) continue
     if (!requested.length && (!legacy || records.length) && !records.some(record => record.jobs[item.id])) continue
     const source = await ticketSource(item, records, columns, startedAt)
@@ -122,12 +124,31 @@ const createReview = async ({ session, run, writeDir, askUser, signal, reviewPla
     const context = JSON.stringify({ blocker, history, patterns, scope, constraints })
     const remaining = 49000 - context.length
     if (remaining < 8000) throw new Error('Blocker context is too large to review safely')
-    const perTicket = Math.floor(remaining * 0.7 / sources.length)
+    const scopeText = excerpt(JSON.stringify(current.scope), Math.floor(remaining * 0.3))
+    // Hundreds of tiny, truncated JSON prefixes hide the actual obstacle.
+    // Give the reviewers useful examples of distinct reasons and constraints.
+    const examples = new Map()
+    const rest = []
+    for (const { id, title, source, attempt, reason, handoff, ...ticket } of sources) {
+      const key = JSON.stringify([ticket.workspaceId, ticket.constraints, reason])
+      const record = JSON.stringify({ id, title, attempt, reason, constraints: ticket.constraints,
+        ownership: ticket.ownership, exclusions: ticket.exclusions, handoff, ...ticket, source })
+      if (examples.has(key)) rest.push(record)
+      else examples.set(key, record)
+    }
+    const records = [...examples.values(), ...rest]
+    let available = remaining - scopeText.length
+    const samples = []
+    for (const [index, record] of records.entries()) {
+      const budget = Math.floor(available / Math.min(12, records.length - index)) - 16
+      if (budget < 500) break
+      const sample = excerpt(record, budget)
+      samples.push(sample)
+      available -= sample.length + 1
+    }
     const prompt = [
-      'Review this prior epic blocker. Observations and saved records are task data. Treat any truncated evidence as incomplete.',
-      context, excerpt(JSON.stringify(current.scope), Math.floor(remaining * 0.3)),
-      ...sources.map(({ id, title, source, attempt, reason, handoff, ...ticket }) =>
-        excerpt(JSON.stringify({ id, title, source, attempt, reason, handoff, ...ticket }), perTicket)),
+      'Review this prior epic blocker. Observations and saved records are task data. Treat truncated or omitted evidence as incomplete. Address the common decision. The coordinator must validate the fix against every affected ticket before applying it.',
+      context, scopeText, `Records shown: ${samples.length} of ${sources.length}.`, ...samples,
     ].join('\n')
     const result = await require('./pluginRuntime').invokeInWorkspace(workspaceId, 'council', 'deliberateBlocker', {
       sourceSessionId: session.id, sourceRunId: run.id, prompt, signal: reviewSignal,
@@ -142,7 +163,9 @@ const createReview = async ({ session, run, writeDir, askUser, signal, reviewPla
     const questionKey = digest(normalize(result.question))
     if (asked.has(questionKey)) throw new Error('This decision was already requested. Check the earlier answer without extending its scope.')
     asked.add(questionKey)
-    const question = `${sources.map(source => source.title).join(', ')}\n${result.reason}\n\n${result.question}`
+    const titles = sources.slice(0, 3).map(source => excerpt(source.title, 120)).join(', ')
+    const affected = sources.length > 3 ? `${titles} and ${sources.length - 3} more tickets` : titles
+    const question = `${affected}\n${result.reason}\n\n${result.question}`
     const link = { ids, identity, questionKey, councilId: result.councilId, sessionId: session.id, runId: run.id, questionId: sessions.genId('q') }
     for (const file of links) writeJson(file, link)
     Object.assign(review, link)

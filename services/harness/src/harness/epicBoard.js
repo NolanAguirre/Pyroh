@@ -181,7 +181,29 @@ const checkWorkers = (comments, itemId) => {
   return { attempts, partial, completed, completedWorkspaceId }
 }
 
-const readPreparation = async (source, ready, history) => {
+// A single open card comment can hold several tickets. Recheck the original
+// comment at preparation time and again at staging, including receipt recovery.
+const sharedHoldsFor = async (history, reviews = []) => {
+  const links = new Map()
+  for (const execution of history) {
+    for (const [id, job] of Object.entries(execution.jobs)) {
+      if (job.sharedHold && !links.has(id)) links.set(id, job.sharedHold)
+    }
+  }
+  for (const review of reviews) {
+    if (review.sharedHold) for (const id of review.ids) links.set(id, review.sharedHold)
+  }
+  const comments = new Map()
+  const open = new Map()
+  for (const [id, link] of links) {
+    if (!comments.has(link.commentId)) comments.set(link.commentId, await kanban.getItemComment(link))
+    const comment = comments.get(link.commentId)
+    if (comment.isBlocker && !comment.blockerResolved) open.set(id, link)
+  }
+  return open
+}
+
+const readPreparation = async (source, ready, history, reviews) => {
   const selected = await kanban.getBoard({ boardId: ready.boardId })
   if (selected.externalId && selected.externalId !== source.workspaceId) fail('Prepared board belongs to another workspace')
   const epic = await kanban.getItem({ itemId: ready.epicId })
@@ -201,6 +223,7 @@ const readPreparation = async (source, ready, history) => {
   const blockerCards = {}
   if (epicComments.some(openGeneratedBlocker)) blockerCards[epic.id] = 'pending'
   const jobs = {}
+  const sharedHolds = await sharedHoldsFor(history, reviews)
   checkWorkers(epicComments, epic.id)
   const cards = new Map()
   for (const ticket of plan.tickets) {
@@ -232,6 +255,12 @@ const readPreparation = async (source, ready, history) => {
     const work = continuation.priorWork(history, ticket.id, source.workspaceId)
     jobs[ticket.id] = continuation.reconcileTicket(ticket, column, work, checkWorkers(comments, item.id))
     const job = jobs[ticket.id]
+    const shared = sharedHolds.get(ticket.id)
+    if (shared && ['blocked', 'pending'].includes(job.state)) {
+      job.state = 'blocked'
+      job.sharedHold = shared
+      job.reason = `Shared blocker on ${shared.itemId}. ${ticket.blockedReason || ''}`.trim()
+    }
     const open = comments.find(comment => comment.isBlocker && !comment.blockerResolved && !comment.blockerExecutionId)
     if (open && ['blocked', 'pending'].includes(job.state)) {
       job.state = 'blocked'
@@ -420,11 +449,11 @@ const project = async execution => {
       await commentOnce(execution, ticket.id, `result:${attempt.number}`, job.state === 'completed' ? 'EPIC DONE' : 'EPIC BLOCKED', {
         ticketId: ticket.id, workspaceId, attempt: attempt.number, state: job.state, reason: reviewed ? review.reason : job.reason,
         ...(reviewed ? { blocker: review.blocker, decision: review.decision, councilId: review.councilId,
-          question: review.question || attempt.handoff.question, options: review.options || [] } : {}),
+          question: review.decision === 'escalate' ? review.question : undefined, options: review.options || [] } : {}),
         sessionId: attempt.sessionId, runId: attempt.finalRunId || attempt.runId, transcriptLink: link, statusUrl, handoff: attempt.handoff,
       }, reviewed ? job.reason : null)
     }
-    if (!reviewed && !job.openCommentId && ['blocked', 'failed', 'paused'].includes(job.state)) await commentOnce(execution, ticket.id, `blocked:${digest(job.reason || '')}`, 'EPIC BLOCKED', {
+    if (!reviewed && !job.waitingOn && !job.openCommentId && !job.sharedHold && ['blocked', 'failed', 'paused'].includes(job.state)) await commentOnce(execution, ticket.id, `blocked:${digest(job.reason || '')}`, 'EPIC BLOCKED', {
       ticketId: ticket.id, workspaceId: job.workspaceId ?? execution.workspaceId, state: job.state, reason: job.reason, transcriptLink: link, statusUrl,
     }, job.reason?.trim())
     if (job.state === 'completed') await moveOnce(execution, ticket.id, done, 'completed', columns)
@@ -445,4 +474,4 @@ const project = async execution => {
   }
 }
 
-module.exports = { readPreparation, assertCurrent, assertLaunch, project, markLaunched, statusColumns, commentsFor, columnFor, checkWorkers, latestPreparation }
+module.exports = { readPreparation, sharedHoldsFor, assertCurrent, assertLaunch, project, markLaunched, statusColumns, commentsFor, columnFor, checkWorkers, latestPreparation }
