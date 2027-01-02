@@ -27,7 +27,8 @@ const { availableTools } = require('../../harness-mcp/lib/tools')
 const backend = createBackend()
 const mcp = createMcp(backend)
 const calls = []
-const watch = { id: 'watch_1', path: path.join(cwd, 'sample'), cwd, program: 'example', args: ['{file}'], enabled: false }
+const watch = { id: 'watch_1', revision: 1, path: path.join(cwd, 'sample'), cwd, cwdDefault: false,
+  program: 'example', args: ['{file}'], enabled: false }
 const outside = { ...watch, id: 'outside', path: path.join(dir, 'private') }
 const matches = { items: [{ line: 2, text: 'log+error' }], next: 4 }
 let onRead
@@ -128,7 +129,8 @@ after(async () => {
 
 test('UI routes relay only the allowed socket methods, paths, query and JSON', async () => {
   assert.deepEqual((await ui('/health')).body, { ok: true })
-  const headers = { ...marker, Origin: 'https://gateway:6060', Host: 'gateway', 'X-Forwarded-Proto': 'https',
+  const headers = { ...marker, Origin: 'https://localhost:6060', Host: 'localhost', 'X-Forwarded-Proto': 'https',
+    'X-Forwarded-For': '::1, 127.0.0.1', 'X-Real-IP': '127.0.0.1',
     'Sec-Fetch-Site': 'same-origin', Cookie: 'private=1' }
   const body = { path: watch.path, program: '/bin/example', args: ['{file}', 'a b'], debounceMs: 0, enabled: false }
   const created = await ui('/watches', 'POST', body, headers)
@@ -149,6 +151,75 @@ test('UI routes relay only the allowed socket methods, paths, query and JSON', a
     'GET /health', 'POST /watches', 'GET /watches', 'GET /watches/watch_1',
     'PATCH /watches/watch_1', 'GET /watches/watch_1/grep', 'DELETE /watches/watch_1',
   ])
+})
+
+test('UI rejects a network socket even with a forged local proxy chain and same-origin headers', () => {
+  const { protect } = require('../src/server/fileWatcher')
+  const headers = { ...marker, Host: 'localhost', Origin: 'http://localhost:6060', 'Sec-Fetch-Site': 'same-origin',
+    'X-Real-IP': '127.0.0.1', 'X-Forwarded-For': '::1, 127.0.0.1', 'X-Forwarded-Proto': 'http' }
+  const req = { method: 'POST', ip: '127.0.0.1', get: key => headers[key], socket: {} }
+  for (const remoteAddress of ['192.0.2.8', '::ffff:192.0.2.8', '2001:db8::1', undefined]) {
+    req.socket.remoteAddress = remoteAddress
+    assert.throws(() => protect(req, { set: () => {} }, assert.fail), { status: 403 })
+  }
+})
+
+test('UI accepts a private Unix listener for the machine smoke fixture', async t => {
+  const socketPath = path.join(dir, 'harness.sock')
+  const bridge = api.listen(socketPath)
+  await once(bridge, 'listening')
+  t.after(() => new Promise(resolve => bridge.close(resolve)))
+  const request = http.get({ socketPath, path: '/api/file-watcher/health', agent: false,
+    headers: { ...marker, Host: '127.0.0.1:6001', Origin: 'http://127.0.0.1:6001', 'Sec-Fetch-Site': 'same-origin' } })
+  const [response] = await once(request, 'response')
+  response.resume()
+  assert.equal(response.statusCode, 200)
+})
+
+test('UI rejects network hops, ambiguous forwarding and DNS rebinding before socket dispatch', async () => {
+  const proxy = { ...marker, Host: 'localhost', Origin: 'http://localhost:6060', 'Sec-Fetch-Site': 'same-origin',
+    'X-Real-IP': '127.0.0.1', 'X-Forwarded-For': '127.0.0.1', 'X-Forwarded-Proto': 'http' }
+  assert.equal((await ui('/health', 'GET', undefined, proxy)).status, 200)
+  const vite = { ...proxy, Host: '127.0.0.1', 'X-Forwarded-Host': 'localhost:6001',
+    Origin: 'http://localhost:6001', 'X-Forwarded-For': '::1, 127.0.0.1' }
+  assert.equal((await ui('/health', 'GET', undefined, vite)).status, 200)
+  calls.length = 0
+  for (const partial of [{ 'X-Real-IP': '127.0.0.1' }, { 'X-Forwarded-Proto': 'https' }]) {
+    assert.equal((await ui('/health', 'GET', undefined, { ...marker, ...partial })).status, 403)
+  }
+  for (const patch of [
+    { 'X-Real-IP': '192.0.2.8' },
+    { 'X-Forwarded-For': '127.0.0.1, 192.0.2.8' },
+    { 'X-Forwarded-For': '127.0.0.1, 192.0.2.8, 127.0.0.1' },
+    { 'X-Forwarded-For': '::ffff:192.0.2.8, ::1' },
+    { 'X-Forwarded-For': 'unknown, 127.0.0.1' },
+    { 'X-Forwarded-For': ', 127.0.0.1' },
+    { Forwarded: 'for=192.0.2.8' },
+    { Host: 'untrusted.example', Origin: 'http://untrusted.example' },
+    { 'X-Forwarded-Host': 'untrusted.example', Origin: 'http://untrusted.example' },
+  ]) {
+    const headers = { ...proxy, ...patch }
+    assert.equal((await ui('/health', 'GET', undefined, headers)).status, 403)
+    assert.equal((await ui('/watches', 'POST', { path: watch.path, program: 'example' }, headers)).status, 403)
+  }
+  assert.equal(calls.length, 0)
+})
+
+test('UI passes only If-Match on conditional operations, including malformed values for Go to reject', async () => {
+  for (const value of ['"1"', '"99"', 'bad', '']) {
+    const headers = { ...marker, 'If-Match': value, 'X-Other': 'private', Cookie: 'private=1' }
+    await ui('/watches/watch_1', 'PATCH', { enabled: false }, headers)
+    await ui('/watches/watch_1/grep?q=error', 'GET', undefined, headers)
+    await ui('/watches/watch_1', 'DELETE', undefined, headers)
+    assert.equal(calls.length, 3)
+    for (const { headers } of calls.splice(0)) {
+      assert.equal(headers['if-match'], value)
+      assert.equal(headers['x-other'], undefined)
+      assert.equal(headers.cookie, undefined)
+    }
+  }
+  await ui('/watches/watch_1', 'GET', undefined, { ...marker, 'If-Match': '"1"' })
+  assert.equal(calls.at(-1).headers['if-match'], undefined)
 })
 
 test('UI denies cross-origin, missing marker, peer credentials and malformed inputs before dispatch', async () => {

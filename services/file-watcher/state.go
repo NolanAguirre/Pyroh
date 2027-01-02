@@ -37,6 +37,26 @@ type snapshot struct {
 	Watches []record `json:"watches"`
 }
 
+// Legacy snapshots stored the cwd mode privately and had no revision.
+func (r *record) UnmarshalJSON(data []byte) error {
+	var stored struct {
+		watch
+		DefaultCwd *bool `json:"defaultCwd"`
+	}
+	stored.Revision = 1
+	if err := json.Unmarshal(data, &stored); err != nil {
+		return err
+	}
+	if stored.Revision == 0 {
+		return errors.New("watch revision must be positive")
+	}
+	if stored.DefaultCwd != nil {
+		stored.CwdDefault = *stored.DefaultCwd
+	}
+	r.watch = stored.watch
+	return nil
+}
+
 func load(path string) ([]record, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {

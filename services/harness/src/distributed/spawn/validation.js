@@ -44,6 +44,11 @@ const readSettings = async command => {
     Number.isSafeInteger(depth) && depth >= command.ancestry.depth && depth > 0, 'content_invalid')
   // The issuer writes canonical JSON. Also reject extra and duplicate fields.
   const fields = { task, provider, model, mode, depth }
+  if (input.fileWatcherAccess !== undefined) {
+    requireField(['none', 'read', 'write'].includes(input.fileWatcherAccess) &&
+      (input.fileWatcherAccess !== 'write' || mode === 'agent'), 'content_invalid')
+    fields.fileWatcherAccess = input.fileWatcherAccess
+  }
   if (explorationEffort !== undefined) {
     requireField(typeof explorationEffort === 'string' && explorationEffort.trim() &&
       ['codex', 'claude', 'grok'].includes(provider) && model !== null, 'content_invalid')

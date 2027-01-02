@@ -27,6 +27,8 @@ type config struct {
 type watch struct {
 	config
 	ID           string `json:"id"`
+	Revision     uint64 `json:"revision"`
+	CwdDefault   bool   `json:"cwdDefault"`
 	Running      bool   `json:"running"`
 	LastRunAt    string `json:"lastRunAt,omitempty"`
 	LastExitCode *int   `json:"lastExitCode"`
@@ -35,7 +37,6 @@ type watch struct {
 
 type record struct {
 	watch
-	DefaultCwd bool `json:"defaultCwd"`
 }
 
 func newRecord() (record, error) {
@@ -44,10 +45,9 @@ func newRecord() (record, error) {
 		return record{}, err
 	}
 	return record{
-		watch: watch{ID: hex.EncodeToString(id[:]), config: config{
+		watch: watch{ID: hex.EncodeToString(id[:]), Revision: 1, CwdDefault: true, config: config{
 			Args: []string{}, Enabled: true, DebounceMs: 500,
 		}},
-		DefaultCwd: true,
 	}, nil
 }
 
@@ -94,10 +94,10 @@ func (r *record) apply(fields patch) error {
 			return fmt.Errorf("invalid value for %s", field)
 		}
 		if field == "cwd" {
-			r.DefaultCwd = r.Cwd == ""
+			r.CwdDefault = r.Cwd == ""
 		}
 	}
-	if r.DefaultCwd {
+	if r.CwdDefault {
 		r.Cwd = filepath.Dir(r.Path)
 	}
 	return r.validate()

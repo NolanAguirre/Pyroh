@@ -16,32 +16,39 @@ const mockWatches = async (page, handle) => {
     if (request.headers()['x-harness-file-watcher'] !== '1') {
       return route.fulfill({ status: 403, json: { error: 'Missing watcher header' } })
     }
-    const response = handle(request.method(), pathname, searchParams, request.postDataJSON())
+    const response = handle(request.method(), pathname, searchParams, request.postDataJSON(), request.headers()['if-match'])
     return route.fulfill(response || { status: 400, json: { error: `Unexpected request to ${pathname}` } })
   })
 }
 
 test('More opens File Watcher and manages a local watch with literal arguments', async ({ page, openScreen }) => {
+  const keyWarnings = []
+  page.on('console', message => {
+    if (/unique "key" prop/.test(message.text())) keyWarnings.push(message.text())
+  })
   await page.route('./api/workspaces', route => route.fulfill({ json: { workspaces: [] } }))
   let item
   const writes = []
-  await mockWatches(page, (method, path, query, body) => {
+  await mockWatches(page, (method, path, query, body, ifMatch) => {
     if (path !== local && path !== `${local}/one`) return
     if (method === 'GET') {
       if (path !== local) return { json: item }
       return { json: { items: item ? [item] : [], next: null } }
     }
-    writes.push({ method, path, body })
+    writes.push({ method, path, body, ifMatch })
     if (method === 'DELETE') {
       item = null
       return { json: { ok: true } }
     }
-    item = { id: 'one', ...item, ...body }
+    item = { id: 'one', ...item, ...body, revision: (item?.revision ?? 0) + 1 }
+    if (method === 'POST' || 'cwd' in body) item.cwdDefault = !body.cwd
+    if (item.cwdDefault) item.cwd = item.path.slice(0, item.path.lastIndexOf('/')) || '/'
     return { json: item }
   })
   await openScreen()
   await button(page, 'More').click()
   await button(page, 'File Watcher').click()
+  expect(keyWarnings).toEqual([])
   await expect(page.getByText('No watches on this machine')).toBeVisible()
   await button(page, 'New watch').click()
   const dialog = page.getByRole('dialog')
@@ -62,12 +69,18 @@ test('More opens File Watcher and manages a local watch with literal arguments',
   await expect(button(page, 'Disable')).toBeEnabled()
   expect(writes.slice(1).map(write => write.body)).toEqual([{ enabled: false }, { enabled: true }])
   await button(page, 'Edit').click()
+  const directory = dialog.getByLabel('Working directory')
+  await expect(directory).toHaveValue('')
+  await expect(directory).toHaveAttribute('placeholder', '/tmp')
+  await dialog.getByLabel('File path').fill('/logs/report file')
+  await expect(directory).toHaveAttribute('placeholder', '/logs')
   await dialog.getByLabel('Name (optional)').fill('Report')
   await dialog.getByLabel('Debounce (ms)').fill('0')
   await button(dialog, 'Remove argument 4').click()
   await button(dialog, 'Save changes').click()
   await expect(page.getByRole('heading', { name: 'Report' })).toBeVisible()
-  expect(writes.at(-1)).toMatchObject({ method: 'PATCH', path: `${local}/one`, body: { debounceMs: 0, args: args.filter((_, index) => index !== 3) } })
+  expect(writes.at(-1)).toMatchObject({ method: 'PATCH', path: `${local}/one`, body: { path: '/logs/report file', cwd: '', debounceMs: 0, args: args.filter((_, index) => index !== 3) } })
+  await expect(page.getByText('/logs', { exact: true })).toBeVisible()
   await button(page, 'Delete').click()
   await button(dialog, 'Cancel').click()
   expect(writes).toHaveLength(4)
@@ -75,6 +88,7 @@ test('More opens File Watcher and manages a local watch with literal arguments',
   await button(dialog, 'Delete watch').click()
   await expect(page.getByText('No watches on this machine')).toBeVisible()
   expect(writes.at(-1)).toMatchObject({ method: 'DELETE', path: `${local}/one` })
+  expect(writes.map(write => write.ifMatch)).toEqual([undefined, '"1"', '"2"', '"3"', '"4"'])
   await button(page, 'Back').click()
   await expect(page).not.toHaveURL(/watchMachine|file-watcher/)
 })
@@ -87,10 +101,11 @@ test('machine selection routes config, status, file grep and updates to the remo
   const filter = '^build & logs$'
   const pattern = 'error|a+b'
   const writes = []
-  let item = watch
-  await mockWatches(page, (method, path, query, body) => {
+  const searches = []
+  let item = { ...watch, revision: 12 }
+  await mockWatches(page, (method, path, query, body, ifMatch) => {
     if (method === 'PATCH') {
-      writes.push({ path, body })
+      writes.push({ path, body, ifMatch })
       item = { ...item, ...body }
       return { json: item }
     }
@@ -103,6 +118,7 @@ test('machine selection routes config, status, file grep and updates to the remo
     }
     if (path === `${remote}/demo`) return { json: item }
     if (path === `${remote}/demo/grep` && query.get('q') === pattern && query.get('limit') === '100') {
+      searches.push(ifMatch)
       if (query.get('offset') === '0') return { json: { items: [{ line: 8, text: 'error one' }], next: 1 } }
       if (query.get('offset') === '1') return { json: { items: [{ line: 17, text: 'error two' }], next: null } }
     }
@@ -142,15 +158,87 @@ test('machine selection routes config, status, file grep and updates to the remo
   await page.goBack()
   await expect(dialog).toHaveCount(0)
   await expect(search).toHaveValue(filter)
+  expect(searches.length).toBeGreaterThanOrEqual(4)
+  expect(new Set(searches)).toEqual(new Set(['"12"']))
   await button(page, 'Disable').click()
   await expect(button(page, 'Enable')).toBeVisible()
-  expect(writes).toEqual([{ path: `${remote}/demo`, body: { enabled: false } }])
+  expect(writes).toEqual([{ path: `${remote}/demo`, body: { enabled: false }, ifMatch: '"12"' }])
   await page.goBack()
   await page.goBack()
   await page.goBack()
   await expect(machine).toHaveValue('~local')
   await expect(page).toHaveURL(/session=s_smoke/)
   await expect(page.getByText('No watches on this machine')).toBeVisible()
+})
+
+test('stale actions reload the watch and require a new decision before retrying', async ({ page, openScreen }) => {
+  let item = { ...watch, path: '/tmp/demo', cwd: '/fixed', cwdDefault: false, revision: 1 }
+  const actions = []
+  const changeElsewhere = () => {
+    const revision = item.revision + 1
+    item = { ...item, path: `/logs/demo-${revision}`, revision }
+  }
+  await mockWatches(page, (method, path, query, body, ifMatch) => {
+    if (path === local) return { json: { items: [item], next: null } }
+    if (path === `${local}/demo` && method === 'GET') return { json: item }
+    actions.push([method, ifMatch])
+    if (ifMatch !== `"${item.revision}"`) return { status: 412, json: { error: 'Stale revision' } }
+    if (path === `${local}/demo/grep`) return { json: { items: [], next: null } }
+    return { status: 400, json: { error: 'Unexpected write' } }
+  })
+  await openScreen('file-watcher')
+  const dialog = page.getByRole('dialog')
+  await button(page, 'Edit').click()
+  await dialog.getByLabel('File path').fill('/other/draft')
+  await expect(dialog.getByLabel('Working directory')).toHaveValue('/fixed')
+  changeElsewhere()
+  await button(dialog, 'Save changes').click()
+  await expect(dialog.getByRole('alert')).toContainText('not saved')
+  await expect(dialog.getByLabel('File path')).toHaveValue('/logs/demo-2')
+  await button(dialog, 'Cancel').click()
+  await expect(page.getByText('/logs/demo-2')).toBeVisible()
+  changeElsewhere()
+  await button(page, 'Disable').click()
+  await expect(page.getByRole('alert')).toContainText('changed')
+  await expect(page.getByText('/logs/demo-3')).toBeVisible()
+  await button(page, 'Delete').click()
+  await expect(dialog.getByText('/logs/demo-3')).toBeVisible()
+  changeElsewhere()
+  await button(dialog, 'Delete watch').click()
+  await expect(dialog.getByRole('alert')).toContainText('changed')
+  await expect(dialog.getByText('/logs/demo-4')).toBeVisible()
+  await button(dialog, 'Cancel').click()
+  await button(page, 'Grep file').click()
+  await dialog.getByRole('textbox', { name: 'Search file' }).fill('hello')
+  await button(dialog, 'Search file').click()
+  await expect(dialog.getByText('No matching lines.')).toBeVisible()
+  const beforeChange = actions.length
+  changeElsewhere()
+  await button(dialog, 'Search again').click()
+  await expect(dialog.getByRole('alert')).toContainText('changed')
+  await expect(dialog.getByText('/logs/demo-5')).toBeVisible()
+  expect(actions.slice(0, 3)).toEqual([['PATCH', '"1"'], ['PATCH', '"2"'], ['DELETE', '"3"']])
+  expect(actions.slice(beforeChange)).toEqual([['GET', '"4"']])
+  await button(dialog, 'Search file').click()
+  await expect(dialog.getByText('No matching lines.')).toBeVisible()
+  expect(actions.at(-1)).toEqual(['GET', '"5"'])
+})
+
+test('a watch without a revision can still be toggled without If-Match', async ({ page, openScreen }) => {
+  let item = watch
+  const headers = []
+  await mockWatches(page, (method, path, query, body, ifMatch) => {
+    if (path === local) return { json: { items: [item], next: null } }
+    if (method === 'PATCH') {
+      headers.push(ifMatch)
+      item = { ...item, ...body }
+      return { json: item }
+    }
+  })
+  await openScreen('file-watcher')
+  await button(page, 'Disable').click()
+  await expect(button(page, 'Enable')).toBeVisible()
+  expect(headers).toEqual([undefined])
 })
 
 test('unavailable machine links never fall back to local', async ({ page, openScreen }) => {

@@ -33,10 +33,10 @@ const issue = ({ parent, context, child, agent, target }) => {
   const alias = agent.target
   const destination = identities.resolveTarget({ alias, localWorkspaceId: parent.workspaceId, operation: 'spawn' })
   const compat = load('compat')
-  compat.requireAgreement(destination.peerId)
+  const { capabilities } = compat.requireAgreement(destination.peerId)
   const { input, provider, model, mode, entry } = target
   if (input.workspaceId !== parent.workspaceId || input.ref.sourcePeerId !== peerId ||
-      !isDeepStrictEqual(input.selection, settings(parent, target))) throw new Error('Remote child settings changed during preparation')
+      !isDeepStrictEqual(input.selection, settings(parent, target, capabilities))) throw new Error('Remote child settings changed during preparation')
   const { ref: issuer, ancestry } = bindDistributedRun(parent.id, context.runId,
     { ownership: storage.identityOwnership }, config.writeDir)
   if (issuer.peerId !== peerId || issuer.workspaceId !== destination.issuerWorkspaceId) {

@@ -54,10 +54,11 @@ const startApi = async t => {
   await once(server, 'listening')
   t.after(() => new Promise(resolve => server.close(resolve)))
   const base = 'http://127.0.0.1:' + server.address().port + '/api/file-watcher'
-  return async (suffix, method = 'GET', body, status = 200) => {
+  return async (suffix, method = 'GET', body, status = 200, ifMatch) => {
     const response = await fetch(base + suffix, {
       method, body: JSON.stringify(body), redirect: 'error', signal: AbortSignal.timeout(5000),
-      headers: { 'X-Harness-File-Watcher': '1', 'Content-Type': 'application/json' },
+      headers: { 'X-Harness-File-Watcher': '1', 'Content-Type': 'application/json',
+        ...(ifMatch !== undefined && { 'If-Match': ifMatch }) },
     })
     const data = await response.json()
     assert.equal(response.status, status, method + ' ' + suffix + ' ' + JSON.stringify(data))
@@ -123,6 +124,8 @@ test('file watcher MCP and browser routes share a real file-triggered command', 
   const { id } = created
   const route = '/watches/' + id
   assert.equal(created.enabled, true)
+  assert.equal(created.revision, 1)
+  assert.equal(created.cwdDefault, true)
   assert.equal(created.lastExitCode, null)
   assert.deepEqual(await ui('/watches'), { items: [created], next: null })
   assert.equal(fs.existsSync(destination), false)
@@ -137,6 +140,7 @@ test('file watcher MCP and browser routes share a real file-triggered command', 
     status = await ui(route)
   }
   assert.equal(status.lastExitCode, 0, status.lastError)
+  assert.equal(status.revision, 1)
   assert.equal(fs.readFileSync(destination, 'utf8'), content)
   assert.deepEqual(await call('get', { id }), status)
 
@@ -149,9 +153,15 @@ test('file watcher MCP and browser routes share a real file-triggered command', 
   assert.deepEqual(await ui(route + '/grep?q=' + encodeURIComponent(q)), { items: [first, second], next: null })
 
   const edited = await call('update', { id, enabled: false, name: 'paused' })
-  assert.deepEqual(await ui(route), { ...status, enabled: false, name: 'paused' })
-  const renamed = await ui(route, 'PATCH', { name: 'renamed' })
-  assert.deepEqual(await call('get', { id }), { ...edited, name: 'renamed' })
+  assert.deepEqual(await ui(route), { ...status, enabled: false, name: 'paused', revision: 2 })
+  for (const [tag, code] of [['"1"', 412], ['2', 400]]) {
+    await ui(route, 'PATCH', { name: 'stale' }, code, tag)
+    await ui(route + '/grep?q=copy', 'GET', undefined, code, tag)
+    await ui(route, 'DELETE', undefined, code, tag)
+  }
+  assert.deepEqual(await ui(route), edited)
+  const renamed = await ui(route, 'PATCH', { name: 'renamed' }, 200, '"2"')
+  assert.deepEqual(await call('get', { id }), { ...edited, name: 'renamed', revision: 3 })
 
   const foreign = await ui('/watches', 'POST', { ...rule, path: outside, enabled: false }, 201)
   assert.deepEqual(await call('list'), { items: [renamed], next: null })

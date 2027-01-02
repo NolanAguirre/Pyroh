@@ -36,12 +36,13 @@ const send = (method, url, body, signal) =>
 
 const post = (url, body, signal) => send('POST', url, body, signal).then(json)
 
-const watchRequest = async (machine, { id, query, method = 'GET', body, signal } = {}) => {
+const watchRequest = async (machine, { id, query, method = 'GET', body, signal, revision } = {}) => {
   if (id === '.' || id === '..' || id === '') throw new Error('Invalid watch ID')
   const path = id ? `/${encodeURIComponent(id)}` : ''
   const suffix = query?.q !== undefined ? '/grep' : ''
   const search = query ? `?${new URLSearchParams(query)}` : ''
   const headers = { 'X-Harness-File-Watcher': '1' }
+  if (revision != null) headers['If-Match'] = `"${revision}"`
   if (body) headers['Content-Type'] = 'application/json'
   return fetch(at(machine, `/api/file-watcher/watches${path}${suffix}${search}`), {
     method, signal, headers, cache: 'no-store', body: JSON.stringify(body),
@@ -403,9 +404,9 @@ const createApi = scope => ({
   },
   getWatch: (id, signal) => watchRequest(scope, { id, signal }),
   createWatch: body => watchRequest(scope, { method: 'POST', body }),
-  updateWatch: (id, body) => watchRequest(scope, { id, method: 'PATCH', body }),
-  deleteWatch: id => watchRequest(scope, { id, method: 'DELETE' }),
-  grepWatch: (id, q, offset, signal) => watchRequest(scope, { id, query: { q, offset, limit: 100 }, signal }),
+  updateWatch: (id, body, revision) => watchRequest(scope, { id, method: 'PATCH', body, revision }),
+  deleteWatch: (id, revision) => watchRequest(scope, { id, method: 'DELETE', revision }),
+  grepWatch: (id, q, offset, signal, revision) => watchRequest(scope, { id, query: { q, offset, limit: 100 }, signal, revision }),
   requestKanbanAssistant: input => post(at(scope, '/api/kanban/requests'), {
     ...input, workspaceId: splitId(input.workspaceId).id,
   }),

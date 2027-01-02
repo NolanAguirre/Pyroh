@@ -7,10 +7,11 @@ const WatchForm = ({ watch, save, busy, cancel, error }) => {
     path: watch?.path ?? '',
     program: watch?.program ?? '',
     args: watch?.args ?? [],
-    cwd: watch?.cwd ?? '',
+    cwd: watch?.cwdDefault ? '' : watch?.cwd ?? '',
     debounceMs: watch?.debounceMs ?? 500,
     enabled: watch?.enabled ?? true,
   }))
+  const parent = config.path.startsWith('/') ? config.path.slice(0, config.path.lastIndexOf('/')) || '/' : 'Parent directory of watched file'
   const change = patch => setConfig(current => ({ ...current, ...patch }))
   const field = name => ({
     value: config[name],
@@ -56,7 +57,7 @@ const WatchForm = ({ watch, save, busy, cancel, error }) => {
       </div>
       <label className="field">
         <span className="field__label">Working directory (optional)</span>
-        <FormInput {...field('cwd')} pattern="/.*" title="Enter an absolute directory" placeholder="Parent directory of watched file" />
+        <FormInput {...field('cwd')} pattern="/.*" title="Enter an absolute directory" placeholder={parent} />
       </label>
       <div className="file-watcher__options row">
         <label className="field">

@@ -16,6 +16,7 @@ const { getUiSettings } = require('../store/uiSettings')
 const { explorationTarget, supportsEffort } = require('../store/modelSettings')
 const { isDelegatedChild } = require('../store/delegationBoundary')
 const internalReadOnly = require('./internalReadOnly')
+const { fileWatcherAccess } = require('./fileWatcherAccess')
 const delegationImages = require('./delegationImages')
 const { workspaceIdPattern, modeIdPattern } = require('./operationValidation')
 const provenance = require('../prompt/provenance')
@@ -650,7 +651,9 @@ const spawn = (context, args) => withLock(context.sessionId, context.runId, (fil
         ...(workspaceId !== parent.workspaceId ? { parentWorkspaceId: parent.workspaceId } : {}),
         ...(internalReadOnly.isReadOnly(parent) ? { internalReadOnly: true } : {}),
         rootSessionId: parent.rootSessionId || parent.id, childKind: 'delegation', delegationMode: entry.base }
+      const watcherAccess = fileWatcherAccess(parent, state.baseMode)
       request.session = store.updateSession(session.id, { ...ownership, mode: target.mode,
+        ...(watcherAccess !== 'write' ? { fileWatcherAccess: watcherAccess } : {}),
         ...(agent.diagrams ? { mcpSelection: { version: 1, ids: [diagramsId] } } : {}),
         ...(topLevel || parent.spawnDepth !== undefined ? { spawnDepth: spawnDepth(parent) + 1 } : {}),
         ...(!topLevel && store.loadSession(parent.id, config.writeDir)?.archived ? { archived: true } : {}),

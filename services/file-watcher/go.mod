@@ -1,5 +1,5 @@
 module file-watcher
 
-go 1.22.2
+go 1.22.0
 
 require golang.org/x/sys v0.22.0

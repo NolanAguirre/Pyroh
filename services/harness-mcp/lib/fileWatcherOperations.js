@@ -5,18 +5,17 @@ const registry = require('../../harness/src/registry')
 const { invalid } = require('../../harness/src/registry/mcpValidation')
 const sessions = require('../../harness/src/store/sessionStore')
 const delegation = require('../../harness/src/harness/delegation')
-const access = require('../../harness/src/harness/visionAccess')
-const internalReadOnly = require('../../harness/src/harness/internalReadOnly')
+const { fileWatcherAccess } = require('../../harness/src/harness/fileWatcherAccess')
 const watcher = require('../../harness/src/harness/fileWatcher')
 const schemas = require('../../harness/src/harness/fileWatcherSchemas')
 const { withActiveTurn } = require('./agentTurn')
 
 const writes = new Set(['file_watcher_create', 'file_watcher_update', 'file_watcher_delete'])
+const conditional = new Set(['file_watcher_update', 'file_watcher_delete', 'file_watcher_grep'])
 const names = Object.keys(schemas)
 const permissions = (context, session) => {
   if (!context.workspaceId || context.workspaceId !== session?.workspaceId || context.toolScope ||
-      context.epicPreparation || session.internalRole || session.epicBlockerCouncil || session.councilMember ||
-      session.childKind === 'workflow' || internalReadOnly.isReadOnly(session) || session.stopRequestedAt) return null
+      context.epicPreparation) return null
   const workspace = registry.sessionWorkspace(session)
   if (!delegation.eligibleWorkspace(workspace) || workspace.id !== context.workspaceId) return null
   const run = sessions.loadRun(context.sessionId, context.runId, config.writeDir)
@@ -24,11 +23,9 @@ const permissions = (context, session) => {
   let baseMode
   try { baseMode = registry.turnMode(run.mode, run.plugin, workspace)?.base }
   catch { return null }
-  const source = { ...session, mode: run.mode, baseMode }
-  if (!baseMode || baseMode !== context.baseMode || !access.availableFor(source)) return null
-  const writable = access.writableFor(source) && !delegation.providerRestriction(session) &&
-    !session.fork?.sourceConfiguration?.tools?.restrictedChild
-  return { cwd: workspace.cwd, writable }
+  if (!baseMode || baseMode !== context.baseMode) return null
+  const access = fileWatcherAccess(session, baseMode)
+  return access === 'none' ? null : { cwd: workspace.cwd, writable: access === 'write' }
 }
 
 const available = (context, session) => {
@@ -78,22 +75,30 @@ const invoke = (context, name, args, authenticate, requestSignal) => {
       check(saved)
       return saved
     }
-    const saved = args.id ? await read() : null
-    if (name === 'file_watcher_get') return saved
+    if (name === 'file_watcher_get') return read()
+    const saved = conditional.has(name) ? await read() : null
+    if (saved && (!Number.isSafeInteger(saved.revision) || saved.revision < 1)) {
+      throw invalid('File watcher returned an invalid revision', 502)
+    }
     if (name === 'file_watcher_update') check({ ...saved, ...args })
     if (name === 'file_watcher_create') check(args)
     const dispatch = () => {
       assertActive()
       signal.throwIfAborted()
-      return watcher.call(name, args, signal)
+      // Bind the operation to the exact configuration checked for workspace access.
+      const headers = saved ? { 'If-Match': `"${saved.revision}"` } : undefined
+      return watcher.call(name, args, { signal, headers })
     }
     const result = await (writes.has(name) ? delegation.withDeliveryLock(sessionId, dispatch) : dispatch())
     signal.throwIfAborted()
     assertActive()
     if (name === 'file_watcher_list') return { ...result, items: result.items.filter(item => inWorkspace(root, item)) }
     // The UI can change the watched path while the service scans the file.
-    if (name === 'file_watcher_grep' && (await read()).path !== saved.path) {
-      throw invalid('Watch changed during the search. Retry with its current configuration.', 409)
+    if (name === 'file_watcher_grep') {
+      const current = await read()
+      if (current.revision !== saved.revision || current.path !== saved.path) {
+        throw invalid('Watch changed during the search. Retry with its current configuration.', 409)
+      }
     }
     if (name === 'file_watcher_create' || name === 'file_watcher_update') check(result)
     return result

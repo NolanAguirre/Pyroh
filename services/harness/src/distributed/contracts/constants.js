@@ -7,11 +7,12 @@ const freeze = value => {
 }
 
 const PROTOCOL = freeze({ name: 'harness.distributed', major: 1, minor: 0 })
-const CAPABILITIES = freeze([
+const REQUIRED_CAPABILITIES = freeze([
   'lifecycle.v1', 'ownership.v1', 'receipts.v1', 'replay.v1',
   'content_manifest.v1', 'rest_sync.v1', 'private_questions.v1', 'parent_delivery.v1',
 ])
-const REQUIRED_CAPABILITIES = CAPABILITIES
+const WATCHER_ACCESS_CAPABILITY = 'spawn_file_watcher_access.v1'
+const CAPABILITIES = freeze([...REQUIRED_CAPABILITIES, WATCHER_ACCESS_CAPABILITY])
 // Opt in only after identity, storage, transport and runtime implement the
 // release protocol. Merely importing these contracts must not advertise it.
 const HANDOFF_PROTOCOL = freeze({ ...PROTOCOL, minor: 1 })
@@ -206,7 +207,7 @@ const RULES = freeze({
 })
 
 module.exports = {
-  freeze, PROTOCOL, CAPABILITIES, REQUIRED_CAPABILITIES, COMMAND_TYPES, EVENT_TYPES,
+  freeze, PROTOCOL, CAPABILITIES, REQUIRED_CAPABILITIES, WATCHER_ACCESS_CAPABILITY, COMMAND_TYPES, EVENT_TYPES,
   OUTCOMES, TERMINAL_OUTCOMES, OUTCOME_TRANSITIONS, STATES, REASONS, DEFAULTS, RULES,
   HANDOFF_PROTOCOL, HANDOFF_CAPABILITY, HANDOFF_DEFAULTS, OWNERSHIP_CONSUMER_APIS,
 }

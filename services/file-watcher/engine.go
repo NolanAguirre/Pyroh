@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"net/http"
 	"os"
+	"reflect"
 	"slices"
 	"sync"
 	"time"
@@ -118,8 +120,9 @@ func (e *engine) get(id string) (watch, bool) {
 }
 
 var errMissing = errors.New("watch not found")
+var errStale = errors.New("watch revision has changed")
 
-func (e *engine) change(id string, fields patch, remove bool) (watch, int, error) {
+func (e *engine) change(id string, fields patch, remove bool, expected uint64) (watch, int, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.closed {
@@ -135,6 +138,9 @@ func (e *engine) change(id string, fields patch, remove bool) (watch, int, error
 			return watch{}, http.StatusNotFound, errMissing
 		}
 		old = before[i]
+		if expected != 0 && old.Revision != expected {
+			return watch{}, http.StatusPreconditionFailed, errStale
+		}
 		r = old.record
 	} else {
 		var err error
@@ -149,6 +155,15 @@ func (e *engine) change(id string, fields patch, remove bool) (watch, int, error
 	} else {
 		if err := r.apply(fields); err != nil {
 			return watch{}, http.StatusBadRequest, err
+		}
+		if old != nil {
+			if old.CwdDefault == r.CwdDefault && reflect.DeepEqual(old.config, r.config) {
+				return old.watch, status, nil
+			}
+			if r.Revision == math.MaxUint64 {
+				return watch{}, http.StatusInternalServerError, errors.New("watch revision exhausted")
+			}
+			r.Revision++
 		}
 		if r.Path == e.state {
 			return watch{}, http.StatusBadRequest, errors.New("cannot watch service state")

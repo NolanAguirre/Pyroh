@@ -74,7 +74,31 @@ func (e *engine) handler() http.Handler {
 	})
 }
 
+// Zero denotes an unconditional request. Accept exactly one strong, quoted revision.
+func parseIfMatch(h http.Header) (uint64, error) {
+	values := h.Values("If-Match")
+	if len(values) == 0 {
+		return 0, nil
+	}
+	v := values[0]
+	if len(values) == 1 && len(v) >= 3 && v[0] == '"' && v[len(v)-1] == '"' && v[1] != '0' {
+		if n, err := strconv.ParseUint(v[1:len(v)-1], 10, 64); err == nil {
+			return n, nil
+		}
+	}
+	return 0, errors.New("If-Match must be a quoted positive watch revision")
+}
+
 func (e *engine) mutate(w http.ResponseWriter, r *http.Request, id string) {
+	var expected uint64
+	if id != "" {
+		var err error
+		expected, err = parseIfMatch(r.Header)
+		if err != nil {
+			fail(w, http.StatusBadRequest, err)
+			return
+		}
+	}
 	remove := r.Method == http.MethodDelete
 	var fields patch
 	if !remove {
@@ -88,7 +112,7 @@ func (e *engine) mutate(w http.ResponseWriter, r *http.Request, id string) {
 			return
 		}
 	}
-	item, status, err := e.change(id, fields, remove)
+	item, status, err := e.change(id, fields, remove, expected)
 	if err != nil {
 		fail(w, status, err)
 	} else if remove {
@@ -189,9 +213,19 @@ func (e *engine) search(w http.ResponseWriter, r *http.Request, id string) {
 		respond(w, http.StatusOK, p)
 		return
 	}
+	expected, err := parseIfMatch(r.Header)
+	if err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	// Check and use the same immutable watch snapshot, even if an edit races the scan.
 	item, ok := e.get(id)
 	if !ok {
 		fail(w, http.StatusNotFound, errMissing)
+		return
+	}
+	if expected != 0 && item.Revision != expected {
+		fail(w, http.StatusPreconditionFailed, errStale)
 		return
 	}
 	p, err := grepFile(ctx, item.Path, q)

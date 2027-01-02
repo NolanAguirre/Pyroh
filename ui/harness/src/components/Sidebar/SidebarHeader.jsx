@@ -182,8 +182,8 @@ const MoreMenu = ({ popup, items, layoutSettings, workspace }) => {
       </div>
       <TabsDisplay index={hasDictionary ? tab : 0} select={setTab}>
         <TabList>
-          <Tab devId="q7x4k8p">Query</Tab>
-          {hasDictionary && <Tab devId="d6p8v2n">Dictionary</Tab>}
+          <Tab key="query" devId="q7x4k8p">Query</Tab>
+          {hasDictionary && <Tab key="dictionary" devId="d6p8v2n">Dictionary</Tab>}
         </TabList>
         <TabPanel panelIndex={0}>
           <DevScope id="ae4qe37" state={{ filtering: Boolean(needle), empty: !visible.length }}>

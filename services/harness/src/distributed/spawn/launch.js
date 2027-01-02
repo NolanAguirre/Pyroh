@@ -52,7 +52,8 @@ const launch = (command, key, input, native) => {
     const session = store.createSession({ workspaceId, provider, model, mode, ...reasoningOptions(input) }, config.writeDir)
     lease = locks.acquire(session.id, config.writeDir)
     mapping = saveOwner(mappingFor(command, intent, session))
-    store.updateSession(session.id, { remoteParent: mapping.remoteParent, spawnDepth: depth, mode }, config.writeDir)
+    store.updateSession(session.id, { remoteParent: mapping.remoteParent, spawnDepth: depth, mode,
+      fileWatcherAccess: input.fileWatcherAccess ?? 'none' }, config.writeDir)
     const promptProvenance = agentPrompt(task, 'Task from parent agent')
     try {
       require('../../harness/Harness').spawnRun(session.id, command.payload.execution.mode, {

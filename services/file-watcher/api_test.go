@@ -24,13 +24,16 @@ func testEngine(t *testing.T, dir string) *engine {
 	return e
 }
 
-func request(t *testing.T, e *engine, method, path string, input any, status int, out any) {
+func request(t *testing.T, e *engine, method, path string, input any, status int, out any, ifMatch ...string) {
 	t.Helper()
 	data, err := json.Marshal(input)
 	if err != nil {
 		t.Fatal(err)
 	}
 	req := httptest.NewRequest(method, path, bytes.NewReader(data))
+	for _, value := range ifMatch {
+		req.Header.Add("If-Match", value)
+	}
 	w := httptest.NewRecorder()
 	e.handler().ServeHTTP(w, req)
 	if w.Code != status {
@@ -69,7 +72,7 @@ func TestCRUD(t *testing.T) {
 	e := testEngine(t, dir)
 	path := filepath.Join(dir, "example")
 	first := create(t, e, body{"name": "job 1", "path": path, "program": "true"})
-	if first.ID == "" || !first.Enabled || first.DebounceMs != 500 || first.Args == nil ||
+	if first.ID == "" || first.Revision != 1 || !first.CwdDefault || !first.Enabled || first.DebounceMs != 500 || first.Args == nil ||
 		first.Running || first.Cwd != dir || first.LastRunAt != "" {
 		t.Fatalf("bad defaults: %+v", first)
 	}
@@ -77,7 +80,7 @@ func TestCRUD(t *testing.T) {
 	create(t, e, body{"path": path, "program": "true", "enabled": false})
 	var p page[watch]
 	request(t, e, "GET", "/watches?grep=%5Ejob&limit=1", nil, 200, &p)
-	if len(p.Items) != 1 || p.Items[0].ID != first.ID || p.Next == nil || *p.Next != 1 {
+	if len(p.Items) != 1 || !reflect.DeepEqual(p.Items[0], first) || p.Next == nil || *p.Next != 1 {
 		t.Fatalf("bad page: %+v", p)
 	}
 	request(t, e, "GET", "/watches?grep=%5Ejob&offset=1&limit=1", nil, 200, &p)
@@ -92,11 +95,11 @@ func TestCRUD(t *testing.T) {
 	}
 	other := t.TempDir()
 	request(t, e, "PATCH", target, body{"path": filepath.Join(other, "next"), "enabled": false, "debounceMs": 0}, 200, &w)
-	if w.Enabled || w.DebounceMs != 0 || w.Cwd != other || w.Program != "true" || w.Name != first.Name {
+	if w.Revision != 2 || !w.CwdDefault || w.Enabled || w.DebounceMs != 0 || w.Cwd != other || w.Program != "true" || w.Name != first.Name {
 		t.Fatalf("bad edit: %+v", w)
 	}
 	request(t, e, "PATCH", target, body{"cwd": dir}, 200, &w)
-	if w.Cwd != dir {
+	if w.Revision != 3 || w.CwdDefault || w.Cwd != dir {
 		t.Fatalf("bad explicit cwd: %s", w.Cwd)
 	}
 	request(t, e, "DELETE", target, nil, 200, nil)
@@ -108,13 +111,74 @@ func TestCRUD(t *testing.T) {
 	request(t, e, "GET", "/unknown", nil, 404, nil)
 }
 
+func TestConditionalRequests(t *testing.T) {
+	dir := t.TempDir()
+	e := testEngine(t, dir)
+	w := create(t, e, body{"path": filepath.Join(dir, "old"), "program": "true", "enabled": false})
+	target := "/watches/" + w.ID
+	newPath := filepath.Join(dir, "new")
+	write(t, newPath, "new contents")
+	var edited watch
+	request(t, e, "PATCH", target, body{"path": newPath}, 200, &edited, `"1"`)
+	if edited.Path != newPath || edited.Revision != 2 {
+		t.Fatalf("unexpected edit: %+v", edited)
+	}
+	for _, op := range []struct {
+		method, path string
+		input        any
+	}{
+		{"PATCH", target, body{"name": "stale"}},
+		{"DELETE", target, nil},
+		{"GET", target + "/grep?q=.", nil},
+	} {
+		request(t, e, op.method, op.path, op.input, 412, nil, `"1"`)
+		for _, bad := range []string{"", "*", "2", `W/"2"`, `"0"`, `"02"`, `"-1"`, `"2", "1"`, `"18446744073709551616"`} {
+			request(t, e, op.method, op.path, op.input, 400, nil, bad)
+		}
+		request(t, e, op.method, op.path, op.input, 400, nil, `"2"`, `"2"`)
+	}
+	if got, ok := e.get(w.ID); !ok || !reflect.DeepEqual(got, edited) {
+		t.Fatalf("failed preconditions changed watch: %+v", got)
+	}
+	var matches page[match]
+	request(t, e, "GET", target+"/grep?q=.", nil, 200, &matches, `"2"`)
+	if !reflect.DeepEqual(matches.Items, []match{{1, "new contents"}}) {
+		t.Fatalf("unexpected matches: %+v", matches)
+	}
+	request(t, e, "DELETE", target, nil, 200, nil, `"2"`)
+	request(t, e, "GET", target, nil, 404, nil)
+}
+
+func TestConcurrentConditionalEdits(t *testing.T) {
+	dir := t.TempDir()
+	e := testEngine(t, dir)
+	w := create(t, e, body{"path": filepath.Join(dir, "file"), "program": "true"})
+	start := make(chan struct{})
+	results := make(chan int, 2)
+	for _, input := range []string{`{"name":"a"}`, `{"name":"b"}`} {
+		go func() {
+			req := httptest.NewRequest("PATCH", "/watches/"+w.ID, strings.NewReader(input))
+			req.Header.Set("If-Match", `"1"`)
+			res := httptest.NewRecorder()
+			<-start
+			e.handler().ServeHTTP(res, req)
+			results <- res.Code
+		}()
+	}
+	close(start)
+	a, b := <-results, <-results
+	if !(a == 200 && b == 412 || a == 412 && b == 200) {
+		t.Fatalf("expected one successful edit, got %d and %d", a, b)
+	}
+}
+
 func TestValidationAndRollback(t *testing.T) {
 	dir := t.TempDir()
 	e := testEngine(t, dir)
 	w := create(t, e, body{"path": filepath.Join(dir, "file"), "program": "true", "args": []string{"original"}})
 	target := "/watches/" + w.ID
 	for _, invalid := range []body{
-		{}, {"id": "test"}, {"path": "file"}, {"path": dir}, {"program": " "}, {"program": "./a"},
+		{}, {"id": "test"}, {"revision": 2}, {"cwdDefault": false}, {"path": "file"}, {"path": dir}, {"program": " "}, {"program": "./a"},
 		{"program": "a\x00"}, {"enabled": nil}, {"enabled": 1}, {"args": []any{nil}},
 		{"args": []any{"new", 2}}, {"args": nil}, {"args": "abc"}, {"cwd": "relative"},
 		{"debounceMs": -1}, {"debounceMs": 3600001}, {"debounceMs": 1.5}, {"path": e.state},

@@ -1,4 +1,4 @@
-const { freeze, PROTOCOL, HANDOFF_PROTOCOL, HANDOFF_CAPABILITY, CAPABILITIES, DEFAULTS } = require('./constants')
+const { freeze, PROTOCOL, HANDOFF_PROTOCOL, HANDOFF_CAPABILITY, CAPABILITIES, REQUIRED_CAPABILITIES, DEFAULTS } = require('./constants')
 const { contentDigest } = require('./protocol')
 
 // Declarative wire fixtures and expected decisions, not an executable test or
@@ -93,7 +93,7 @@ const events = {
 }
 const hello = {
   kind: 'hello', peerId: CHILD.peerId, issuedAt: NOW,
-  versions: [{ major: 1, minor: 0 }], capabilities: [...CAPABILITIES], requiredCapabilities: [...CAPABILITIES],
+  versions: [{ major: 1, minor: 0 }], capabilities: [...CAPABILITIES], requiredCapabilities: [...REQUIRED_CAPABILITIES],
 }
 const scenarios = [
   {
@@ -213,7 +213,7 @@ const successorOwnership = {
 }
 const handoffHello = {
   ...hello, versions: [{ major: 1, minor: 1 }, { major: 1, minor: 0 }],
-  capabilities: [...CAPABILITIES, HANDOFF_CAPABILITY], requiredCapabilities: [...CAPABILITIES],
+  capabilities: [...CAPABILITIES, HANDOFF_CAPABILITY], requiredCapabilities: [...REQUIRED_CAPABILITIES],
 }
 const successorStatus = {
   ...commands.status, protocol: HANDOFF_PROTOCOL, id: id(85), origin,

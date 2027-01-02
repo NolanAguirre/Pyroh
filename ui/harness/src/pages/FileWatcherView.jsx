@@ -12,23 +12,30 @@ const closed = { watchAction: null, watchId: null, watchQuery: null, watchOffset
 
 const WatchList = ({ api, machineLabel, params, grep, go }) => {
   const load = useCallback(signal => api.listWatches(grep, signal), [api, grep])
-  const { data, error, loading, refresh } = useWatchData(load, 15000)
+  const { data, error, loading, refresh } = useWatchData(load, { interval: 15000 })
   const [change, setChange] = useState({})
   const action = params.get('watchAction')
   const id = params.get('watchId')
-  const open = (watchAction, watchId) => go({ ...closed, watchAction, watchId })
+  const open = (watchAction, watchId) => {
+    if (change.conflict) setChange({})
+    go({ ...closed, watchAction, watchId })
+  }
   const close = () => go(closed)
   const toggle = async watch => {
     setChange({ id: watch.id, busy: true })
     try {
-      await api.updateWatch(watch.id, { enabled: !watch.enabled })
+      await api.updateWatch(watch.id, { enabled: !watch.enabled }, watch.revision)
       setChange({})
       refresh()
     } catch (err) {
-      setChange({ id: watch.id, error: err.message })
+      if (err.status === 412) {
+        setChange({ conflict: `The watch for ${watch.path} changed. Review its current settings before trying again.` })
+        refresh()
+      } else setChange({ id: watch.id, error: err.message })
     }
   }
   const saved = stillOpen => {
+    setChange({})
     refresh()
     if (stillOpen) go({ ...closed, watchGrep: action === 'new' ? null : grep })
   }
@@ -41,6 +48,7 @@ const WatchList = ({ api, machineLabel, params, grep, go }) => {
         <Button size="sm" onClick={() => open('new')}>New watch</Button>
       </div>
       {loading && !data && <p role="status">Loading watches…</p>}
+      {change.conflict && <p role="alert" className="file-watcher__error">{change.conflict}</p>}
       {error && (
         <p className="file-watcher__error" role="alert">Could not load watches. {error}{data && ' Showing the last available results.'}</p>
       )}
@@ -67,7 +75,7 @@ const WatchList = ({ api, machineLabel, params, grep, go }) => {
       {['new', 'edit', 'delete', 'grep'].includes(action) && (
         <WatchDialog key={`${action}/${id}`} api={api} machineLabel={machineLabel} action={action} id={id}
           query={params.get('watchQuery') || ''} offset={Number(params.get('watchOffset')) || 0}
-          go={go} close={close} onSaved={saved} />
+          go={go} close={close} onSaved={saved} refreshList={refresh} />
       )}
     </>
   )

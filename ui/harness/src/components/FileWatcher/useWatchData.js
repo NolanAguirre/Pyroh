@@ -1,9 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 
-const useWatchData = (load, interval) => {
+const useWatchData = (load, { interval, onConflict } = {}) => {
   const [state, setState] = useState({ loading: true })
   const [revision, setRevision] = useState(0)
-  const refresh = () => setRevision(value => value + 1)
+  const refresh = useCallback(() => {
+    if (!interval) setState({ loading: true })
+    setRevision(value => value + 1)
+  }, [interval])
 
   useEffect(() => {
     if (!load) return
@@ -16,7 +19,9 @@ const useWatchData = (load, interval) => {
         const data = await load(signal)
         if (!signal.aborted) setState({ data, loading: false })
       } catch (error) {
-        if (!signal.aborted) setState(current => ({ ...current, error: error.message, loading: false }))
+        if (signal.aborted) return
+        if (error.status === 412 && onConflict) onConflict()
+        else setState(current => ({ ...current, error: error.message, loading: false }))
       } finally {
         if (interval && !signal.aborted) timer = window.setTimeout(read, interval)
       }
@@ -26,7 +31,7 @@ const useWatchData = (load, interval) => {
       controller.abort()
       window.clearTimeout(timer)
     }
-  }, [load, revision, interval])
+  }, [load, revision, interval, onConflict])
 
   return { ...state, refresh }
 }

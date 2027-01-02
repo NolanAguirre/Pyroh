@@ -6,9 +6,9 @@ import useWatchData from './useWatchData'
 
 const titles = { new: 'New watch', edit: 'Edit watch', delete: 'Delete watch?', grep: 'Grep file' }
 
-const Matches = ({ api, id, query, offset, go }) => {
-  const load = useCallback(signal => api.grepWatch(id, query, offset, signal), [api, id, query, offset])
-  const { data, loading, error, refresh } = useWatchData(load)
+const Matches = ({ api, id, revision, query, offset, go, onConflict }) => {
+  const load = useCallback(signal => api.grepWatch(id, query, offset, signal, revision), [api, id, query, offset, revision])
+  const { data, loading, error, refresh } = useWatchData(load, { onConflict })
 
   return (
     <>
@@ -34,23 +34,31 @@ const Matches = ({ api, id, query, offset, go }) => {
   )
 }
 
-const WatchDialog = ({ api, machineLabel, action, id, query, offset, go, onSaved, close }) => {
+const WatchDialog = ({ api, machineLabel, action, id, query, offset, go, onSaved, close, refreshList }) => {
   const load = useCallback(signal => api.getWatch(id, signal), [api, id])
   const { data: watch, error, refresh, loading } = useWatchData(action === 'new' || !id ? null : load)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
+  const [conflict, setConflict] = useState(false)
+  const onConflict = useCallback(() => {
+    setConflict(true)
+    refresh()
+    refreshList()
+  }, [refresh, refreshList])
   const save = async config => {
     if (busy) return
     const origin = window.location.href
     setBusy(true)
     setFailure('')
+    setConflict(false)
     try {
-      if (action === 'delete') await api.deleteWatch(id)
-      else if (action === 'edit') await api.updateWatch(id, config)
+      if (action === 'delete') await api.deleteWatch(id, watch.revision)
+      else if (action === 'edit') await api.updateWatch(id, config, watch.revision)
       else await api.createWatch(config)
       onSaved(window.location.href === origin)
     } catch (err) {
-      setFailure(err.message)
+      if (err.status === 412 && action !== 'new') onConflict()
+      else setFailure(err.message)
     } finally {
       setBusy(false)
     }
@@ -64,6 +72,11 @@ const WatchDialog = ({ api, machineLabel, action, id, query, offset, go, onSaved
           <strong className="file-watcher__target">{machineLabel}</strong>
         </div>
         {action !== 'new' && !id && <p role="alert">Select a watch first.</p>}
+        {conflict && (
+          <p role="alert" className="file-watcher__error">
+            This watch changed. {action === 'edit' && 'Your edits were not saved. '}Review the latest settings before trying again.
+          </p>
+        )}
         {id && loading && <p role="status">Loading watch…</p>}
         {error && (
           <div className="row">
@@ -87,8 +100,14 @@ const WatchDialog = ({ api, machineLabel, action, id, query, offset, go, onSaved
         {watch && action === 'grep' && (
           <>
             <code>{watch.path}</code>
-            <GrepForm key={query} label="Search file" value={query} onSearch={watchQuery => go({ watchQuery, watchOffset: null })} />
-            {query && <Matches key={JSON.stringify([query, offset])} api={api} id={id} query={query} offset={offset} go={go} />}
+            <GrepForm key={query} label="Search file" value={query} onSearch={watchQuery => {
+              setConflict(false)
+              go({ watchQuery, watchOffset: null })
+            }} />
+            {query && !conflict && (
+              <Matches key={JSON.stringify([query, offset])} api={api} id={id} revision={watch.revision}
+                query={query} offset={offset} go={go} onConflict={onConflict} />
+            )}
           </>
         )}
       </div>

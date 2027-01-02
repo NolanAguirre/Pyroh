@@ -2,11 +2,14 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 func eventually(t *testing.T, condition func() bool) {
@@ -78,6 +81,11 @@ func TestCoalesceWhileRunning(t *testing.T) {
 	})
 	write(t, path, "1")
 	eventually(t, func() bool { return read(out) == "start\n" })
+	var unchanged watch
+	request(t, e, "PATCH", "/watches/"+w.ID, body{"args": w.Args, "cwd": ""}, 200, &unchanged, `"1"`)
+	if !unchanged.Running || unchanged.Revision != 1 {
+		t.Fatalf("no-op edit interrupted run: %+v", unchanged)
+	}
 	for i := 0; i < 6; i++ {
 		write(t, path, "changed")
 		time.Sleep(35 * time.Millisecond)
@@ -90,6 +98,9 @@ func TestCoalesceWhileRunning(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 	if got := read(out); got != "start\nstart\n" {
 		t.Fatalf("too many runs: %q", got)
+	}
+	if got, _ := e.get(w.ID); got.Revision != 1 {
+		t.Fatalf("run changed revision: %+v", got)
 	}
 }
 
@@ -148,6 +159,45 @@ func TestBoundedExecutionAndCancellation(t *testing.T) {
 	}
 }
 
+func TestCommandGroupCleanup(t *testing.T) {
+	for _, tc := range []struct {
+		name, script string
+		timeout      bool
+	}{
+		{"inherited stderr", "sleep 30 & echo $$ $! > pids", false},
+		{"closed stderr", "sleep 30 2>/dev/null & echo $$ $! > pids", false},
+		{"timeout", "sleep 30 & echo $$ $! > pids; wait", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			limit := 3 * time.Second
+			if tc.timeout {
+				limit = 250 * time.Millisecond
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), limit)
+			defer cancel()
+			code, msg := execute(ctx, config{Program: "sh", Cwd: dir, Args: []string{"-c", tc.script}})
+			var leader, child int
+			if _, err := fmt.Sscan(read(filepath.Join(dir, "pids")), &leader, &child); err != nil || leader <= 1 || child <= 1 {
+				t.Fatalf("missing process IDs: %v (%s)", err, msg)
+			}
+			t.Cleanup(func() {
+				if group, err := unix.Getpgid(child); err == nil && group == leader {
+					unix.Kill(-leader, unix.SIGKILL)
+				}
+			})
+			if tc.timeout {
+				if code != nil || msg != context.DeadlineExceeded.Error() {
+					t.Fatalf("unexpected timeout result: %v %q", code, msg)
+				}
+			} else if code == nil || *code != 0 || msg != "" {
+				t.Fatalf("unexpected foreground result: %v %q", code, msg)
+			}
+			eventually(t, func() bool { return unix.Kill(-leader, 0) == unix.ESRCH })
+		})
+	}
+}
+
 func TestRunLimitAndDelete(t *testing.T) {
 	dir := t.TempDir()
 	e := testEngine(t, dir)
@@ -190,5 +240,46 @@ func TestRestart(t *testing.T) {
 	stat, err := os.Stat(e.state)
 	if err != nil || stat.Mode().Perm() != 0600 {
 		t.Fatalf("expected private snapshot: %v, %v", stat, err)
+	}
+}
+
+func TestLegacyRevisionAndCwdMode(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "file")
+	write(t, filepath.Join(dir, "watches.json"), fmt.Sprintf(`{"watches":[
+		{"id":"auto","path":%q,"program":"true","args":[],"cwd":%q,"defaultCwd":true},
+		{"id":"fixed","path":%q,"program":"true","args":[],"cwd":%q,"defaultCwd":false}
+	]}`, path, dir, path, dir))
+	t.Run("legacy", func(t *testing.T) {
+		e := testEngine(t, dir)
+		for _, id := range []string{"auto", "fixed"} {
+			var fields body
+			request(t, e, "GET", "/watches/"+id, nil, 200, &fields)
+			if fields["revision"] != float64(1) || fields["cwdDefault"] != (id == "auto") {
+				t.Fatalf("bad legacy response: %+v", fields)
+			}
+		}
+		var w watch
+		request(t, e, "PATCH", "/watches/auto", body{"cwd": dir}, 200, &w, `"1"`)
+		if w.CwdDefault || w.Cwd != dir || w.Revision != 2 {
+			t.Fatalf("explicit cwd at same path: %+v", w)
+		}
+		request(t, e, "PATCH", "/watches/auto", body{"cwd": ""}, 200, &w, `"2"`)
+		if !w.CwdDefault || w.Cwd != dir || w.Revision != 3 {
+			t.Fatalf("reset cwd: %+v", w)
+		}
+	})
+	e := testEngine(t, dir)
+	other := t.TempDir()
+	move := body{"path": filepath.Join(other, "new")}
+	request(t, e, "PATCH", "/watches/auto", move, 412, nil, `"1"`)
+	var w watch
+	request(t, e, "PATCH", "/watches/auto", move, 200, &w, `"3"`)
+	if w.Cwd != other || !w.CwdDefault || w.Revision != 4 {
+		t.Fatalf("lost automatic cwd on restart: %+v", w)
+	}
+	request(t, e, "PATCH", "/watches/fixed", move, 200, &w, `"1"`)
+	if w.Cwd != dir || w.CwdDefault || w.Revision != 2 {
+		t.Fatalf("lost explicit cwd on restart: %+v", w)
 	}
 }
