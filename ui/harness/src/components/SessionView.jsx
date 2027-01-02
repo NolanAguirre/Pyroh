@@ -1,5 +1,5 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { AudioDictationRecovery, Button, DevScope, IconButton, ImageAttachments, Popup, SplitPane, randomUUID, useMediaQuery, useSubmitShortcut } from 'component-library'
+import { AudioDictationRecovery, Button, DevScope, IconButton, ImageAttachments, Popup, SplitPane, randomUUID, useBrowserLocation, useMediaQuery, useSubmitShortcut } from 'component-library'
 import { INPUT_COMMANDS, parseInputCommand } from 'prompt-triggers'
 import PromptInput from '../common/PromptInput'
 import { allowsChatDictation, formatHotkey, hotkeyBlocked, matchesHotkey } from '../hotkeys'
@@ -26,6 +26,7 @@ import SessionHeader from './Session/SessionHeader'
 import SessionInspector from './Session/SessionInspector'
 import { linkedSession } from './RunAnalytics/sessionLink'
 import ChildRuns from './Session/ChildRuns'
+import useTerminalJump from './Session/useTerminalJump'
 import { urlWithSelection } from '../appUrl'
 import MODE_PANELS from './Session/modePanels'
 import { composerModes } from '../common/modeSurfaces'
@@ -121,8 +122,9 @@ const SessionContent = ({ devId, sessionId, initialSession, session, feed, provi
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState('')
   const [commandNotice, setCommandNotice] = useState('')
-  const [link] = useState(() => linkedSession(sessionId))
-  const [linkedTurn, setLinkedTurn] = useState(link?.turn)
+  const { url, navigate } = useBrowserLocation()
+  const link = linkedSession(sessionId)
+  const linkedTurn = link?.turn
   const [sideOpen, setSideOpen] = useState(Boolean(link && !link.turn))
   const [spawnProvider, setSpawnProvider] = useState(session?.provider || '')
   const [spawnModel, setSpawnModel] = useState(session?.model || '')
@@ -405,6 +407,10 @@ const SessionContent = ({ devId, sessionId, initialSession, session, feed, provi
     }
   }, [sessionId, scrollReady, readingTranscript, compact])
 
+  const terminalJump = useTerminalJump({
+    sessionId, url, navigate, scrollRef, scrollRestored, filter, setFilter, events: shownEvents,
+  })
+
   const scrollToBottom = () => {
     const node = scrollRef.current
     if (!node) return
@@ -425,10 +431,9 @@ const SessionContent = ({ devId, sessionId, initialSession, session, feed, provi
   const showAllTurns = () => {
     setFilter(null)
     if (!linkedTurn) return
-    setLinkedTurn(null)
-    const url = new URL(window.location.href)
-    url.hash = ''
-    window.history.replaceState(window.history.state, '', url)
+    const next = new URL(url)
+    next.hash = ''
+    navigate(next.href, { replace: true })
   }
 
   const submission = usePromptSubmission({
