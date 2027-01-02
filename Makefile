@@ -91,6 +91,7 @@ help: ## Show this help
 	@printf '%s\n' '  infrastructure.runpod.deepseek-4.1.deploy  Drain the Harness queue on a paid GPU pod and terminate it'
 	@printf '%s\n' '  services.harness-mcp.{help,install,build,start,up,down,stop,bounce}  Harness built-in MCP tools on port 6020'
 	@printf '%s\n' '  services.epic.{help,install,up,down,stop,bounce}  Manage Harness and Harness MCP together for epic preparation and blocker review'
+	@printf '%s\n' '  services.editor-upload.{help,install,build,start,up,down,stop,bounce}  Manage file tree uploads through the shared Editor service'
 	@printf '%s\n' '  infrastructure.harness-mcp.{help,install,start,up,down,stop,bounce}  Manage Harness MCP'
 	@printf '%s\n' '  services.agent-spawn.bounce      Restart supervised agent-spawn app processes; reread configured env'
 	@printf '%s\n' '  services.analytics.bounce        Restart supervised analytics app processes; reread configured env'
@@ -466,6 +467,11 @@ mcp_memory_targets := $(addprefix services.mcp-memory.,help install build start 
 .PHONY: $(mcp_memory_targets)
 $(mcp_memory_targets):
 	$(MAKE) -C services/mcp-memory $(patsubst services.mcp-memory.%,%,$@)
+
+editor_upload_targets := $(addprefix services.editor-upload.,help install build start up down stop bounce)
+.PHONY: $(editor_upload_targets)
+$(editor_upload_targets):
+	$(MAKE) -C services/editor-upload $(patsubst services.editor-upload.%,%,$@)
 
 epic_targets := $(addprefix services.epic.,help install up down stop bounce)
 .PHONY: $(epic_targets)
