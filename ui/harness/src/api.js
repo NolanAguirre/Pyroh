@@ -2,6 +2,8 @@ import { createVoiceClient } from 'component-library'
 import { at, base, splitId, tagId } from './common/serviceRoutes'
 import { jobPriority } from './common/jobs'
 
+const EDITOR_CHUNK_BYTES = 4 * 1024 * 1024
+
 const fail = async (res) => {
   let body = null
   try {
@@ -857,6 +859,36 @@ const createApi = scope => ({
   fsCreateFile: (workspace, path) => {
     const target = fsTarget(workspace)
     return post(at(target.machine, '/api/editor/file'), target.body({ path }))
+  },
+  fsUpload: async (workspace, path, file, { signal, onProgress } = {}) => {
+    const target = fsTarget(workspace)
+    const url = at(target.machine, '/api/editor/uploads')
+    const { uploadId } = await post(url, target.body({ path, name: file.name, size: file.size }), signal)
+    const session = `${url}/${encodeURIComponent(uploadId)}`
+    let offset = 0
+    let percent = 0
+    try {
+      // An empty file still needs one request to publish it.
+      do {
+        const end = Math.min(offset + EDITOR_CHUNK_BYTES, file.size)
+        const result = await fetch(`${session}?offset=${offset}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/octet-stream' },
+          signal,
+          body: file.slice(offset, end),
+        }).then(json)
+        if (result.offset !== end || result.complete !== (end === file.size)) {
+          throw new Error('The server did not confirm the expected file size.')
+        }
+        offset = end
+        const next = result.complete ? 100 : Math.floor(offset / file.size * 100)
+        if (next !== percent) onProgress?.(next)
+        percent = next
+      } while (offset < file.size)
+    } catch (err) {
+      fetch(session, { method: 'DELETE', keepalive: true }).catch(() => {})
+      throw err
+    }
   },
   fsCreateDir: (workspace, path) => {
     const target = fsTarget(workspace)

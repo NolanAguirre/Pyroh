@@ -241,8 +241,7 @@ const EditorView = ({ devId, workspaces = [], workspace, workspaceId, file = nul
 
   const sidebar = (
     <DevScope id="kgyxz59" state={{ expanded: tree.expandedIds.length, loaded: Boolean(tree.childrenByPath['']), creating: explorer.pending?.type || null }}>
-      <Explorer key={workspaceId} workspaceId={workspaceId} tree={tree}>
-        <div className="explorer__title" data-upload-dir="">Explorer</div>
+      <Explorer key={workspaceId} workspaceId={workspaceId} tree={tree} rootName={rootName}>
         <div className="explorer__header" data-upload-dir="">
           <span className="explorer__root" title={root}>{rootName}</span>
           <div className="explorer__actions">

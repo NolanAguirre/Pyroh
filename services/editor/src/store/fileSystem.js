@@ -370,6 +370,25 @@ const uploadName = (raw) => {
   return name
 }
 
+const resolveUploadDirectory = async ({ workspace, path: value, name }) => {
+  if (workspace !== undefined && (typeof workspace !== 'string' || !workspace)) {
+    throw httpError(400, 'Invalid workspace')
+  }
+  if (typeof value !== 'string' || path.win32.isAbsolute(value) || value.includes('\\')) {
+    throw httpError(400, 'Invalid path')
+  }
+  if (typeof name !== 'string' || !name.trim() || uploadName(name) !== name ||
+      /[\x00-\x1f\x7f]/.test(name) || /^[a-z]:/i.test(name)) {
+    throw httpError(400, 'Invalid file name')
+  }
+  const root = await resolveRoot(workspace)
+  const dir = assertInside(await resolveExisting(locate(root, value)), root)
+  const stat = await fs.promises.stat(dir, { bigint: true })
+  if (!stat.isDirectory()) throw httpError(400, 'Not a directory')
+  if (await lstatOrNull(path.join(dir, name))) throw httpError(409, 'Already exists')
+  return { root, dir, stat }
+}
+
 // Writes uploaded buffers into an existing directory; same-named files are overwritten.
 const uploadFiles = async ({ workspace, rootName, path: value, files }) => {
   if (!files || !files.length) throw httpError(400, 'No files uploaded')
@@ -390,6 +409,8 @@ const uploadFiles = async ({ workspace, rootName, path: value, files }) => {
 }
 
 module.exports = {
+  httpError,
+  resolveUploadDirectory,
   isInsideRoot,
   resolveRoot,
   listDir,

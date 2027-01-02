@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
+import { Button, ProgressBar } from 'component-library'
 import api from '../../api'
 import { joinPath } from './paths'
 
 const fileDrag = (event) => event.dataTransfer.types.includes('Files')
 
-const Explorer = ({ workspaceId, tree, children }) => {
+const Explorer = ({ workspaceId, tree, rootName, children }) => {
   const target = useRef(null)
   const controller = useRef(null)
+  const [destination, setDestination] = useState(null)
   const [progress, setProgress] = useState(null)
   const [error, setError] = useState('')
 
@@ -17,6 +19,7 @@ const Explorer = ({ workspaceId, tree, children }) => {
     target.current?.classList.remove('explorer__drop-target')
     target.current = element
     element?.classList.add('explorer__drop-target')
+    setDestination(element?.dataset.uploadDir ?? null)
   }
 
   const dragOver = (event) => {
@@ -80,13 +83,14 @@ const Explorer = ({ workspaceId, tree, children }) => {
       }}
       onDrop={drop}
     >
+      <div className="explorer__title" data-upload-dir="">
+        {destination == null ? 'Explorer' : <span className="explorer__destination">Drop into {destination || rootName}/</span>}
+      </div>
       {children}
       {progress && (
         <div className="explorer__upload">
-          <span className="explorer__upload-label" role="status" title={progress.label}>Uploading {progress.label}</span>
-          <span>{progress.percent}%</span>
-          <button type="button" className="file-tree__dismiss" onClick={() => controller.current?.abort()}>Cancel</button>
-          <progress className="explorer__upload-progress" aria-label="File upload" max={100} value={progress.percent} />
+          <ProgressBar label={`Uploading ${progress.label}`} title={progress.label} value={progress.percent} showValue />
+          <Button type="button" variant="ghost" size="sm" onClick={() => controller.current?.abort()}>Cancel</Button>
         </div>
       )}
       {error && (

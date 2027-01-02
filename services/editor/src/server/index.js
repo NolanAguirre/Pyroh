@@ -2,12 +2,16 @@ const express = require('express')
 const config = require('../config')
 const fsRoutes = require('./fsRoutes')
 const uploadRoute = require('./routes/upload')
+const startUploadRoute = require('./routes/startUpload')
+const appendUploadRoute = require('./routes/appendUpload')
+const cancelUploadRoute = require('./routes/cancelUpload')
 const createMcp = require('./routes/mcp')
 
 const createApp = () => {
   const app = express()
   app.all('/mcp', createMcp(config))
   app.use('/api/editor', uploadRoute)
+  app.use('/api/editor', startUploadRoute, appendUploadRoute, cancelUploadRoute)
   app.use('/api/editor', fsRoutes)
   app.use((err, _req, res, _next) => {
     res.status(err.status || 500).json({ error: err.message || String(err) })
