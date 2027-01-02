@@ -62,10 +62,14 @@ const useFileTree = (workspaceId) => {
     expandedRef.current = expandedIds
   })
 
-  const load = useCallback((path) => {
+  const load = useCallback((path, { fresh = false } = {}) => {
     const workspace = workspaceRef.current
     const key = `${workspace || ''}\u0000${path}`
-    if (inflight.current.has(key)) return inflight.current.get(key)
+    const pending = inflight.current.get(key)
+    if (pending) {
+      if (!fresh) return pending
+      return pending.then(() => workspaceRef.current === workspace ? load(path) : null)
+    }
     const promise = api
       .fsList(workspace, path)
       .then(

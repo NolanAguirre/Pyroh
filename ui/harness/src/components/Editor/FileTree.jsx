@@ -1,6 +1,6 @@
 import { ContextMenu, DevScope, TreeRow, TreeView } from 'component-library'
 import { isDirty } from './useOpenFiles'
-import { joinPath } from './paths'
+import { joinPath, parentOf } from './paths'
 
 const PENDING = '\u0000pending'
 
@@ -62,7 +62,7 @@ const CopyPathButton = ({ item, onCopy }) => (
   </button>
 )
 
-const Row = ({ item, tree, explorer, dirtyPaths, errors }) => {
+const RowContent = ({ item, tree, explorer, dirtyPaths, errors }) => {
   const error = errors[item.path]
   return (
     <TreeRow
@@ -95,6 +95,15 @@ const Row = ({ item, tree, explorer, dirtyPaths, errors }) => {
         />
       )}
     </TreeRow>
+  )
+}
+
+const Row = ({ item, ...props }) => {
+  const directory = isBranch(item) && !item.pending ? item.path : parentOf(item.path)
+  return (
+    <div data-upload-dir={directory}>
+      <RowContent item={item} {...props} />
+    </div>
   )
 }
 

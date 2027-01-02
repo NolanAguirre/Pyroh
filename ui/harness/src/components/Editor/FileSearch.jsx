@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { DevScope } from 'component-library'
 import api from '../../api'
+import { parentOf } from './paths'
 
 const MatchText = ({ text, column, length }) => {
   const start = Math.max((column || 1) - 1, 0)
@@ -83,7 +84,7 @@ const FileSearch = ({ devId, workspaceId, onOpen, children }) => {
             <p className="explorer-search__status">No results</p>
           )}
           {files.map((file) => (
-            <div key={file.path} className="explorer-search__file">
+            <div key={file.path} className="explorer-search__file" data-upload-dir={parentOf(file.path)}>
               <div className="explorer-search__path" title={file.path}>{file.path}</div>
               {file.matches.map((match) => (
                 <button

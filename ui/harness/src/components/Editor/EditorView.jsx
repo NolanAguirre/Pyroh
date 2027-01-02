@@ -12,6 +12,7 @@ import {
 } from 'component-library'
 import api from '../../api'
 import TabStrip from '../TabStrip/tabStrip'
+import Explorer from './Explorer'
 import FileSearch from './FileSearch'
 import FileTree from './FileTree'
 import useExplorer from './useExplorer'
@@ -240,9 +241,9 @@ const EditorView = ({ devId, workspaces = [], workspace, workspaceId, file = nul
 
   const sidebar = (
     <DevScope id="kgyxz59" state={{ expanded: tree.expandedIds.length, loaded: Boolean(tree.childrenByPath['']), creating: explorer.pending?.type || null }}>
-      <aside className="explorer">
-        <div className="explorer__title">Explorer</div>
-        <div className="explorer__header">
+      <Explorer key={workspaceId} workspaceId={workspaceId} tree={tree}>
+        <div className="explorer__title" data-upload-dir="">Explorer</div>
+        <div className="explorer__header" data-upload-dir="">
           <span className="explorer__root" title={root}>{rootName}</span>
           <div className="explorer__actions">
             <Button devId="k7fd4l9" variant="ghost" size="sm" title="New File…" aria-label="New File" onClick={() => explorer.startCreate('file')}>
@@ -267,11 +268,11 @@ const EditorView = ({ devId, workspaces = [], workspace, workspaceId, file = nul
             setReveal({ path, line, column, token: Date.now() })
           }}
         >
-          <div className="explorer__tree">
+          <div className="explorer__tree" data-upload-dir="">
             <FileTree devId="ipx3il6" tree={tree} explorer={explorer} files={files} />
           </div>
         </FileSearch>
-      </aside>
+      </Explorer>
     </DevScope>
   )
 
