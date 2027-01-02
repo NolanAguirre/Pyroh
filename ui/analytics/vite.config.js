@@ -18,7 +18,7 @@ export default defineConfig({
     port: Number(PORT),
     strictPort: true,
     proxy: {
-      '/harness/m/': { target: HARNESS_PUBLIC_URL, changeOrigin: true },
+      '/harness/m/': { target: HARNESS_PUBLIC_URL, changeOrigin: true, xfwd: true },
       '/analytics/api': { target: 'http://localhost:6006', changeOrigin: true },
     },
   },

@@ -33,7 +33,7 @@ export default defineConfig({
       ],
     },
     proxy: {
-      '^/harness/(?:m/|machines\\.json$)': { target: HARNESS_PUBLIC_URL, changeOrigin: true, ws: true },
+      '^/harness/(?:m/|machines\\.json$)': { target: HARNESS_PUBLIC_URL, changeOrigin: true, ws: true, xfwd: true },
       '^/(?:harness/)?api/voice(?:/|$)': {
         rewrite: path => path.replace(/^\/harness(?=\/api\/voice)/, ''),
         target: VOICE_API_TARGET,
@@ -44,6 +44,7 @@ export default defineConfig({
       '^/harness/api(?:/|$)': {
         target: HARNESS_API_TARGET,
         changeOrigin: true,
+        xfwd: true,
         rewrite: (path) => path.replace(/^\/harness(?=\/api(?:\/|$))/, ''),
       },
       '/chat/api': {

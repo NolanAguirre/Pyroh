@@ -19,7 +19,7 @@ const kanbanProxy = {
 
 const proxy = {
   '/harness/kanban-api/': kanbanProxy,
-  '^/harness/(?:m/|api/|machines\\.json$)': { target: HARNESS_PUBLIC_URL, ws: true, changeOrigin: true },
+  '^/harness/(?:m/|api/|machines\\.json$)': { target: HARNESS_PUBLIC_URL, ws: true, changeOrigin: true, xfwd: true },
 }
 
 export default defineConfig({
