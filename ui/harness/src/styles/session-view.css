@@ -242,7 +242,7 @@ html[data-keyboard-open] .session-view__split--compact > .split-pane__pane--seco
 
 .prepared-terminals__title,
 .prepared-terminals__link,
-.prepared-terminals__ran {
+.prepared-terminals__inactive {
   flex: none;
 }
 
@@ -259,7 +259,7 @@ html[data-keyboard-open] .session-view__split--compact > .split-pane__pane--seco
   text-underline-offset: 0.15rem;
 }
 
-.prepared-terminals__ran {
+.prepared-terminals__inactive {
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;

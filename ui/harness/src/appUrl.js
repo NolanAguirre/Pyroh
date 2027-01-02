@@ -19,6 +19,7 @@ export const selectionFromUrl = (url) => ({
 
 export const urlWithSelection = (url, workspaceId, sessionId, view, file, term, councilId, visionId) => {
   const next = new URL(url.href)
+  if (sessionId !== url.searchParams.get(SESSION_PARAM) || view) next.searchParams.delete('preparedTerminal')
   if (workspaceId) next.searchParams.set(WORKSPACE_PARAM, workspaceId)
   else next.searchParams.delete(WORKSPACE_PARAM)
   if (sessionId) next.searchParams.set(SESSION_PARAM, sessionId)

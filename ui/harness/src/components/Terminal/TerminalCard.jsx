@@ -1,13 +1,16 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Button, DevScope } from 'component-library'
 import api from '../../api'
 import { urlWithSelection } from '../../appUrl'
 import TerminalPanel from './TerminalPanel'
+import { TerminalIndexContext } from '../Session/useTerminalJump'
 import { connectionLabel, errorText } from './terminalUtils'
 import './Terminal.css'
 import './TerminalCard.css'
 
 const TerminalCard = ({ view }) => {
+  const cardRef = useRef(null)
+  const register = useContext(TerminalIndexContext)
   const [expanded, setExpanded] = useState(true)
   const [terminal, setTerminal] = useState(null)
   const [status, setStatus] = useState(null)
@@ -64,12 +67,22 @@ const TerminalCard = ({ view }) => {
 
   const href = urlWithSelection(new URL(window.location.href), workspaceId, sessionId, 'terminal', null, resourceId).href
   const ended = expired || terminal?.exited || status?.exited
+  const label = terminal?.name || view.name || 'Terminal'
+  const state = terminal?.preparedError || status?.submission?.error ? 'uncertain'
+    : terminal?.preparedState === 'submitted' || status?.submission ? 'submitted'
+    : ended ? 'unavailable'
+    : terminal?.preparedState === 'pending' ? 'pending'
+    : error ? 'error' : 'loading'
+
+  useLayoutEffect(() => {
+    return register?.(cardRef.current, { id: resourceId, label, state, expanded, setExpanded })
+  }, [register, resourceId, label, state, expanded])
 
   return (
     <DevScope id="1sczzxp" state={{ expanded, expired, error: Boolean(error) }}>
-      <section className="terminal-card column" aria-label={terminal?.name || view.name || 'Terminal'}>
+      <section ref={cardRef} tabIndex={-1} data-prepared-terminal={resourceId} className="terminal-card column" aria-label={label}>
         <header className="terminal-card__header row card-section">
-          <strong className="terminal-card__title">{terminal?.name || view.name || 'Terminal'}</strong>
+          <strong className="terminal-card__title">{label}</strong>
           <span className="terminal-card__status">{expired ? 'Terminal closed or expired' : ended ? 'Exited' : expanded && terminal ? connectionLabel(status) : expanded ? 'Loading…' : 'Collapsed'}</span>
           <DevScope id="nn3bgvu" state={{ expanded, expired, closing }}>
             <Button variant="ghost" size="sm" onClick={() => setExpanded((value) => !value)} aria-expanded={expanded}>

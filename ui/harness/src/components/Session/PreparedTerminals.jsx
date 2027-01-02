@@ -1,14 +1,25 @@
 import { Icon } from './icons'
 
+const statusLabels = {
+  loading: 'Loading…',
+  uncertain: 'Submission unconfirmed',
+  error: 'Could not load',
+}
+
 const PreparedTerminals = ({ terminals, hrefFor, onJump }) => {
   if (!terminals.length) return null
-  const pending = terminals.filter(item => !item.ran)
-  const ran = terminals.filter(item => item.ran)
+  const named = terminals.map((item, index) => ({
+    ...item,
+    label: item.label === 'Terminal' ? `Terminal ${index + 1}` : item.label,
+  }))
+  const pending = named.filter(item => item.state === 'pending')
+  const other = named.filter(item => statusLabels[item.state])
+  const inactive = named.filter(item => item.state === 'submitted' || item.state === 'unavailable')
   return (
     <nav className="session-view__pinned prepared-terminals" aria-label="Prepared terminals">
       <div className="prepared-terminals__bar row">
         <strong className="prepared-terminals__title">Prepared terminals ({pending.length} pending)</strong>
-        {pending.map(({ id, label }) => (
+        {[...pending, ...other].map(({ id, label, state }) => (
           <a
             key={id}
             className="prepared-terminals__link"
@@ -16,15 +27,17 @@ const PreparedTerminals = ({ terminals, hrefFor, onJump }) => {
             title={`Jump to ${label}`}
             onClick={event => onJump(event, id)}
           >
-            {label}
+            {label}{statusLabels[state] && ` · ${statusLabels[state]}`}
           </a>
         ))}
-        {ran.map(({ id, label }) => (
-          <span key={id} className="prepared-terminals__ran" title={`Already run · ${label}`}>
+        {inactive.map(({ id, label, state }) => (
+          <span key={id} className="prepared-terminals__inactive" title={label}>
             <span className="prepared-terminals__label">{label}</span>
-            <span className="prepared-terminals__check" role="img" aria-label="Already run">
-              <Icon d="M2.5 8.5 6 12l7.5-8" />
-            </span>
+            {state === 'submitted' ? (
+              <span className="prepared-terminals__check" role="img" aria-label="Already run" title="Already run">
+                <Icon d="M2.5 8.5 6 12l7.5-8" />
+              </span>
+            ) : ' · Unavailable'}
           </span>
         ))}
       </div>

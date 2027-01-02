@@ -25,8 +25,8 @@ const TerminalPanel = ({ terminal, active, focused = active, closing, onChange, 
   }, [pending, active, exited, terminal.exited])
 
   useEffect(() => {
-    onStatus(terminal.id, { connected, exited, exitCode, canInput, cols: size?.cols, rows: size?.rows })
-  }, [onStatus, terminal.id, connected, exited, exitCode, canInput, size])
+    onStatus(terminal.id, { connected, exited, exitCode, canInput, submission, cols: size?.cols, rows: size?.rows })
+  }, [onStatus, terminal.id, connected, exited, exitCode, canInput, submission, size])
 
   const handleResize = useCallback((next) => {
     setSize(next)
